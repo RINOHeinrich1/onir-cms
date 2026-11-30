@@ -43,11 +43,11 @@ describe("routeur conversationnel IA", () => {
     expect(result.execute?.kind).toBe("new_mission");
   });
 
-  it("retombe sur answer sans mutation si le mode est invalide", async () => {
-    const result = await classifyConversationTurn({ aiFactory: classifier("delete") }, ADMIN, {
-      request: "...",
-    });
-    expect(result.mode).toBe("answer");
-    expect(result.clarification).toBeDefined();
+  it("remonte une erreur si le mode est invalide", async () => {
+    await expect(
+      classifyConversationTurn({ aiFactory: classifier("delete") }, ADMIN, {
+        request: "...",
+      }),
+    ).rejects.toThrow("Mode de conversation invalide");
   });
 });

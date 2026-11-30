@@ -831,15 +831,30 @@ export function AgentPocPanel({
           memory: memoryRef.current,
         }),
       });
-      if (!response.ok) throw new Error("Routage conversationnel impossible");
+      if (!response.ok) {
+        const errorBody = (await response.json().catch(() => ({}))) as {
+          error?: string;
+          message?: string;
+        };
+        throw new Error(
+          errorBody.message ?? errorBody.error ?? "Routage conversationnel impossible",
+        );
+      }
       const data = (await response.json()) as {
         decision: { mode: "answer" | "analyze" | "execute" };
         message: string | null;
       };
       if (data.decision.mode === "answer" || data.decision.mode === "analyze") {
+        addMessage("user", request);
         addMessage("assistant", data.message ?? "Je n’ai pas de réponse.");
         return;
       }
+      if (missionStatusRef.current === "completed" || missionStatusRef.current === "cancelled") {
+        await startNewMission();
+        missionGoalRef.current = request;
+        missionStatusRef.current = "active";
+      }
+      addMessage("user", request);
       if (missionGoalRef.current.trim() === "") missionGoalRef.current = request;
       if (missionObjectivesRef.current.length === 0) {
         await decomposeCurrentMission();

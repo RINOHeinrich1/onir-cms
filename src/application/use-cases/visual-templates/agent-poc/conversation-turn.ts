@@ -1,8 +1,7 @@
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
+import { ValidationError } from "@/application/errors";
 import type { AiClientFactory } from "@/application/ports/ai-client-factory";
 import { callStructuredAi } from "@/application/use-cases/chatbots/structured-ai-call";
-import type { AgentAttempt } from "./agent-attempt";
-import type { AgentInteractionRequest } from "./agent-interaction";
 
 export type TurnMode = "answer" | "analyze" | "execute";
 
@@ -43,7 +42,11 @@ const SYSTEM = [
   "analyze : question, diagnostic, explication, demande d’information ; lecture seule, aucune mutation.",
   "execute : demande d’action, correction, validation, annulation, reprise de mission ou réponse à une interaction.",
   "Ne te base pas sur des mots-clés : interprète le sens avec le contexte.",
-  "Si le message est ambigu, choisis answer avec clarification.",
+  "Une demande de modification, même courte, comme « arrondir les boutons » ou « change le titre », est execute.",
+  "Une salutation, un merci ou une politesse est answer.",
+  "Une question ou une demande d'explication est analyze.",
+  "Si le mode est ambigu, ne fabrique pas un mode valide au hasard : retourne une clarification.",
+  "Ne réponds jamais answer pour une demande d'action explicite.",
   "Retourne uniquement un JSON TurnDecision.",
 ].join("\n");
 
@@ -80,18 +83,9 @@ export async function classifyConversationTurn(
   });
   const mode = raw.mode;
   if (mode !== "answer" && mode !== "analyze" && mode !== "execute") {
-    return {
-      mode: "answer",
-      reason: "Mode invalide : réponse prudente sans mutation.",
-      clarification: {
-        question: "Pouvez-vous préciser si vous souhaitez une réponse ou une modification ?",
-        options: [
-          { id: "answer", label: "Une réponse" },
-          { id: "execute", label: "Une modification" },
-        ],
-        allowFreeText: true,
-      },
-    };
+    throw new ValidationError(
+      `Mode de conversation invalide : ${typeof mode === "string" ? mode : "absent"}.`,
+    );
   }
   return {
     mode,
