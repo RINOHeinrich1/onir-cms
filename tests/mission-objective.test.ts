@@ -201,6 +201,42 @@ describe("preuves attendues et invalidation", () => {
     expect(errors).toEqual([]);
   });
 
+  it("diffère reference, user et manual vers la validation utilisateur", () => {
+    const validation = validateMissionDecomposition({
+      schemaVersion: 1,
+      reason: "raison",
+      objectives: [
+        {
+          key: "objectif-differe",
+          title: "Objectif",
+          goal: "Contenu vérifié.",
+          acceptanceCriteria: ["Contenu conforme."],
+          evidence: [
+            { kind: "reference", description: "Référence." },
+            { kind: "user", description: "Validation utilisateur." },
+            { kind: "manual", description: "Validation manuelle." },
+          ],
+          dependencies: [],
+          constraints: [],
+        },
+      ],
+    });
+    if (!validation.ok) throw new Error("fixture invalide");
+    const definition = validation.value.objectives[0];
+    if (definition === undefined) throw new Error("fixture incomplète");
+    const errors = validateMissionCheckpoint(
+      {
+        missionId: "m",
+        objectiveKey: "objectif-differe",
+        revisionId: "rev",
+        stateHash: "hash",
+        evidence: [{ kind: "state", description: "Hash." }],
+      },
+      definition,
+    );
+    expect(errors).toEqual([]);
+  });
+
   it("rouvre tous les objectifs après restauration", () => {
     const validation = validateMissionDecomposition({
       schemaVersion: 1,

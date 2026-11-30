@@ -370,9 +370,7 @@ export function validateObjectiveEvidence(
   const errors: MissionValidationError[] = [];
   const provided = new Set(evidence.map((entry) => entry.kind));
   for (const expected of objective.evidence) {
-    // La preuve render est différée : le résultat est validé visuellement
-    // par l’utilisateur dans l’aperçu.
-    if (expected.kind === "render") continue;
+    if (expected.kind !== "state") continue;
     if (!provided.has(expected.kind)) {
       errors.push({
         path: "checkpoint.evidence",

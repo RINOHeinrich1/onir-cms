@@ -188,6 +188,10 @@ objectif audit
 → pas de garde no-op
 ```
 
+Le checkpoint ne bloque que sur les preuves qu’il peut produire lui-même :
+`state`. Les preuves `render`, `reference`, `user` et `manual` sont différées
+vers la validation utilisateur dans l’aperçu.
+
 Le no-op ne doit jamais produire automatiquement un checkpoint de succès.
 La vérification sémantique globale sera réévaluée après l’analyse du contexte
 nécessaire : objet ciblé, style effectif, propriété responsable, valeur actuelle,
