@@ -65,6 +65,7 @@ describe("application d’une session", () => {
       create: async () => session,
       find: async () => session,
       findActive: async () => session,
+      saveIfVersion: async () => null,
       save: async (_org, _link, _id, state) => {
         savedState = { ...session, state };
         return savedState;

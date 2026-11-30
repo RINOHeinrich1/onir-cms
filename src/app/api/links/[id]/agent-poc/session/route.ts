@@ -64,11 +64,35 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Ne
     const organizationId = organizationOf(actor);
     const session = await sessions.find(organizationId, id, sessionId);
     if (session === null) throw new ValidationError("Session introuvable");
-    const saved = await sessions.save(organizationId, id, sessionId, {
+    const expectedVersion =
+      typeof body.expectedVersion === "number" && Number.isFinite(body.expectedVersion)
+        ? body.expectedVersion
+        : 0;
+    const currentAgentPoc =
+      session.state.agentPoc !== null &&
+      typeof session.state.agentPoc === "object" &&
+      !Array.isArray(session.state.agentPoc)
+        ? (session.state.agentPoc as Record<string, unknown>)
+        : {};
+    const nextAgentPoc = {
+      ...currentAgentPoc,
+      ...(body.agentPoc !== null &&
+      typeof body.agentPoc === "object" &&
+      !Array.isArray(body.agentPoc)
+        ? (body.agentPoc as Record<string, unknown>)
+        : {}),
+      stateVersion: expectedVersion + 1,
+    };
+    const saved = await sessions.saveIfVersion(organizationId, id, sessionId, expectedVersion, {
       ...session.state,
-      agentPoc: body.agentPoc,
+      agentPoc: nextAgentPoc,
     });
-    if (saved === null) throw new ValidationError("Session introuvable");
+    if (saved === null) {
+      return NextResponse.json(
+        { error: "state_version_conflict", message: "État de mission obsolète." },
+        { status: 409 },
+      );
+    }
     return NextResponse.json({ session: saved });
   } catch (error) {
     return errorResponse(error);

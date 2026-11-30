@@ -29,5 +29,12 @@ export interface TemplateEditSessionRepository {
     sessionId: string,
     state: TemplateEditSessionState,
   ): Promise<TemplateEditSession | null>;
+  saveIfVersion(
+    organizationId: string,
+    linkId: string,
+    sessionId: string,
+    expectedVersion: number,
+    state: TemplateEditSessionState,
+  ): Promise<TemplateEditSession | null>;
   archive(organizationId: string, linkId: string, sessionId: string): Promise<boolean>;
 }

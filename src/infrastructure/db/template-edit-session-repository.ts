@@ -97,6 +97,20 @@ export function pgTemplateEditSessionRepository(pool: Pool): TemplateEditSession
       return row === undefined ? null : mapRow(row);
     },
 
+    async saveIfVersion(organizationId, linkId, sessionId, expectedVersion, state) {
+      const result = await pool.query<Row>(
+        `UPDATE template_edit_sessions
+            SET state = $5, updated_at = now()
+          WHERE organization_id = $1 AND link_id = $2 AND id = $3 AND status = 'active'
+            AND COALESCE((state->'agentPoc'->>'stateVersion')::int, 0) = $4
+          RETURNING id, organization_id, link_id, created_by, surface,
+                    template_id, template_version, status, state, created_at, updated_at`,
+        [organizationId, linkId, sessionId, expectedVersion, JSON.stringify(state)],
+      );
+      const row = result.rows[0];
+      return row === undefined ? null : mapRow(row);
+    },
+
     async archive(organizationId, linkId, sessionId) {
       const result = await pool.query(
         `UPDATE template_edit_sessions

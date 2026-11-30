@@ -168,6 +168,7 @@ export function AgentPocPanel({
   const missionStatusRef = useRef<AgentPocStatus>("active");
   const lastAttemptRef = useRef<AgentAttempt | null>(null);
   const memoryRef = useRef<AgentOperationalMemory>(emptyAgentMemory());
+  const stateVersionRef = useRef(0);
   const missionProgressRef = useRef<MissionProgress | undefined>(undefined);
   const missionObjectivesRef = useRef<MissionObjective[]>([]);
   const missionGoalRef = useRef("");
@@ -310,8 +311,18 @@ export function AgentPocPanel({
             missionStatusRef.current = persisted.status;
             lastAttemptRef.current = persisted.lastAttempt;
             memoryRef.current = persisted.memory ?? emptyAgentMemory();
+            stateVersionRef.current = persisted.stateVersion ?? 0;
             missionProgressRef.current = persisted.missionProgress;
             missionObjectivesRef.current = persisted.missionObjectives ?? [];
+            if (
+              persisted.missionPending !== null &&
+              typeof persisted.missionPending === "object" &&
+              "assistantId" in persisted.missionPending
+            ) {
+              setMissionPending(
+                persisted.missionPending as MissionPendingInteraction & { assistantId: string },
+              );
+            }
             missionGoalRef.current = persisted.goal;
             setMissionProgressView(persisted.missionProgress);
             setMissionObjectivesView(persisted.missionObjectives ?? []);
@@ -346,6 +357,7 @@ export function AgentPocPanel({
       const currentRevision = revisions.find((entry) => entry.id === currentRevisionId);
       const state: AgentPocSessionState = {
         version: 1,
+        stateVersion: stateVersionRef.current,
         goal: missionGoalRef.current,
         status: missionStatusRef.current,
         acceptedValues: currentParamsRef.current,
@@ -354,6 +366,9 @@ export function AgentPocPanel({
         lastAttempt: lastAttemptRef.current,
         interaction: pendingInteraction?.request ?? null,
         memory: memoryRef.current,
+        missionProgress: missionProgressRef.current,
+        missionObjectives: missionObjectivesRef.current,
+        missionPending: missionPending ?? undefined,
         messages,
         revisions,
         budget: {
@@ -366,13 +381,38 @@ export function AgentPocPanel({
       void fetch(`/api/links/${linkId}/agent-poc/session`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId, agentPoc: state }),
-      }).catch((error: unknown) => {
-        console.error("Persistance de la mission impossible", error);
-      });
+        body: JSON.stringify({
+          sessionId,
+          expectedVersion: stateVersionRef.current,
+          agentPoc: state,
+        }),
+      })
+        .then(async (response) => {
+          if (response.status === 409) {
+            console.warn("Persistance refusée : état de mission obsolète");
+            return;
+          }
+          if (!response.ok) throw new Error("Persistance impossible");
+          const data = (await response.json()) as {
+            session: { state: { agentPoc?: unknown } };
+          };
+          const saved = data.session.state.agentPoc as AgentPocSessionState | undefined;
+          if (saved !== undefined) stateVersionRef.current = saved.stateVersion;
+        })
+        .catch((error: unknown) => {
+          console.error("Persistance de la mission impossible", error);
+        });
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [sessionId, linkId, messages, revisions, currentRevisionId, pendingInteraction]);
+  }, [
+    sessionId,
+    linkId,
+    messages,
+    revisions,
+    currentRevisionId,
+    pendingInteraction,
+    missionPending,
+  ]);
 
   const waitForIframeLoad = async (previousCount: number, signal?: AbortSignal): Promise<void> => {
     for (let index = 0; index < 160; index += 1) {
@@ -1056,6 +1096,7 @@ export function AgentPocPanel({
       missionStatusRef.current = "active";
       lastAttemptRef.current = null;
       memoryRef.current = emptyAgentMemory();
+      stateVersionRef.current = 0;
       missionProgressRef.current = undefined;
       missionObjectivesRef.current = [];
       missionGoalRef.current = "";

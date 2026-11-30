@@ -8,6 +8,7 @@ export type AgentPocStatus = "active" | "waiting_user" | "paused" | "completed" 
 
 export type AgentPocSessionState = {
   version: 1;
+  stateVersion: number;
   goal: string;
   status: AgentPocStatus;
   acceptedValues: TemplateParamValues;
@@ -16,8 +17,9 @@ export type AgentPocSessionState = {
   lastAttempt: AgentAttempt | null;
   interaction: AgentInteractionRequest | null;
   memory: AgentOperationalMemory;
-  missionProgress?: MissionProgress;
-  missionObjectives?: MissionObjective[];
+  missionProgress?: MissionProgress | undefined;
+  missionObjectives?: MissionObjective[] | undefined;
+  missionPending?: unknown | undefined;
   messages: unknown[];
   revisions: unknown[];
   budget: {
