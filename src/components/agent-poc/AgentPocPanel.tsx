@@ -206,6 +206,7 @@ export function AgentPocPanel({
   const [decomposing, setDecomposing] = useState(false);
   const [routing, setRouting] = useState(false);
   const decomposingRef = useRef(false);
+  const executingRef = useRef(false);
   const [missionProgressView, setMissionProgressView] = useState<MissionProgress | undefined>();
   const [missionObjectivesView, setMissionObjectivesView] = useState<MissionObjective[]>([]);
   const [validationReport, setValidationReport] = useState<MissionValidationReport | null>(null);
@@ -847,7 +848,8 @@ export function AgentPocPanel({
   };
 
   const executeMission = async (): Promise<void> => {
-    if (running || decomposing || coherenceLost) return;
+    if (executingRef.current || running || decomposing || coherenceLost) return;
+    executingRef.current = true;
     const progress = missionProgressRef.current;
     const objectives = missionObjectivesRef.current;
     if (progress === undefined || objectives.length === 0) {
@@ -1048,6 +1050,7 @@ export function AgentPocPanel({
       await leaseRequest("release");
       activeAssistantRef.current = null;
       runAbortRef.current = null;
+      executingRef.current = false;
       setRunning(false);
     }
   };
