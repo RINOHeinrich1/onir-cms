@@ -6,9 +6,16 @@ import type { MissionObjective, MissionProgress } from "./mission-objective";
 
 export type AgentPocStatus = "active" | "waiting_user" | "paused" | "completed" | "cancelled";
 
+export type MissionLease = {
+  ownerId: string;
+  acquiredAt: string;
+  expiresAt: string;
+};
+
 export type AgentPocSessionState = {
   version: 1;
   stateVersion: number;
+  lease?: MissionLease | undefined;
   goal: string;
   status: AgentPocStatus;
   acceptedValues: TemplateParamValues;

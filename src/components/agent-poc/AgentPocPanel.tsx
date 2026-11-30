@@ -169,6 +169,11 @@ export function AgentPocPanel({
   const lastAttemptRef = useRef<AgentAttempt | null>(null);
   const memoryRef = useRef<AgentOperationalMemory>(emptyAgentMemory());
   const stateVersionRef = useRef(0);
+  const ownerIdRef = useRef<string>(
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `editor-${Date.now()}`,
+  );
   const missionProgressRef = useRef<MissionProgress | undefined>(undefined);
   const missionObjectivesRef = useRef<MissionObjective[]>([]);
   const missionGoalRef = useRef("");
@@ -798,6 +803,34 @@ export function AgentPocPanel({
     }
   };
 
+  const leaseRequest = async (
+    action: "acquire" | "renew" | "release" | "check",
+  ): Promise<{ ok: boolean; held?: boolean | undefined }> => {
+    if (sessionIdRef.current === null) return { ok: false };
+    try {
+      const response = await fetch(`/api/links/${linkId}/agent-poc/session/lease`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionId: sessionIdRef.current,
+          ownerId: ownerIdRef.current,
+          action,
+          ttlMs: 300_000,
+        }),
+      });
+      if (response.status === 409) return { ok: false };
+      if (!response.ok) return { ok: false };
+      const data = (await response.json()) as {
+        held?: boolean;
+        stateVersion?: number;
+      };
+      if (data.stateVersion !== undefined) stateVersionRef.current = data.stateVersion;
+      return { ok: true, held: data.held };
+    } catch {
+      return { ok: false };
+    }
+  };
+
   const executeMission = async (): Promise<void> => {
     if (running || decomposing || coherenceLost) return;
     const progress = missionProgressRef.current;
@@ -810,6 +843,9 @@ export function AgentPocPanel({
     const controller = new AbortController();
     runAbortRef.current = controller;
     cancelRequestedRef.current = false;
+    const renewTimer = window.setInterval(() => {
+      void leaseRequest("renew");
+    }, 60_000);
     const assistant = createMessage("assistant", "", { status: "running", trace: [] });
     activeAssistantRef.current = assistant.id;
     addMessage("user", "Exécuter les objectifs de la mission.");
@@ -867,6 +903,10 @@ export function AgentPocPanel({
           },
           checkpoint: async ({ objective, result }) => {
             if (result.status !== "success") throw new Error("Checkpoint sans succès.");
+            const lease = await leaseRequest("check");
+            if (lease.ok !== true || lease.held !== true) {
+              throw new Error("Lease de mission perdu.");
+            }
             currentParamsRef.current = result.values;
             const revisionId = addRevision(
               objective.title,
@@ -891,6 +931,10 @@ export function AgentPocPanel({
           },
           observe: async () => observeValues(currentParamsRef.current),
           saveProgress: async (nextProgress, budget) => {
+            const lease = await leaseRequest("check");
+            if (lease.ok !== true || lease.held !== true) {
+              throw new Error("Lease de mission perdu.");
+            }
             missionProgressRef.current = nextProgress;
             setMissionProgressView(nextProgress);
             missionAttemptsRef.current = budget.attemptsUsed;
@@ -964,6 +1008,8 @@ export function AgentPocPanel({
         });
       }
     } finally {
+      window.clearInterval(renewTimer);
+      await leaseRequest("release");
       activeAssistantRef.current = null;
       runAbortRef.current = null;
       setRunning(false);
