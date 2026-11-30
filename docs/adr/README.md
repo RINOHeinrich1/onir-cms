@@ -120,3 +120,10 @@ ADR qui remplace la précédente.
 | [0121](./0121-memoire-operationnelle-mission.md) | Mémoire opérationnelle de mission et validation préalable | Proposé |
 | [0122](./0122-orchestration-adaptative-missions-agentiques.md) | Orchestration adaptative des missions agentiques complexes | Proposé |
 | [0123](./0123-mission-conversationnelle-unifiee.md) | Mission conversationnelle unifiée et validation inline | Proposé |
+
+| [0124](./0124-persistance-cycle-vie-mission.md) | Persistance et cycle de vie des missions agentiques | Proposé |
+| [0125](./0125-checkpoints-preuves-revisions.md) | Cohérence transactionnelle des checkpoints, preuves et révisions | Proposé |
+| [0126](./0126-contrat-objectif-interactions-humaines.md) | Contrat d’objectif et sémantique des interactions humaines | Proposé |
+| [0127](./0127-robustesse-exceptions-budget.md) | Robustesse des exceptions et budget IA réel | Proposé |
+| [0128](./0128-perception-visuelle-decouplage-template.md) | Perception visuelle générique et découplage du template | Proposé |
+| [0129](./0129-orchestration-adaptative.md) | Orchestration adaptative des objectifs | Proposé |
