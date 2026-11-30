@@ -7,7 +7,7 @@ export type AgentInteractionOption = {
 export type AgentInteractionRequest = {
   id: string;
   sourcePhase: "thought" | "observation";
-  kind: "clarification" | "confirmation" | "choice" | "correction" | "missing";
+  kind: "clarification" | "validation" | "confirmation" | "choice" | "correction" | "missing";
   question: string;
   options: AgentInteractionOption[];
   allowFreeText: true;

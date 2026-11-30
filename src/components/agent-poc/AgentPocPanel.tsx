@@ -135,6 +135,17 @@ function assistantTraceSummary(message: ChatMessage): string {
   return `${trace.length} opération${trace.length > 1 ? "s" : ""} · ${status}`;
 }
 
+function objectiveExecutionGoal(objective: MissionObjective): string {
+  return [
+    objective.goal,
+    `Contraintes : ${objective.constraints.join(" ; ") || "aucune"}`,
+    `Critères d’acceptation : ${objective.acceptanceCriteria.join(" ; ")}`,
+    `Preuves attendues : ${objective.evidence.map((entry) => entry.kind).join(", ")}`,
+    `Périmètre : ${JSON.stringify(objective.scope ?? {})}`,
+    `Dépendances : ${objective.dependencies.join(", ") || "aucune"}`,
+  ].join("\n");
+}
+
 export function AgentPocPanel({
   linkId,
   surface,
@@ -878,9 +889,10 @@ export function AgentPocPanel({
         },
         {
           runObjective: async (input) => {
-            activeRequestRef.current = input.objective.goal;
+            const goalContract = objectiveExecutionGoal(input.objective);
+            activeRequestRef.current = goalContract;
             return runAgentLoop({
-              goal: input.objective.goal,
+              goal: goalContract,
               values: input.values,
               initialAttempts: 0,
               maxAttempts: input.attemptsLimit,
@@ -1041,7 +1053,13 @@ export function AgentPocPanel({
   };
 
   const keepMissionResult = async (): Promise<void> => {
-    if (missionPending === null) return;
+    if (
+      missionPending === null ||
+      (missionPending.interaction.kind !== "validation" &&
+        missionPending.interaction.kind !== "confirmation")
+    ) {
+      return;
+    }
     const progress = missionProgressRef.current;
     const objective = missionObjectivesRef.current.find(
       (entry) => entry.key === missionPending.objectiveKey,

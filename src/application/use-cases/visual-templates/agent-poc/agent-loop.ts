@@ -673,7 +673,7 @@ export async function runAgentLoop(input: {
     const interaction: AgentInteractionRequest = {
       id: `observation-${attempt}`,
       sourcePhase: "observation",
-      kind: "confirmation",
+      kind: "validation",
       question: reason,
       options: [
         { id: "keep", label: "Garder", description: "Conserver le candidat." },

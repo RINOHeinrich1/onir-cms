@@ -8,6 +8,7 @@ export type MissionObjective = {
   acceptanceCriteria: string[];
   evidence: Array<{ kind: MissionEvidenceKind; description: string }>;
   dependencies: string[];
+  dependencyModes?: Record<string, "hard" | "soft">;
   constraints: string[];
   scope?: { paths?: string[]; collections?: string[]; kinds?: string[] };
   budget?: { maxPlans: number; maxAttempts: number; maxDurationMs?: number };
@@ -187,6 +188,14 @@ export function validateMissionDecomposition(
       errors.push({ path: `${path}.dependencies`, message: "Trop de dépendances." });
     }
     const constraints = strings(entry.constraints) ?? [];
+    const dependencyModes = isRecord(entry.dependencyModes)
+      ? Object.fromEntries(
+          Object.entries(entry.dependencyModes).filter(
+            (entry): entry is [string, "hard" | "soft"] =>
+              entry[0].trim() !== "" && (entry[1] === "hard" || entry[1] === "soft"),
+          ),
+        )
+      : undefined;
     if (constraints.length > MAX_CONSTRAINTS) {
       errors.push({ path: `${path}.constraints`, message: "Trop de contraintes." });
     }
@@ -231,6 +240,7 @@ export function validateMissionDecomposition(
       acceptanceCriteria: criteria ?? [],
       evidence,
       dependencies,
+      ...(dependencyModes === undefined ? {} : { dependencyModes }),
       constraints,
       ...(scope === undefined ? {} : { scope }),
       ...(budget === undefined ? {} : { budget }),

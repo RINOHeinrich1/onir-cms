@@ -101,18 +101,24 @@ function runnableObjective(
     const definition = objectives.find((objective) => objective.key === active.key);
     if (definition !== undefined) return { state: active, definition };
   }
+  const statusByKey = new Map(
+    progress.objectives.map((objective) => [objective.key, objective.status]),
+  );
   const satisfied = new Set(
     progress.objectives
-      .filter(
-        (objective) =>
-          objective.status === "satisfied" || objective.status === "accepted_with_gaps",
-      )
+      .filter((objective) => objective.status === "satisfied")
       .map((objective) => objective.key),
   );
   for (const definition of objectives) {
     const state = progress.objectives.find((objective) => objective.key === definition.key);
     if (state === undefined || state.status !== "pending") continue;
-    if (definition.dependencies.every((dependency) => satisfied.has(dependency))) {
+    if (
+      definition.dependencies.every((dependency) => {
+        if (satisfied.has(dependency)) return true;
+        const mode = definition.dependencyModes?.[dependency] ?? "hard";
+        return mode === "soft" && statusByKey.get(dependency) === "accepted_with_gaps";
+      })
+    ) {
       return { state, definition };
     }
   }

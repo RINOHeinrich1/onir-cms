@@ -254,7 +254,11 @@ describe("accepted_with_gaps et dépendances", () => {
     const ctx = context(["objective-a", "objective-b"]);
     const definitionB = ctx.objectives[1];
     if (definitionB === undefined) throw new Error("fixture");
-    ctx.objectives[1] = { ...definitionB, dependencies: ["objective-a"] };
+    ctx.objectives[1] = {
+      ...definitionB,
+      dependencies: ["objective-a"],
+      dependencyModes: { "objective-a": "soft" },
+    };
     ctx.progress = acceptMissionObjectiveWithGaps(
       ctx.progress,
       "objective-a",
@@ -277,5 +281,33 @@ describe("accepted_with_gaps et dépendances", () => {
     expect(result.progress.objectives.find((o) => o.key === "objective-b")?.status).toBe(
       "satisfied",
     );
+  });
+});
+
+describe("dépendances hard", () => {
+  it("ne continue pas après accepted_with_gaps sur une dépendance hard", async () => {
+    const ctx = context(["objective-a", "objective-b"]);
+    const definitionB = ctx.objectives[1];
+    if (definitionB === undefined) throw new Error("fixture");
+    ctx.objectives[1] = { ...definitionB, dependencies: ["objective-a"] };
+    ctx.progress = acceptMissionObjectiveWithGaps(
+      ctx.progress,
+      "objective-a",
+      "user",
+      "Écart accepté.",
+    );
+    const result = await runMission(ctx, {
+      runObjective: async () => success(),
+      checkpoint: async ({ objective }) => ({
+        missionId: "mission",
+        objectiveKey: objective.key,
+        revisionId: "r",
+        stateHash: "h",
+        evidence: [{ kind: "state", description: "Hash." }],
+      }),
+      saveProgress: async () => undefined,
+    });
+    expect(result.status).toBe("blocked");
+    expect(result.progress.objectives.find((o) => o.key === "objective-b")?.status).toBe("pending");
   });
 });

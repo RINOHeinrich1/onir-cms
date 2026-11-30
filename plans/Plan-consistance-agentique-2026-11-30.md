@@ -104,6 +104,8 @@ Tests :
 
 ### Lot C5 — Interactions et dépendances
 
+Statut : fait.
+
 Fichiers :
 - `mission-objective.ts`
 - `run-mission.ts`
