@@ -113,6 +113,25 @@ Contenu :
 - reprise ;
 - aucune confusion avec la publication.
 
+### Lot 6.5 — Branchement réel `runMission` ↔ UI
+
+Statut : à faire.
+
+Contenu :
+- bouton Exécuter les objectifs ;
+- bouton Reprendre ;
+- bouton Arrêter ;
+- ports réels : observation, exécution d’un objectif via `runAgentLoop`, checkpoint, sauvegarde ;
+- rafraîchissement des statuts ;
+- preuves et révisions visibles ;
+- budget réellement consommé ;
+- aucune exécution sans état/budget valide.
+
+Critère de test utilisateur :
+- une mission décomposée peut être exécutée objectif par objectif ;
+- les statuts, preuves et révisions sont visibles ;
+- une interruption puis reprise conserve l’état et le budget.
+
 ### Lot 7 — Limites et découverte
 
 Statut : à faire.
@@ -143,6 +162,7 @@ Lot 3
 Lot 4
 Lot 5
 Lot 6
+Lot 6.5
 Lot 7
 Lot 8
 ```
