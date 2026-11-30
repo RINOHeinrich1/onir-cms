@@ -186,6 +186,18 @@ function objectiveExecutionGoal(
   ].join("\n");
 }
 
+type ConversationSummary = {
+  id: string;
+  status: "active" | "archived";
+  title: string;
+  surface: "page" | "widget";
+  createdAt: string;
+  updatedAt: string;
+  messageCount: number;
+  activeMissionId: string | null;
+  missionStatus: string | null;
+};
+
 export function AgentPocPanel({
   linkId,
   surface,
@@ -194,6 +206,7 @@ export function AgentPocPanel({
   templateVersion,
   label,
   timeouts = DEFAULT_AGENT_TIMEOUTS,
+  initialSessionId = null,
 }: {
   linkId: string;
   surface: "page" | "widget";
@@ -202,6 +215,7 @@ export function AgentPocPanel({
   templateVersion: string | null;
   label: string;
   timeouts?: AgentTimeouts;
+  initialSessionId?: string | null;
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const iframeLoadRef = useRef(0);
@@ -248,6 +262,9 @@ export function AgentPocPanel({
   const [interactionText, setInteractionText] = useState("");
   const [coherenceLost, setCoherenceLost] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [conversationsOpen, setConversationsOpen] = useState(false);
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [conversationsLoading, setConversationsLoading] = useState(false);
   const [decomposing, setDecomposing] = useState(false);
   const [routing, setRouting] = useState(false);
   const decomposingRef = useRef(false);
@@ -351,7 +368,11 @@ export function AgentPocPanel({
           const response = await fetch(`/api/links/${linkId}/agent-poc/session`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ surface, params: initialParams }),
+            body: JSON.stringify({
+              surface,
+              params: initialParams,
+              ...(initialSessionId === null ? {} : { sessionId: initialSessionId, resume: true }),
+            }),
           });
           if (!response.ok) throw new Error("Session agentique indisponible");
           const data = (await response.json()) as {
@@ -360,6 +381,10 @@ export function AgentPocPanel({
           if (cancelled) return;
           sessionIdRef.current = data.session.id;
           setSessionId(data.session.id);
+          const url = new URL(window.location.href);
+          url.searchParams.set("surface", surface);
+          url.searchParams.set("session", data.session.id);
+          window.history.replaceState(null, "", url);
           const persisted = migrateAgentPocState(data.session.state.agentPoc);
           if (persisted !== null) {
             const conversation = persisted.conversation;
@@ -604,6 +629,128 @@ export function AgentPocPanel({
     const render = await readRender(next.token, next.revision, signal);
     currentTokenRef.current = next.token;
     return { token: next.token, render };
+  };
+
+  const applySessionPayload = async (session: {
+    id: string;
+    state: { agentPoc?: unknown };
+  }): Promise<void> => {
+    const persisted = migrateAgentPocState(session.state.agentPoc);
+    if (persisted === null) return;
+    const conversation = persisted.conversation;
+    const mission = activeMission(conversation);
+    candidateAppliedRef.current = false;
+    setInteractionText("");
+    sessionIdRef.current = session.id;
+    setSessionId(session.id);
+    missionsRef.current = conversation.missions;
+    setMessages(normalizePersistedMessages(conversation.messages as ChatMessage[]));
+    setRevisions(conversation.revisions as RevisionSnapshot[]);
+    setCurrentRevisionId(conversation.currentRevisionId);
+    currentParamsRef.current = conversation.acceptedValues;
+    knowledgeRef.current = conversation.knowledge;
+    stateVersionRef.current = persisted.stateVersion;
+    missionIdRef.current = mission?.id ?? null;
+    setGoal(mission?.goal ?? "");
+    missionGoalRef.current = mission?.goal ?? "";
+    missionStatusRef.current = mission?.status ?? "active";
+    missionAttemptsRef.current = mission?.budget.attemptsUsed ?? 0;
+    missionElapsedMsRef.current = mission?.budget.elapsedMs ?? 0;
+    missionStartedAtRef.current = mission?.budget.startedAt ?? new Date().toISOString();
+    lastAttemptRef.current = mission?.lastAttempt ?? null;
+    memoryRef.current = applyKnowledgeToMemory(
+      mission?.memory ?? emptyAgentMemory(),
+      knowledgeRef.current,
+    );
+    leaseRawRef.current = mission?.lease ?? null;
+    if (mission?.lease !== undefined) {
+      const expiry = Date.parse(mission.lease.expiresAt);
+      setLeaseView({
+        status:
+          expiry <= Date.now()
+            ? "expired"
+            : mission.lease.ownerId === ownerIdRef.current
+              ? "mine"
+              : "busy",
+        ownerId: mission.lease.ownerId,
+        expiresAt: mission.lease.expiresAt,
+      });
+    } else {
+      setLeaseView({ status: "free" });
+    }
+    missionProgressRef.current = mission?.missionProgress;
+    missionObjectivesRef.current = mission?.missionObjectives ?? [];
+    const pending = mission?.missionPending;
+    if (
+      pending !== null &&
+      pending !== undefined &&
+      typeof pending === "object" &&
+      "assistantId" in pending
+    ) {
+      setMissionPending(pending as MissionPendingInteraction & { assistantId: string });
+    } else {
+      setMissionPending(null);
+    }
+    setMissionProgressView(mission?.missionProgress);
+    setMissionObjectivesView(mission?.missionObjectives ?? []);
+    setValidationReport(null);
+    await applyPreview(conversation.acceptedValues);
+    hydratedRef.current = true;
+  };
+
+  const loadConversations = async (): Promise<void> => {
+    setConversationsOpen(true);
+    setConversationsLoading(true);
+    try {
+      const response = await fetch(
+        `/api/links/${linkId}/agent-poc/sessions?surface=${encodeURIComponent(surface)}`,
+      );
+      if (!response.ok) throw new Error("Conversations indisponibles");
+      const data = (await response.json()) as { sessions: ConversationSummary[] };
+      setConversations(data.sessions);
+    } catch (error) {
+      console.error("Chargement des conversations impossible", error);
+      setConversations([]);
+    } finally {
+      setConversationsLoading(false);
+    }
+  };
+
+  const copyConversationLink = async (): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      addMessage("assistant", "Lien de cette conversation copié.");
+    } catch (error) {
+      console.error("Copie du lien impossible", error);
+    }
+  };
+
+  const openConversation = async (conversation: ConversationSummary): Promise<void> => {
+    if (running) return;
+    try {
+      const response = await fetch(`/api/links/${linkId}/agent-poc/session`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionId: conversation.id,
+          resume: conversation.status === "archived",
+          surface,
+          params: currentParamsRef.current,
+        }),
+      });
+      if (!response.ok) throw new Error("Ouverture de la conversation impossible");
+      const data = (await response.json()) as {
+        session: { id: string; state: { agentPoc?: unknown } };
+      };
+      await applySessionPayload(data.session);
+      const url = new URL(window.location.href);
+      url.searchParams.set("surface", surface);
+      url.searchParams.set("session", data.session.id);
+      window.history.replaceState(null, "", url);
+      setConversationsOpen(false);
+    } catch (error) {
+      console.error("Ouverture de la conversation impossible", error);
+    }
   };
 
   const observeValues = async (values: TemplateParamValues): Promise<AgentObservation> => {
@@ -1389,6 +1536,10 @@ export function AgentPocPanel({
       const data = (await response.json()) as { session: { id: string } };
       sessionIdRef.current = data.session.id;
       setSessionId(data.session.id);
+      const url = new URL(window.location.href);
+      url.searchParams.set("surface", surface);
+      url.searchParams.set("session", data.session.id);
+      window.history.replaceState(null, "", url);
       missionIdRef.current = "legacy-mission";
       setMessages([
         createMessage(
@@ -1874,6 +2025,13 @@ export function AgentPocPanel({
             <button
               type="button"
               className={styles.historyButton}
+              onClick={() => void loadConversations()}
+            >
+              Conversations
+            </button>
+            <button
+              type="button"
+              className={styles.historyButton}
               onClick={() => setHistoryOpen(true)}
             >
               Historique
@@ -2175,6 +2333,61 @@ export function AgentPocPanel({
           </div>
         </form>
       </aside>
+
+      {conversationsOpen ? (
+        <div className={styles.drawerBackdrop}>
+          <aside className={styles.drawer}>
+            <div className={styles.drawerHeader}>
+              <strong>Conversations</strong>
+              <div className={styles.headerActions}>
+                <button
+                  type="button"
+                  className={styles.close}
+                  onClick={() => void copyConversationLink()}
+                >
+                  Copier le lien
+                </button>
+                <button
+                  type="button"
+                  className={styles.close}
+                  onClick={() => setConversationsOpen(false)}
+                >
+                  Fermer
+                </button>
+              </div>
+            </div>
+            {conversationsLoading ? (
+              <p className={styles.hint}>Chargement des conversations…</p>
+            ) : conversations.length === 0 ? (
+              <p className={styles.hint}>Aucune conversation pour cette surface.</p>
+            ) : (
+              <div className={styles.revisionList}>
+                {conversations.map((conversation) => (
+                  <button
+                    key={conversation.id}
+                    type="button"
+                    className={styles.revision}
+                    disabled={running}
+                    onClick={() => void openConversation(conversation)}
+                  >
+                    <strong>{conversation.title}</strong>
+                    <span>
+                      {new Date(conversation.updatedAt).toLocaleString()} ·{" "}
+                      {conversation.messageCount} message(s)
+                    </span>
+                    <em>
+                      {conversation.status === "active" ? "Ouvrir" : "Reprendre"}
+                      {conversation.missionStatus === null
+                        ? ""
+                        : ` · mission ${conversation.missionStatus}`}
+                    </em>
+                  </button>
+                ))}
+              </div>
+            )}
+          </aside>
+        </div>
+      ) : null}
 
       {historyOpen ? (
         <div className={styles.drawerBackdrop}>

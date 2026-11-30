@@ -71,6 +71,8 @@ describe("application d’une session", () => {
         return savedState;
       },
       archive: async () => true,
+      reopen: async () => true,
+      list: async () => [],
     } as TemplateEditSessionRepository;
     const audit: TemplateEditAuditRepository = {
       record: async () => undefined,

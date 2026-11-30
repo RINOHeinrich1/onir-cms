@@ -84,6 +84,17 @@ export function pgTemplateEditSessionRepository(pool: Pool): TemplateEditSession
       return row === undefined ? null : mapRow(row);
     },
 
+    async list(organizationId, linkId, surface, createdBy, limit) {
+      const result = await pool.query<Row>(
+        `${SELECT}
+          WHERE organization_id = $1 AND link_id = $2 AND surface = $3
+            AND created_by = $4
+          ORDER BY updated_at DESC LIMIT $5`,
+        [organizationId, linkId, surface, createdBy, Math.min(Math.max(limit, 1), 100)],
+      );
+      return result.rows.map(mapRow);
+    },
+
     async save(organizationId, linkId, sessionId, state) {
       const result = await pool.query<Row>(
         `UPDATE template_edit_sessions
@@ -116,6 +127,16 @@ export function pgTemplateEditSessionRepository(pool: Pool): TemplateEditSession
         `UPDATE template_edit_sessions
             SET status = 'archived', updated_at = now()
           WHERE organization_id = $1 AND link_id = $2 AND id = $3 AND status = 'active'`,
+        [organizationId, linkId, sessionId],
+      );
+      return (result.rowCount ?? 0) > 0;
+    },
+
+    async reopen(organizationId, linkId, sessionId) {
+      const result = await pool.query(
+        `UPDATE template_edit_sessions
+            SET status = 'active', updated_at = now()
+          WHERE organization_id = $1 AND link_id = $2 AND id = $3 AND status = 'archived'`,
         [organizationId, linkId, sessionId],
       );
       return (result.rowCount ?? 0) > 0;

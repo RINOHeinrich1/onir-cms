@@ -23,6 +23,13 @@ export interface TemplateEditSessionRepository {
     surface: "page" | "widget",
     createdBy: string,
   ): Promise<TemplateEditSession | null>;
+  list(
+    organizationId: string,
+    linkId: string,
+    surface: "page" | "widget",
+    createdBy: string,
+    limit: number,
+  ): Promise<TemplateEditSession[]>;
   save(
     organizationId: string,
     linkId: string,
@@ -37,4 +44,5 @@ export interface TemplateEditSessionRepository {
     state: TemplateEditSessionState,
   ): Promise<TemplateEditSession | null>;
   archive(organizationId: string, linkId: string, sessionId: string): Promise<boolean>;
+  reopen(organizationId: string, linkId: string, sessionId: string): Promise<boolean>;
 }

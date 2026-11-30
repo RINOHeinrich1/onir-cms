@@ -35,6 +35,27 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     const loaded = await loadTemplateEditContext(pool, actor, id, surfaceFrom(body.surface));
     const workingParams = paramsFrom(body.params, loaded.workingParams, loaded);
     const sessions = pgTemplateEditSessionRepository(pool);
+    const requestedSessionId = typeof body.sessionId === "string" ? body.sessionId : "";
+    if (requestedSessionId !== "") {
+      let session = await sessions.find(organizationOf(actor), id, requestedSessionId);
+      if (session === null) throw new ValidationError("Conversation introuvable");
+      if (session.status === "archived") {
+        if (body.resume !== true) throw new ValidationError("Reprise explicite requise");
+        const active = await sessions.findActive(
+          organizationOf(actor),
+          id,
+          loaded.surface,
+          actor.id,
+        );
+        if (active !== null && active.id !== session.id) {
+          await sessions.archive(organizationOf(actor), id, active.id);
+        }
+        await sessions.reopen(organizationOf(actor), id, session.id);
+        session = await sessions.find(organizationOf(actor), id, session.id);
+        if (session === null) throw new ValidationError("Conversation introuvable");
+      }
+      return NextResponse.json({ session });
+    }
     if (body.new === true) {
       const active = await sessions.findActive(organizationOf(actor), id, loaded.surface, actor.id);
       if (active !== null) await sessions.archive(organizationOf(actor), id, active.id);

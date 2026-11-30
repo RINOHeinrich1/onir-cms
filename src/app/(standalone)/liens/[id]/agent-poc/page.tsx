@@ -44,6 +44,7 @@ export default async function AgentPocPage({ params, searchParams }: PageProps) 
   const channels = channelsForLink(link);
   const fallback: ChatLinkSurface = channels.page.enabled ? "page" : "widget";
   const surface = requestedSurface(query.surface) ?? fallback;
+  const initialSessionId = typeof query.session === "string" ? query.session : null;
 
   const channel = channels[surface];
   return (
@@ -55,6 +56,7 @@ export default async function AgentPocPage({ params, searchParams }: PageProps) 
       templateVersion={channel.visualTemplateVersion}
       label={link.label}
       timeouts={resolveAgentTimeouts()}
+      initialSessionId={initialSessionId}
     />
   );
 }
