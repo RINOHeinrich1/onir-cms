@@ -246,3 +246,36 @@ function blockedCandidate(): Extract<AgentLoopResult, { status: "failed" | "bloc
     lastAttempt: null,
   };
 }
+
+import { acceptMissionObjectiveWithGaps } from "@/application/use-cases/visual-templates/agent-poc/mission-objective";
+
+describe("accepted_with_gaps et dépendances", () => {
+  it("continue les objectifs dépendants après acceptation avec écarts", async () => {
+    const ctx = context(["objective-a", "objective-b"]);
+    const definitionB = ctx.objectives[1];
+    if (definitionB === undefined) throw new Error("fixture");
+    ctx.objectives[1] = { ...definitionB, dependencies: ["objective-a"] };
+    ctx.progress = acceptMissionObjectiveWithGaps(
+      ctx.progress,
+      "objective-a",
+      "user",
+      "Écart accepté.",
+    );
+    const result = await runMission(ctx, {
+      runObjective: async ({ objective }) =>
+        objective.key === "objective-b" ? success() : blocked(),
+      checkpoint: async ({ objective }) => ({
+        missionId: "mission",
+        objectiveKey: objective.key,
+        revisionId: `rev-${objective.key}`,
+        stateHash: `hash-${objective.key}`,
+        evidence: [{ kind: "state", description: "Hash." }],
+      }),
+      saveProgress: async () => undefined,
+    });
+    expect(result.status).toBe("completed");
+    expect(result.progress.objectives.find((o) => o.key === "objective-b")?.status).toBe(
+      "satisfied",
+    );
+  });
+});

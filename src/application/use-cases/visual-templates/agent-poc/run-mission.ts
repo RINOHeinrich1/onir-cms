@@ -103,7 +103,10 @@ function runnableObjective(
   }
   const satisfied = new Set(
     progress.objectives
-      .filter((objective) => objective.status === "satisfied")
+      .filter(
+        (objective) =>
+          objective.status === "satisfied" || objective.status === "accepted_with_gaps",
+      )
       .map((objective) => objective.key),
   );
   for (const definition of objectives) {
@@ -160,18 +163,28 @@ export async function runMission(
       const blockedObjective = progress.objectives.find(
         (objective) => objective.status === "blocked" || objective.status === "failed",
       );
-      const status = blockedObjective === undefined ? "completed" : "blocked";
+      const remainingObjective = progress.objectives.find(
+        (objective) => objective.status === "pending" || objective.status === "running",
+      );
+      const status =
+        blockedObjective !== undefined || remainingObjective !== undefined
+          ? "blocked"
+          : "completed";
       ports.emit?.({ type: "mission_finished", detail: status });
       return {
         status,
         progress,
         budget,
         lastAttempt,
-        ...(blockedObjective === undefined
+        ...(blockedObjective === undefined && remainingObjective === undefined
           ? {}
           : {
               reason:
-                blockedObjective.blockedReason ?? blockedObjective.lastError ?? "Objectif bloqué.",
+                blockedObjective?.blockedReason ??
+                blockedObjective?.lastError ??
+                (remainingObjective === undefined
+                  ? "Objectif bloqué."
+                  : "Objectif en attente mais dépendance non satisfaite."),
             }),
       };
     }
