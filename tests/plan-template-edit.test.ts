@@ -170,5 +170,6 @@ describe("contexte conversationnel du planner", () => {
     expect(calls[0]?.messages[0]?.content).toContain("Conversation précédente");
     expect(calls[0]?.messages[0]?.content).toContain("j’ai besoin d’une base des services");
     expect(calls[0]?.messages[0]?.content).toContain("La page Services a été créée.");
+    expect(calls[0]?.messages[0]?.content).toContain("Limites du plan");
   });
 });

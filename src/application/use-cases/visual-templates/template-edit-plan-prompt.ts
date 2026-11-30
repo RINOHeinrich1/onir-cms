@@ -1,3 +1,4 @@
+import { PLAN_DSL_MAX_STEPS } from "@/domain/template-edit-plan-dsl";
 import type { TemplateEditCandidate, TemplateEditPageContext } from "@/domain/template-edit-target";
 import type { TemplateEditorManifest } from "@/domain/template-editor";
 import type {
@@ -12,7 +13,8 @@ import {
   type TemplateEditHistoryMessage,
 } from "./template-edit-history";
 
-const MAX_CANDIDATES = 30;
+export const PLAN_PROMPT_MAX_CANDIDATES = 40;
+const MAX_SKILLS = 3;
 
 function isRecord(value: unknown): value is Record<string, TemplateParamValue> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -53,7 +55,7 @@ export function buildTemplateEditPlanPrompt(input: {
   lastAttempt?: unknown;
   memory?: unknown;
 }): { system: string; user: string } {
-  const candidates = input.candidates.slice(0, MAX_CANDIDATES);
+  const candidates = input.candidates.slice(0, PLAN_PROMPT_MAX_CANDIDATES);
   const collectionParams = new Set(candidates.map((candidate) => candidate.collection));
   const schemas = input.schema.filter((node) => collectionParams.has(node.key));
   const insertion = input.editor.version === 2 ? (input.editor.insertion ?? []) : [];
@@ -106,6 +108,7 @@ export function buildTemplateEditPlanPrompt(input: {
       `Règles d’insertion : ${JSON.stringify(insertion)}`,
       `Skills : ${JSON.stringify(skills)}`,
       `Capacités du template : ${JSON.stringify(input.capabilities ?? null)}`,
+      `Limites du plan : ${PLAN_DSL_MAX_STEPS} étapes maximum, ${PLAN_PROMPT_MAX_CANDIDATES} candidats maximum, ${MAX_SKILLS} skills maximum.`,
       ...(input.observation === undefined
         ? []
         : [`Observation structurée : ${JSON.stringify(input.observation)}`]),

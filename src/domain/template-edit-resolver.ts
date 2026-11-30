@@ -534,3 +534,38 @@ export function resolveTemplateEditTarget(
     candidates: sortCandidates(candidates).slice(0, candidateLimit(input.limit)),
   };
 }
+
+export type TemplateEditSearchQuery = {
+  pageId?: string;
+  collection?: string;
+  kind?: string;
+  label?: string;
+  limit?: number;
+};
+
+/** Recherche ciblée générique dans l’index Editor V2, sans deviner d’ID. */
+export function searchTemplateEditCandidates(
+  input: ResolveTemplateEditTargetInput,
+  query: TemplateEditSearchQuery,
+): TemplateEditCandidate[] {
+  const index = buildIndex(input.editor, input.values);
+  const normLabel = normalize(query.label ?? "");
+  const pool = [...index.pages, ...index.items];
+  const candidates = pool
+    .filter((item) => {
+      if (query.collection !== undefined && item.target.collection !== query.collection)
+        return false;
+      if (query.kind !== undefined && item.kind !== normalize(query.kind)) return false;
+      if (
+        query.pageId !== undefined &&
+        item.target.scope.kind === "page" &&
+        item.target.scope.pageId !== query.pageId
+      )
+        return false;
+      if (normLabel !== "" && !item.aliases.some((alias) => alias.includes(normLabel)))
+        return false;
+      return true;
+    })
+    .map((item) => toCandidate(item, 0.5, ["recherche ciblée"]));
+  return sortCandidates(candidates).slice(0, candidateLimit(query.limit));
+}

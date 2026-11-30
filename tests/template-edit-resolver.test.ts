@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { resolveTemplateEditTarget } from "@/domain/template-edit-resolver";
+import {
+  resolveTemplateEditTarget,
+  searchTemplateEditCandidates,
+} from "@/domain/template-edit-resolver";
 import {
   templateEditEditor as editor,
   templateEditValues as values,
@@ -84,5 +87,25 @@ describe("résolution lexicale de cible d'édition", () => {
   it("ne cible pas un kind déclaré absent", () => {
     const result = resolve("ajoute un bloc avec une image au centre");
     expect(result.candidates).toEqual([]);
+  });
+});
+
+describe("recherche ciblée de candidats", () => {
+  it("filtre par collection, kind et libellé", () => {
+    const buttons = searchTemplateEditCandidates(
+      { request: "cible", currentPageId: "home", editor, values },
+      { collection: "blocks", kind: "button", limit: 10 },
+    );
+    expect(buttons.length).toBeGreaterThan(0);
+    expect(buttons.every((candidate) => candidate.collection === "blocks")).toBe(true);
+    expect(buttons.some((candidate) => candidate.itemId === "hero_button")).toBe(true);
+  });
+
+  it("recherche une page par libellé", () => {
+    const pages = searchTemplateEditCandidates(
+      { request: "cible", currentPageId: "home", editor, values },
+      { label: "À propos", limit: 10 },
+    );
+    expect(pages.some((candidate) => candidate.itemId === "about")).toBe(true);
   });
 });

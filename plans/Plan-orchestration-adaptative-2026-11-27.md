@@ -134,7 +134,7 @@ Critère de test utilisateur :
 
 ### Lot 7 — Limites et découverte
 
-Statut : à faire.
+Statut : fait.
 
 Contenu :
 - exposer `PLAN_DSL_MAX_STEPS` au planner ;
