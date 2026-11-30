@@ -637,10 +637,15 @@ export function AgentPocPanel({
     if (decomposingRef.current || running || decomposing || coherenceLost) return;
     const missionGoal = missionGoalRef.current.trim() || goal.trim();
     if (missionGoal === "") {
+      addMessage(
+        "assistant",
+        "Décrivez d’abord la mission dans le champ de saisie, puis cliquez sur Décomposer.",
+      );
       return;
     }
     decomposingRef.current = true;
     setDecomposing(true);
+    addMessage("assistant", "Je décompose la mission en objectifs…");
     try {
       const response = await fetch(`/api/links/${linkId}/agent-poc/decompose`, {
         method: "POST",
