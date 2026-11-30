@@ -68,3 +68,52 @@ Le budget d’un objectif ne peut pas dépasser le budget restant de mission.
 - budget temps/tentatives mis à jour malgré l’exception ;
 - appels IA de décomposition/routage comptés ;
 - tokens inconnus conservés à `null`.
+
+## Amendements — réservation et interruptions
+
+### Budget réservé avant appel
+
+Avant chaque appel IA :
+
+```text
+vérifier le budget restant
+réserver une enveloppe
+appeler
+consommer
+rendre le reliquat
+```
+
+Le budget consommé est persisté même si l’appel échoue ou est interrompu.
+
+### Classification des interruptions
+
+```text
+annulation utilisateur
+→ aucune relance automatique
+
+timeout fournisseur
+→ récupération bornée éventuelle
+
+erreur réseau
+→ récupération bornée éventuelle
+
+budget épuisé
+→ arrêt explicite
+
+incohérence
+→ arrêt immédiat
+```
+
+### Comptage IA
+
+Compter séparément :
+
+- décomposition ;
+- routage conversationnel ;
+- planification ;
+- vérification ;
+- explication ;
+- retries de génération structurée.
+
+Les tokens inconnus restent `null`.
+

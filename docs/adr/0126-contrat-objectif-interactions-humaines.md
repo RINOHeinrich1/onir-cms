@@ -87,3 +87,57 @@ ou revient à l’utilisateur.
 - clarification répondue → candidat non accepté automatiquement ;
 - objectif avec contraintes/critères transmis au planner ;
 - objectif non couvert → `not_verified`.
+
+## Amendements — dépendances et exploitation du contrat
+
+### Dépendances typées
+
+Une dépendance doit être déclarée :
+
+```text
+hard : l’objectif dépendant exige satisfied
+soft : accepted_with_gaps peut suffire
+```
+
+Par défaut : `hard`.
+
+Conséquence :
+
+```text
+accepted_with_gaps ne débloque pas automatiquement une dépendance hard
+```
+
+### Effets distincts des interactions
+
+```text
+clarification
+→ complète le contexte
+→ ne change pas le statut de l’objectif
+
+validation
+→ porte sur un candidat réel
+→ peut produire satisfied ou accepted_with_gaps
+
+correction
+→ rouvre une tentative
+→ ne vaut pas acceptation
+
+authorization
+→ autorise une action
+→ ne vaut pas validation du résultat
+```
+
+### Contrat réellement exploité
+
+Transmettre les critères ne suffit pas.
+
+La boucle interne doit :
+
+- recevoir les contraintes ;
+- recevoir les critères d’acceptation ;
+- recevoir les preuves attendues ;
+- recevoir le scope ;
+- recevoir les dépendances.
+
+La vérification doit produire une preuve par critère, pas seulement un succès global.
+

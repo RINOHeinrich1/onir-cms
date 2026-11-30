@@ -100,3 +100,78 @@ Au chargement :
 - mission `completed` non reprise par un nouveau message ;
 - nouvelle mission démarre du dernier état accepté ;
 - une sauvegarde partielle n’efface pas les champs mission absents.
+
+## Amendements — concurrence, transitions et reprise
+
+### Version d’état et sauvegarde optimiste
+
+Ajouter un `stateVersion` monotone à `AgentPocSessionState`.
+
+Toute sauvegarde doit préciser la version attendue :
+
+```text
+save si stateVersion == expectedVersion
+sinon rejet de la sauvegarde obsolète
+```
+
+Une fusion de champs ne suffit pas à protéger contre une écriture retardée.
+
+### Exécution unique
+
+Une mission possède un lease d’exécution :
+
+```ts
+type MissionLease = {
+  ownerId: string;
+  acquiredAt: string;
+  expiresAt: string;
+};
+```
+
+- une seule exécution active par mission ;
+- un lease expiré peut être récupéré ;
+- un résultat produit sous un lease expiré est rejeté ;
+- aucun second onglet ne peut exécuter la même mission.
+
+### Transitions complètes
+
+```text
+none → active
+active → waiting_user
+active → paused
+active → completed
+active → cancelled
+waiting_user → active
+waiting_user → paused
+waiting_user → completed
+waiting_user → cancelled
+paused → active
+paused → completed
+paused → cancelled
+completed → (nouvelle mission uniquement)
+cancelled → (nouvelle mission uniquement)
+```
+
+Toute transition non listée est refusée.
+
+### Annulation pendant exécution
+
+Une annulation utilisateur :
+
+- interrompt le lease ;
+- ne crée pas un `completed` ;
+- ne relance pas automatiquement ;
+- conserve le dernier checkpoint accepté ;
+- laisse la mission en `paused` ou `cancelled` selon l’action explicite.
+
+### Nouvelle mission et état de départ
+
+La nouvelle mission démarre du **dernier état accepté du brouillon**.
+
+La remise à `initialParams` est une action distincte :
+
+```text
+Nouvelle mission        → dernier état accepté
+Réinitialiser l’aperçu → état initial
+```
+

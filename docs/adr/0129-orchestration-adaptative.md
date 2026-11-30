@@ -78,3 +78,56 @@ La validation globale peut proposer des corrections, mais ne les exécute pas.
 - cycle de patch refusé ;
 - budget de révision respecté ;
 - aucune révision après incohérence.
+
+## Amendements — intention, acquis et convergence
+
+### Intention immuable
+
+L’objectif global et les contraintes initiales ne sont jamais remplacés par une replanification.
+
+Chaque patch d’objectif doit référencer :
+
+```text
+missionGoal
+constraints
+```
+
+Une replanification ne peut pas créer une nouvelle intention indépendante.
+
+### Conservation des acquis
+
+Un objectif satisfait ne disparaît pas silencieusement lors d’un patch.
+
+Il peut être :
+
+- conservé ;
+- rouvert ;
+- marqué `superseded` avec référence explicite au remplaçant.
+
+Ses preuves restent consultables.
+
+### Convergence globale
+
+La stagnation ne se mesure pas seulement par les erreurs répétées.
+
+L’orchestrateur doit suivre :
+
+- objectifs satisfaits ;
+- preuves nouvelles ;
+- régressions ;
+- delta d’état ;
+- tentatives consommées ;
+- révisions sans progrès.
+
+Une séquence d’objectifs différents sans preuve nouvelle est une stagnation.
+
+### Budget de replanification
+
+Le nombre de patches de mission est borné et consomme le budget global.
+
+### Validation finale
+
+La validation globale peut proposer des corrections mais ne les exécute pas.
+
+Un objectif adapté ne peut pas être déclaré validé sans nouvelle preuve.
+

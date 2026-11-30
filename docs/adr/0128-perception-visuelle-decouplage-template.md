@@ -66,3 +66,52 @@ Les preuves `render` doivent être produites par l’adapter générique, pas pa
 - aucun nom de composant template dans le core ;
 - preuve `render` avec styles calculés ;
 - visibilité et contraste détectés.
+
+## Amendements — traçabilité rendu → paramètre
+
+### Correspondance obligatoire
+
+Le `RenderSnapshot` doit exposer, pour chaque propriété observée :
+
+```text
+valeur calculée
+→ variable CSS éventuelle
+→ binding Editor V2
+→ paramètre responsable
+→ objet source
+```
+
+Exemple :
+
+```text
+background-color: #F7F3EC
+→ var(--background)
+→ global_theme.background
+```
+
+Sans cette provenance, l’agent ne peut pas savoir quoi modifier.
+
+### Observation générique
+
+Le core ne doit dépendre ni de `onirtech-template-puzzle`, ni de `header`, ni de `main`.
+
+L’adapter de template fournit :
+
+- le host ;
+- l’accès au Shadow DOM ;
+- les bindings ;
+- les propriétés calculées ;
+- les preuves visuelles.
+
+### Contraste et visibilité
+
+Le contraste réel doit tenir compte :
+
+- des fonds hérités ;
+- de la transparence ;
+- des images ;
+- de la superposition ;
+- du viewport.
+
+Une preuve `render` doit être liée à la propriété et au paramètre observés.
+

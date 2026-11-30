@@ -401,3 +401,34 @@ Le core exécute et rattache les preuves.
 Le LLM et l’humain évaluent la satisfaction.
 Une opération rollbackée n’est jamais un acquis.
 ```
+
+## Amendement — contrat de découverte progressive
+
+La découverte des cibles doit être une capacité explicite du resolver, pas seulement une liste de candidats fournie au planner.
+
+Contrat minimal :
+
+```ts
+type TemplateEditSearchQuery = {
+  pageId?: string;
+  collection?: string;
+  kind?: string;
+  label?: string;
+  relation?: { collection: string; itemId: string };
+  limit?: number;
+};
+```
+
+Résultats possibles :
+
+```text
+found
+ambiguous
+absent
+capability_unsupported
+```
+
+Le catalogue fourni au planner doit être celui utilisé par le compilateur sur le même `baseHash`.
+
+Après chaque checkpoint, les objets créés sont redécouverts depuis l’état réel.
+

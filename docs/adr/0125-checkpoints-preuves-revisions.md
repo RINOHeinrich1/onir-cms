@@ -91,3 +91,67 @@ Sinon, l’objectif est rouvert et doit être réexécuté.
 - révision non créée si le checkpoint échoue ;
 - restauration d’une révision rouvre les objectifs impactés ;
 - mission exécutée mais non validée n’est pas affichée comme validée.
+
+## Amendements — atomicité, provenance et invalidation
+
+### Invariant transactionnel
+
+L’ordre ne suffit pas. Le checkpoint est une opération atomique unique qui persiste ensemble :
+
+```text
+révision
+valeurs acceptées
+stateHash
+progression de l’objectif
+preuves
+```
+
+Si une partie échoue, aucune des autres n’est conservée.
+
+### Provenance des preuves
+
+Chaque preuve doit préciser :
+
+- missionId ;
+- objectiveId ;
+- attemptId ;
+- revisionId ;
+- stateHash ;
+- source de collecte ;
+- critère d’acceptation couvert.
+
+Une preuve sans critère associé est structurellement valide mais ne peut pas satisfaire l’objectif.
+
+### Preuves attendues
+
+Un objectif ne peut pas être `satisfied` si les kinds de preuve requis ne sont pas présents.
+
+Les kinds manquants produisent au minimum :
+
+```text
+not_verified
+```
+
+et non `accepted_with_gaps` automatique.
+
+### Invalidation continue
+
+Une preuve peut devenir obsolète :
+
+- après restauration d’une révision ;
+- après une modification globale ultérieure ;
+- après une modification d’une dépendance ;
+- après un changement de thème ou de style partagé.
+
+L’orchestrateur doit pouvoir rouvrir un objectif précédemment satisfait.
+
+### Séparation exécution / validation / acceptation
+
+```text
+executionStatus = completed
+validationStatus = not_validated | validated | failed | inconsistent
+acceptanceStatus = pending | accepted | accepted_with_gaps
+```
+
+Une mission ne peut pas être affichée comme validée sur le seul `executionStatus`.
+
