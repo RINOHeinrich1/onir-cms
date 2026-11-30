@@ -119,3 +119,4 @@ ADR qui remplace la précédente.
 | [0120](./0120-delais-annulation-boucle-agentique.md) | Délais et annulation cohérents dans la boucle agentique | Proposé |
 | [0121](./0121-memoire-operationnelle-mission.md) | Mémoire opérationnelle de mission et validation préalable | Proposé |
 | [0122](./0122-orchestration-adaptative-missions-agentiques.md) | Orchestration adaptative des missions agentiques complexes | Proposé |
+| [0123](./0123-mission-conversationnelle-unifiee.md) | Mission conversationnelle unifiée et validation inline | Proposé |
