@@ -32,6 +32,7 @@ import type {
   MissionProgress,
 } from "@/application/use-cases/visual-templates/agent-poc/mission-objective";
 import { runMission } from "@/application/use-cases/visual-templates/agent-poc/run-mission";
+import type { MissionValidationReport } from "@/application/use-cases/visual-templates/agent-poc/validate-mission";
 import type { TemplateEditPlan } from "@/domain/template-edit-plan";
 import type { TemplateParamValues } from "@/domain/template-params";
 import styles from "./AgentPocPanel.module.css";
@@ -181,6 +182,7 @@ export function AgentPocPanel({
   const [decomposing, setDecomposing] = useState(false);
   const [missionProgressView, setMissionProgressView] = useState<MissionProgress | undefined>();
   const [missionObjectivesView, setMissionObjectivesView] = useState<MissionObjective[]>([]);
+  const [validationReport, setValidationReport] = useState<MissionValidationReport | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([
     createMessage(
       "assistant",
@@ -654,6 +656,7 @@ export function AgentPocPanel({
       missionProgressRef.current = data.missionProgress;
       setMissionObjectivesView(data.decomposition.objectives);
       setMissionProgressView(data.missionProgress);
+      setValidationReport(null);
       setObjectivesOpen(true);
       addMessage(
         "assistant",
@@ -668,6 +671,33 @@ export function AgentPocPanel({
       );
     } finally {
       setDecomposing(false);
+    }
+  };
+
+  const validateCurrentMission = async (): Promise<void> => {
+    if (running || decomposing || coherenceLost || sessionIdRef.current === null) return;
+    try {
+      const response = await fetch(`/api/links/${linkId}/agent-poc/validate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionId: sessionIdRef.current,
+          surface,
+          inconsistent: coherenceLost,
+          verificationAvailable: true,
+        }),
+      });
+      if (!response.ok) throw new Error("Validation impossible");
+      const data = (await response.json()) as { report: MissionValidationReport };
+      setValidationReport(data.report);
+      setObjectivesOpen(true);
+    } catch (error) {
+      addMessage(
+        "assistant",
+        error instanceof Error
+          ? `Je n’ai pas pu valider la mission : ${error.message}`
+          : "Je n’ai pas pu valider la mission.",
+      );
     }
   };
 
@@ -878,6 +908,7 @@ export function AgentPocPanel({
       missionGoalRef.current = "";
       setMissionProgressView(undefined);
       setMissionObjectivesView([]);
+      setValidationReport(null);
       await applyPreview(initialParams);
       hydratedRef.current = true;
     } catch (error) {
@@ -1441,6 +1472,16 @@ export function AgentPocPanel({
             >
               Exécuter les objectifs
             </button>
+            <button
+              type="button"
+              className={styles.secondary}
+              disabled={
+                running || decomposing || coherenceLost || missionObjectivesView.length === 0
+              }
+              onClick={() => void validateCurrentMission()}
+            >
+              Valider la mission
+            </button>
             <div className={styles.objectiveList}>
               {missionObjectivesView.length === 0 ? (
                 <p className={styles.objectiveEmpty}>Aucun objectif pour le moment.</p>
@@ -1469,6 +1510,42 @@ export function AgentPocPanel({
                 })
               )}
             </div>
+            {validationReport === null ? null : (
+              <section className={styles.validationReport}>
+                <strong>Validation : {validationReport.status}</strong>
+                <div className={styles.validationCriteria}>
+                  {validationReport.criteria.map((criterion) => (
+                    <div key={criterion.id} data-status={criterion.status}>
+                      <span>{criterion.status}</span>
+                      <p>{criterion.label}</p>
+                      {criterion.detail === undefined ? null : <em>{criterion.detail}</em>}
+                    </div>
+                  ))}
+                </div>
+                {validationReport.gaps.length === 0 ? null : (
+                  <div>
+                    <strong>Écarts</strong>
+                    <ul>
+                      {validationReport.gaps.map((gap) => (
+                        <li key={gap}>{gap}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {validationReport.corrections.length === 0 ? null : (
+                  <div>
+                    <strong>Corrections proposées</strong>
+                    <ul>
+                      {validationReport.corrections.map((correction) => (
+                        <li key={correction.title}>
+                          {correction.title} — {correction.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </section>
+            )}
           </aside>
         </div>
       ) : null}

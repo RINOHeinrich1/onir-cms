@@ -501,3 +501,47 @@
   font-size: 0.68rem;
   font-style: normal;
 }
+
+.validationReport {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.75rem;
+}
+.validationCriteria {
+  display: grid;
+  gap: 0.25rem;
+}
+.validationCriteria > div {
+  display: grid;
+  grid-template-columns: 5rem 1fr;
+  gap: 0.35rem;
+}
+.validationCriteria span {
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.validationCriteria > div[data-status="passed"] span {
+  color: #2f9e44;
+}
+.validationCriteria > div[data-status="failed"] span {
+  color: #c92a2a;
+}
+.validationCriteria > div[data-status="not_verified"] span {
+  color: #d9480f;
+}
+.validationCriteria p {
+  margin: 0;
+}
+.validationCriteria em {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-style: normal;
+}
+.validationReport ul {
+  margin: 0.25rem 0;
+  padding-left: 1rem;
+}

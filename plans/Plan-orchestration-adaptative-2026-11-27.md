@@ -145,7 +145,7 @@ Contenu :
 
 ### Lot 8 — Validation globale et benchmark
 
-Statut : à faire.
+Statut : partiel — validation globale en lecture seule faite ; benchmark à faire.
 
 Contenu :
 - vérification de mission ;
