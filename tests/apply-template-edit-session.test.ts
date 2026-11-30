@@ -72,6 +72,7 @@ describe("application d’une session", () => {
       },
       archive: async () => true,
       reopen: async () => true,
+      delete: async () => true,
       list: async () => [],
     } as TemplateEditSessionRepository;
     const audit: TemplateEditAuditRepository = {

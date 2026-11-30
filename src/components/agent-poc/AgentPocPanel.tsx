@@ -631,6 +631,41 @@ export function AgentPocPanel({
     return { token: next.token, render };
   };
 
+  const deleteConversation = async (conversation: ConversationSummary): Promise<void> => {
+    if (running) return;
+    if (
+      !window.confirm(
+        `Supprimer définitivement « ${conversation.title} » ?\n\nTout l’historique, les missions, les révisions et les événements d’audit associés seront supprimés. Cette action est irréversible.`,
+      )
+    ) {
+      return;
+    }
+    try {
+      const response = await fetch(
+        `/api/links/${linkId}/agent-poc/sessions/${encodeURIComponent(conversation.id)}`,
+        { method: "DELETE" },
+      );
+      if (!response.ok) {
+        const body = (await response.json().catch(() => ({}))) as { message?: string };
+        throw new Error(body.message ?? "Suppression impossible");
+      }
+      if (sessionIdRef.current === conversation.id) {
+        await startNewConversation();
+        setConversationsOpen(false);
+      } else {
+        addMessage("assistant", "Conversation supprimée.");
+        await loadConversations();
+      }
+    } catch (error) {
+      addMessage(
+        "assistant",
+        error instanceof Error
+          ? `Suppression impossible : ${error.message}`
+          : "Suppression impossible.",
+      );
+    }
+  };
+
   const applySessionPayload = async (session: {
     id: string;
     state: { agentPoc?: unknown };
@@ -1242,6 +1277,7 @@ export function AgentPocPanel({
             activeRequestRef.current = goalContract;
             return runAgentLoop({
               goal: goalContract,
+              objectiveType: input.objective.type ?? "mutation",
               values: input.values,
               initialAttempts: 0,
               maxAttempts: input.attemptsLimit,
@@ -2363,25 +2399,34 @@ export function AgentPocPanel({
             ) : (
               <div className={styles.revisionList}>
                 {conversations.map((conversation) => (
-                  <button
-                    key={conversation.id}
-                    type="button"
-                    className={styles.revision}
-                    disabled={running}
-                    onClick={() => void openConversation(conversation)}
-                  >
-                    <strong>{conversation.title}</strong>
-                    <span>
-                      {new Date(conversation.updatedAt).toLocaleString()} ·{" "}
-                      {conversation.messageCount} message(s)
-                    </span>
-                    <em>
-                      {conversation.status === "active" ? "Ouvrir" : "Reprendre"}
-                      {conversation.missionStatus === null
-                        ? ""
-                        : ` · mission ${conversation.missionStatus}`}
-                    </em>
-                  </button>
+                  <div key={conversation.id} className={styles.conversationRow}>
+                    <button
+                      type="button"
+                      className={styles.revision}
+                      disabled={running}
+                      onClick={() => void openConversation(conversation)}
+                    >
+                      <strong>{conversation.title}</strong>
+                      <span>
+                        {new Date(conversation.updatedAt).toLocaleString()} ·{" "}
+                        {conversation.messageCount} message(s)
+                      </span>
+                      <em>
+                        {conversation.status === "active" ? "Ouvrir" : "Reprendre"}
+                        {conversation.missionStatus === null
+                          ? ""
+                          : ` · mission ${conversation.missionStatus}`}
+                      </em>
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.conversationDelete}
+                      disabled={running}
+                      onClick={() => void deleteConversation(conversation)}
+                    >
+                      Supprimer
+                    </button>
+                  </div>
                 ))}
               </div>
             )}

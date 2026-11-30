@@ -319,6 +319,25 @@
   gap: 0.4rem;
   margin-top: 0.5rem;
 }
+.conversationRow {
+  display: flex;
+  align-items: stretch;
+  gap: 0.4rem;
+}
+.conversationRow .revision {
+  flex: 1;
+}
+.conversationDelete {
+  flex: none;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid color-mix(in srgb, #c92a2a 45%, var(--border));
+  border-radius: 0.4rem;
+  background: color-mix(in srgb, #c92a2a 8%, var(--surface));
+  color: #c92a2a;
+  font: inherit;
+  font-size: 0.68rem;
+  cursor: pointer;
+}
 .revision {
   display: grid;
   gap: 0.15rem;

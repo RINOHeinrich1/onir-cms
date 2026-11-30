@@ -161,6 +161,67 @@ describe("boucle agentique", () => {
     expect(restore).not.toHaveBeenCalled();
   });
 
+  it("appelle la vérification sémantique uniquement pour un no-op déjà satisfait", async () => {
+    const verify = vi.fn(async (_input: { goal: string }) => ({
+      satisfied: true,
+      reason: "déjà satisfait",
+      missing: "",
+    }));
+    const result = await runAgentLoop({
+      goal: "supprimer le style du hero",
+      values: {},
+      ports: {
+        initialObservation: async () => observation(1),
+        plan: async () => ({
+          status: "planned",
+          rawPlan: { step: "unset" },
+          warnings: [],
+          attempts: 1,
+        }),
+        execute: async () => execution(true),
+        observeCandidate: async () => observation(1),
+        restore: async () => observation(1),
+        verify,
+        emit: () => undefined,
+      },
+    });
+    expect(result.status).toBe("success");
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(String(verify.mock.calls[0]?.[0].goal)).toContain(
+      "Aucune valeur du template n’a changé",
+    );
+  });
+
+  it("rejette un no-op quand la vérification sémantique le déclare non satisfait", async () => {
+    const verify = vi.fn(async () => ({
+      satisfied: false,
+      reason: "la section équipe est absente",
+      missing: "section Notre équipe",
+    }));
+    const result = await runAgentLoop({
+      goal: "ajouter la section équipe",
+      values: {},
+      ports: {
+        initialObservation: async () => observation(1),
+        plan: async () => ({
+          status: "planned",
+          rawPlan: { step: "compose" },
+          warnings: [],
+          attempts: 1,
+        }),
+        execute: async () => execution(true),
+        observeCandidate: async () => observation(1),
+        restore: async () => observation(1),
+        verify,
+        emit: () => undefined,
+      },
+    });
+    expect(result.status).toBe("failed");
+    if (result.status !== "failed") return;
+    expect(result.reason).toContain("section Notre équipe");
+    expect(verify).toHaveBeenCalledTimes(1);
+  });
+
   it("demande une clarification en pensée sans exécuter", async () => {
     let executed = false;
     const result = await runAgentLoop({

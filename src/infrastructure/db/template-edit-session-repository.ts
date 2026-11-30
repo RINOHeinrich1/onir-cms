@@ -132,6 +132,15 @@ export function pgTemplateEditSessionRepository(pool: Pool): TemplateEditSession
       return (result.rowCount ?? 0) > 0;
     },
 
+    async delete(organizationId, linkId, sessionId) {
+      const result = await pool.query(
+        `DELETE FROM template_edit_sessions
+          WHERE organization_id = $1 AND link_id = $2 AND id = $3`,
+        [organizationId, linkId, sessionId],
+      );
+      return (result.rowCount ?? 0) > 0;
+    },
+
     async reopen(organizationId, linkId, sessionId) {
       const result = await pool.query(
         `UPDATE template_edit_sessions

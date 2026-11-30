@@ -45,4 +45,5 @@ export interface TemplateEditSessionRepository {
   ): Promise<TemplateEditSession | null>;
   archive(organizationId: string, linkId: string, sessionId: string): Promise<boolean>;
   reopen(organizationId: string, linkId: string, sessionId: string): Promise<boolean>;
+  delete(organizationId: string, linkId: string, sessionId: string): Promise<boolean>;
 }

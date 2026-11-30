@@ -244,6 +244,7 @@ export async function runAgentLoop(input: {
   startedAt?: string;
   maxDurationMs?: number;
   verificationEnabled?: boolean;
+  objectiveType?: "mutation" | "audit" | "verification";
   memory?: AgentOperationalMemory;
   ports: AgentLoopPorts;
 }): Promise<AgentLoopResult> {
@@ -590,7 +591,10 @@ export async function runAgentLoop(input: {
       attempt,
     });
 
-    if (input.verificationEnabled !== true) {
+    const noOp =
+      input.objectiveType !== "audit" &&
+      candidateObservation.stateHash === currentObservation.stateHash;
+    if (input.verificationEnabled !== true && !noOp) {
       const finalAttempt = committed(currentAttempt, candidateObservation.stateHash);
       lastAttempt = finalAttempt;
       recordAttemptMemory(memory, finalAttempt, planSignature(planned.rawPlan));
@@ -598,7 +602,7 @@ export async function runAgentLoop(input: {
         phase: "decision",
         title: "Décision : succès",
         detail:
-          "Vérification sémantique désactivée temporairement : validation visuelle laissée à l’utilisateur dans l’aperçu.",
+          "Mutation réelle observée : vérification sémantique globale différée, validation visuelle laissée à l’utilisateur.",
         status: "success",
         attempt,
       });
@@ -614,7 +618,9 @@ export async function runAgentLoop(input: {
     let verified: AgentVerifyOutcome;
     try {
       verified = await input.ports.verify({
-        goal: input.goal,
+        goal: noOp
+          ? `${input.goal}\n\n[Aucune valeur du template n’a changé. Vérifie uniquement si l’objectif est déjà satisfait dans l’état observé. Si l’objectif demandé n’est pas visible ou pas réalisé, satisfied doit être false.]`
+          : input.goal,
         observation: candidateObservation,
         execution,
       });
@@ -682,6 +688,31 @@ export async function runAgentLoop(input: {
         status: "success",
         values: execution.values,
         observation: candidateObservation,
+        attempts: attempt,
+        lastAttempt,
+      };
+    }
+
+    if (noOp) {
+      const reason =
+        verified.missing ||
+        verified.reason ||
+        "Aucune valeur du template n’a changé et l’objectif n’est pas satisfait.";
+      currentAttempt = { ...currentAttempt, errors: [reason] };
+      lastAttempt = currentAttempt;
+      recordAttemptMemory(memory, lastAttempt, planSignature(planned.rawPlan));
+      input.ports.emit({
+        phase: "decision",
+        title: "Décision : no-op rejeté",
+        detail: reason,
+        status: "error",
+        attempt,
+      });
+      return {
+        status: "failed",
+        reason,
+        values: currentValues,
+        observation: currentObservation,
         attempts: attempt,
         lastAttempt,
       };

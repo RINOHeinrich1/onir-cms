@@ -157,29 +157,38 @@ Une mission ne peut pas être affichée comme validée sur le seul `executionSta
 
 
 
-## Amendement — désactivation temporaire de la vérification sémantique
+## Amendement — vérification sémantique limitée aux no-op
 
-La vérification sémantique automatique est désactivée temporairement dans la
-boucle active.
+La vérification sémantique globale reste désactivée temporairement. Elle est
+réactivée uniquement lorsqu’un objectif de mutation ne produit aucun changement
+d’état.
 
 Raison :
 
-- le vérificateur ne dispose pas du style effectif résolu ;
-- il ne connaît pas le mapping propriété → paramètre ;
-- il ne dispose pas toujours du rendu calculé ;
-- il produit des faux négatifs et des messages sans justification ;
-- il est impossible de le corriger proprement sans choisir le bon niveau
-  d’abstraction, sans dupliquer la logique du template et sans introduire de
-  couplage inutile.
+- une mutation avec un hash différent est considérée comme une modification
+  réelle ;
+- un hash identique ne permet pas, à lui seul, de distinguer un no-op raté d’un
+  objectif déjà satisfait ;
+- le vérificateur sémantique global manque encore du contexte de style effectif,
+  de mapping propriété → paramètre et de rendu calculé.
 
 Décision temporaire :
 
 ```text
-exécution + contrôles déterministes
+mutation avec hash différent
 → checkpoint
-→ validation visuelle par l’utilisateur dans l’aperçu
+→ validation visuelle utilisateur
+
+mutation sans changement
+→ vérification sémantique ciblée
+→ si déjà satisfait : succès
+→ sinon : no-op rejeté
+
+objectif audit
+→ pas de garde no-op
 ```
 
-La vérification sera réactivée après une analyse dédiée du contexte sémantique
+Le no-op ne doit jamais produire automatiquement un checkpoint de succès.
+La vérification sémantique globale sera réévaluée après l’analyse du contexte
 nécessaire : objet ciblé, style effectif, propriété responsable, valeur actuelle,
 valeur attendue et rendu observable.
