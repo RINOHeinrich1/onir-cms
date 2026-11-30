@@ -165,3 +165,66 @@ describe("preuves et checkpoints", () => {
     expect(reopened.objectives[0]?.status).toBe("pending");
   });
 });
+
+import { reopenAllMissionObjectives } from "@/application/use-cases/visual-templates/agent-poc/mission-objective";
+
+describe("preuves attendues et invalidation", () => {
+  it("refuse state seule quand render est attendu", () => {
+    const validation = validateMissionDecomposition({
+      schemaVersion: 1,
+      reason: "raison",
+      objectives: [
+        {
+          key: "objectif-render",
+          title: "Objectif",
+          goal: "Rendu vérifié.",
+          acceptanceCriteria: ["Rendu conforme."],
+          evidence: [{ kind: "render", description: "Capture écran." }],
+          dependencies: [],
+          constraints: [],
+        },
+      ],
+    });
+    if (!validation.ok) throw new Error("fixture invalide");
+    const definition = validation.value.objectives[0];
+    if (definition === undefined) throw new Error("fixture incomplète");
+    const errors = validateMissionCheckpoint(
+      {
+        missionId: "m",
+        objectiveKey: "objectif-render",
+        revisionId: "rev",
+        stateHash: "hash",
+        evidence: [{ kind: "state", description: "Hash." }],
+      },
+      definition,
+    );
+    expect(errors.some((error) => error.message.includes("render"))).toBe(true);
+  });
+
+  it("rouvre tous les objectifs après restauration", () => {
+    const validation = validateMissionDecomposition({
+      schemaVersion: 1,
+      reason: "raison",
+      objectives: [
+        {
+          key: "objectif-a",
+          title: "A",
+          goal: "Résultat A.",
+          acceptanceCriteria: ["Critère."],
+          evidence: [{ kind: "state", description: "Hash." }],
+          dependencies: [],
+          constraints: [],
+        },
+      ],
+    });
+    if (!validation.ok) throw new Error("fixture invalide");
+    const progress = createMissionProgress("Mission", [], validation.value);
+    const satisfied = setMissionObjectiveStatus(progress, "objectif-a", "satisfied", {
+      revisionId: "rev",
+      stateHash: "hash",
+    });
+    const reopened = reopenAllMissionObjectives(satisfied, "Révision restaurée.");
+    expect(reopened.objectives[0]?.status).toBe("pending");
+    expect(reopened.objectives[0]?.revisionId).toBeUndefined();
+  });
+});

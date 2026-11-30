@@ -29,8 +29,12 @@ import {
 } from "@/application/use-cases/visual-templates/agent-poc/agent-timeouts";
 import {
   acceptMissionObjectiveWithGaps,
+  type MissionCheckpoint,
   type MissionObjective,
   type MissionProgress,
+  reopenAllMissionObjectives,
+  validateMissionCheckpoint,
+  validateObjectiveEvidence,
 } from "@/application/use-cases/visual-templates/agent-poc/mission-objective";
 import {
   type MissionPendingInteraction,
@@ -907,27 +911,42 @@ export function AgentPocPanel({
             if (lease.ok !== true || lease.held !== true) {
               throw new Error("Lease de mission perdu.");
             }
-            currentParamsRef.current = result.values;
+            const evidence = [
+              {
+                kind: "state" as const,
+                description: "État candidat validé.",
+                stateHash: result.observation.stateHash,
+              },
+            ];
+            const evidenceErrors = validateObjectiveEvidence(objective, evidence);
+            if (evidenceErrors.length > 0) {
+              throw new Error(evidenceErrors.map((error) => error.message).join(" ; "));
+            }
             const revisionId = addRevision(
               objective.title,
               result.values,
               result.observation.stateHash,
             );
-            const evidence = [
-              {
-                kind: "state" as const,
-                description: `Révision ${revisionId}`,
-                revisionId,
-                stateHash: result.observation.stateHash,
-              },
-            ];
-            return {
+            const checkpoint: MissionCheckpoint = {
               missionId: sessionIdRef.current ?? "session",
               objectiveKey: objective.key,
               revisionId,
               stateHash: result.observation.stateHash,
-              evidence,
+              evidence: [
+                {
+                  kind: "state",
+                  description: `Révision ${revisionId}`,
+                  revisionId,
+                  stateHash: result.observation.stateHash,
+                },
+              ],
             };
+            const checkpointErrors = validateMissionCheckpoint(checkpoint, objective);
+            if (checkpointErrors.length > 0) {
+              throw new Error(checkpointErrors.map((error) => error.message).join(" ; "));
+            }
+            currentParamsRef.current = result.values;
+            return checkpoint;
           },
           observe: async () => observeValues(currentParamsRef.current),
           saveProgress: async (nextProgress, budget) => {
@@ -959,7 +978,7 @@ export function AgentPocPanel({
       const count = result.progress.objectives.filter((o) => o.status === "satisfied").length;
       const finalMessage =
         result.status === "completed"
-          ? `Mission terminée : ${count} objectif(s) validé(s).`
+          ? `Exécution terminée : ${count} objectif(s) techniquement satisfait(s). Valide la mission pour confirmer le résultat global.`
           : result.status === "waiting_user"
             ? "Mission suspendue : une précision ou une validation est nécessaire."
             : `Mission arrêtée : ${result.reason ?? "un objectif n’a pas pu être exécuté."}`;
@@ -1511,6 +1530,14 @@ export function AgentPocPanel({
       currentParamsRef.current = revisionSnapshot.values;
       candidateAppliedRef.current = false;
       missionStatusRef.current = "active";
+      if (missionProgressRef.current !== undefined) {
+        const reopened = reopenAllMissionObjectives(
+          missionProgressRef.current,
+          `Révision ${revisionSnapshot.label} restaurée : objectifs à réévaluer.`,
+        );
+        missionProgressRef.current = reopened;
+        setMissionProgressView(reopened);
+      }
       setCurrentRevisionId(revisionSnapshot.id);
       setHistoryOpen(false);
       setMessages((current) => [

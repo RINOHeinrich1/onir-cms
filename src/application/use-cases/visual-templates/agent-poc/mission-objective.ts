@@ -39,6 +39,7 @@ export type MissionCheckpoint = {
   evidence: Array<{
     kind: MissionEvidenceKind;
     description: string;
+    criterion?: string;
     revisionId?: string;
     stateHash?: string;
     attemptId?: string;
@@ -342,6 +343,23 @@ export function setMissionObjectiveStatus(
   };
 }
 
+export function validateObjectiveEvidence(
+  objective: MissionObjective,
+  evidence: MissionCheckpoint["evidence"],
+): MissionValidationError[] {
+  const errors: MissionValidationError[] = [];
+  const provided = new Set(evidence.map((entry) => entry.kind));
+  for (const expected of objective.evidence) {
+    if (!provided.has(expected.kind)) {
+      errors.push({
+        path: "checkpoint.evidence",
+        message: `Preuve ${expected.kind} attendue pour cet objectif.`,
+      });
+    }
+  }
+  return errors;
+}
+
 export function validateMissionCheckpoint(
   checkpoint: MissionCheckpoint,
   objective: MissionObjective,
@@ -373,6 +391,7 @@ export function validateMissionCheckpoint(
   if (checkpoint.evidence.length < 1 && objective.evidence.length > 0) {
     errors.push({ path: "checkpoint.evidence", message: "Aucune preuve exploitable." });
   }
+  errors.push(...validateObjectiveEvidence(objective, checkpoint.evidence));
   return errors;
 }
 
@@ -423,5 +442,24 @@ export function reopenMissionObjective(
         lastError: reason,
       };
     }),
+  };
+}
+
+export function reopenAllMissionObjectives(
+  progress: MissionProgress,
+  reason: string,
+): MissionProgress {
+  return {
+    ...progress,
+    activeObjectiveId: null,
+    objectives: progress.objectives.map((objective) => ({
+      id: objective.id,
+      key: objective.key,
+      status: "pending",
+      attempts: objective.attempts,
+      plans: objective.plans,
+      recoveries: objective.recoveries ?? 0,
+      lastError: reason,
+    })),
   };
 }

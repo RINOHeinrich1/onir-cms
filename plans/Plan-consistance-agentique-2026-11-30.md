@@ -80,6 +80,8 @@ Tests :
 
 ### Lot C4 — Checkpoint transactionnel et preuves
 
+Statut : partiel — preuves, checkpoint et invalidation faits ; séparation formelle exécution/validation/acceptation encore à compléter.
+
 Fichiers :
 - `mission-objective.ts`
 - `run-mission.ts`
