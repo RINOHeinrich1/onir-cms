@@ -198,6 +198,34 @@ type ConversationSummary = {
   missionStatus: string | null;
 };
 
+function IconSend() {
+  return (
+    <svg aria-hidden="true" fill="none" height="18" viewBox="0 0 24 24" width="18">
+      <path
+        d="M21 3 10.5 13.5M21 3l-6.75 18-3.75-7.5L3 9.75 21 3Z"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2"
+      />
+    </svg>
+  );
+}
+
+function IconTrash() {
+  return (
+    <svg aria-hidden="true" fill="none" height="18" viewBox="0 0 24 24" width="18">
+      <path
+        d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2"
+      />
+    </svg>
+  );
+}
+
 export function AgentPocPanel({
   linkId,
   surface,
@@ -261,6 +289,7 @@ export function AgentPocPanel({
   const [pendingInteraction, setPendingInteraction] = useState<PendingInteraction | null>(null);
   const [interactionText, setInteractionText] = useState("");
   const [coherenceLost, setCoherenceLost] = useState(false);
+  const [mobileTab, setMobileTab] = useState<"chat" | "preview">("chat");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [conversationsOpen, setConversationsOpen] = useState(false);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
@@ -2039,7 +2068,23 @@ export function AgentPocPanel({
       : `/liens/${linkId}/apercu?embed=1&surface=${surface}&preview=${encodeURIComponent(previewToken)}&v=${revision}`;
 
   return (
-    <main className={styles.shell}>
+    <main className={styles.shell} data-mobile-tab={mobileTab}>
+      <nav className={styles.mobileTabs} aria-label="Vue de l’assistant">
+        <button
+          type="button"
+          data-active={mobileTab === "chat"}
+          onClick={() => setMobileTab("chat")}
+        >
+          Conversation
+        </button>
+        <button
+          type="button"
+          data-active={mobileTab === "preview"}
+          onClick={() => setMobileTab("preview")}
+        >
+          Aperçu
+        </button>
+      </nav>
       <aside className={styles.panel}>
         <header className={styles.header}>
           <div>
@@ -2359,12 +2404,14 @@ export function AgentPocPanel({
             ) : null}
             <button
               type="submit"
-              className={styles.primary}
+              className={`${styles.primary} ${styles.iconButton}`}
+              aria-label="Envoyer le message"
+              title="Envoyer"
               disabled={
                 running || routing || coherenceLost || goal.trim() === "" || previewToken === null
               }
             >
-              Envoyer
+              <IconSend />
             </button>
           </div>
         </form>
@@ -2421,10 +2468,12 @@ export function AgentPocPanel({
                     <button
                       type="button"
                       className={styles.conversationDelete}
+                      aria-label={`Supprimer la conversation « ${conversation.title} »`}
+                      title="Supprimer la conversation"
                       disabled={running}
                       onClick={() => void deleteConversation(conversation)}
                     >
-                      Supprimer
+                      <IconTrash />
                     </button>
                   </div>
                 ))}

@@ -178,22 +178,63 @@
   border: 0;
   background: white;
 }
+.mobileTabs {
+  display: none;
+}
 @media (max-width: 900px) {
   .shell {
     grid-template-columns: 1fr;
-  }
-  .panel {
+    grid-template-rows: auto minmax(0, 1fr);
     height: 100vh;
     min-height: 100vh;
-    max-height: 100vh;
     overflow: hidden;
-    border-right: 0;
+  }
+  .mobileTabs {
+    display: flex;
+    gap: 0.35rem;
+    padding: 0.55rem 0.75rem 0;
+    background: var(--surface-raised);
     border-bottom: 1px solid var(--border);
   }
-  .preview,
+  .mobileTabs button {
+    flex: 1;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid var(--border);
+    border-bottom: 0;
+    border-radius: 0.5rem 0.5rem 0 0;
+    background: var(--surface);
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .mobileTabs button[data-active="true"] {
+    background: var(--surface-raised);
+    color: var(--fg);
+  }
+  .panel,
+  .preview {
+    grid-row: 2;
+    min-height: 0;
+    max-height: 100%;
+  }
+  .panel {
+    height: 100%;
+    border-right: 0;
+    border-bottom: 0;
+  }
+  .preview {
+    height: 100%;
+  }
   .preview iframe {
-    min-height: 70vh;
-    height: 70vh;
+    height: 100%;
+  }
+  .shell[data-mobile-tab="chat"] .preview {
+    display: none;
+  }
+  .shell[data-mobile-tab="preview"] .panel {
+    display: none;
   }
 }
 
@@ -293,6 +334,13 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+.iconButton {
+  display: inline-grid;
+  width: 2.2rem;
+  height: 2.2rem;
+  padding: 0;
+  place-items: center;
+}
 .cancelAction {
   border-color: #c92a2a;
   color: #c92a2a;
@@ -328,15 +376,20 @@
   flex: 1;
 }
 .conversationDelete {
+  display: grid;
   flex: none;
-  padding: 0.35rem 0.5rem;
+  width: 2.2rem;
+  padding: 0;
   border: 1px solid color-mix(in srgb, #c92a2a 45%, var(--border));
   border-radius: 0.4rem;
   background: color-mix(in srgb, #c92a2a 8%, var(--surface));
   color: #c92a2a;
-  font: inherit;
-  font-size: 0.68rem;
+  place-items: center;
   cursor: pointer;
+}
+.conversationDelete:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 .revision {
   display: grid;
