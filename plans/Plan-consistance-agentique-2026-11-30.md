@@ -58,6 +58,8 @@ Tests :
 
 ### Lot C3 — Cycle de vie mission
 
+Statut : fait.
+
 Fichiers :
 - `agent-session.ts`
 - `AgentPocPanel.tsx`

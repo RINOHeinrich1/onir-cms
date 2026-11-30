@@ -761,16 +761,16 @@ export function AgentPocPanel({
   const handleUserTurn = async (): Promise<void> => {
     const request = goal.trim();
     if (running || routing || decomposing || coherenceLost || request === "") return;
+    const history = conversationHistory(messages);
     setGoal("");
     setRouting(true);
-    addMessage("user", request);
     try {
       const response = await fetch(`/api/links/${linkId}/agent-poc/turn`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           request,
-          history: conversationHistory(messages),
+          history,
           missionStatus: missionStatusRef.current,
           pendingInteraction: pendingInteraction?.request ?? null,
           lastAttempt: lastAttemptRef.current,
@@ -966,7 +966,12 @@ export function AgentPocPanel({
       if (result.status === "inconsistent") {
         setCoherenceLost(true);
       }
-      missionStatusRef.current = result.status === "completed" ? "active" : "paused";
+      missionStatusRef.current =
+        result.status === "completed"
+          ? "completed"
+          : result.status === "inconsistent"
+            ? "paused"
+            : "paused";
       setMissionProgressView(result.progress);
       missionProgressRef.current = result.progress;
       missionAttemptsRef.current = result.budget.attemptsUsed;
@@ -1104,11 +1109,12 @@ export function AgentPocPanel({
 
   const startNewMission = async (): Promise<void> => {
     if (running) return;
+    const baseline = currentParamsRef.current;
     try {
       const response = await fetch(`/api/links/${linkId}/agent-poc/session`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ new: true, surface, params: initialParams }),
+        body: JSON.stringify({ new: true, surface, params: baseline }),
       });
       if (!response.ok) throw new Error("Impossible de créer la mission");
       const data = (await response.json()) as { session: { id: string } };
@@ -1125,7 +1131,7 @@ export function AgentPocPanel({
           id: "initial",
           label: "État initial",
           createdAt: new Date().toISOString(),
-          values: cloneValues(initialParams),
+          values: cloneValues(baseline),
           stateHash: "initial",
         },
       ]);
@@ -1134,7 +1140,7 @@ export function AgentPocPanel({
       setPendingInteraction(null);
       setInteractionText("");
       setHistoryOpen(false);
-      currentParamsRef.current = initialParams;
+      currentParamsRef.current = baseline;
       candidateAppliedRef.current = false;
       missionAttemptsRef.current = 0;
       missionElapsedMsRef.current = 0;
@@ -1149,7 +1155,7 @@ export function AgentPocPanel({
       setMissionProgressView(undefined);
       setMissionObjectivesView([]);
       setValidationReport(null);
-      await applyPreview(initialParams);
+      await applyPreview(baseline);
       hydratedRef.current = true;
     } catch (error) {
       console.error("Nouvelle mission impossible", error);
