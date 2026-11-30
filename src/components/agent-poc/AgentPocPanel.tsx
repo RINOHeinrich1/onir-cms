@@ -184,6 +184,7 @@ export function AgentPocPanel({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [decomposing, setDecomposing] = useState(false);
   const [routing, setRouting] = useState(false);
+  const decomposingRef = useRef(false);
   const [missionProgressView, setMissionProgressView] = useState<MissionProgress | undefined>();
   const [missionObjectivesView, setMissionObjectivesView] = useState<MissionObjective[]>([]);
   const [validationReport, setValidationReport] = useState<MissionValidationReport | null>(null);
@@ -633,11 +634,12 @@ export function AgentPocPanel({
   };
 
   const decomposeCurrentMission = async (): Promise<void> => {
-    if (running || decomposing || coherenceLost) return;
+    if (decomposingRef.current || running || decomposing || coherenceLost) return;
     const missionGoal = missionGoalRef.current.trim() || goal.trim();
     if (missionGoal === "") {
       return;
     }
+    decomposingRef.current = true;
     setDecomposing(true);
     try {
       const response = await fetch(`/api/links/${linkId}/agent-poc/decompose`, {
@@ -675,6 +677,7 @@ export function AgentPocPanel({
           : "Je n’ai pas pu décomposer la mission.",
       );
     } finally {
+      decomposingRef.current = false;
       setDecomposing(false);
     }
   };
