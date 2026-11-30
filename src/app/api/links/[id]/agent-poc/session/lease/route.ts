@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { errorResponse } from "@/app/api/_lib/errors";
 import { readJsonObject } from "@/app/api/_lib/http";
@@ -22,10 +23,16 @@ function record(value: unknown): Record<string, unknown> | null {
 function leaseOf(value: unknown): MissionLease | null {
   const lease = record(value);
   if (lease === null) return null;
-  return typeof lease.ownerId === "string" &&
+  return typeof lease.leaseId === "string" &&
+    typeof lease.ownerId === "string" &&
     typeof lease.acquiredAt === "string" &&
     typeof lease.expiresAt === "string"
-    ? { ownerId: lease.ownerId, acquiredAt: lease.acquiredAt, expiresAt: lease.expiresAt }
+    ? {
+        leaseId: lease.leaseId,
+        ownerId: lease.ownerId,
+        acquiredAt: lease.acquiredAt,
+        expiresAt: lease.expiresAt,
+      }
     : null;
 }
 
@@ -40,11 +47,13 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     const body = (await readJsonObject(request)) ?? {};
     const sessionId = typeof body.sessionId === "string" ? body.sessionId : "";
     const ownerId = typeof body.ownerId === "string" ? body.ownerId : "";
+    const leaseId = typeof body.leaseId === "string" ? body.leaseId : "";
     const action = typeof body.action === "string" ? body.action : "";
     if (
       sessionId === "" ||
       ownerId === "" ||
-      !["acquire", "renew", "release", "check"].includes(action)
+      !["acquire", "renew", "release", "check"].includes(action) ||
+      (action !== "acquire" && leaseId === "")
     ) {
       throw new ValidationError("Demande de lease invalide");
     }
@@ -59,19 +68,26 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     const currentActive = activeLease(currentLease, now);
 
     if (action === "check") {
-      return NextResponse.json({
-        held: currentActive?.ownerId === ownerId,
-        lease: currentActive,
-      });
+      const held =
+        currentActive !== null &&
+        currentActive.ownerId === ownerId &&
+        currentActive.leaseId === leaseId;
+      return NextResponse.json({ held, lease: currentActive });
     }
 
-    if (action === "acquire" && currentActive !== null && currentActive.ownerId !== ownerId) {
+    if (action === "acquire" && currentActive !== null) {
       return NextResponse.json(
         { error: "mission_lease_conflict", lease: currentActive },
         { status: 409 },
       );
     }
-    if ((action === "renew" || action === "release") && currentActive?.ownerId !== ownerId) {
+
+    if (
+      (action === "renew" || action === "release") &&
+      (currentActive === null ||
+        currentActive.ownerId !== ownerId ||
+        currentActive.leaseId !== leaseId)
+    ) {
       return NextResponse.json(
         { error: "mission_lease_lost", lease: currentActive },
         { status: 409 },
@@ -80,11 +96,13 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
 
     const expectedVersion = typeof current.stateVersion === "number" ? current.stateVersion : 0;
     const ttlMs =
-      typeof body.ttlMs === "number" && body.ttlMs > 0 ? Math.min(body.ttlMs, 3_600_000) : 300_000;
+      typeof body.ttlMs === "number" && body.ttlMs > 0 ? Math.min(body.ttlMs, 3_600_000) : 90_000;
     const nextLease: MissionLease | undefined =
       action === "release"
         ? undefined
         : {
+            leaseId:
+              action === "renew" && currentLease !== null ? currentLease.leaseId : randomUUID(),
             ownerId,
             acquiredAt:
               action === "renew" && currentLease !== null

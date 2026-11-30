@@ -146,6 +146,18 @@ function assistantTraceSummary(message: ChatMessage): string {
   return `${trace.length} opération${trace.length > 1 ? "s" : ""} · ${status}`;
 }
 
+function normalizePersistedMessages(messages: ChatMessage[]): ChatMessage[] {
+  return messages.map((message) =>
+    message.role === "assistant" && message.status === "running"
+      ? {
+          ...message,
+          content: message.content === "" ? "Exécution interrompue." : message.content,
+          status: "cancelled" as const,
+        }
+      : message,
+  );
+}
+
 function objectiveExecutionGoal(objective: MissionObjective): string {
   return [
     objective.goal,
@@ -195,6 +207,7 @@ export function AgentPocPanel({
   const lastAttemptRef = useRef<AgentAttempt | null>(null);
   const memoryRef = useRef<AgentOperationalMemory>(emptyAgentMemory());
   const stateVersionRef = useRef(0);
+  const leaseTokenRef = useRef<string | null>(null);
   const ownerIdRef = useRef<string>(
     typeof crypto !== "undefined" && "randomUUID" in crypto
       ? crypto.randomUUID()
@@ -333,7 +346,7 @@ export function AgentPocPanel({
             Array.isArray(persisted.messages) &&
             Array.isArray(persisted.revisions)
           ) {
-            setMessages(persisted.messages as ChatMessage[]);
+            setMessages(normalizePersistedMessages(persisted.messages as ChatMessage[]));
             setRevisions(persisted.revisions as RevisionSnapshot[]);
             setGoal(persisted.goal);
             setCurrentRevisionId(persisted.currentRevisionId);
@@ -415,7 +428,7 @@ export function AgentPocPanel({
         missionProgress: missionProgressRef.current,
         missionObjectives: missionObjectivesRef.current,
         missionPending: missionPending ?? undefined,
-        messages,
+        messages: normalizePersistedMessages(messages),
         revisions,
         budget: {
           attemptsUsed: missionAttemptsRef.current,
@@ -846,10 +859,11 @@ export function AgentPocPanel({
 
   const leaseRequest = async (
     action: "acquire" | "renew" | "release" | "check",
+    leaseIdOverride?: string,
   ): Promise<{
     ok: boolean;
     held?: boolean | undefined;
-    lease?: { ownerId: string; expiresAt: string } | null | undefined;
+    lease?: { leaseId?: string; ownerId: string; expiresAt: string } | null | undefined;
     status?: "busy" | "lost";
   }> => {
     if (sessionIdRef.current === null) return { ok: false };
@@ -860,13 +874,14 @@ export function AgentPocPanel({
         body: JSON.stringify({
           sessionId: sessionIdRef.current,
           ownerId: ownerIdRef.current,
+          leaseId: leaseIdOverride ?? leaseTokenRef.current ?? undefined,
           action,
           ttlMs: LEASE_TTL_MS,
         }),
       });
       if (response.status === 409) {
         const data = (await response.json().catch(() => ({}))) as {
-          lease?: { ownerId: string; expiresAt: string } | null | undefined;
+          lease?: { leaseId?: string; ownerId: string; expiresAt: string } | null | undefined;
         };
         const lease = data.lease ?? null;
         setLeaseView({
@@ -878,13 +893,15 @@ export function AgentPocPanel({
       if (!response.ok) return { ok: false };
       const data = (await response.json()) as {
         held?: boolean;
-        lease?: { ownerId: string; expiresAt: string } | null | undefined;
+        lease?: { leaseId?: string; ownerId: string; expiresAt: string } | null | undefined;
         stateVersion?: number;
       };
       if (data.stateVersion !== undefined) stateVersionRef.current = data.stateVersion;
       if (action === "release") {
+        leaseTokenRef.current = null;
         setLeaseView({ status: "free" });
       } else if (action === "check") {
+        if (data.held !== true) leaseTokenRef.current = null;
         setLeaseView({
           status: data.held === true ? "mine" : "expired",
           ...(data.lease === null || data.lease === undefined
@@ -892,6 +909,9 @@ export function AgentPocPanel({
             : { ownerId: data.lease.ownerId, expiresAt: data.lease.expiresAt }),
         });
       } else if (data.lease !== undefined && data.lease !== null) {
+        if (data.lease.leaseId !== undefined) {
+          leaseTokenRef.current = data.lease.leaseId;
+        }
         setLeaseView({
           status: "mine",
           ownerId: data.lease.ownerId,
@@ -904,12 +924,37 @@ export function AgentPocPanel({
     }
   };
 
+  const releaseLease = async (): Promise<void> => {
+    if (leaseView.status !== "mine" || leaseTokenRef.current === null) return;
+    const result = await leaseRequest("release", leaseTokenRef.current);
+    if (!result.ok) {
+      addMessage(
+        "assistant",
+        "Impossible de libérer le lease : une autre exécution le détient peut-être déjà.",
+      );
+    }
+  };
+
   const executeMission = async (): Promise<void> => {
     if (executingRef.current || running || decomposing || coherenceLost) return;
     executingRef.current = true;
     const progress = missionProgressRef.current;
     const objectives = missionObjectivesRef.current;
     if (progress === undefined || objectives.length === 0) {
+      executingRef.current = false;
+      return;
+    }
+    const acquired = await leaseRequest("acquire");
+    const runLeaseId = acquired.lease?.leaseId;
+    if (!acquired.ok || runLeaseId === undefined) {
+      executingRef.current = false;
+      const expiresAt = acquired.lease?.expiresAt;
+      addMessage(
+        "assistant",
+        expiresAt === undefined
+          ? "Impossible d’acquérir l’exécution de la mission. Réessaie après rechargement."
+          : `Cette mission est déjà en cours d’exécution. Réessaie après ${new Date(expiresAt).toLocaleTimeString()}.`,
+      );
       return;
     }
     setRunning(true);
@@ -918,7 +963,7 @@ export function AgentPocPanel({
     runAbortRef.current = controller;
     cancelRequestedRef.current = false;
     const renewTimer = window.setInterval(() => {
-      void leaseRequest("renew");
+      void leaseRequest("renew", runLeaseId);
     }, LEASE_RENEW_MS);
     const assistant = createMessage("assistant", "", { status: "running", trace: [] });
     activeAssistantRef.current = assistant.id;
@@ -978,7 +1023,7 @@ export function AgentPocPanel({
           },
           checkpoint: async ({ objective, result }) => {
             if (result.status !== "success") throw new Error("Checkpoint sans succès.");
-            const lease = await leaseRequest("check");
+            const lease = await leaseRequest("check", runLeaseId);
             if (lease.ok !== true || lease.held !== true) {
               throw new Error("Lease de mission perdu.");
             }
@@ -1021,7 +1066,7 @@ export function AgentPocPanel({
           },
           observe: async () => observeValues(currentParamsRef.current),
           saveProgress: async (nextProgress, budget) => {
-            const lease = await leaseRequest("check");
+            const lease = await leaseRequest("check", runLeaseId);
             if (lease.ok !== true || lease.held !== true) {
               throw new Error("Lease de mission perdu.");
             }
@@ -1107,7 +1152,7 @@ export function AgentPocPanel({
       }
     } finally {
       window.clearInterval(renewTimer);
-      await leaseRequest("release");
+      await leaseRequest("release", runLeaseId);
       activeAssistantRef.current = null;
       runAbortRef.current = null;
       executingRef.current = false;
@@ -1850,7 +1895,15 @@ export function AgentPocPanel({
                 >
                   Reprendre l’exécution
                 </button>
-              ) : null}
+              ) : (
+                <button
+                  type="button"
+                  className={styles.historyButton}
+                  onClick={() => void releaseLease()}
+                >
+                  Libérer le lease
+                </button>
+              )}
             </div>
           )}
           {missionObjectivesView.length === 0 ? (
