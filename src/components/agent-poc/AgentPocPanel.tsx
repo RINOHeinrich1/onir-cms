@@ -33,6 +33,7 @@ import {
   type MissionObjective,
   type MissionProgress,
   reopenAllMissionObjectives,
+  reopenMissionObjective,
   validateMissionCheckpoint,
   validateObjectiveEvidence,
 } from "@/application/use-cases/visual-templates/agent-poc/mission-objective";
@@ -1203,7 +1204,8 @@ export function AgentPocPanel({
     missionProgressRef.current = nextProgress;
     setMissionProgressView(nextProgress);
     updateMessage(missionPending.assistantId, {
-      content: "J’ai conservé ce résultat et je poursuis les objectifs restants.",
+      content:
+        "J’ai conservé ce résultat. Les objectifs dépendants peuvent rester bloqués tant que celui-ci n’est pas techniquement satisfait ; utilise Réessayer si le rendu ne te convient pas.",
       status: "success",
     });
     setMissionPending(null);
@@ -1269,6 +1271,24 @@ export function AgentPocPanel({
       status: "cancelled",
     });
     setMissionPending(null);
+  };
+
+  const retryObjective = async (key: string): Promise<void> => {
+    if (running || decomposing || coherenceLost) return;
+    const progress = missionProgressRef.current;
+    if (progress === undefined) return;
+    const objective = missionObjectivesRef.current.find((entry) => entry.key === key);
+    if (objective === undefined) return;
+    const reopened = reopenMissionObjective(progress, key, "Réessai demandé par l’utilisateur.");
+    missionProgressRef.current = reopened;
+    setMissionProgressView(reopened);
+    setValidationReport(null);
+    setMissionPending(null);
+    addMessage(
+      "assistant",
+      `Je remets l’objectif « ${objective.title} » en attente et je relance l’exécution.`,
+    );
+    await executeMission();
   };
 
   const startNewMission = async (): Promise<void> => {
@@ -1948,6 +1968,18 @@ export function AgentPocPanel({
                     {state?.evidence === undefined || state.evidence.length === 0 ? null : (
                       <em>{state.evidence.length} preuve(s)</em>
                     )}
+                    {state?.status === "accepted_with_gaps" ||
+                    state?.status === "blocked" ||
+                    state?.status === "failed" ? (
+                      <button
+                        type="button"
+                        className={styles.historyButton}
+                        disabled={running || decomposing || coherenceLost}
+                        onClick={() => void retryObjective(objective.key)}
+                      >
+                        Réessayer
+                      </button>
+                    ) : null}
                   </article>
                 );
               })}

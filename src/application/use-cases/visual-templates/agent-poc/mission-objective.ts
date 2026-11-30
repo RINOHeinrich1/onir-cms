@@ -457,7 +457,15 @@ export function reopenMissionObjective(
     activeObjectiveId: objective.id,
     objectives: progress.objectives.map((entry) => {
       if (entry.key !== key) return entry;
-      const { revisionId: _revisionId, stateHash: _stateHash, ...rest } = entry;
+      const {
+        revisionId: _revisionId,
+        stateHash: _stateHash,
+        acceptedBy: _acceptedBy,
+        acceptanceReason: _acceptanceReason,
+        summary: _summary,
+        outputs: _outputs,
+        ...rest
+      } = entry;
       return {
         ...rest,
         status: "pending",
