@@ -93,7 +93,7 @@ Contenu :
 
 ### Lot 5 — Preuves et checkpoints
 
-Statut : à faire.
+Statut : fait.
 
 Contenu :
 - preuves rattachées à `missionId`, `objectiveId`, `attemptId`, `revisionId`, `stateHash` ;

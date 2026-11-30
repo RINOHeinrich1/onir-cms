@@ -2,7 +2,13 @@ import type { TemplateParamValues } from "@/domain/template-params";
 import type { AgentLoopResult } from "./agent-loop";
 import type { AgentOperationalMemory } from "./agent-memory";
 import type { AgentObservation } from "./agent-observation";
-import type { MissionObjective, MissionObjectiveState, MissionProgress } from "./mission-objective";
+import {
+  type MissionCheckpoint,
+  type MissionObjective,
+  type MissionObjectiveState,
+  type MissionProgress,
+  validateMissionCheckpoint,
+} from "./mission-objective";
 import { classifyMissionFailure, decideMissionRecovery } from "./mission-recovery";
 
 export type MissionRunBudget = {
@@ -51,7 +57,7 @@ export type MissionRunPorts = {
   checkpoint: (input: {
     objective: MissionObjective;
     result: Extract<AgentLoopResult, { status: "success" }>;
-  }) => Promise<{ revisionId: string; stateHash: string; evidence?: unknown[] }>;
+  }) => Promise<MissionCheckpoint>;
   saveProgress: (progress: MissionProgress, budget: MissionRunBudget) => Promise<void>;
   observe?: () => Promise<AgentObservation>;
   emit?: (event: MissionRunEvent) => void;
@@ -234,9 +240,15 @@ export async function runMission(
     }
 
     if (result.status === "success") {
-      let checkpoint: { revisionId: string; stateHash: string; evidence?: unknown[] };
+      let checkpoint: MissionCheckpoint;
       try {
         checkpoint = await ports.checkpoint({ objective: selected.definition, result });
+        const checkpointErrors = validateMissionCheckpoint(checkpoint, selected.definition);
+        if (checkpointErrors.length > 0) {
+          throw new Error(
+            checkpointErrors.map((error) => `${error.path} — ${error.message}`).join(" ; "),
+          );
+        }
       } catch (error) {
         progress = {
           ...progress,
@@ -270,7 +282,7 @@ export async function runMission(
                 status: "satisfied",
                 revisionId: checkpoint.revisionId,
                 stateHash: checkpoint.stateHash,
-                evidence: checkpoint.evidence ?? [],
+                evidence: checkpoint.evidence,
               }
             : objective,
         ),

@@ -30,6 +30,21 @@ export type MissionObjectiveStatus =
   | "failed"
   | "superseded";
 
+export type MissionCheckpoint = {
+  missionId: string;
+  objectiveKey: string;
+  attemptId?: string;
+  revisionId: string;
+  stateHash: string;
+  evidence: Array<{
+    kind: MissionEvidenceKind;
+    description: string;
+    revisionId?: string;
+    stateHash?: string;
+    attemptId?: string;
+  }>;
+};
+
 export type MissionObjectiveState = {
   id: string;
   key: string;
@@ -40,6 +55,8 @@ export type MissionObjectiveState = {
   revisionId?: string;
   stateHash?: string;
   evidence?: unknown[];
+  acceptedBy?: string;
+  acceptanceReason?: string;
   lastError?: string;
   blockedReason?: string;
 };
@@ -322,5 +339,88 @@ export function setMissionObjectiveStatus(
           }
         : entry,
     ),
+  };
+}
+
+export function validateMissionCheckpoint(
+  checkpoint: MissionCheckpoint,
+  objective: MissionObjective,
+): MissionValidationError[] {
+  const errors: MissionValidationError[] = [];
+  if (checkpoint.revisionId.trim() === "") {
+    errors.push({ path: "checkpoint.revisionId", message: "Révision requise." });
+  }
+  if (checkpoint.stateHash.trim() === "") {
+    errors.push({ path: "checkpoint.stateHash", message: "Hash requis." });
+  }
+  if (checkpoint.evidence.length === 0) {
+    errors.push({ path: "checkpoint.evidence", message: "Preuve réelle requise." });
+  }
+  for (const [index, evidence] of checkpoint.evidence.entries()) {
+    if (!["state", "render", "reference", "user", "manual"].includes(evidence.kind)) {
+      errors.push({
+        path: `checkpoint.evidence[${index}].kind`,
+        message: "Type de preuve invalide.",
+      });
+    }
+    if (evidence.description.trim() === "") {
+      errors.push({
+        path: `checkpoint.evidence[${index}].description`,
+        message: "Description de preuve requise.",
+      });
+    }
+  }
+  if (checkpoint.evidence.length < 1 && objective.evidence.length > 0) {
+    errors.push({ path: "checkpoint.evidence", message: "Aucune preuve exploitable." });
+  }
+  return errors;
+}
+
+export function acceptMissionObjectiveWithGaps(
+  progress: MissionProgress,
+  key: string,
+  acceptedBy: string,
+  reason: string,
+): MissionProgress {
+  if (acceptedBy.trim() === "" || reason.trim() === "") {
+    throw new Error("accepted_with_gaps exige un acteur et une raison.");
+  }
+  const objective = progress.objectives.find((entry) => entry.key === key);
+  if (objective === undefined) throw new Error(`Objectif inconnu : ${key}`);
+  return {
+    ...progress,
+    objectives: progress.objectives.map((entry) =>
+      entry.key === key
+        ? {
+            ...entry,
+            status: "accepted_with_gaps",
+            acceptedBy,
+            acceptanceReason: reason,
+          }
+        : entry,
+    ),
+  };
+}
+
+export function reopenMissionObjective(
+  progress: MissionProgress,
+  key: string,
+  reason: string,
+): MissionProgress {
+  const objective = progress.objectives.find((entry) => entry.key === key);
+  if (objective === undefined) throw new Error(`Objectif inconnu : ${key}`);
+  return {
+    ...progress,
+    activeObjectiveId: objective.id,
+    objectives: progress.objectives.map((entry) => {
+      if (entry.key !== key) return entry;
+      const { revisionId: _revisionId, stateHash: _stateHash, ...rest } = entry;
+      return {
+        ...rest,
+        status: "pending",
+        evidence: [],
+        lastError: reason,
+      };
+    }),
   };
 }

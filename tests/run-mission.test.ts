@@ -89,7 +89,13 @@ describe("boucle externe de mission", () => {
       runObjective: async () => success(),
       checkpoint: async ({ objective }) => {
         checkpoints.push(objective.key);
-        return { revisionId: `rev-${objective.key}`, stateHash: `hash-${objective.key}` };
+        return {
+          missionId: "mission",
+          objectiveKey: objective.key,
+          revisionId: `rev-${objective.key}`,
+          stateHash: `hash-${objective.key}`,
+          evidence: [{ kind: "state", description: "Hash." }],
+        };
       },
       saveProgress: async () => undefined,
     });
@@ -106,8 +112,11 @@ describe("boucle externe de mission", () => {
       runObjective: async ({ objective }) =>
         objective.key === "objective-a" ? success() : blocked(),
       checkpoint: async ({ objective }) => ({
+        missionId: "mission",
+        objectiveKey: objective.key,
         revisionId: `rev-${objective.key}`,
         stateHash: `hash-${objective.key}`,
+        evidence: [{ kind: "state", description: "Hash." }],
       }),
       saveProgress: async () => undefined,
     });
@@ -151,7 +160,13 @@ describe("boucle externe de mission", () => {
     ctx.budget.attemptsUsed = 1;
     const result = await runMission(ctx, {
       runObjective: async () => success(),
-      checkpoint: async () => ({ revisionId: "r", stateHash: "h" }),
+      checkpoint: async () => ({
+        missionId: "mission",
+        objectiveKey: "objective-a",
+        revisionId: "r",
+        stateHash: "h",
+        evidence: [{ kind: "state", description: "Hash." }],
+      }),
       saveProgress: async () => undefined,
     });
     expect(result.status).toBe("blocked");
@@ -168,7 +183,13 @@ describe("récupération inter-objectifs", () => {
         calls += 1;
         return calls === 1 ? blockedCandidate() : success();
       },
-      checkpoint: async () => ({ revisionId: "r", stateHash: "h" }),
+      checkpoint: async () => ({
+        missionId: "mission",
+        objectiveKey: "objective-a",
+        revisionId: "r",
+        stateHash: "h",
+        evidence: [{ kind: "state", description: "Hash." }],
+      }),
       saveProgress: async () => undefined,
       observe,
     });
@@ -184,7 +205,13 @@ describe("récupération inter-objectifs", () => {
         ...blocked(),
         reason: "TOO_MANY_STEPS : Maximum 20 étapes.",
       }),
-      checkpoint: async () => ({ revisionId: "r", stateHash: "h" }),
+      checkpoint: async () => ({
+        missionId: "mission",
+        objectiveKey: "objective-a",
+        revisionId: "r",
+        stateHash: "h",
+        evidence: [{ kind: "state", description: "Hash." }],
+      }),
       saveProgress: async () => undefined,
     });
     expect(result.status).toBe("blocked");
@@ -195,7 +222,13 @@ describe("récupération inter-objectifs", () => {
     const ctx = context(["objective-a", "objective-b"]);
     const result = await runMission(ctx, {
       runObjective: async () => blockedCandidate(),
-      checkpoint: async () => ({ revisionId: "r", stateHash: "h" }),
+      checkpoint: async () => ({
+        missionId: "mission",
+        objectiveKey: "objective-a",
+        revisionId: "r",
+        stateHash: "h",
+        evidence: [{ kind: "state", description: "Hash." }],
+      }),
       saveProgress: async () => undefined,
     });
     expect(result.status).toBe("blocked");

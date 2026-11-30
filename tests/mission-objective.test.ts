@@ -95,3 +95,73 @@ describe("progression de mission", () => {
     expect(next.objectives[0]?.status).toBe("satisfied");
   });
 });
+
+import {
+  acceptMissionObjectiveWithGaps,
+  reopenMissionObjective,
+  validateMissionCheckpoint,
+} from "@/application/use-cases/visual-templates/agent-poc/mission-objective";
+
+describe("preuves et checkpoints", () => {
+  it("refuse un checkpoint sans preuve", () => {
+    const validation = validateMissionDecomposition({
+      schemaVersion: 1,
+      reason: "raison",
+      objectives: [
+        {
+          key: "objectif-preuve",
+          title: "Objectif",
+          goal: "Résultat.",
+          acceptanceCriteria: ["Critère."],
+          evidence: [{ kind: "state", description: "Hash." }],
+          dependencies: [],
+          constraints: [],
+        },
+      ],
+    });
+    if (!validation.ok) throw new Error("fixture invalide");
+    const objectiveDefinition = validation.value.objectives[0];
+    if (objectiveDefinition === undefined) throw new Error("fixture incomplète");
+    const errors = validateMissionCheckpoint(
+      {
+        missionId: "m",
+        objectiveKey: "objectif-preuve",
+        revisionId: "rev",
+        stateHash: "hash",
+        evidence: [],
+      },
+      objectiveDefinition,
+    );
+    expect(errors.length).toBeGreaterThan(0);
+  });
+
+  it("exige un humain pour accepted_with_gaps et permet la réouverture", () => {
+    const validation = validateMissionDecomposition({
+      schemaVersion: 1,
+      reason: "raison",
+      objectives: [
+        {
+          key: "objectif-gap",
+          title: "Objectif",
+          goal: "Résultat.",
+          acceptanceCriteria: ["Critère."],
+          evidence: [{ kind: "manual", description: "Validation." }],
+          dependencies: [],
+          constraints: [],
+        },
+      ],
+    });
+    if (!validation.ok) throw new Error("fixture invalide");
+    const progress = createMissionProgress("Mission", [], validation.value);
+    expect(() => acceptMissionObjectiveWithGaps(progress, "objectif-gap", "", "")).toThrow();
+    const accepted = acceptMissionObjectiveWithGaps(
+      progress,
+      "objectif-gap",
+      "user",
+      "Écart accepté.",
+    );
+    expect(accepted.objectives[0]?.status).toBe("accepted_with_gaps");
+    const reopened = reopenMissionObjective(accepted, "objectif-gap", "Régression.");
+    expect(reopened.objectives[0]?.status).toBe("pending");
+  });
+});
