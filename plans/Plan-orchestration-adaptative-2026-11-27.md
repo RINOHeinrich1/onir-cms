@@ -104,7 +104,7 @@ Contenu :
 
 ### Lot 6 — UI objectifs
 
-Statut : partiel — affichage et décomposition faits ; exécution/reprise à brancher.
+Statut : fait.
 
 Contenu :
 - liste des objectifs et statuts ;
@@ -115,7 +115,7 @@ Contenu :
 
 ### Lot 6.5 — Branchement réel `runMission` ↔ UI
 
-Statut : à faire.
+Statut : fait.
 
 Contenu :
 - bouton Exécuter les objectifs ;

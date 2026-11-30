@@ -31,6 +31,7 @@ import type {
   MissionObjective,
   MissionProgress,
 } from "@/application/use-cases/visual-templates/agent-poc/mission-objective";
+import { runMission } from "@/application/use-cases/visual-templates/agent-poc/run-mission";
 import type { TemplateEditPlan } from "@/domain/template-edit-plan";
 import type { TemplateParamValues } from "@/domain/template-params";
 import styles from "./AgentPocPanel.module.css";
@@ -62,6 +63,8 @@ type PlanResponse = {
   clarification: string | null;
   errors: string[];
 };
+
+const MISSION_MAX_ATTEMPTS = 40;
 
 type ExecuteResponse = {
   ok: boolean;
@@ -668,6 +671,168 @@ export function AgentPocPanel({
     }
   };
 
+  const executeMission = async (): Promise<void> => {
+    if (running || decomposing || coherenceLost) return;
+    const progress = missionProgressRef.current;
+    const objectives = missionObjectivesRef.current;
+    if (progress === undefined || objectives.length === 0) {
+      setObjectivesOpen(true);
+      return;
+    }
+    setRunning(true);
+    setObjectivesOpen(true);
+    const controller = new AbortController();
+    runAbortRef.current = controller;
+    cancelRequestedRef.current = false;
+    const assistant = createMessage("assistant", "", { status: "running", trace: [] });
+    activeAssistantRef.current = assistant.id;
+    addMessage("user", "Exécuter les objectifs de la mission.");
+    setMessages((current) => [...current, assistant]);
+    traceRef.current = [];
+    missionStatusRef.current = "active";
+    try {
+      const result = await runMission(
+        {
+          missionId: sessionIdRef.current ?? "session",
+          goal: missionGoalRef.current,
+          constraints: [],
+          values: currentParamsRef.current,
+          observation: await observeValues(currentParamsRef.current),
+          memory: memoryRef.current,
+          progress,
+          objectives,
+          history: historyRef.current,
+          budget: {
+            maxAttempts: Math.max(MISSION_MAX_ATTEMPTS, objectives.length * 4),
+            maxDurationMs: timeouts.missionMs,
+            attemptsUsed: missionAttemptsRef.current,
+            elapsedMs: missionElapsedMsRef.current,
+            aiCallsUsed: 0,
+          },
+        },
+        {
+          runObjective: async (input) => {
+            activeRequestRef.current = input.objective.goal;
+            return runAgentLoop({
+              goal: input.objective.goal,
+              values: input.values,
+              initialAttempts: 0,
+              maxAttempts: input.attemptsLimit,
+              maxDurationMs: input.durationLimitMs,
+              memory: input.memory,
+              ports: {
+                initialObservation: async () => input.observation,
+                plan,
+                execute,
+                observeCandidate: async (candidateValues) => {
+                  candidateAppliedRef.current = true;
+                  const applied = await applyPreview(candidateValues);
+                  return buildAgentObservation({ values: candidateValues, render: applied.render });
+                },
+                restore: async (restoredValues) => {
+                  const restored = await applyPreview(restoredValues);
+                  candidateAppliedRef.current = false;
+                  return buildAgentObservation({ values: restoredValues, render: restored.render });
+                },
+                verify,
+                emit,
+              },
+            });
+          },
+          checkpoint: async ({ objective, result }) => {
+            if (result.status !== "success") throw new Error("Checkpoint sans succès.");
+            currentParamsRef.current = result.values;
+            const revisionId = addRevision(
+              objective.title,
+              result.values,
+              result.observation.stateHash,
+            );
+            const evidence = [
+              {
+                kind: "state" as const,
+                description: `Révision ${revisionId}`,
+                revisionId,
+                stateHash: result.observation.stateHash,
+              },
+            ];
+            return {
+              missionId: sessionIdRef.current ?? "session",
+              objectiveKey: objective.key,
+              revisionId,
+              stateHash: result.observation.stateHash,
+              evidence,
+            };
+          },
+          observe: async () => observeValues(currentParamsRef.current),
+          saveProgress: async (nextProgress, budget) => {
+            missionProgressRef.current = nextProgress;
+            setMissionProgressView(nextProgress);
+            missionAttemptsRef.current = budget.attemptsUsed;
+            missionElapsedMsRef.current = budget.elapsedMs;
+            missionStatusRef.current = nextProgress.objectives.some((o) => o.status === "running")
+              ? "waiting_user"
+              : "active";
+          },
+        },
+      );
+      const count = result.progress.objectives.filter((o) => o.status === "satisfied").length;
+      const finalMessage =
+        result.status === "completed"
+          ? `Mission terminée : ${count} objectif(s) validé(s).`
+          : result.status === "waiting_user"
+            ? "Mission suspendue : une précision ou une validation est nécessaire."
+            : `Mission arrêtée : ${result.reason ?? "un objectif n’a pas pu être exécuté."}`;
+      if (result.status === "inconsistent") {
+        setCoherenceLost(true);
+      }
+      missionStatusRef.current = result.status === "completed" ? "active" : "paused";
+      setMissionProgressView(result.progress);
+      missionProgressRef.current = result.progress;
+      missionAttemptsRef.current = result.budget.attemptsUsed;
+      missionElapsedMsRef.current = result.budget.elapsedMs;
+      updateMessage(assistant.id, {
+        content: finalMessage,
+        status:
+          result.status === "completed"
+            ? "success"
+            : result.status === "inconsistent"
+              ? "error"
+              : "warning",
+      });
+    } catch (error) {
+      if (cancelRequestedRef.current || controller.signal.aborted) {
+        const currentProgress = missionProgressRef.current;
+        if (currentProgress !== undefined) {
+          const paused = {
+            ...currentProgress,
+            activeObjectiveId: null,
+            objectives: currentProgress.objectives.map((objective) =>
+              objective.status === "running"
+                ? { ...objective, status: "pending" as const }
+                : objective,
+            ),
+          };
+          missionProgressRef.current = paused;
+          setMissionProgressView(paused);
+        }
+        missionStatusRef.current = "paused";
+        updateMessage(assistant.id, {
+          content: "Mission interrompue. Les objectifs non validés restent en attente.",
+          status: "cancelled",
+        });
+      } else {
+        updateMessage(assistant.id, {
+          content: `Je n’ai pas pu exécuter la mission : ${error instanceof Error ? error.message : "erreur inconnue"}`,
+          status: "error",
+        });
+      }
+    } finally {
+      activeAssistantRef.current = null;
+      runAbortRef.current = null;
+      setRunning(false);
+    }
+  };
+
   const startNewMission = async (): Promise<void> => {
     if (running) return;
     try {
@@ -1261,6 +1426,20 @@ export function AgentPocPanel({
               onClick={() => void decomposeCurrentMission()}
             >
               {decomposing ? "Décomposition…" : "Décomposer la mission"}
+            </button>
+            <button
+              type="button"
+              className={styles.primary}
+              disabled={
+                running ||
+                decomposing ||
+                coherenceLost ||
+                missionObjectivesView.length === 0 ||
+                missionProgressView === undefined
+              }
+              onClick={() => void executeMission()}
+            >
+              Exécuter les objectifs
             </button>
             <div className={styles.objectiveList}>
               {missionObjectivesView.length === 0 ? (
