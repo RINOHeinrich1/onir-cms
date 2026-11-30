@@ -157,3 +157,59 @@ describe("boucle externe de mission", () => {
     expect(result.status).toBe("blocked");
   });
 });
+
+describe("récupération inter-objectifs", () => {
+  it("réobserve et retente une erreur de candidat une seule fois", async () => {
+    const ctx = context(["objective-a"]);
+    let calls = 0;
+    const observe = vi.fn(async () => observation);
+    const result = await runMission(ctx, {
+      runObjective: async () => {
+        calls += 1;
+        return calls === 1 ? blockedCandidate() : success();
+      },
+      checkpoint: async () => ({ revisionId: "r", stateHash: "h" }),
+      saveProgress: async () => undefined,
+      observe,
+    });
+    expect(result.status).toBe("completed");
+    expect(calls).toBe(2);
+    expect(observe).toHaveBeenCalledTimes(1);
+  });
+
+  it("bloque TOO_MANY_STEPS sans retry", async () => {
+    const ctx = context(["objective-a"]);
+    const result = await runMission(ctx, {
+      runObjective: async () => ({
+        ...blocked(),
+        reason: "TOO_MANY_STEPS : Maximum 20 étapes.",
+      }),
+      checkpoint: async () => ({ revisionId: "r", stateHash: "h" }),
+      saveProgress: async () => undefined,
+    });
+    expect(result.status).toBe("blocked");
+    expect(result.progress.objectives[0]?.status).toBe("blocked");
+  });
+
+  it("détecte un cycle d’erreurs entre objectifs", async () => {
+    const ctx = context(["objective-a", "objective-b"]);
+    const result = await runMission(ctx, {
+      runObjective: async () => blockedCandidate(),
+      checkpoint: async () => ({ revisionId: "r", stateHash: "h" }),
+      saveProgress: async () => undefined,
+    });
+    expect(result.status).toBe("blocked");
+    expect(result.reason).toContain("Cycle");
+  });
+});
+
+function blockedCandidate(): Extract<AgentLoopResult, { status: "failed" | "blocked" }> {
+  return {
+    status: "blocked",
+    reason: "INVALID_CANDIDATE_ID : Candidat inconnu.",
+    values: {},
+    observation,
+    attempts: 1,
+    lastAttempt: null,
+  };
+}

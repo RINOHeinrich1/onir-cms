@@ -36,6 +36,7 @@ export type MissionObjectiveState = {
   status: MissionObjectiveStatus;
   attempts: number;
   plans: number;
+  recoveries?: number;
   revisionId?: string;
   stateHash?: string;
   evidence?: unknown[];
@@ -283,6 +284,7 @@ export function createMissionProgress(
     status: "pending",
     attempts: 0,
     plans: 0,
+    recoveries: 0,
   }));
   return {
     version: 1,

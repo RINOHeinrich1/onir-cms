@@ -3,6 +3,7 @@ import type { AgentLoopResult } from "./agent-loop";
 import type { AgentOperationalMemory } from "./agent-memory";
 import type { AgentObservation } from "./agent-observation";
 import type { MissionObjective, MissionObjectiveState, MissionProgress } from "./mission-objective";
+import { classifyMissionFailure, decideMissionRecovery } from "./mission-recovery";
 
 export type MissionRunBudget = {
   maxAttempts: number;
@@ -52,6 +53,7 @@ export type MissionRunPorts = {
     result: Extract<AgentLoopResult, { status: "success" }>;
   }) => Promise<{ revisionId: string; stateHash: string; evidence?: unknown[] }>;
   saveProgress: (progress: MissionProgress, budget: MissionRunBudget) => Promise<void>;
+  observe?: () => Promise<AgentObservation>;
   emit?: (event: MissionRunEvent) => void;
   now?: () => number;
 };
@@ -132,16 +134,28 @@ export async function runMission(
   let lastAttempt: AgentLoopResult["lastAttempt"] = null;
   let values = context.values;
   let observation = context.observation;
+  const failedSignatures = new Map<string, string>();
 
   for (;;) {
     const selected = runnableObjective(progress, context.objectives);
     if (selected === null) {
-      const hasBlocked = progress.objectives.some(
+      const blockedObjective = progress.objectives.find(
         (objective) => objective.status === "blocked" || objective.status === "failed",
       );
-      const status = hasBlocked ? "blocked" : "completed";
+      const status = blockedObjective === undefined ? "completed" : "blocked";
       ports.emit?.({ type: "mission_finished", detail: status });
-      return { status, progress, budget, lastAttempt };
+      return {
+        status,
+        progress,
+        budget,
+        lastAttempt,
+        ...(blockedObjective === undefined
+          ? {}
+          : {
+              reason:
+                blockedObjective.blockedReason ?? blockedObjective.lastError ?? "Objectif bloqué.",
+            }),
+      };
     }
 
     const allocation = allocateBudget(selected.definition, progress, budget);
@@ -268,6 +282,66 @@ export async function runMission(
       continue;
     }
 
+    const kind = classifyMissionFailure(result.reason);
+    const failureKey = `${kind}:${result.reason}`;
+    const previousObjective = failedSignatures.get(failureKey);
+    const state = progress.objectives.find(
+      (objective) => objective.key === selected.definition.key,
+    );
+    const recoveries = state?.recoveries ?? 0;
+    const recovery = decideMissionRecovery(kind, recoveries);
+
+    if (previousObjective !== undefined && previousObjective !== selected.definition.key) {
+      progress = {
+        ...progress,
+        activeObjectiveId: null,
+        objectives: progress.objectives.map((objective) =>
+          objective.key === selected.definition.key
+            ? {
+                ...objective,
+                status: "blocked",
+                lastError: result.reason,
+                blockedReason: "Cycle d’erreurs inter-objectifs détecté.",
+              }
+            : objective,
+        ),
+      };
+      await ports.saveProgress(progress, budget);
+      return {
+        status: "blocked",
+        progress,
+        budget,
+        lastAttempt,
+        reason: "Cycle d’erreurs inter-objectifs détecté.",
+      };
+    }
+
+    if (
+      recovery.action === "retry" &&
+      previousObjective === undefined &&
+      budget.attemptsUsed < budget.maxAttempts
+    ) {
+      failedSignatures.set(failureKey, selected.definition.key);
+      observation = ports.observe === undefined ? observation : await ports.observe();
+      progress = {
+        ...progress,
+        activeObjectiveId: null,
+        objectives: progress.objectives.map((objective) =>
+          objective.key === selected.definition.key
+            ? {
+                ...objective,
+                status: "pending",
+                recoveries: recoveries + 1,
+                lastError: result.reason,
+              }
+            : objective,
+        ),
+      };
+      await ports.saveProgress(progress, budget);
+      continue;
+    }
+
+    failedSignatures.set(failureKey, selected.definition.key);
     progress = {
       ...progress,
       activeObjectiveId: null,
@@ -277,7 +351,7 @@ export async function runMission(
               ...objective,
               status: result.status === "blocked" ? "blocked" : "failed",
               lastError: result.reason,
-              ...(result.status === "blocked" ? { blockedReason: result.reason } : {}),
+              ...(result.status === "blocked" ? { blockedReason: recovery.reason } : {}),
             }
           : objective,
       ),

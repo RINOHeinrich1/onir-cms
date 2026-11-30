@@ -81,7 +81,7 @@ Contenu :
 
 ### Lot 4 — Récupération et erreurs
 
-Statut : à faire.
+Statut : fait.
 
 Contenu :
 - `TOO_MANY_STEPS` → réduction d’objectif ;
