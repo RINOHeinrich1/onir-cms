@@ -85,6 +85,17 @@ type ExecuteResponse = {
   verification: AgentExecutionOutcome["verification"];
 };
 
+type LeaseViewStatus = "free" | "mine" | "busy" | "expired" | "lost";
+
+type LeaseView = {
+  status: LeaseViewStatus;
+  ownerId?: string;
+  expiresAt?: string;
+};
+
+const LEASE_TTL_MS = 90_000;
+const LEASE_RENEW_MS = 30_000;
+
 type PendingInteraction = {
   assistantId: string;
   request: AgentInteractionRequest;
@@ -210,6 +221,7 @@ export function AgentPocPanel({
   const [missionProgressView, setMissionProgressView] = useState<MissionProgress | undefined>();
   const [missionObjectivesView, setMissionObjectivesView] = useState<MissionObjective[]>([]);
   const [validationReport, setValidationReport] = useState<MissionValidationReport | null>(null);
+  const [leaseView, setLeaseView] = useState<LeaseView>({ status: "free" });
   const [missionPending, setMissionPending] = useState<
     (MissionPendingInteraction & { assistantId: string }) | null
   >(null);
@@ -333,6 +345,19 @@ export function AgentPocPanel({
             lastAttemptRef.current = persisted.lastAttempt;
             memoryRef.current = persisted.memory ?? emptyAgentMemory();
             stateVersionRef.current = persisted.stateVersion ?? 0;
+            if (persisted.lease !== undefined) {
+              const expiry = Date.parse(persisted.lease.expiresAt);
+              setLeaseView({
+                status:
+                  expiry <= Date.now()
+                    ? "expired"
+                    : persisted.lease.ownerId === ownerIdRef.current
+                      ? "mine"
+                      : "busy",
+                ownerId: persisted.lease.ownerId,
+                expiresAt: persisted.lease.expiresAt,
+              });
+            }
             missionProgressRef.current = persisted.missionProgress;
             missionObjectivesRef.current = persisted.missionObjectives ?? [];
             if (
@@ -821,7 +846,12 @@ export function AgentPocPanel({
 
   const leaseRequest = async (
     action: "acquire" | "renew" | "release" | "check",
-  ): Promise<{ ok: boolean; held?: boolean | undefined }> => {
+  ): Promise<{
+    ok: boolean;
+    held?: boolean | undefined;
+    lease?: { ownerId: string; expiresAt: string } | null | undefined;
+    status?: "busy" | "lost";
+  }> => {
     if (sessionIdRef.current === null) return { ok: false };
     try {
       const response = await fetch(`/api/links/${linkId}/agent-poc/session/lease`, {
@@ -831,17 +861,44 @@ export function AgentPocPanel({
           sessionId: sessionIdRef.current,
           ownerId: ownerIdRef.current,
           action,
-          ttlMs: 300_000,
+          ttlMs: LEASE_TTL_MS,
         }),
       });
-      if (response.status === 409) return { ok: false };
+      if (response.status === 409) {
+        const data = (await response.json().catch(() => ({}))) as {
+          lease?: { ownerId: string; expiresAt: string } | null | undefined;
+        };
+        const lease = data.lease ?? null;
+        setLeaseView({
+          status: lease === null ? "lost" : "busy",
+          ...(lease === null ? {} : { ownerId: lease.ownerId, expiresAt: lease.expiresAt }),
+        });
+        return { ok: false, lease, status: lease === null ? "lost" : "busy" };
+      }
       if (!response.ok) return { ok: false };
       const data = (await response.json()) as {
         held?: boolean;
+        lease?: { ownerId: string; expiresAt: string } | null | undefined;
         stateVersion?: number;
       };
       if (data.stateVersion !== undefined) stateVersionRef.current = data.stateVersion;
-      return { ok: true, held: data.held };
+      if (action === "release") {
+        setLeaseView({ status: "free" });
+      } else if (action === "check") {
+        setLeaseView({
+          status: data.held === true ? "mine" : "expired",
+          ...(data.lease === null || data.lease === undefined
+            ? {}
+            : { ownerId: data.lease.ownerId, expiresAt: data.lease.expiresAt }),
+        });
+      } else if (data.lease !== undefined && data.lease !== null) {
+        setLeaseView({
+          status: "mine",
+          ownerId: data.lease.ownerId,
+          expiresAt: data.lease.expiresAt,
+        });
+      }
+      return { ok: true, held: data.held, lease: data.lease };
     } catch {
       return { ok: false };
     }
@@ -862,7 +919,7 @@ export function AgentPocPanel({
     cancelRequestedRef.current = false;
     const renewTimer = window.setInterval(() => {
       void leaseRequest("renew");
-    }, 60_000);
+    }, LEASE_RENEW_MS);
     const assistant = createMessage("assistant", "", { status: "running", trace: [] });
     activeAssistantRef.current = assistant.id;
     addMessage("user", "Exécuter les objectifs de la mission.");
@@ -1040,6 +1097,9 @@ export function AgentPocPanel({
           status: "cancelled",
         });
       } else {
+        if (error instanceof Error && error.message.includes("Lease de mission perdu")) {
+          setLeaseView({ status: "lost" });
+        }
         updateMessage(assistant.id, {
           content: `Je n’ai pas pu exécuter la mission : ${error instanceof Error ? error.message : "erreur inconnue"}`,
           status: "error",
@@ -1766,6 +1826,33 @@ export function AgentPocPanel({
               </button>
             </div>
           </div>
+          {leaseView.status === "free" ? null : (
+            <div className={styles.leaseInfo} data-status={leaseView.status}>
+              <strong>
+                {leaseView.status === "mine"
+                  ? "Exécution en cours dans cette session"
+                  : leaseView.status === "busy"
+                    ? "Exécution en cours dans une autre session"
+                    : leaseView.status === "expired"
+                      ? "Exécution interrompue : lease expiré"
+                      : "Lease d’exécution perdu"}
+              </strong>
+              {leaseView.expiresAt === undefined ? null : (
+                <span>Expire à {new Date(leaseView.expiresAt).toLocaleTimeString()}</span>
+              )}
+              {leaseView.status === "busy" ? (
+                <span>Attends l’expiration ou récupère la mission après ce délai.</span>
+              ) : leaseView.status === "expired" || leaseView.status === "lost" ? (
+                <button
+                  type="button"
+                  className={styles.historyButton}
+                  onClick={() => void executeMission()}
+                >
+                  Reprendre l’exécution
+                </button>
+              ) : null}
+            </div>
+          )}
           {missionObjectivesView.length === 0 ? (
             <p className={styles.objectiveEmpty}>Aucun objectif pour le moment.</p>
           ) : (

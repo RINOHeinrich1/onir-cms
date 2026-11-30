@@ -569,3 +569,20 @@
   overflow-y: auto;
   margin-top: 0;
 }
+
+.leaseInfo {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.45rem 0.55rem;
+  border-radius: 0.4rem;
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  border: 1px solid var(--border);
+  font-size: 0.72rem;
+}
+.leaseInfo[data-status="busy"],
+.leaseInfo[data-status="lost"] {
+  background: color-mix(in srgb, #c92a2a 10%, var(--surface));
+}
+.leaseInfo span {
+  color: var(--muted);
+}
