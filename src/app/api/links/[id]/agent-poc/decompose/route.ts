@@ -4,6 +4,11 @@ import { readJsonObject } from "@/app/api/_lib/http";
 import { requireRole } from "@/app/api/_lib/require-user";
 import { organizationOf } from "@/application/actor";
 import { ValidationError } from "@/application/errors";
+import {
+  activeMission,
+  migrateAgentPocState,
+  upsertMission,
+} from "@/application/use-cases/visual-templates/agent-poc/agent-conversation";
 import { decomposeMission } from "@/application/use-cases/visual-templates/agent-poc/decompose-mission";
 import { createMissionProgress } from "@/application/use-cases/visual-templates/agent-poc/mission-objective";
 import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
@@ -21,12 +26,6 @@ function strings(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((entry): entry is string => typeof entry === "string" && entry.trim() !== "")
     : [];
-}
-
-function record(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 export async function POST(request: Request, context: RouteContext): Promise<NextResponse> {
@@ -52,13 +51,20 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       const sessions = pgTemplateEditSessionRepository(pool);
       const session = await sessions.find(organizationOf(actor), id, sessionId);
       if (session === null) throw new ValidationError("Session introuvable");
-      const current = record(session.state.agentPoc) ?? {};
+      const state = migrateAgentPocState(session.state.agentPoc);
+      if (state === null) throw new ValidationError("État de conversation invalide");
+      const mission = activeMission(state.conversation);
+      if (mission === null) throw new ValidationError("Aucune mission active");
       const saved = await sessions.save(organizationOf(actor), id, sessionId, {
         ...session.state,
         agentPoc: {
-          ...current,
-          missionProgress,
-          missionObjectives: decomposition.objectives,
+          ...state,
+          conversation: upsertMission(state.conversation, {
+            ...mission,
+            missionProgress,
+            missionObjectives: decomposition.objectives,
+            updatedAt: new Date().toISOString(),
+          }),
         },
       });
       if (saved === null) throw new ValidationError("Session introuvable");

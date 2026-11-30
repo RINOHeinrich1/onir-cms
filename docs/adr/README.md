@@ -127,3 +127,4 @@ ADR qui remplace la précédente.
 | [0127](./0127-robustesse-exceptions-budget.md) | Robustesse des exceptions et budget IA réel | Proposé |
 | [0128](./0128-perception-visuelle-decouplage-template.md) | Perception visuelle générique et découplage du template | Proposé |
 | [0129](./0129-orchestration-adaptative.md) | Orchestration adaptative des objectifs | Proposé |
+| [0130](./0130-absorption-session-agentique-conversation.md) | Absorption de la session agentique par la conversation | Proposé |

@@ -4,6 +4,10 @@ import { readJsonObject } from "@/app/api/_lib/http";
 import { requireRole } from "@/app/api/_lib/require-user";
 import { organizationOf } from "@/application/actor";
 import { ValidationError } from "@/application/errors";
+import {
+  migrateAgentPocState,
+  promoteCompletedMission,
+} from "@/application/use-cases/visual-templates/agent-poc/agent-conversation";
 import { startTemplateEditSession } from "@/application/use-cases/visual-templates/template-edit-session";
 import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
 import { getPool } from "@/infrastructure/db/pool";
@@ -35,7 +39,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       const active = await sessions.findActive(organizationOf(actor), id, loaded.surface, actor.id);
       if (active !== null) await sessions.archive(organizationOf(actor), id, active.id);
     }
-    const session = await startTemplateEditSession(
+    let session = await startTemplateEditSession(
       {
         sessions,
         aiFactory: pgAiClientFactory(pool),
@@ -45,6 +49,21 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       actor,
       { ...loaded, workingParams },
     );
+    const stored = session.state.agentPoc;
+    const storedRecord =
+      stored !== null && typeof stored === "object" && !Array.isArray(stored)
+        ? (stored as Record<string, unknown>)
+        : null;
+    if (storedRecord !== null && storedRecord.version !== 2) {
+      const migrated = migrateAgentPocState(storedRecord);
+      if (migrated !== null) {
+        const saved = await sessions.save(organizationOf(actor), id, session.id, {
+          ...session.state,
+          agentPoc: migrated,
+        });
+        if (saved !== null) session = saved;
+      }
+    }
     return NextResponse.json({ session });
   } catch (error) {
     return errorResponse(error);
@@ -68,19 +87,10 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Ne
       typeof body.expectedVersion === "number" && Number.isFinite(body.expectedVersion)
         ? body.expectedVersion
         : 0;
-    const currentAgentPoc =
-      session.state.agentPoc !== null &&
-      typeof session.state.agentPoc === "object" &&
-      !Array.isArray(session.state.agentPoc)
-        ? (session.state.agentPoc as Record<string, unknown>)
-        : {};
+    const incoming = migrateAgentPocState(body.agentPoc);
+    if (incoming === null) throw new ValidationError("État de conversation invalide");
     const nextAgentPoc = {
-      ...currentAgentPoc,
-      ...(body.agentPoc !== null &&
-      typeof body.agentPoc === "object" &&
-      !Array.isArray(body.agentPoc)
-        ? (body.agentPoc as Record<string, unknown>)
-        : {}),
+      ...promoteCompletedMission(incoming),
       stateVersion: expectedVersion + 1,
     };
     const saved = await sessions.saveIfVersion(organizationId, id, sessionId, expectedVersion, {

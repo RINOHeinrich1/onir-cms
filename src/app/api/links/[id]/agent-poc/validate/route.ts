@@ -4,10 +4,10 @@ import { readJsonObject } from "@/app/api/_lib/http";
 import { requireRole } from "@/app/api/_lib/require-user";
 import { organizationOf } from "@/application/actor";
 import { ValidationError } from "@/application/errors";
-import type {
-  MissionObjective,
-  MissionProgress,
-} from "@/application/use-cases/visual-templates/agent-poc/mission-objective";
+import {
+  activeMission,
+  migrateAgentPocState,
+} from "@/application/use-cases/visual-templates/agent-poc/agent-conversation";
 import { validateMission } from "@/application/use-cases/visual-templates/agent-poc/validate-mission";
 import { getPool } from "@/infrastructure/db/pool";
 import { pgTemplateEditSessionRepository } from "@/infrastructure/db/template-edit-session-repository";
@@ -17,12 +17,6 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 type RouteContext = { params: Promise<{ id: string }> };
-
-function record(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
 
 export async function POST(request: Request, context: RouteContext): Promise<NextResponse> {
   try {
@@ -35,23 +29,27 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     const sessions = pgTemplateEditSessionRepository(pool);
     const session = await sessions.find(organizationOf(actor), id, sessionId);
     if (session === null) throw new ValidationError("Session introuvable");
-    const agentPoc = record(session.state.agentPoc);
-    const progress = agentPoc?.missionProgress as MissionProgress | undefined;
-    const objectives = agentPoc?.missionObjectives as MissionObjective[] | undefined;
-    if (progress === undefined || objectives === undefined) {
+    const state = migrateAgentPocState(session.state.agentPoc);
+    if (state === null) throw new ValidationError("Aucune mission à valider");
+    const mission = activeMission(state.conversation);
+    const progress = mission?.missionProgress;
+    const objectives = mission?.missionObjectives;
+    if (mission === null || progress === undefined || objectives === undefined) {
       throw new ValidationError("Aucune mission à valider");
     }
     const loaded = await loadTemplateEditContext(pool, actor, id, surfaceFrom(body.surface));
-    const values = paramsFrom(agentPoc?.acceptedValues, loaded.workingParams, loaded);
+    const values = paramsFrom(state.conversation.acceptedValues, loaded.workingParams, loaded);
     const report = validateMission({
-      missionId: sessionId,
+      missionId: mission.id,
       goal: progress.goal,
       progress,
       objectives,
       values,
       editor: loaded.editor,
       schema: loaded.schema,
-      ...(typeof agentPoc?.acceptedHash === "string" ? { stateHash: agentPoc.acceptedHash } : {}),
+      ...(state.conversation.acceptedHash === null
+        ? {}
+        : { stateHash: state.conversation.acceptedHash }),
       ...(body.inconsistent === true ? { inconsistent: true } : {}),
       ...(body.verificationAvailable === false ? { verificationAvailable: false } : {}),
     });

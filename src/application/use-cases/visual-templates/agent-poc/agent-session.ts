@@ -1,6 +1,7 @@
 import type { TemplateParamValues } from "@/domain/template-params";
 import type { AgentAttempt } from "./agent-attempt";
 import type { AgentInteractionRequest } from "./agent-interaction";
+import type { AgentKnowledgeEntry } from "./agent-knowledge";
 import type { AgentOperationalMemory } from "./agent-memory";
 import type { MissionObjective, MissionProgress } from "./mission-objective";
 
@@ -13,27 +14,45 @@ export type MissionLease = {
   expiresAt: string;
 };
 
-export type AgentPocSessionState = {
-  version: 1;
-  stateVersion: number;
-  lease?: MissionLease | undefined;
+export type AgentPocBudget = {
+  attemptsUsed: number;
+  startedAt: string;
+  elapsedMs: number;
+  aiCallsUsed: number;
+};
+
+export type AgentMissionSnapshot = {
+  id: string;
   goal: string;
+  constraints: string[];
   status: AgentPocStatus;
-  acceptedValues: TemplateParamValues;
-  acceptedHash: string | null;
-  currentRevisionId: string;
   lastAttempt: AgentAttempt | null;
   interaction: AgentInteractionRequest | null;
   memory: AgentOperationalMemory;
   missionProgress?: MissionProgress | undefined;
   missionObjectives?: MissionObjective[] | undefined;
   missionPending?: unknown | undefined;
+  budget: AgentPocBudget;
+  lease?: MissionLease | undefined;
+  previousMissionId?: string | undefined;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AgentConversationSnapshot = {
+  version: 2;
   messages: unknown[];
+  acceptedValues: TemplateParamValues;
+  acceptedHash: string | null;
+  currentRevisionId: string;
   revisions: unknown[];
-  budget: {
-    attemptsUsed: number;
-    startedAt: string;
-    elapsedMs: number;
-    aiCallsUsed: number;
-  };
+  knowledge: AgentKnowledgeEntry[];
+  activeMissionId: string | null;
+  missions: AgentMissionSnapshot[];
+};
+
+export type AgentPocSessionState = {
+  version: 2;
+  stateVersion: number;
+  conversation: AgentConversationSnapshot;
 };

@@ -5,6 +5,11 @@ import { readJsonObject } from "@/app/api/_lib/http";
 import { requireRole } from "@/app/api/_lib/require-user";
 import { organizationOf } from "@/application/actor";
 import { ValidationError } from "@/application/errors";
+import {
+  activeMission,
+  migrateAgentPocState,
+  upsertMission,
+} from "@/application/use-cases/visual-templates/agent-poc/agent-conversation";
 import type { MissionLease } from "@/application/use-cases/visual-templates/agent-poc/agent-session";
 import { getPool } from "@/infrastructure/db/pool";
 import { pgTemplateEditSessionRepository } from "@/infrastructure/db/template-edit-session-repository";
@@ -14,30 +19,8 @@ export const runtime = "nodejs";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
-function record(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-function leaseOf(value: unknown): MissionLease | null {
-  const lease = record(value);
-  if (lease === null) return null;
-  return typeof lease.leaseId === "string" &&
-    typeof lease.ownerId === "string" &&
-    typeof lease.acquiredAt === "string" &&
-    typeof lease.expiresAt === "string"
-    ? {
-        leaseId: lease.leaseId,
-        ownerId: lease.ownerId,
-        acquiredAt: lease.acquiredAt,
-        expiresAt: lease.expiresAt,
-      }
-    : null;
-}
-
-function activeLease(lease: MissionLease | null, now: number): MissionLease | null {
-  return lease !== null && Date.parse(lease.expiresAt) > now ? lease : null;
+function activeLease(lease: MissionLease | undefined, now: number): MissionLease | null {
+  return lease !== undefined && Date.parse(lease.expiresAt) > now ? lease : null;
 }
 
 export async function POST(request: Request, context: RouteContext): Promise<NextResponse> {
@@ -62,10 +45,12 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     const organizationId = organizationOf(actor);
     const session = await sessions.find(organizationId, id, sessionId);
     if (session === null) throw new ValidationError("Session introuvable");
-    const current = record(session.state.agentPoc) ?? {};
-    const currentLease = leaseOf(current.lease);
+    const state = migrateAgentPocState(session.state.agentPoc);
+    if (state === null) throw new ValidationError("État de conversation invalide");
+    const mission = activeMission(state.conversation);
+    if (mission === null) throw new ValidationError("Aucune mission active");
     const now = Date.now();
-    const currentActive = activeLease(currentLease, now);
+    const currentActive = activeLease(mission.lease, now);
 
     if (action === "check") {
       const held =
@@ -94,7 +79,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       );
     }
 
-    const expectedVersion = typeof current.stateVersion === "number" ? current.stateVersion : 0;
+    const expectedVersion = state.stateVersion;
     const ttlMs =
       typeof body.ttlMs === "number" && body.ttlMs > 0 ? Math.min(body.ttlMs, 3_600_000) : 90_000;
     const nextLease: MissionLease | undefined =
@@ -102,38 +87,37 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
         ? undefined
         : {
             leaseId:
-              action === "renew" && currentLease !== null ? currentLease.leaseId : randomUUID(),
+              action === "renew" && mission.lease !== undefined
+                ? mission.lease.leaseId
+                : randomUUID(),
             ownerId,
             acquiredAt:
-              action === "renew" && currentLease !== null
-                ? currentLease.acquiredAt
+              action === "renew" && mission.lease !== undefined
+                ? mission.lease.acquiredAt
                 : new Date(now).toISOString(),
             expiresAt: new Date(now + ttlMs).toISOString(),
           };
-    const nextAgentPoc = {
-      ...current,
+    const nextMission = {
+      ...mission,
       ...(nextLease === undefined ? {} : { lease: nextLease }),
-      stateVersion: expectedVersion + 1,
+      updatedAt: new Date().toISOString(),
     };
-    if (nextLease === undefined) {
-      const { lease: _lease, ...withoutLease } = nextAgentPoc;
-      const saved = await sessions.saveIfVersion(organizationId, id, sessionId, expectedVersion, {
-        ...session.state,
-        agentPoc: withoutLease,
-      });
-      if (saved === null) {
-        return NextResponse.json({ error: "state_version_conflict" }, { status: 409 });
-      }
-      return NextResponse.json({ lease: null, stateVersion: expectedVersion + 1 });
-    }
+    if (nextLease === undefined) delete nextMission.lease;
     const saved = await sessions.saveIfVersion(organizationId, id, sessionId, expectedVersion, {
       ...session.state,
-      agentPoc: nextAgentPoc,
+      agentPoc: {
+        ...state,
+        stateVersion: expectedVersion + 1,
+        conversation: upsertMission(state.conversation, nextMission),
+      },
     });
     if (saved === null) {
       return NextResponse.json({ error: "state_version_conflict" }, { status: 409 });
     }
-    return NextResponse.json({ lease: nextLease, stateVersion: expectedVersion + 1 });
+    return NextResponse.json({
+      lease: nextLease ?? null,
+      stateVersion: expectedVersion + 1,
+    });
   } catch (error) {
     return errorResponse(error);
   }

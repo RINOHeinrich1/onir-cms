@@ -2,7 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { AgentAttempt } from "@/application/use-cases/visual-templates/agent-poc/agent-attempt";
+import {
+  activeMission,
+  migrateAgentPocState,
+  upsertMission,
+} from "@/application/use-cases/visual-templates/agent-poc/agent-conversation";
 import type { AgentInteractionRequest } from "@/application/use-cases/visual-templates/agent-poc/agent-interaction";
+import {
+  type AgentKnowledgeEntry,
+  applyKnowledgeToMemory,
+  promoteMissionKnowledge,
+} from "@/application/use-cases/visual-templates/agent-poc/agent-knowledge";
 import {
   type AgentExecutionOutcome,
   type AgentLoopEvent,
@@ -20,8 +30,10 @@ import {
   buildAgentObservation,
 } from "@/application/use-cases/visual-templates/agent-poc/agent-observation";
 import type {
+  AgentMissionSnapshot,
   AgentPocSessionState,
   AgentPocStatus,
+  MissionLease,
 } from "@/application/use-cases/visual-templates/agent-poc/agent-session";
 import {
   type AgentTimeouts,
@@ -204,6 +216,9 @@ export function AgentPocPanel({
   const traceRef = useRef<AgentLoopEvent[]>([]);
   const historyRef = useRef<ReturnType<typeof conversationHistory>>([]);
   const sessionIdRef = useRef<string | null>(null);
+  const missionIdRef = useRef<string | null>(null);
+  const missionsRef = useRef<AgentMissionSnapshot[]>([]);
+  const leaseRawRef = useRef<MissionLease | null>(null);
   const missionAttemptsRef = useRef(0);
   const missionElapsedMsRef = useRef(0);
   const missionRunStartedAtRef = useRef<number | null>(null);
@@ -211,6 +226,7 @@ export function AgentPocPanel({
   const missionStatusRef = useRef<AgentPocStatus>("active");
   const lastAttemptRef = useRef<AgentAttempt | null>(null);
   const memoryRef = useRef<AgentOperationalMemory>(emptyAgentMemory());
+  const knowledgeRef = useRef<AgentKnowledgeEntry[]>([]);
   const stateVersionRef = useRef(0);
   const leaseTokenRef = useRef<string | null>(null);
   const ownerIdRef = useRef<string>(
@@ -344,53 +360,57 @@ export function AgentPocPanel({
           if (cancelled) return;
           sessionIdRef.current = data.session.id;
           setSessionId(data.session.id);
-          const persisted = data.session.state.agentPoc as AgentPocSessionState | undefined;
-          if (
-            persisted !== undefined &&
-            persisted.version === 1 &&
-            Array.isArray(persisted.messages) &&
-            Array.isArray(persisted.revisions)
-          ) {
-            setMessages(normalizePersistedMessages(persisted.messages as ChatMessage[]));
-            setRevisions(persisted.revisions as RevisionSnapshot[]);
-            setGoal(persisted.goal);
-            setCurrentRevisionId(persisted.currentRevisionId);
-            currentParamsRef.current = persisted.acceptedValues;
-            missionAttemptsRef.current = persisted.budget.attemptsUsed;
-            missionElapsedMsRef.current = persisted.budget.elapsedMs ?? 0;
-            missionStartedAtRef.current = persisted.budget.startedAt;
-            missionStatusRef.current = persisted.status;
-            lastAttemptRef.current = persisted.lastAttempt;
-            memoryRef.current = persisted.memory ?? emptyAgentMemory();
-            stateVersionRef.current = persisted.stateVersion ?? 0;
-            if (persisted.lease !== undefined) {
-              const expiry = Date.parse(persisted.lease.expiresAt);
+          const persisted = migrateAgentPocState(data.session.state.agentPoc);
+          if (persisted !== null) {
+            const conversation = persisted.conversation;
+            const mission = activeMission(conversation);
+            missionsRef.current = conversation.missions;
+            setMessages(normalizePersistedMessages(conversation.messages as ChatMessage[]));
+            setRevisions(conversation.revisions as RevisionSnapshot[]);
+            setCurrentRevisionId(conversation.currentRevisionId);
+            currentParamsRef.current = conversation.acceptedValues;
+            knowledgeRef.current = conversation.knowledge;
+            stateVersionRef.current = persisted.stateVersion;
+            missionIdRef.current = mission?.id ?? null;
+            setGoal(mission?.goal ?? "");
+            missionGoalRef.current = mission?.goal ?? "";
+            missionStatusRef.current = mission?.status ?? "active";
+            missionAttemptsRef.current = mission?.budget.attemptsUsed ?? 0;
+            missionElapsedMsRef.current = mission?.budget.elapsedMs ?? 0;
+            missionStartedAtRef.current = mission?.budget.startedAt ?? new Date().toISOString();
+            lastAttemptRef.current = mission?.lastAttempt ?? null;
+            memoryRef.current = applyKnowledgeToMemory(
+              mission?.memory ?? emptyAgentMemory(),
+              knowledgeRef.current,
+            );
+            leaseRawRef.current = mission?.lease ?? null;
+            if (mission?.lease !== undefined) {
+              const expiry = Date.parse(mission.lease.expiresAt);
               setLeaseView({
                 status:
                   expiry <= Date.now()
                     ? "expired"
-                    : persisted.lease.ownerId === ownerIdRef.current
+                    : mission.lease.ownerId === ownerIdRef.current
                       ? "mine"
                       : "busy",
-                ownerId: persisted.lease.ownerId,
-                expiresAt: persisted.lease.expiresAt,
+                ownerId: mission.lease.ownerId,
+                expiresAt: mission.lease.expiresAt,
               });
             }
-            missionProgressRef.current = persisted.missionProgress;
-            missionObjectivesRef.current = persisted.missionObjectives ?? [];
+            missionProgressRef.current = mission?.missionProgress;
+            missionObjectivesRef.current = mission?.missionObjectives ?? [];
+            const pending = mission?.missionPending;
             if (
-              persisted.missionPending !== null &&
-              typeof persisted.missionPending === "object" &&
-              "assistantId" in persisted.missionPending
+              pending !== null &&
+              typeof pending === "object" &&
+              pending !== undefined &&
+              "assistantId" in pending
             ) {
-              setMissionPending(
-                persisted.missionPending as MissionPendingInteraction & { assistantId: string },
-              );
+              setMissionPending(pending as MissionPendingInteraction & { assistantId: string });
             }
-            missionGoalRef.current = persisted.goal;
-            setMissionProgressView(persisted.missionProgress);
-            setMissionObjectivesView(persisted.missionObjectives ?? []);
-            await applyPreview(persisted.acceptedValues);
+            setMissionProgressView(mission?.missionProgress);
+            setMissionObjectivesView(mission?.missionObjectives ?? []);
+            await applyPreview(conversation.acceptedValues);
           }
         } catch (error) {
           console.error("Mission agentique indisponible", error);
@@ -419,28 +439,56 @@ export function AgentPocPanel({
     if (sessionId === null || !hydratedRef.current) return;
     const timer = window.setTimeout(() => {
       const currentRevision = revisions.find((entry) => entry.id === currentRevisionId);
-      const state: AgentPocSessionState = {
-        version: 1,
-        stateVersion: stateVersionRef.current,
+      const now = new Date().toISOString();
+      const missionId = missionIdRef.current ?? "legacy-mission";
+      const previous = missionsRef.current.find((mission) => mission.id === missionId);
+      const mission: AgentMissionSnapshot = {
+        id: missionId,
         goal: missionGoalRef.current,
+        constraints: previous?.constraints ?? [],
         status: missionStatusRef.current,
-        acceptedValues: currentParamsRef.current,
-        acceptedHash: currentRevision?.stateHash ?? null,
-        currentRevisionId,
         lastAttempt: lastAttemptRef.current,
         interaction: pendingInteraction?.request ?? null,
         memory: memoryRef.current,
-        missionProgress: missionProgressRef.current,
-        missionObjectives: missionObjectivesRef.current,
-        missionPending: missionPending ?? undefined,
-        messages: normalizePersistedMessages(messages),
-        revisions,
         budget: {
           attemptsUsed: missionAttemptsRef.current,
           startedAt: missionStartedAtRef.current,
           elapsedMs: missionElapsedMsRef.current,
           aiCallsUsed: 0,
         },
+        createdAt: previous?.createdAt ?? now,
+        updatedAt: now,
+      };
+      if (missionProgressRef.current !== undefined) {
+        mission.missionProgress = missionProgressRef.current;
+      }
+      if (missionObjectivesRef.current.length > 0) {
+        mission.missionObjectives = missionObjectivesRef.current;
+      }
+      if (missionPending !== null) mission.missionPending = missionPending;
+      if (leaseRawRef.current !== null) mission.lease = leaseRawRef.current;
+      if (previous?.previousMissionId !== undefined) {
+        mission.previousMissionId = previous.previousMissionId;
+      }
+      const conversation = upsertMission(
+        {
+          version: 2,
+          messages: normalizePersistedMessages(messages),
+          acceptedValues: currentParamsRef.current,
+          acceptedHash: currentRevision?.stateHash ?? null,
+          currentRevisionId,
+          revisions,
+          knowledge: knowledgeRef.current,
+          activeMissionId: missionId,
+          missions: missionsRef.current,
+        },
+        mission,
+      );
+      missionsRef.current = conversation.missions;
+      const state: AgentPocSessionState = {
+        version: 2,
+        stateVersion: stateVersionRef.current,
+        conversation,
       };
       void fetch(`/api/links/${linkId}/agent-poc/session`, {
         method: "PATCH",
@@ -460,8 +508,11 @@ export function AgentPocPanel({
           const data = (await response.json()) as {
             session: { state: { agentPoc?: unknown } };
           };
-          const saved = data.session.state.agentPoc as AgentPocSessionState | undefined;
-          if (saved !== undefined) stateVersionRef.current = saved.stateVersion;
+          const saved = migrateAgentPocState(data.session.state.agentPoc);
+          if (saved !== null) {
+            stateVersionRef.current = saved.stateVersion;
+            missionsRef.current = saved.conversation.missions;
+          }
         })
         .catch((error: unknown) => {
           console.error("Persistance de la mission impossible", error);
@@ -883,7 +934,10 @@ export function AgentPocPanel({
   ): Promise<{
     ok: boolean;
     held?: boolean | undefined;
-    lease?: { leaseId?: string; ownerId: string; expiresAt: string } | null | undefined;
+    lease?:
+      | { leaseId?: string; ownerId: string; acquiredAt?: string; expiresAt: string }
+      | null
+      | undefined;
     status?: "busy" | "lost";
   }> => {
     if (sessionIdRef.current === null) return { ok: false };
@@ -901,7 +955,10 @@ export function AgentPocPanel({
       });
       if (response.status === 409) {
         const data = (await response.json().catch(() => ({}))) as {
-          lease?: { leaseId?: string; ownerId: string; expiresAt: string } | null | undefined;
+          lease?:
+            | { leaseId?: string; ownerId: string; acquiredAt?: string; expiresAt: string }
+            | null
+            | undefined;
         };
         const lease = data.lease ?? null;
         setLeaseView({
@@ -913,15 +970,30 @@ export function AgentPocPanel({
       if (!response.ok) return { ok: false };
       const data = (await response.json()) as {
         held?: boolean;
-        lease?: { leaseId?: string; ownerId: string; expiresAt: string } | null | undefined;
+        lease?:
+          | { leaseId?: string; ownerId: string; acquiredAt?: string; expiresAt: string }
+          | null
+          | undefined;
         stateVersion?: number;
       };
       if (data.stateVersion !== undefined) stateVersionRef.current = data.stateVersion;
       if (action === "release") {
         leaseTokenRef.current = null;
+        leaseRawRef.current = null;
         setLeaseView({ status: "free" });
       } else if (action === "check") {
-        if (data.held !== true) leaseTokenRef.current = null;
+        if (data.held !== true) {
+          leaseTokenRef.current = null;
+          leaseRawRef.current = null;
+        } else if (data.lease !== null && data.lease !== undefined) {
+          leaseRawRef.current = {
+            leaseId: data.lease.leaseId ?? leaseTokenRef.current ?? "",
+            ownerId: data.lease.ownerId,
+            acquiredAt:
+              data.lease.acquiredAt ?? leaseRawRef.current?.acquiredAt ?? new Date().toISOString(),
+            expiresAt: data.lease.expiresAt,
+          };
+        }
         setLeaseView({
           status: data.held === true ? "mine" : "expired",
           ...(data.lease === null || data.lease === undefined
@@ -932,6 +1004,12 @@ export function AgentPocPanel({
         if (data.lease.leaseId !== undefined) {
           leaseTokenRef.current = data.lease.leaseId;
         }
+        leaseRawRef.current = {
+          leaseId: data.lease.leaseId ?? leaseTokenRef.current ?? "",
+          ownerId: data.lease.ownerId,
+          acquiredAt: data.lease.acquiredAt ?? new Date().toISOString(),
+          expiresAt: data.lease.expiresAt,
+        };
         setLeaseView({
           status: "mine",
           ownerId: data.lease.ownerId,
@@ -1127,6 +1205,13 @@ export function AgentPocPanel({
           : result.status === "inconsistent"
             ? "paused"
             : "paused";
+      if (result.status === "completed") {
+        knowledgeRef.current = promoteMissionKnowledge(
+          knowledgeRef.current,
+          memoryRef.current,
+          missionIdRef.current ?? "legacy-mission",
+        );
+      }
       setMissionProgressView(result.progress);
       missionProgressRef.current = result.progress;
       missionAttemptsRef.current = result.budget.attemptsUsed;
@@ -1291,7 +1376,7 @@ export function AgentPocPanel({
     await executeMission();
   };
 
-  const startNewMission = async (): Promise<void> => {
+  const startNewConversation = async (): Promise<void> => {
     if (running) return;
     const baseline = currentParamsRef.current;
     try {
@@ -1300,14 +1385,15 @@ export function AgentPocPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ new: true, surface, params: baseline }),
       });
-      if (!response.ok) throw new Error("Impossible de créer la mission");
+      if (!response.ok) throw new Error("Impossible de créer la conversation");
       const data = (await response.json()) as { session: { id: string } };
       sessionIdRef.current = data.session.id;
       setSessionId(data.session.id);
+      missionIdRef.current = "legacy-mission";
       setMessages([
         createMessage(
           "assistant",
-          "Nouvelle mission. Décrivez la modification que vous souhaitez apporter à votre interface.",
+          "Nouvelle conversation. Décrivez la modification que vous souhaitez apporter à votre interface.",
         ),
       ]);
       setRevisions([
@@ -1331,7 +1417,10 @@ export function AgentPocPanel({
       missionStartedAtRef.current = new Date().toISOString();
       missionStatusRef.current = "active";
       lastAttemptRef.current = null;
+      knowledgeRef.current = [];
       memoryRef.current = emptyAgentMemory();
+      leaseRawRef.current = null;
+      missionsRef.current = [];
       stateVersionRef.current = 0;
       missionProgressRef.current = undefined;
       missionObjectivesRef.current = [];
@@ -1341,6 +1430,36 @@ export function AgentPocPanel({
       setValidationReport(null);
       await applyPreview(baseline);
       hydratedRef.current = true;
+    } catch (error) {
+      console.error("Nouvelle conversation impossible", error);
+    }
+  };
+
+  const startNewMission = async (): Promise<void> => {
+    if (running || sessionIdRef.current === null) return;
+    try {
+      const baseline = currentParamsRef.current;
+      missionIdRef.current = crypto.randomUUID();
+      leaseRawRef.current = null;
+      setGoal("");
+      setPendingInteraction(null);
+      setInteractionText("");
+      setHistoryOpen(false);
+      currentParamsRef.current = baseline;
+      candidateAppliedRef.current = false;
+      missionAttemptsRef.current = 0;
+      missionElapsedMsRef.current = 0;
+      missionStartedAtRef.current = new Date().toISOString();
+      missionStatusRef.current = "active";
+      lastAttemptRef.current = null;
+      memoryRef.current = applyKnowledgeToMemory(emptyAgentMemory(), knowledgeRef.current);
+      missionProgressRef.current = undefined;
+      missionObjectivesRef.current = [];
+      missionGoalRef.current = "";
+      setMissionProgressView(undefined);
+      setMissionObjectivesView([]);
+      setValidationReport(null);
+      await applyPreview(baseline);
     } catch (error) {
       console.error("Nouvelle mission impossible", error);
     }
@@ -1747,10 +1866,10 @@ export function AgentPocPanel({
             <button
               type="button"
               className={styles.historyButton}
-              onClick={() => void startNewMission()}
+              onClick={() => void startNewConversation()}
               disabled={running}
             >
-              Nouvelle mission
+              Nouvelle conversation
             </button>
             <button
               type="button"
