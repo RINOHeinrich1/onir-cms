@@ -27,11 +27,15 @@ import {
   type AgentTimeouts,
   DEFAULT_AGENT_TIMEOUTS,
 } from "@/application/use-cases/visual-templates/agent-poc/agent-timeouts";
-import type {
-  MissionObjective,
-  MissionProgress,
+import {
+  acceptMissionObjectiveWithGaps,
+  type MissionObjective,
+  type MissionProgress,
 } from "@/application/use-cases/visual-templates/agent-poc/mission-objective";
-import { runMission } from "@/application/use-cases/visual-templates/agent-poc/run-mission";
+import {
+  type MissionPendingInteraction,
+  runMission,
+} from "@/application/use-cases/visual-templates/agent-poc/run-mission";
 import type { MissionValidationReport } from "@/application/use-cases/visual-templates/agent-poc/validate-mission";
 import type { TemplateEditPlan } from "@/domain/template-edit-plan";
 import type { TemplateParamValues } from "@/domain/template-params";
@@ -178,11 +182,14 @@ export function AgentPocPanel({
   const [interactionText, setInteractionText] = useState("");
   const [coherenceLost, setCoherenceLost] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [objectivesOpen, setObjectivesOpen] = useState(false);
   const [decomposing, setDecomposing] = useState(false);
+  const [routing, setRouting] = useState(false);
   const [missionProgressView, setMissionProgressView] = useState<MissionProgress | undefined>();
   const [missionObjectivesView, setMissionObjectivesView] = useState<MissionObjective[]>([]);
   const [validationReport, setValidationReport] = useState<MissionValidationReport | null>(null);
+  const [missionPending, setMissionPending] = useState<
+    (MissionPendingInteraction & { assistantId: string }) | null
+  >(null);
   const [messages, setMessages] = useState<ChatMessage[]>([
     createMessage(
       "assistant",
@@ -629,7 +636,6 @@ export function AgentPocPanel({
     if (running || decomposing || coherenceLost) return;
     const missionGoal = missionGoalRef.current.trim() || goal.trim();
     if (missionGoal === "") {
-      setObjectivesOpen(true);
       return;
     }
     setDecomposing(true);
@@ -657,7 +663,6 @@ export function AgentPocPanel({
       setMissionObjectivesView(data.decomposition.objectives);
       setMissionProgressView(data.missionProgress);
       setValidationReport(null);
-      setObjectivesOpen(true);
       addMessage(
         "assistant",
         "J’ai découpé la mission en objectifs. Consulte-les dans Objectifs avant de lancer les traitements.",
@@ -690,7 +695,6 @@ export function AgentPocPanel({
       if (!response.ok) throw new Error("Validation impossible");
       const data = (await response.json()) as { report: MissionValidationReport };
       setValidationReport(data.report);
-      setObjectivesOpen(true);
     } catch (error) {
       addMessage(
         "assistant",
@@ -701,16 +705,60 @@ export function AgentPocPanel({
     }
   };
 
+  const handleUserTurn = async (): Promise<void> => {
+    const request = goal.trim();
+    if (running || routing || decomposing || coherenceLost || request === "") return;
+    setGoal("");
+    setRouting(true);
+    addMessage("user", request);
+    try {
+      const response = await fetch(`/api/links/${linkId}/agent-poc/turn`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          request,
+          history: conversationHistory(messages),
+          missionStatus: missionStatusRef.current,
+          pendingInteraction: pendingInteraction?.request ?? null,
+          lastAttempt: lastAttemptRef.current,
+          memory: memoryRef.current,
+        }),
+      });
+      if (!response.ok) throw new Error("Routage conversationnel impossible");
+      const data = (await response.json()) as {
+        decision: { mode: "answer" | "analyze" | "execute" };
+        message: string | null;
+      };
+      if (data.decision.mode === "answer" || data.decision.mode === "analyze") {
+        addMessage("assistant", data.message ?? "Je n’ai pas de réponse.");
+        return;
+      }
+      if (missionGoalRef.current.trim() === "") missionGoalRef.current = request;
+      if (missionObjectivesRef.current.length === 0) {
+        await decomposeCurrentMission();
+      }
+      await executeMission();
+    } catch (error) {
+      addMessage(
+        "assistant",
+        error instanceof Error
+          ? `Je n’ai pas pu traiter ce message : ${error.message}`
+          : "Je n’ai pas pu traiter ce message.",
+      );
+    } finally {
+      setRouting(false);
+    }
+  };
+
   const executeMission = async (): Promise<void> => {
     if (running || decomposing || coherenceLost) return;
     const progress = missionProgressRef.current;
     const objectives = missionObjectivesRef.current;
     if (progress === undefined || objectives.length === 0) {
-      setObjectivesOpen(true);
       return;
     }
     setRunning(true);
-    setObjectivesOpen(true);
+    setMissionPending(null);
     const controller = new AbortController();
     runAbortRef.current = controller;
     cancelRequestedRef.current = false;
@@ -805,6 +853,17 @@ export function AgentPocPanel({
           },
         },
       );
+      if (result.status === "waiting_user" && result.pending !== undefined) {
+        missionStatusRef.current = "waiting_user";
+        setMissionProgressView(result.progress);
+        missionProgressRef.current = result.progress;
+        setMissionPending({ ...result.pending, assistantId: assistant.id });
+        updateMessage(assistant.id, {
+          content: "Mission suspendue : une validation ou une précision est nécessaire.",
+          status: "warning",
+        });
+        return;
+      }
       const count = result.progress.objectives.filter((o) => o.status === "satisfied").length;
       const finalMessage =
         result.status === "completed"
@@ -861,6 +920,92 @@ export function AgentPocPanel({
       runAbortRef.current = null;
       setRunning(false);
     }
+  };
+
+  const keepMissionResult = async (): Promise<void> => {
+    if (missionPending === null) return;
+    const progress = missionProgressRef.current;
+    const objective = missionObjectivesRef.current.find(
+      (entry) => entry.key === missionPending.objectiveKey,
+    );
+    if (progress === undefined || objective === undefined) return;
+    currentParamsRef.current = missionPending.values;
+    addRevision(objective.title, missionPending.values, missionPending.observation.stateHash ?? "");
+    const nextProgress = acceptMissionObjectiveWithGaps(
+      progress,
+      missionPending.objectiveKey,
+      "user",
+      "Validation utilisateur du résultat candidat.",
+    );
+    missionProgressRef.current = nextProgress;
+    setMissionProgressView(nextProgress);
+    updateMessage(missionPending.assistantId, {
+      content: "J’ai conservé ce résultat et je poursuis les objectifs restants.",
+      status: "success",
+    });
+    setMissionPending(null);
+    await executeMission();
+  };
+
+  const correctMissionResult = async (): Promise<void> => {
+    if (missionPending === null) return;
+    const text = interactionText.trim();
+    if (text === "") {
+      updateMessage(missionPending.assistantId, {
+        content: "Précise ce qu’il faut corriger pour continuer la mission.",
+        status: "warning",
+      });
+      return;
+    }
+    const progress = missionProgressRef.current;
+    if (progress === undefined) return;
+    const objective = missionObjectivesRef.current.find(
+      (entry) => entry.key === missionPending.objectiveKey,
+    );
+    if (objective === undefined) return;
+    missionObjectivesRef.current = missionObjectivesRef.current.map((entry) =>
+      entry.key === objective.key
+        ? { ...entry, goal: `${entry.goal}\n\nPrécision utilisateur : ${text}` }
+        : entry,
+    );
+    setMissionObjectivesView(missionObjectivesRef.current);
+    currentParamsRef.current = missionPending.baseValues;
+    await applyPreview(missionPending.baseValues);
+    missionProgressRef.current = {
+      ...progress,
+      activeObjectiveId: null,
+      objectives: progress.objectives.map((entry) =>
+        entry.key === objective.key ? { ...entry, status: "pending" as const } : entry,
+      ),
+    };
+    setMissionProgressView(missionProgressRef.current);
+    setInteractionText("");
+    setMissionPending(null);
+    await executeMission();
+  };
+
+  const cancelMissionResult = async (): Promise<void> => {
+    if (missionPending === null) return;
+    const progress = missionProgressRef.current;
+    if (progress !== undefined) {
+      missionProgressRef.current = {
+        ...progress,
+        activeObjectiveId: null,
+        objectives: progress.objectives.map((entry) =>
+          entry.key === missionPending.objectiveKey
+            ? { ...entry, status: "pending" as const }
+            : entry,
+        ),
+      };
+      setMissionProgressView(missionProgressRef.current);
+    }
+    currentParamsRef.current = missionPending.baseValues;
+    await applyPreview(missionPending.baseValues);
+    updateMessage(missionPending.assistantId, {
+      content: "J’ai annulé le candidat. L’objectif reste en attente.",
+      status: "cancelled",
+    });
+    setMissionPending(null);
   };
 
   const startNewMission = async (): Promise<void> => {
@@ -1317,13 +1462,6 @@ export function AgentPocPanel({
             <button
               type="button"
               className={styles.historyButton}
-              onClick={() => setObjectivesOpen(true)}
-            >
-              Objectifs
-            </button>
-            <button
-              type="button"
-              className={styles.historyButton}
               onClick={() => setHistoryOpen(true)}
             >
               Historique
@@ -1405,11 +1543,151 @@ export function AgentPocPanel({
           </section>
         )}
 
+        {missionPending === null ? null : (
+          <section className={styles.interaction}>
+            <p className={styles.interactionQuestion}>{missionPending.interaction.question}</p>
+            <div className={styles.interactionOptions}>
+              <button
+                type="button"
+                className={styles.keep}
+                onClick={() => void keepMissionResult()}
+              >
+                Garder
+              </button>
+              <button
+                type="button"
+                className={styles.cancel}
+                onClick={() => void cancelMissionResult()}
+              >
+                Annuler
+              </button>
+            </div>
+            <textarea
+              className={styles.input}
+              rows={2}
+              value={interactionText}
+              onChange={(event) => setInteractionText(event.target.value)}
+              placeholder="Corriger : précisez ce qu’il faut modifier…"
+            />
+            <button
+              type="button"
+              className={styles.secondary}
+              onClick={() => void correctMissionResult()}
+            >
+              Envoyer la correction
+            </button>
+          </section>
+        )}
+
+        <section className={styles.missionCard}>
+          <div className={styles.missionHeader}>
+            <strong>Mission</strong>
+            <div className={styles.headerActions}>
+              <button
+                type="button"
+                className={styles.historyButton}
+                disabled={running || decomposing || coherenceLost}
+                onClick={() => void decomposeCurrentMission()}
+              >
+                {decomposing ? "Décomposition…" : "Décomposer"}
+              </button>
+              <button
+                type="button"
+                className={styles.historyButton}
+                disabled={
+                  running ||
+                  decomposing ||
+                  coherenceLost ||
+                  missionObjectivesView.length === 0 ||
+                  missionProgressView === undefined
+                }
+                onClick={() => void executeMission()}
+              >
+                Exécuter
+              </button>
+              <button
+                type="button"
+                className={styles.historyButton}
+                disabled={
+                  running || decomposing || coherenceLost || missionObjectivesView.length === 0
+                }
+                onClick={() => void validateCurrentMission()}
+              >
+                Valider
+              </button>
+            </div>
+          </div>
+          {missionObjectivesView.length === 0 ? (
+            <p className={styles.objectiveEmpty}>Aucun objectif pour le moment.</p>
+          ) : (
+            <div className={styles.objectiveList}>
+              {missionObjectivesView.map((objective) => {
+                const state = missionProgressView?.objectives.find(
+                  (entry) => entry.key === objective.key,
+                );
+                return (
+                  <article
+                    key={objective.key}
+                    className={styles.objective}
+                    data-status={state?.status ?? "pending"}
+                  >
+                    <strong>{objective.title}</strong>
+                    <p>{objective.goal}</p>
+                    <span>{state?.status ?? "pending"}</span>
+                    {state?.revisionId === undefined ? null : (
+                      <em>Révision : {state.revisionId}</em>
+                    )}
+                    {state?.evidence === undefined || state.evidence.length === 0 ? null : (
+                      <em>{state.evidence.length} preuve(s)</em>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+          {validationReport === null ? null : (
+            <section className={styles.validationReport}>
+              <strong>Validation : {validationReport.status}</strong>
+              <div className={styles.validationCriteria}>
+                {validationReport.criteria.map((criterion) => (
+                  <div key={criterion.id} data-status={criterion.status}>
+                    <span>{criterion.status}</span>
+                    <p>{criterion.label}</p>
+                    {criterion.detail === undefined ? null : <em>{criterion.detail}</em>}
+                  </div>
+                ))}
+              </div>
+              {validationReport.gaps.length === 0 ? null : (
+                <div>
+                  <strong>Écarts</strong>
+                  <ul>
+                    {validationReport.gaps.map((gap) => (
+                      <li key={gap}>{gap}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {validationReport.corrections.length === 0 ? null : (
+                <div>
+                  <strong>Corrections proposées</strong>
+                  <ul>
+                    {validationReport.corrections.map((correction) => (
+                      <li key={correction.title}>
+                        {correction.title} — {correction.reason}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </section>
+          )}
+        </section>
+
         <form
           className={styles.composer}
           onSubmit={(event) => {
             event.preventDefault();
-            void runAgent();
+            void handleUserTurn();
           }}
         >
           <textarea
@@ -1418,7 +1696,7 @@ export function AgentPocPanel({
             value={goal}
             onChange={(event) => setGoal(event.target.value)}
             placeholder="Décrivez la modification souhaitée…"
-            disabled={running || coherenceLost}
+            disabled={running || routing || coherenceLost || missionPending !== null}
           />
           <div className={styles.composerActions}>
             {running ? (
@@ -1429,126 +1707,15 @@ export function AgentPocPanel({
             <button
               type="submit"
               className={styles.primary}
-              disabled={running || coherenceLost || goal.trim() === "" || previewToken === null}
+              disabled={
+                running || routing || coherenceLost || goal.trim() === "" || previewToken === null
+              }
             >
               Envoyer
             </button>
           </div>
         </form>
       </aside>
-
-      {objectivesOpen ? (
-        <div className={styles.drawerBackdrop}>
-          <aside className={styles.drawer}>
-            <div className={styles.drawerHeader}>
-              <strong>Objectifs de mission</strong>
-              <button
-                type="button"
-                className={styles.close}
-                onClick={() => setObjectivesOpen(false)}
-              >
-                Fermer
-              </button>
-            </div>
-            <button
-              type="button"
-              className={styles.secondary}
-              disabled={running || decomposing || coherenceLost}
-              onClick={() => void decomposeCurrentMission()}
-            >
-              {decomposing ? "Décomposition…" : "Décomposer la mission"}
-            </button>
-            <button
-              type="button"
-              className={styles.primary}
-              disabled={
-                running ||
-                decomposing ||
-                coherenceLost ||
-                missionObjectivesView.length === 0 ||
-                missionProgressView === undefined
-              }
-              onClick={() => void executeMission()}
-            >
-              Exécuter les objectifs
-            </button>
-            <button
-              type="button"
-              className={styles.secondary}
-              disabled={
-                running || decomposing || coherenceLost || missionObjectivesView.length === 0
-              }
-              onClick={() => void validateCurrentMission()}
-            >
-              Valider la mission
-            </button>
-            <div className={styles.objectiveList}>
-              {missionObjectivesView.length === 0 ? (
-                <p className={styles.objectiveEmpty}>Aucun objectif pour le moment.</p>
-              ) : (
-                missionObjectivesView.map((objective) => {
-                  const state = missionProgressView?.objectives.find(
-                    (entry) => entry.key === objective.key,
-                  );
-                  return (
-                    <article
-                      key={objective.key}
-                      className={styles.objective}
-                      data-status={state?.status ?? "pending"}
-                    >
-                      <strong>{objective.title}</strong>
-                      <p>{objective.goal}</p>
-                      <span>{state?.status ?? "pending"}</span>
-                      {state?.revisionId === undefined ? null : (
-                        <em>Révision : {state.revisionId}</em>
-                      )}
-                      {state?.evidence === undefined || state.evidence.length === 0 ? null : (
-                        <em>{state.evidence.length} preuve(s)</em>
-                      )}
-                    </article>
-                  );
-                })
-              )}
-            </div>
-            {validationReport === null ? null : (
-              <section className={styles.validationReport}>
-                <strong>Validation : {validationReport.status}</strong>
-                <div className={styles.validationCriteria}>
-                  {validationReport.criteria.map((criterion) => (
-                    <div key={criterion.id} data-status={criterion.status}>
-                      <span>{criterion.status}</span>
-                      <p>{criterion.label}</p>
-                      {criterion.detail === undefined ? null : <em>{criterion.detail}</em>}
-                    </div>
-                  ))}
-                </div>
-                {validationReport.gaps.length === 0 ? null : (
-                  <div>
-                    <strong>Écarts</strong>
-                    <ul>
-                      {validationReport.gaps.map((gap) => (
-                        <li key={gap}>{gap}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {validationReport.corrections.length === 0 ? null : (
-                  <div>
-                    <strong>Corrections proposées</strong>
-                    <ul>
-                      {validationReport.corrections.map((correction) => (
-                        <li key={correction.title}>
-                          {correction.title} — {correction.reason}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </section>
-            )}
-          </aside>
-        </div>
-      ) : null}
 
       {historyOpen ? (
         <div className={styles.drawerBackdrop}>

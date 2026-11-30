@@ -389,6 +389,7 @@ export function acceptMissionObjectiveWithGaps(
   if (objective === undefined) throw new Error(`Objectif inconnu : ${key}`);
   return {
     ...progress,
+    activeObjectiveId: null,
     objectives: progress.objectives.map((entry) =>
       entry.key === key
         ? {

@@ -545,3 +545,27 @@
   margin: 0.25rem 0;
   padding-left: 1rem;
 }
+
+.missionCard {
+  display: grid;
+  flex: none;
+  gap: 0.5rem;
+  padding: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface);
+}
+.missionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.missionHeader > strong {
+  font-size: 0.78rem;
+}
+.missionCard .objectiveList {
+  max-height: 12rem;
+  overflow-y: auto;
+  margin-top: 0;
+}

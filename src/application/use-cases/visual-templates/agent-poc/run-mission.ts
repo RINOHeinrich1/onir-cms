@@ -1,4 +1,5 @@
 import type { TemplateParamValues } from "@/domain/template-params";
+import type { AgentInteractionRequest } from "./agent-interaction";
 import type { AgentLoopResult } from "./agent-loop";
 import type { AgentOperationalMemory } from "./agent-memory";
 import type { AgentObservation } from "./agent-observation";
@@ -64,12 +65,23 @@ export type MissionRunPorts = {
   now?: () => number;
 };
 
+export type MissionPendingInteraction = {
+  objectiveKey: string;
+  interaction: AgentInteractionRequest;
+  values: TemplateParamValues;
+  baseValues: TemplateParamValues;
+  observation: AgentObservation;
+  baseObservation: AgentObservation;
+  lastAttempt: AgentLoopResult["lastAttempt"];
+};
+
 export type MissionRunResult = {
   status: "completed" | "waiting_user" | "blocked" | "failed" | "inconsistent";
   progress: MissionProgress;
   budget: MissionRunBudget;
   lastAttempt: AgentLoopResult["lastAttempt"];
   reason?: string;
+  pending?: MissionPendingInteraction;
 };
 
 const RESERVED_ATTEMPTS_PER_OBJECTIVE = 1;
@@ -236,6 +248,16 @@ export async function runMission(
         budget,
         lastAttempt,
         reason: result.reason,
+        pending: {
+          objectiveKey: selected.definition.key,
+          interaction: result.interaction,
+          values: result.status === "awaiting_user_input" ? result.values : values,
+          baseValues: result.status === "awaiting_user_input" ? result.baseValues : values,
+          observation: result.status === "awaiting_user_input" ? result.observation : observation,
+          baseObservation:
+            result.status === "awaiting_user_input" ? result.baseObservation : observation,
+          lastAttempt: result.lastAttempt,
+        },
       };
     }
 
