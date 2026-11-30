@@ -240,6 +240,7 @@ export async function runAgentLoop(input: {
   goal: string;
   values: TemplateParamValues;
   initialAttempts?: number;
+  maxAttempts?: number;
   startedAt?: string;
   maxDurationMs?: number;
   memory?: AgentOperationalMemory;
@@ -268,7 +269,8 @@ export async function runAgentLoop(input: {
   });
 
   const maxDurationMs = input.maxDurationMs ?? AGENT_MAX_DURATION_MS;
-  while (attempt < AGENT_MAX_ITERATIONS) {
+  const maxAttempts = input.maxAttempts ?? AGENT_MAX_ITERATIONS;
+  while (attempt < maxAttempts) {
     if (now() - startedAt > maxDurationMs) {
       input.ports.emit({
         phase: "decision",
@@ -290,7 +292,7 @@ export async function runAgentLoop(input: {
     const baseHash = committedHash;
     input.ports.emit({
       phase: "thought",
-      title: `Pensée ${attempt}/${AGENT_MAX_ITERATIONS}`,
+      title: `Pensée ${attempt}/${maxAttempts}`,
       detail: "Construction du plan depuis l’état committed",
       status: "running",
       attempt,
@@ -413,7 +415,7 @@ export async function runAgentLoop(input: {
 
     input.ports.emit({
       phase: "action",
-      title: `Action ${attempt}/${AGENT_MAX_ITERATIONS}`,
+      title: `Action ${attempt}/${maxAttempts}`,
       detail: "Exécution pas à pas sur l’état candidat",
       status: "running",
       attempt,

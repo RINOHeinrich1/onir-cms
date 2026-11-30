@@ -69,7 +69,7 @@ Tests :
 
 ### Lot 3 — Boucle externe minimale
 
-Statut : à faire.
+Statut : fait.
 
 Contenu :
 - sélectionner un objectif exécutable ;

@@ -1,0 +1,159 @@
+import { describe, expect, it, vi } from "vitest";
+import type { AgentLoopResult } from "@/application/use-cases/visual-templates/agent-poc/agent-loop";
+import { emptyAgentMemory } from "@/application/use-cases/visual-templates/agent-poc/agent-memory";
+import type { AgentObservation } from "@/application/use-cases/visual-templates/agent-poc/agent-observation";
+import {
+  createMissionProgress,
+  type MissionObjective,
+  validateMissionDecomposition,
+} from "@/application/use-cases/visual-templates/agent-poc/mission-objective";
+import { runMission } from "@/application/use-cases/visual-templates/agent-poc/run-mission";
+
+const observation: AgentObservation = {
+  revision: 1,
+  stateHash: "base",
+  counts: { pages: 1, regions: 1, blocks: 1, placements: 0, actions: 0, styles: 0 },
+  pages: [],
+  blocks: [],
+  placements: [],
+  actions: [],
+  styles: [],
+  render: { revision: 1, text: "", header: "", main: "" },
+};
+
+function objectives(keys: string[]): MissionObjective[] {
+  return keys.map((key) => ({
+    key,
+    title: key,
+    goal: `Objectif ${key}`,
+    acceptanceCriteria: ["Critère."],
+    evidence: [{ kind: "state", description: "Hash." }],
+    dependencies: [],
+    constraints: [],
+  }));
+}
+
+function success(): Extract<AgentLoopResult, { status: "success" }> {
+  return {
+    status: "success",
+    values: {},
+    observation,
+    attempts: 1,
+    lastAttempt: null,
+  };
+}
+
+function blocked(): Extract<AgentLoopResult, { status: "failed" | "blocked" }> {
+  return {
+    status: "blocked",
+    reason: "Bloqué.",
+    values: {},
+    observation,
+    attempts: 1,
+    lastAttempt: null,
+  };
+}
+
+function context(keys: string[]) {
+  const defs = objectives(keys);
+  const validation = validateMissionDecomposition({
+    schemaVersion: 1,
+    reason: "test",
+    objectives: defs,
+  });
+  if (!validation.ok) throw new Error("invalid fixture");
+  return {
+    missionId: "mission",
+    goal: "Objectif global",
+    constraints: [],
+    values: {},
+    observation,
+    memory: emptyAgentMemory(),
+    budget: {
+      maxAttempts: 10,
+      maxDurationMs: 600_000,
+      attemptsUsed: 0,
+      elapsedMs: 0,
+      aiCallsUsed: 0,
+    },
+    progress: createMissionProgress("Objectif global", [], validation.value),
+    objectives: defs,
+  };
+}
+
+describe("boucle externe de mission", () => {
+  it("exécute les objectifs et enregistre les checkpoints", async () => {
+    const ctx = context(["objective-a", "objective-b"]);
+    const checkpoints: string[] = [];
+    const result = await runMission(ctx, {
+      runObjective: async () => success(),
+      checkpoint: async ({ objective }) => {
+        checkpoints.push(objective.key);
+        return { revisionId: `rev-${objective.key}`, stateHash: `hash-${objective.key}` };
+      },
+      saveProgress: async () => undefined,
+    });
+    expect(result.status).toBe("completed");
+    expect(checkpoints).toEqual(["objective-a", "objective-b"]);
+    expect(result.progress.objectives.every((objective) => objective.status === "satisfied")).toBe(
+      true,
+    );
+  });
+
+  it("conserve le checkpoint A quand B est bloqué", async () => {
+    const ctx = context(["objective-a", "objective-b"]);
+    const result = await runMission(ctx, {
+      runObjective: async ({ objective }) =>
+        objective.key === "objective-a" ? success() : blocked(),
+      checkpoint: async ({ objective }) => ({
+        revisionId: `rev-${objective.key}`,
+        stateHash: `hash-${objective.key}`,
+      }),
+      saveProgress: async () => undefined,
+    });
+    expect(result.status).toBe("blocked");
+    expect(result.progress.objectives.find((o) => o.key === "objective-a")?.status).toBe(
+      "satisfied",
+    );
+    expect(result.progress.objectives.find((o) => o.key === "objective-b")?.status).toBe("blocked");
+  });
+
+  it("s’arrête en attente humaine sans checkpoint", async () => {
+    const ctx = context(["objective-a"]);
+    const checkpoint = vi.fn();
+    const result = await runMission(ctx, {
+      runObjective: async () => ({
+        status: "clarification",
+        reason: "Précision requise",
+        values: {},
+        observation,
+        attempts: 1,
+        lastAttempt: null,
+        interaction: {
+          id: "i",
+          sourcePhase: "thought",
+          kind: "clarification",
+          question: "Précision ?",
+          options: [],
+          allowFreeText: true,
+        },
+      }),
+      checkpoint,
+      saveProgress: async () => undefined,
+    });
+    expect(result.status).toBe("waiting_user");
+    expect(checkpoint).not.toHaveBeenCalled();
+  });
+
+  it("bloque si le budget est insuffisant", async () => {
+    const ctx = context(["objective-a"]);
+    ctx.budget.maxAttempts = 1;
+    ctx.budget.attemptsUsed = 1;
+    const result = await runMission(ctx, {
+      runObjective: async () => success(),
+      checkpoint: async () => ({ revisionId: "r", stateHash: "h" }),
+      saveProgress: async () => undefined,
+    });
+    expect(result.status).toBe("blocked");
+  });
+});
