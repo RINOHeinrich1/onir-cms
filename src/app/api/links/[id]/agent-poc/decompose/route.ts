@@ -55,7 +55,11 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       const current = record(session.state.agentPoc) ?? {};
       const saved = await sessions.save(organizationOf(actor), id, sessionId, {
         ...session.state,
-        agentPoc: { ...current, missionProgress },
+        agentPoc: {
+          ...current,
+          missionProgress,
+          missionObjectives: decomposition.objectives,
+        },
       });
       if (saved === null) throw new ValidationError("Session introuvable");
     }

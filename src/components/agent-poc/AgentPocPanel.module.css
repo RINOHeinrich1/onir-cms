@@ -461,3 +461,43 @@
   font-size: 0.72rem;
   cursor: pointer;
 }
+
+.objectiveList {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+.objectiveEmpty {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.objective {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.55rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 0.45rem;
+  background: var(--surface);
+}
+.objective p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.objective span {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.objective[data-status="satisfied"] span {
+  color: #2f9e44;
+}
+.objective[data-status="blocked"],
+.objective[data-status="failed"] span {
+  color: #c92a2a;
+}
+.objective em {
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-style: normal;
+}

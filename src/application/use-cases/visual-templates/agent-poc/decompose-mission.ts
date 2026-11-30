@@ -76,7 +76,19 @@ export async function decomposeMission(
     user: truncate(JSON.stringify(context), 24_000),
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   });
-  const validated = validateMissionDecomposition(raw);
+  const candidate =
+    raw !== null && typeof raw === "object" && !Array.isArray(raw)
+      ? {
+          ...(raw as Record<string, unknown>),
+          schemaVersion: (raw as Record<string, unknown>).schemaVersion ?? 1,
+          reason:
+            typeof (raw as Record<string, unknown>).reason === "string" &&
+            (raw as Record<string, unknown>).reason !== ""
+              ? (raw as Record<string, unknown>).reason
+              : "Décomposition générée par l’agent.",
+        }
+      : raw;
+  const validated = validateMissionDecomposition(candidate);
   if (!validated.ok) {
     throw new ValidationError(
       validated.errors.map((error) => `${error.path} — ${error.message}`).join(" ; "),

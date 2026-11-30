@@ -104,7 +104,7 @@ Contenu :
 
 ### Lot 6 — UI objectifs
 
-Statut : à faire.
+Statut : partiel — affichage et décomposition faits ; exécution/reprise à brancher.
 
 Contenu :
 - liste des objectifs et statuts ;

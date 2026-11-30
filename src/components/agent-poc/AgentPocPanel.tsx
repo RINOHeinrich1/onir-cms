@@ -27,7 +27,10 @@ import {
   type AgentTimeouts,
   DEFAULT_AGENT_TIMEOUTS,
 } from "@/application/use-cases/visual-templates/agent-poc/agent-timeouts";
-import type { MissionProgress } from "@/application/use-cases/visual-templates/agent-poc/mission-objective";
+import type {
+  MissionObjective,
+  MissionProgress,
+} from "@/application/use-cases/visual-templates/agent-poc/mission-objective";
 import type { TemplateEditPlan } from "@/domain/template-edit-plan";
 import type { TemplateParamValues } from "@/domain/template-params";
 import styles from "./AgentPocPanel.module.css";
@@ -158,6 +161,8 @@ export function AgentPocPanel({
   const lastAttemptRef = useRef<AgentAttempt | null>(null);
   const memoryRef = useRef<AgentOperationalMemory>(emptyAgentMemory());
   const missionProgressRef = useRef<MissionProgress | undefined>(undefined);
+  const missionObjectivesRef = useRef<MissionObjective[]>([]);
+  const missionGoalRef = useRef("");
   const hydratedRef = useRef(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -169,6 +174,10 @@ export function AgentPocPanel({
   const [interactionText, setInteractionText] = useState("");
   const [coherenceLost, setCoherenceLost] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [objectivesOpen, setObjectivesOpen] = useState(false);
+  const [decomposing, setDecomposing] = useState(false);
+  const [missionProgressView, setMissionProgressView] = useState<MissionProgress | undefined>();
+  const [missionObjectivesView, setMissionObjectivesView] = useState<MissionObjective[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([
     createMessage(
       "assistant",
@@ -193,6 +202,10 @@ export function AgentPocPanel({
     setMessages((current) =>
       current.map((message) => (message.id === id ? { ...message, ...patch } : message)),
     );
+  };
+
+  const addMessage = (role: ChatMessage["role"], content: string): void => {
+    setMessages((current) => [...current, createMessage(role, content)]);
   };
 
   const addRevision = (label: string, values: TemplateParamValues, stateHash: string): string => {
@@ -285,6 +298,10 @@ export function AgentPocPanel({
             lastAttemptRef.current = persisted.lastAttempt;
             memoryRef.current = persisted.memory ?? emptyAgentMemory();
             missionProgressRef.current = persisted.missionProgress;
+            missionObjectivesRef.current = persisted.missionObjectives ?? [];
+            missionGoalRef.current = persisted.goal;
+            setMissionProgressView(persisted.missionProgress);
+            setMissionObjectivesView(persisted.missionObjectives ?? []);
             await applyPreview(persisted.acceptedValues);
           }
         } catch (error) {
@@ -316,7 +333,7 @@ export function AgentPocPanel({
       const currentRevision = revisions.find((entry) => entry.id === currentRevisionId);
       const state: AgentPocSessionState = {
         version: 1,
-        goal,
+        goal: missionGoalRef.current,
         status: missionStatusRef.current,
         acceptedValues: currentParamsRef.current,
         acceptedHash: currentRevision?.stateHash ?? null,
@@ -342,7 +359,7 @@ export function AgentPocPanel({
       });
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [sessionId, linkId, messages, revisions, goal, currentRevisionId, pendingInteraction]);
+  }, [sessionId, linkId, messages, revisions, currentRevisionId, pendingInteraction]);
 
   const waitForIframeLoad = async (previousCount: number, signal?: AbortSignal): Promise<void> => {
     for (let index = 0; index < 160; index += 1) {
@@ -603,6 +620,54 @@ export function AgentPocPanel({
     }
   };
 
+  const decomposeCurrentMission = async (): Promise<void> => {
+    if (running || decomposing || coherenceLost) return;
+    const missionGoal = missionGoalRef.current.trim() || goal.trim();
+    if (missionGoal === "") {
+      setObjectivesOpen(true);
+      return;
+    }
+    setDecomposing(true);
+    try {
+      const response = await fetch(`/api/links/${linkId}/agent-poc/decompose`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          goal: missionGoal,
+          constraints: [],
+          sessionId: sessionIdRef.current,
+          surface,
+          history: historyRef.current,
+          memory: memoryRef.current,
+        }),
+      });
+      if (!response.ok) throw new Error("Décomposition impossible");
+      const data = (await response.json()) as {
+        decomposition: { objectives: MissionObjective[] };
+        missionProgress: MissionProgress;
+      };
+      missionGoalRef.current = missionGoal;
+      missionObjectivesRef.current = data.decomposition.objectives;
+      missionProgressRef.current = data.missionProgress;
+      setMissionObjectivesView(data.decomposition.objectives);
+      setMissionProgressView(data.missionProgress);
+      setObjectivesOpen(true);
+      addMessage(
+        "assistant",
+        "J’ai découpé la mission en objectifs. Consulte-les dans Objectifs avant de lancer les traitements.",
+      );
+    } catch (error) {
+      addMessage(
+        "assistant",
+        error instanceof Error
+          ? `Je n’ai pas pu décomposer la mission : ${error.message}`
+          : "Je n’ai pas pu décomposer la mission.",
+      );
+    } finally {
+      setDecomposing(false);
+    }
+  };
+
   const startNewMission = async (): Promise<void> => {
     if (running) return;
     try {
@@ -644,6 +709,10 @@ export function AgentPocPanel({
       lastAttemptRef.current = null;
       memoryRef.current = emptyAgentMemory();
       missionProgressRef.current = undefined;
+      missionObjectivesRef.current = [];
+      missionGoalRef.current = "";
+      setMissionProgressView(undefined);
+      setMissionObjectivesView([]);
       await applyPreview(initialParams);
       hydratedRef.current = true;
     } catch (error) {
@@ -664,6 +733,7 @@ export function AgentPocPanel({
         ? request
         : `${goal.trim()}\n\nPrécision utilisateur : ${request}`;
     const values = currentParamsRef.current;
+    if (missionGoalRef.current.trim() === "") missionGoalRef.current = request;
     setGoal("");
     const runStartedAt = Date.now();
     missionRunStartedAtRef.current = runStartedAt;
@@ -1051,6 +1121,13 @@ export function AgentPocPanel({
             <button
               type="button"
               className={styles.historyButton}
+              onClick={() => setObjectivesOpen(true)}
+            >
+              Objectifs
+            </button>
+            <button
+              type="button"
+              className={styles.historyButton}
               onClick={() => setHistoryOpen(true)}
             >
               Historique
@@ -1163,6 +1240,59 @@ export function AgentPocPanel({
           </div>
         </form>
       </aside>
+
+      {objectivesOpen ? (
+        <div className={styles.drawerBackdrop}>
+          <aside className={styles.drawer}>
+            <div className={styles.drawerHeader}>
+              <strong>Objectifs de mission</strong>
+              <button
+                type="button"
+                className={styles.close}
+                onClick={() => setObjectivesOpen(false)}
+              >
+                Fermer
+              </button>
+            </div>
+            <button
+              type="button"
+              className={styles.secondary}
+              disabled={running || decomposing || coherenceLost}
+              onClick={() => void decomposeCurrentMission()}
+            >
+              {decomposing ? "Décomposition…" : "Décomposer la mission"}
+            </button>
+            <div className={styles.objectiveList}>
+              {missionObjectivesView.length === 0 ? (
+                <p className={styles.objectiveEmpty}>Aucun objectif pour le moment.</p>
+              ) : (
+                missionObjectivesView.map((objective) => {
+                  const state = missionProgressView?.objectives.find(
+                    (entry) => entry.key === objective.key,
+                  );
+                  return (
+                    <article
+                      key={objective.key}
+                      className={styles.objective}
+                      data-status={state?.status ?? "pending"}
+                    >
+                      <strong>{objective.title}</strong>
+                      <p>{objective.goal}</p>
+                      <span>{state?.status ?? "pending"}</span>
+                      {state?.revisionId === undefined ? null : (
+                        <em>Révision : {state.revisionId}</em>
+                      )}
+                      {state?.evidence === undefined || state.evidence.length === 0 ? null : (
+                        <em>{state.evidence.length} preuve(s)</em>
+                      )}
+                    </article>
+                  );
+                })
+              )}
+            </div>
+          </aside>
+        </div>
+      ) : null}
 
       {historyOpen ? (
         <div className={styles.drawerBackdrop}>
