@@ -169,7 +169,7 @@ describe("preuves et checkpoints", () => {
 import { reopenAllMissionObjectives } from "@/application/use-cases/visual-templates/agent-poc/mission-objective";
 
 describe("preuves attendues et invalidation", () => {
-  it("refuse state seule quand render est attendu", () => {
+  it("ignore render dans le checkpoint et laisse la validation utilisateur", () => {
     const validation = validateMissionDecomposition({
       schemaVersion: 1,
       reason: "raison",
@@ -198,7 +198,7 @@ describe("preuves attendues et invalidation", () => {
       },
       definition,
     );
-    expect(errors.some((error) => error.message.includes("render"))).toBe(true);
+    expect(errors).toEqual([]);
   });
 
   it("rouvre tous les objectifs après restauration", () => {

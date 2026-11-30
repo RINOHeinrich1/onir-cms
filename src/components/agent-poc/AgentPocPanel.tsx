@@ -1109,7 +1109,7 @@ export function AgentPocPanel({
       const count = result.progress.objectives.filter((o) => o.status === "satisfied").length;
       const finalMessage =
         result.status === "completed"
-          ? `Exécution terminée : ${count} objectif(s) techniquement satisfait(s). Valide la mission pour confirmer le résultat global.`
+          ? `Exécution terminée : ${count} objectif(s) techniquement satisfait(s). Vérifie le résultat dans l’aperçu à droite, puis clique sur Valider pour confirmer.`
           : result.status === "waiting_user"
             ? "Mission suspendue : une précision ou une validation est nécessaire."
             : `Mission arrêtée : ${result.reason ?? "un objectif n’a pas pu être exécuté."}`;
