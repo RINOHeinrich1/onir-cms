@@ -1,7 +1,10 @@
 export type MissionEvidenceKind = "state" | "render" | "reference" | "user" | "manual";
 
+export type MissionObjectiveType = "mutation" | "audit" | "verification";
+
 export type MissionObjective = {
   key: string;
+  type?: MissionObjectiveType;
   title: string;
   goal: string;
   rationale?: string;
@@ -59,6 +62,8 @@ export type MissionObjectiveState = {
   evidence?: unknown[];
   acceptedBy?: string;
   acceptanceReason?: string;
+  summary?: string;
+  outputs?: unknown[];
   lastError?: string;
   blockedReason?: string;
 };
@@ -232,8 +237,13 @@ export function validateMissionDecomposition(
     const supersedes = strings(entry.supersedes) ?? [];
     const priority = typeof entry.priority === "number" ? entry.priority : undefined;
 
+    const objectiveType =
+      entry.type === "audit" || entry.type === "verification" || entry.type === "mutation"
+        ? entry.type
+        : "mutation";
     objectives.push({
       key,
+      type: objectiveType,
       title,
       goal,
       ...(text(entry.rationale) === "" ? {} : { rationale: text(entry.rationale) }),
@@ -476,3 +486,14 @@ export function reopenAllMissionObjectives(
     })),
   };
 }
+
+export type ObjectiveHandoff = {
+  objectiveKey: string;
+  status: MissionObjectiveStatus;
+  summary: string;
+  evidence: unknown[];
+  outputs: unknown[];
+  errors: string[];
+  revisionId?: string;
+  stateHash?: string;
+};

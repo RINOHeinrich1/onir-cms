@@ -158,7 +158,10 @@ function normalizePersistedMessages(messages: ChatMessage[]): ChatMessage[] {
   );
 }
 
-function objectiveExecutionGoal(objective: MissionObjective): string {
+function objectiveExecutionGoal(
+  objective: MissionObjective,
+  dependencyHandoffs: unknown[] = [],
+): string {
   return [
     objective.goal,
     `Contraintes : ${objective.constraints.join(" ; ") || "aucune"}`,
@@ -166,6 +169,7 @@ function objectiveExecutionGoal(objective: MissionObjective): string {
     `Preuves attendues : ${objective.evidence.map((entry) => entry.kind).join(", ")}`,
     `Périmètre : ${JSON.stringify(objective.scope ?? {})}`,
     `Dépendances : ${objective.dependencies.join(", ") || "aucune"}`,
+    `Résultats des dépendances : ${JSON.stringify(dependencyHandoffs)}`,
   ].join("\n");
 }
 
@@ -1008,7 +1012,7 @@ export function AgentPocPanel({
         },
         {
           runObjective: async (input) => {
-            const goalContract = objectiveExecutionGoal(input.objective);
+            const goalContract = objectiveExecutionGoal(input.objective, input.dependencyHandoffs);
             activeRequestRef.current = goalContract;
             return runAgentLoop({
               goal: goalContract,

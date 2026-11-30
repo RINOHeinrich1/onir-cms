@@ -141,3 +141,46 @@ La boucle interne doit :
 
 La vérification doit produire une preuve par critère, pas seulement un succès global.
 
+
+
+## Amendement — handoff structuré entre objectifs dépendants
+
+Une dépendance ne doit pas seulement débloquer un statut. Elle doit transmettre
+un résultat exploitable.
+
+```ts
+type ObjectiveHandoff = {
+  objectiveKey: string;
+  status: MissionObjectiveStatus;
+  summary: string;
+  evidence: unknown[];
+  outputs: unknown[];
+  errors: string[];
+  revisionId?: string;
+  stateHash?: string;
+};
+```
+
+`runObjective` reçoit les handoffs des dépendances déjà exécutées.
+
+Règles :
+
+- une dépendance `hard` doit être `satisfied` ;
+- une dépendance `soft` peut transmettre un `accepted_with_gaps` avec ses limites ;
+- un objectif `failed` ou `blocked` ne fournit pas de handoff exploitable ;
+- les logs bruts ne sont pas transmis, seulement une synthèse structurée.
+
+### Objectifs d’audit
+
+Un objectif d’audit :
+
+- ne modifie pas le template ;
+- ne crée pas de checkpoint de template ;
+- produit une synthèse et des preuves ;
+- peut être `satisfied` sans révision ;
+- expose ses sorties aux objectifs dépendants.
+
+Un objectif de mutation reste soumis au checkpoint transactionnel.
+
+Les catégories `audit`, `mutation`, `verification` servent au comportement
+transactionnel ; le handoff sert à la transmission des résultats.

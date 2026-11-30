@@ -311,3 +311,39 @@ describe("dépendances hard", () => {
     expect(result.progress.objectives.find((o) => o.key === "objective-b")?.status).toBe("pending");
   });
 });
+
+describe("objectifs d’audit et handoff", () => {
+  it("ne checkpoint pas un audit et transmet son résultat au dépendant", async () => {
+    const ctx = context(["objective-a", "objective-b"]);
+    const audit = ctx.objectives[0];
+    const mutation = ctx.objectives[1];
+    if (audit === undefined || mutation === undefined) throw new Error("fixture");
+    ctx.objectives[0] = { ...audit, type: "audit" };
+    ctx.objectives[1] = { ...mutation, dependencies: ["objective-a"] };
+    const checkpoints: string[] = [];
+    let handoffsB: unknown[] = [];
+    const result = await runMission(ctx, {
+      runObjective: async (input) => {
+        if (input.objective.key === "objective-b") {
+          handoffsB = input.dependencyHandoffs;
+        }
+        return success();
+      },
+      checkpoint: async ({ objective }) => {
+        checkpoints.push(objective.key);
+        return {
+          missionId: "mission",
+          objectiveKey: objective.key,
+          revisionId: "r",
+          stateHash: "h",
+          evidence: [{ kind: "state", description: "Hash." }],
+        };
+      },
+      saveProgress: async () => undefined,
+    });
+    expect(result.status).toBe("completed");
+    expect(checkpoints).toEqual(["objective-b"]);
+    expect(handoffsB).toHaveLength(1);
+    expect(result.progress.objectives[0]?.status).toBe("satisfied");
+  });
+});

@@ -8,6 +8,7 @@ import {
   type MissionObjective,
   type MissionObjectiveState,
   type MissionProgress,
+  type ObjectiveHandoff,
   validateMissionCheckpoint,
 } from "./mission-objective";
 import { classifyMissionFailure, decideMissionRecovery } from "./mission-recovery";
@@ -44,6 +45,7 @@ export type MissionObjectiveRunInput = {
   memory: AgentOperationalMemory;
   attemptsLimit: number;
   durationLimitMs: number;
+  dependencyHandoffs: ObjectiveHandoff[];
   history?: unknown;
 };
 
@@ -123,6 +125,33 @@ function runnableObjective(
     }
   }
   return null;
+}
+
+function dependencyHandoffsFor(
+  definition: MissionObjective,
+  progress: MissionProgress,
+): ObjectiveHandoff[] {
+  return definition.dependencies.flatMap((dependencyKey) => {
+    const state = progress.objectives.find((objective) => objective.key === dependencyKey);
+    if (
+      state === undefined ||
+      (state.status !== "satisfied" && state.status !== "accepted_with_gaps")
+    ) {
+      return [];
+    }
+    return [
+      {
+        objectiveKey: state.key,
+        status: state.status,
+        summary: state.summary ?? state.lastError ?? `Objectif ${state.key} exécuté.`,
+        evidence: state.evidence ?? [],
+        outputs: state.outputs ?? [],
+        errors: state.lastError === undefined ? [] : [state.lastError],
+        ...(state.revisionId === undefined ? {} : { revisionId: state.revisionId }),
+        ...(state.stateHash === undefined ? {} : { stateHash: state.stateHash }),
+      },
+    ];
+  });
 }
 
 function allocateBudget(
@@ -235,6 +264,7 @@ export async function runMission(
       memory: context.memory,
       attemptsLimit: allocation.attemptsLimit,
       durationLimitMs: allocation.durationLimitMs,
+      dependencyHandoffs: dependencyHandoffsFor(selected.definition, progress),
       history: context.history,
     });
     const elapsedMs = Math.max(0, now() - startedAt);
@@ -278,6 +308,37 @@ export async function runMission(
           lastAttempt: result.lastAttempt,
         },
       };
+    }
+
+    if (result.status === "success" && selected.definition.type === "audit") {
+      const output: ObjectiveHandoff = {
+        objectiveKey: selected.definition.key,
+        status: "satisfied",
+        summary: `Audit terminé : ${selected.definition.title}.`,
+        evidence: result.lastAttempt?.steps ?? [],
+        outputs: [{ observation: result.observation, lastAttempt: result.lastAttempt }],
+        errors: [],
+      };
+      progress = {
+        ...progress,
+        activeObjectiveId: null,
+        objectives: progress.objectives.map((objective) =>
+          objective.key === selected.definition.key
+            ? {
+                ...objective,
+                status: "satisfied",
+                summary: output.summary,
+                outputs: output.outputs,
+                evidence: output.evidence,
+              }
+            : objective,
+        ),
+      };
+      values = result.values;
+      observation = result.observation;
+      await ports.saveProgress(progress, budget);
+      ports.emit?.({ type: "objective_satisfied", objectiveKey: selected.definition.key });
+      continue;
     }
 
     if (result.status === "success") {
