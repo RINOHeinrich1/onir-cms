@@ -155,3 +155,31 @@ acceptanceStatus = pending | accepted | accepted_with_gaps
 
 Une mission ne peut pas être affichée comme validée sur le seul `executionStatus`.
 
+
+
+## Amendement — désactivation temporaire de la vérification sémantique
+
+La vérification sémantique automatique est désactivée temporairement dans la
+boucle active.
+
+Raison :
+
+- le vérificateur ne dispose pas du style effectif résolu ;
+- il ne connaît pas le mapping propriété → paramètre ;
+- il ne dispose pas toujours du rendu calculé ;
+- il produit des faux négatifs et des messages sans justification ;
+- il est impossible de le corriger proprement sans choisir le bon niveau
+  d’abstraction, sans dupliquer la logique du template et sans introduire de
+  couplage inutile.
+
+Décision temporaire :
+
+```text
+exécution + contrôles déterministes
+→ checkpoint
+→ validation visuelle par l’utilisateur dans l’aperçu
+```
+
+La vérification sera réactivée après une analyse dédiée du contexte sémantique
+nécessaire : objet ciblé, style effectif, propriété responsable, valeur actuelle,
+valeur attendue et rendu observable.

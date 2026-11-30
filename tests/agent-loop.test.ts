@@ -130,6 +130,7 @@ describe("boucle agentique", () => {
     const result = await runAgentLoop({
       goal: "arrondir les boutons",
       values: {},
+      verificationEnabled: true,
       ports: {
         initialObservation: async () => observation(1),
         plan: async () => ({
@@ -224,6 +225,7 @@ describe("cohérence transactionnelle", () => {
     const result = await runAgentLoop({
       goal: "modifier",
       values: {},
+      verificationEnabled: true,
       ports: {
         initialObservation: async () => observation(1),
         plan: async () => {
@@ -252,6 +254,7 @@ describe("cohérence transactionnelle", () => {
     const result = await runAgentLoop({
       goal: "modifier",
       values: {},
+      verificationEnabled: true,
       ports: {
         initialObservation: async () => observation(1),
         plan: async () => ({
@@ -279,6 +282,7 @@ describe("cohérence transactionnelle", () => {
     const result = await runAgentLoop({
       goal: "modifier",
       values: {},
+      verificationEnabled: true,
       ports: {
         initialObservation: async () => observation(1),
         plan: async () => {

@@ -243,6 +243,7 @@ export async function runAgentLoop(input: {
   maxAttempts?: number;
   startedAt?: string;
   maxDurationMs?: number;
+  verificationEnabled?: boolean;
   memory?: AgentOperationalMemory;
   ports: AgentLoopPorts;
 }): Promise<AgentLoopResult> {
@@ -588,6 +589,27 @@ export async function runAgentLoop(input: {
       status: "success",
       attempt,
     });
+
+    if (input.verificationEnabled !== true) {
+      const finalAttempt = committed(currentAttempt, candidateObservation.stateHash);
+      lastAttempt = finalAttempt;
+      recordAttemptMemory(memory, finalAttempt, planSignature(planned.rawPlan));
+      input.ports.emit({
+        phase: "decision",
+        title: "Décision : succès",
+        detail:
+          "Vérification sémantique désactivée temporairement : validation visuelle laissée à l’utilisateur dans l’aperçu.",
+        status: "success",
+        attempt,
+      });
+      return {
+        status: "success",
+        values: execution.values,
+        observation: candidateObservation,
+        attempts: attempt,
+        lastAttempt,
+      };
+    }
 
     let verified: AgentVerifyOutcome;
     try {
