@@ -20,6 +20,11 @@
     top var(--dur-base) var(--ease-out-expo);
 }
 
+.agent-beta-launcher {
+  cursor: pointer;
+  text-decoration: none;
+}
+
 .assistant-launcher:hover {
   transform: translateY(-3px);
 }

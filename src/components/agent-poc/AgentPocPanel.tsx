@@ -681,6 +681,20 @@ function TreatmentTree({
   );
 }
 
+function IconHistory() {
+  return (
+    <svg aria-hidden="true" fill="none" height="18" viewBox="0 0 24 24" width="18">
+      <path
+        d="M4 10a8 8 0 1 1 2.3 6.7M4 4v6h6M12 7v5l3 2"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2"
+      />
+    </svg>
+  );
+}
+
 function IconCopy() {
   return (
     <svg aria-hidden="true" fill="none" height="16" viewBox="0 0 24 24" width="16">
@@ -794,7 +808,7 @@ export function AgentPocPanel({
   const [messages, setMessages] = useState<ChatMessage[]>([
     createMessage(
       "assistant",
-      "Bonjour. Décrivez la modification que vous souhaitez apporter à votre interface. Je prépare le changement, je le vérifie, puis vous validez le résultat.",
+      "Agent Beta. Je peux uniquement modifier les éléments et paramètres autorisés par le Template. Décrivez votre besoin : je prépare une proposition, vous validez l’aperçu, puis vous pouvez l’appliquer.",
     ),
   ]);
   const [revisions, setRevisions] = useState<RevisionSnapshot[]>([
@@ -2459,7 +2473,7 @@ export function AgentPocPanel({
       setMessages([
         createMessage(
           "assistant",
-          "Nouvelle conversation. Décrivez la modification que vous souhaitez apporter à votre interface.",
+          "Agent Beta. Je peux uniquement modifier ce que le Template autorise. Décrivez la modification souhaitée.",
         ),
       ]);
       setRevisions([
@@ -2985,10 +2999,12 @@ export function AgentPocPanel({
             </button>
             <button
               type="button"
-              className={styles.historyButton}
+              className={`${styles.historyButton} ${styles.headerIconButton}`}
+              aria-label="Historique des traitements"
+              title="Historique des traitements"
               onClick={() => setHistoryOpen(true)}
             >
-              Historique
+              <IconHistory />
             </button>
           </div>
         </header>
