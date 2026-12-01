@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { searchPreviewEvidence } from "@/application/use-cases/preview-evidence/search-preview-evidence";
 import type { AgentAttempt } from "@/application/use-cases/visual-templates/agent-poc/agent-attempt";
 import {
   activeMission,
@@ -17,6 +18,7 @@ import {
   type AgentExecutionOutcome,
   type AgentLoopEvent,
   type AgentPlanOutcome,
+  type AgentRenderEvidence,
   type AgentVerifyOutcome,
   runAgentLoop,
 } from "@/application/use-cases/visual-templates/agent-poc/agent-loop";
@@ -59,6 +61,7 @@ import { diffTemplateValues } from "@/application/use-cases/visual-templates/age
 import type { TemplateAnalysisContext } from "@/application/use-cases/visual-templates/template-analysis-context";
 import type { TemplateEditPlan } from "@/domain/template-edit-plan";
 import type { TemplateParamValues } from "@/domain/template-params";
+import { createBrowserPreviewDomSource } from "@/infrastructure/browser/preview-dom-source";
 import styles from "./AgentPocPanel.module.css";
 import {
   AgentCancelledError,
@@ -481,6 +484,23 @@ function TreatmentTree({
           <span className={styles.treeLeafTitle}>{event.title}</span>
           {event.detail === undefined || event.detail === "" ? null : (
             <p className={styles.treeDetail}>{event.detail}</p>
+          )}
+          {event.renderEvidence === undefined ? null : (
+            <div className={styles.treeEvidence}>
+              <strong>Preuves DOM · {event.renderEvidence.confidence}</strong>
+              {event.renderEvidence.candidates.slice(0, 5).map((candidate) => (
+                <div key={candidate.path} className={styles.treeDiffItem}>
+                  <code>{candidate.path}</code>
+                  <span>
+                    {candidate.tag}
+                    {candidate.id === null ? "" : `#${candidate.id}`} · {candidate.score}
+                  </span>
+                </div>
+              ))}
+              {event.renderEvidence.chosenCandidate === undefined ? null : (
+                <small>Choisi : {event.renderEvidence.chosenCandidate}</small>
+              )}
+            </div>
           )}
           {event.changes === undefined || event.changes.length === 0 ? null : (
             <div className={styles.treeDiff}>
@@ -1311,23 +1331,13 @@ export function AgentPocPanel({
       const iframe = iframeRef.current;
       const href = iframe?.contentWindow?.location.href ?? "";
       const doc = iframe?.contentDocument;
-      const ready = doc?.querySelector('[data-onirtech-ready="1"]');
-      const host = doc?.querySelector("onirtech-template-puzzle");
       const tokenMatches =
         expectedToken === undefined ||
         href.includes(`preview=${encodeURIComponent(expectedToken)}`);
       const revisionMatches =
         expectedRevision === undefined || href.includes(`v=${expectedRevision}`);
-      if (
-        doc !== null &&
-        doc !== undefined &&
-        ready !== null &&
-        ready !== undefined &&
-        host !== null &&
-        host !== undefined &&
-        tokenMatches &&
-        revisionMatches
-      ) {
+      const loaded = doc !== null && doc !== undefined && doc.body !== null;
+      if (loaded && tokenMatches && revisionMatches) {
         await delay(150);
         throwIfAborted(signal);
         return doc;
@@ -1344,10 +1354,10 @@ export function AgentPocPanel({
   ): Promise<AgentRenderObservation> => {
     const doc = await waitForPreview(expectedToken, expectedRevision, signal);
     throwIfAborted(signal);
-    const root = doc.querySelector("onirtech-template-puzzle")?.shadowRoot;
-    if (root === null || root === undefined) throw new Error("Shadow DOM indisponible");
+    const host = [...doc.querySelectorAll("*")].find((element) => element.shadowRoot !== null);
+    const root: ParentNode = host?.shadowRoot ?? doc.body;
     const header = root.querySelector("header")?.innerText ?? "";
-    const main = root.querySelector("main")?.innerText ?? "";
+    const main = root.querySelector("main")?.innerText ?? doc.body?.innerText ?? "";
     return {
       revision: expectedRevision ?? revisionRef.current,
       text: `${header}\n${main}`.slice(0, 12_000),
@@ -1744,6 +1754,31 @@ export function AgentPocPanel({
     const failedObjective = missionObjectivesRef.current.find(
       (objective) => objective.key === failedState?.key,
     );
+    const evidenceChanges = trace.flatMap((event) => event.changes ?? []).slice(-20);
+    let previewEvidence: AgentRenderEvidence | null = null;
+    const previewDocument = iframeRef.current?.contentDocument ?? null;
+    if (evidenceChanges.length > 0 && previewDocument !== null) {
+      try {
+        const source = createBrowserPreviewDomSource(previewDocument, { maxNodes: 2500 });
+        const result = searchPreviewEvidence(source, evidenceChanges);
+        previewEvidence = {
+          confidence: result.confidence,
+          candidates: result.candidates.slice(0, 8).map((candidate) => ({
+            path: candidate.node.path,
+            tag: candidate.node.tag,
+            id: candidate.node.id,
+            text: candidate.node.text.slice(0, 500),
+            attributes: candidate.node.attributes,
+            styles: candidate.node.styles,
+            parentPath: candidate.node.parentPath,
+            score: candidate.score,
+            reasons: candidate.reasons,
+          })),
+        };
+      } catch {
+        previewEvidence = null;
+      }
+    }
     try {
       const response = await fetchWithTimeout(
         `/api/links/${linkId}/agent-poc/explain`,
@@ -1764,6 +1799,7 @@ export function AgentPocPanel({
               objectiveState: failedState ?? null,
               missionProgress: missionProgressRef.current ?? null,
               analysisContext: analysisContextRef.current,
+              previewEvidence,
             },
           }),
         },
@@ -2298,6 +2334,45 @@ export function AgentPocPanel({
                   });
                   try {
                     const verifyStartedAt = Date.now();
+                    const changes = diffTemplateValues(input.values, verifyInput.execution.values);
+                    let renderEvidence: AgentRenderEvidence | null = null;
+                    const previewDocument = iframeRef.current?.contentDocument ?? null;
+                    if (changes.length > 0 && previewDocument !== null) {
+                      try {
+                        const source = createBrowserPreviewDomSource(previewDocument, {
+                          maxNodes: 2500,
+                        });
+                        const result = searchPreviewEvidence(source, changes);
+                        renderEvidence = {
+                          confidence: result.confidence,
+                          candidates: result.candidates.slice(0, 8).map((candidate) => ({
+                            path: candidate.node.path,
+                            tag: candidate.node.tag,
+                            id: candidate.node.id,
+                            text: candidate.node.text.slice(0, 500),
+                            attributes: candidate.node.attributes,
+                            styles: candidate.node.styles,
+                            parentPath: candidate.node.parentPath,
+                            score: candidate.score,
+                            reasons: candidate.reasons,
+                          })),
+                        };
+                        emit({
+                          phase: "observation",
+                          title: "Preuves DOM",
+                          detail: `${result.confidence} · ${renderEvidence.candidates.length} candidat(s)`,
+                          status:
+                            result.confidence === "verified"
+                              ? "success"
+                              : result.confidence === "ambiguous"
+                                ? "warning"
+                                : "running",
+                          renderEvidence,
+                        });
+                      } catch {
+                        renderEvidence = null;
+                      }
+                    }
                     const outcome = await verify({
                       ...verifyInput,
                       context: {
@@ -2306,7 +2381,8 @@ export function AgentPocPanel({
                         candidateValues: verifyInput.execution.values,
                         baseHash: input.observation.stateHash,
                         candidateHash: verifyInput.observation.stateHash,
-                        changes: diffTemplateValues(input.values, verifyInput.execution.values),
+                        changes,
+                        renderEvidence,
                         scope: input.objective.scope ?? null,
                         acceptanceCriteria: input.objective.acceptanceCriteria,
                         evidence: input.objective.evidence,

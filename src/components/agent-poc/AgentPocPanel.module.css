@@ -817,6 +817,19 @@
   color: var(--faint);
   font-size: 0.62rem;
 }
+.treeEvidence {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0.2rem 0 0.25rem 0.5rem;
+  padding-left: 0.45rem;
+  border-left: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.66rem;
+}
+.treeEvidence strong {
+  color: var(--fg);
+  font-size: 0.68rem;
+}
 .treeDiff {
   display: grid;
   gap: 0.2rem;

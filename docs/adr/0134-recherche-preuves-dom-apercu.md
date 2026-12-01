@@ -321,3 +321,222 @@ L’utilisateur valide les cas incertains.
 Cette approche est une recherche d’évidence, pas une preuve absolue. Elle est
 générique, exploitable sans modification de template, et suffisamment structurée
 pour être fiable lorsque le DOM de l’aperçu est accessible.
+
+## Amendement — filtrage des ancêtres et contraintes de cible
+
+### Ancêtre ≠ second candidat
+
+Un ancêtre qui contient la même preuve qu’un descendant ne doit pas être
+conservé comme candidat concurrent.
+
+Exemple :
+
+```html
+<section class="hero">
+  <div class="hero-copy">
+    <h1>Perf alpha test</h1>
+  </div>
+</section>
+```
+
+Avec une recherche textuelle naïve :
+
+```text
+h1
+div.hero-copy
+section.hero
+```
+
+Les trois contiennent le même texte.
+
+Décision :
+
+```text
+h1 → candidat
+div.hero-copy → contexte
+section.hero → contexte
+```
+
+Règle :
+
+- même preuve et relation ancêtre/descendant → garder le descendant comme
+  candidat ;
+- conserver les ancêtres comme contexte ;
+- ne pas produire une fausse ambiguïté.
+
+### Le contexte parent reste obligatoire
+
+Les ancêtres sont indispensables pour certains objectifs :
+
+```text
+le fond doit couvrir la section
+le bouton doit être aligné à droite
+le contenu ne doit pas déborder
+le header doit rester visible
+```
+
+Dans ces cas, il faut conserver :
+
+- parents ;
+- bounding boxes ;
+- styles calculés ;
+- overflow ;
+- position ;
+- relations de contenance.
+
+Le parent peut devenir la cible réelle si l’objectif ou la propriété le
+désigne.
+
+### Contrainte de cible
+
+Un candidat ne doit pas être retenu uniquement parce qu’une valeur ou un texte
+correspond.
+
+Exemple incorrect :
+
+```text
+Objectif : header en vert
+Candidat trouvé : button
+Raison : le bouton a une valeur verte
+```
+
+Le bouton peut hériter d’une couleur du thème sans être la cible du header.
+
+Un candidat doit satisfaire des contraintes de cible :
+
+```text
+1. entité explicite : block / page / region / action
+2. ID explicite
+3. scope collection / chemin
+4. type ou rôle attendu
+5. appartenance à une région ou à un ancêtre attendu
+6. propriété ou style ciblé
+7. géométrie pertinente
+```
+
+Le texte ou la valeur n’est qu’un signal secondaire.
+
+### Règles de rejet
+
+Un candidat peut être rejeté si :
+
+- il est hors du scope déclaré ;
+- il n’appartient pas à la région cible ;
+- son type ne correspond pas à la cible ;
+- il correspond à une valeur héritée mais pas à la propriété cible ;
+- il est visuellement hors de la zone concernée ;
+- il ne touche pas la propriété ou l’entité attendue.
+
+### Statuts
+
+```text
+verified   : cible + preuve + contexte compatibles
+probable   : cible plausible + preuve forte
+ambiguous  : plusieurs cibles possibles
+not_found  : aucune cible compatible
+```
+
+Un candidat hors scope ne doit jamais être `verified`.
+
+## Limites techniques connues — non traitées dans cette itération
+
+Les points suivants sont identifiés mais volontairement laissés hors du
+périmètre immédiat.
+
+### 1. Contraintes de cible non encore appliquées
+
+Un candidat peut encore être retenu sur une simple correspondance de valeur ou
+de texte, sans vérifier suffisamment :
+
+- l’entité cible ;
+- la région attendue ;
+- l’ancêtre attendu ;
+- le type ou le rôle de l’élément ;
+- la propriété réellement concernée ;
+- la géométrie.
+
+Exemple connu :
+
+```text
+Objectif : header en vert
+Candidat : button vert
+```
+
+Le bouton ne doit pas être considéré comme une preuve du header simplement
+parce qu’il partage la valeur verte.
+
+### 2. Déduplication des ancêtres non encore appliquée
+
+Un texte unique peut apparaître sur plusieurs niveaux :
+
+```text
+h1
+div.hero-copy
+section.hero
+```
+
+La règle “garder le descendant, conserver les ancêtres comme contexte” est
+documentée mais pas encore implémentée dans le classement.
+
+Conséquence actuelle :
+
+```text
+un seul contenu
+→ plusieurs candidats
+→ ambiguous
+```
+
+### 3. Cible structurée absente des objectifs
+
+Les objectifs ne portent pas encore systématiquement :
+
+```ts
+target: {
+  entity: "region" | "block" | "page" | "action";
+  id?: string;
+  scope?: string[];
+  property?: string;
+}
+```
+
+Sans cette cible, la recherche sait trouver des correspondances mais ne peut pas
+toujours distinguer la bonne cible du bon voisin.
+
+### 4. Styles et géométrie partiellement exploités
+
+Les styles calculés sont lus pour les propriétés demandées, mais les contrôles
+suivants ne sont pas encore intégrés :
+
+- couverture d’une section par un fond ;
+- overflow ;
+- position ;
+- alignement ;
+- contraste ;
+- bounding box relative ;
+- pseudo-éléments.
+
+### 5. Cache et budget d’index non finalisés
+
+La collecte possède des limites de nœuds et de durée, mais pas encore :
+
+- cache par révision ;
+- cache par `stateHash` ;
+- index incrémental ;
+- budget mémoire explicite.
+
+### 6. Compatibilité anciens templates partielle
+
+Le fallback de readiness et le parcours DOM générique sont en place, mais les
+tests réels sur plusieurs anciens templates ne sont pas encore systématiques.
+
+## Décision de séquencement
+
+Ces limites ne bloquent pas l’intégration du Lot 4 et du Lot 5.
+
+Elles sont différées jusqu’après la stabilisation de la recherche d’évidence
+ADR-0134, afin d’éviter de mélanger :
+
+- recherche DOM ;
+- contraintes de cible ;
+- géométrie visuelle ;
+- optimisation de performance.

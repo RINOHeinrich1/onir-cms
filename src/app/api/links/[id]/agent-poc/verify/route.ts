@@ -6,6 +6,7 @@ import { organizationOf } from "@/application/actor";
 import { ValidationError } from "@/application/errors";
 import { addTokenUsage, emptyTokenUsage } from "@/application/use-cases/ai/token-usage";
 import { callStructuredAi } from "@/application/use-cases/chatbots/structured-ai-call";
+import { disambiguatePreviewEvidence } from "@/application/use-cases/preview-evidence/disambiguate-preview-evidence";
 import { changesTouchScope } from "@/application/use-cases/visual-templates/agent-poc/value-diff";
 import { scopeWasTouched } from "@/application/use-cases/visual-templates/agent-poc/verification-scope";
 import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
@@ -54,6 +55,81 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
         missing: "Le diff des valeurs est vide.",
       });
     }
+    const client = await pgAiClientFactory(getPool()).forTarget(
+      {
+        organizationId: organizationOf(actor),
+        aiProviderId: null,
+        aiModel: null,
+      },
+      "assistant",
+    );
+    let usage = emptyTokenUsage();
+    let renderEvidence =
+      verificationContext?.renderEvidence !== null &&
+      typeof verificationContext?.renderEvidence === "object" &&
+      !Array.isArray(verificationContext.renderEvidence)
+        ? (verificationContext.renderEvidence as Record<string, unknown>)
+        : null;
+    if (renderEvidence?.confidence === "ambiguous") {
+      const candidates = Array.isArray(renderEvidence.candidates)
+        ? renderEvidence.candidates
+            .filter(
+              (entry): entry is Record<string, unknown> =>
+                entry !== null && typeof entry === "object" && !Array.isArray(entry),
+            )
+            .map((entry) => ({
+              path: typeof entry.path === "string" ? entry.path : "",
+              tag: typeof entry.tag === "string" ? entry.tag : "",
+              id: typeof entry.id === "string" ? entry.id : null,
+              text: typeof entry.text === "string" ? entry.text : "",
+              attributes:
+                entry.attributes !== null &&
+                typeof entry.attributes === "object" &&
+                !Array.isArray(entry.attributes)
+                  ? (entry.attributes as Record<string, string>)
+                  : {},
+              styles:
+                entry.styles !== null &&
+                typeof entry.styles === "object" &&
+                !Array.isArray(entry.styles)
+                  ? (entry.styles as Record<string, string>)
+                  : {},
+              parentPath: typeof entry.parentPath === "string" ? entry.parentPath : null,
+              score: typeof entry.score === "number" ? entry.score : 0,
+              reasons: Array.isArray(entry.reasons)
+                ? entry.reasons.filter((reason): reason is string => typeof reason === "string")
+                : [],
+            }))
+            .filter((entry) => entry.path !== "")
+        : [];
+      try {
+        const choice = await disambiguatePreviewEvidence(client, {
+          goal,
+          candidates,
+          onUsage: (entry) => {
+            usage = addTokenUsage(usage, entry);
+          },
+        });
+        if (choice.candidatePath === null) {
+          return NextResponse.json({
+            satisfied: false,
+            reason: "Preuves DOM ambiguës : aucun candidat retenu.",
+            missing: choice.reason || "Choisis l’élément cible ou précise la modification.",
+          });
+        }
+        renderEvidence = {
+          ...renderEvidence,
+          chosenCandidate: choice.candidatePath,
+          disambiguationReason: choice.reason,
+        };
+      } catch {
+        return NextResponse.json({
+          satisfied: false,
+          reason: "Preuves DOM ambiguës : désambiguïsation indisponible.",
+          missing: "Choisis l’élément cible ou précise la modification.",
+        });
+      }
+    }
     const scope =
       verificationContext?.scope !== null &&
       typeof verificationContext?.scope === "object" &&
@@ -91,15 +167,8 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
         missing: "Le diff ne touche aucune collection ou aucun chemin du scope déclaré.",
       });
     }
-    const client = await pgAiClientFactory(getPool()).forTarget(
-      {
-        organizationId: organizationOf(actor),
-        aiProviderId: null,
-        aiModel: null,
-      },
-      "assistant",
-    );
-    let usage = emptyTokenUsage();
+    const verificationContextForModel =
+      renderEvidence === null ? verificationContext : { ...verificationContext, renderEvidence };
     const source = await callStructuredAi(client, {
       system: [
         "Tu vérifies si une observation d’aperçu satisfait l’objectif utilisateur.",
@@ -114,7 +183,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
         `Objectif : ${goal}`,
         `Observation : ${JSON.stringify(observation).slice(0, 12000)}`,
         `Exécution : ${JSON.stringify(execution).slice(0, 12000)}`,
-        `Contexte de vérification : ${JSON.stringify(verificationContext).slice(0, 32000)}`,
+        `Contexte de vérification : ${JSON.stringify(verificationContextForModel).slice(0, 32000)}`,
       ].join("\n\n"),
       onUsage: (entry) => {
         usage = addTokenUsage(usage, entry);

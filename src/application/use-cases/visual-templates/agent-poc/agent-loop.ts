@@ -20,6 +20,25 @@ export type AgentLoopPhase =
   | "decision";
 export type AgentLoopStatus = "running" | "success" | "warning" | "error";
 
+export type AgentEvidenceCandidate = {
+  path: string;
+  tag: string;
+  id: string | null;
+  text: string;
+  attributes: Record<string, string>;
+  styles: Record<string, string>;
+  parentPath: string | null;
+  score: number;
+  reasons: string[];
+};
+
+export type AgentRenderEvidence = {
+  confidence: "verified" | "probable" | "ambiguous" | "not_found";
+  candidates: AgentEvidenceCandidate[];
+  chosenCandidate?: string;
+  disambiguationReason?: string;
+};
+
 export type AgentLoopEvent = {
   phase: AgentLoopPhase;
   title: string;
@@ -34,6 +53,7 @@ export type AgentLoopEvent = {
   objectiveTitle?: string;
   objectiveGoal?: string;
   changes?: ValueChange[];
+  renderEvidence?: AgentRenderEvidence;
   at?: string;
   requestId?: string | undefined;
   missionId?: string | undefined;
