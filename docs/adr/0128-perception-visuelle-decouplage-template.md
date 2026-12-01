@@ -115,3 +115,129 @@ Le contraste réel doit tenir compte :
 
 Une preuve `render` doit être liée à la propriété et au paramètre observés.
 
+
+## Dette technique constatée — 2026-12-01
+
+Le code actuel n’applique pas encore cette décision.
+
+### Couplage observé
+
+Dans `AgentPocPanel`, la préparation de l’aperçu et la lecture du rendu utilisent encore directement :
+
+```ts
+doc.querySelector('[data-onirtech-ready="1"]');
+doc.querySelector('onirtech-template-puzzle');
+doc.querySelector('onirtech-template-puzzle')?.shadowRoot;
+root.querySelector('header');
+root.querySelector('main');
+```
+
+Cela signifie que le moteur agentique connaît encore :
+
+- le nom du custom element Puzzle ;
+- le marqueur de readiness Puzzle ;
+- l’existence d’un Shadow DOM Puzzle ;
+- les sélecteurs internes `header` et `main`.
+
+C’est un couplage direct au template, contraire à la décision de cet ADR.
+
+### Conséquence constatée
+
+Avec l’ancien template `1.7.0`, l’exécution agentique peut bloquer sur :
+
+```text
+L’aperçu n’est pas prêt
+```
+
+parce que le template ne fournit pas le marqueur attendu par le code générique.
+
+Le problème n’est pas seulement l’ancienneté du template.  
+Le problème est que le moteur suppose un contrat implicite propre à Puzzle.
+
+## Proposition de correction
+
+### 1. Contrat générique de prévisualisation
+
+Introduire un contrat :
+
+```ts
+type TemplatePreviewAdapter = {
+  waitReady(): Promise<void>;
+  getRoot(): ParentNode | null;
+  readRender(): AgentRenderObservation;
+  inspect?(target: TemplateTarget): Promise<RenderSnapshot>;
+};
+```
+
+Le core ne doit manipuler que ce contrat.
+
+### 2. Contrat exposé par le template
+
+Le template fournit son adapter via un mécanisme générique, par exemple :
+
+```ts
+window.__ONIR_TEMPLATE__ = {
+  waitReady,
+  getRoot,
+  readRender,
+};
+```
+
+ou un message :
+
+```ts
+window.parent.postMessage({ type: "onir:template-ready" }, "*");
+```
+
+Le nom du custom element, le Shadow DOM et les sélecteurs internes restent
+dans l’adapter du template.
+
+### 3. Fallback pour les anciens templates
+
+Si aucun adapter n’est exposé :
+
+```text
+attendre le chargement de l’iframe
+→ utiliser document comme racine
+→ lire le texte disponible
+→ ne pas supposer de Shadow DOM
+```
+
+Si même cette lecture minimale est impossible :
+
+```text
+édition agentique non supportée pour ce template
+```
+
+avec un message explicite, au lieu de `L’aperçu n’est pas prêt`.
+
+### 4. Déplacement du code Puzzle
+
+Le code suivant doit sortir du core :
+
+```text
+onirtech-template-puzzle
+data-onirtech-ready
+shadowRoot Puzzle
+header / main Puzzle
+```
+
+Il doit vivre dans un adapter Puzzle en périphérie.
+
+### 5. Tests
+
+- un template avec `onirtech-template-puzzle` ;
+- un template sans ce nom ;
+- un template avec Shadow DOM ;
+- un template sans Shadow DOM ;
+- un ancien template sans marqueur de readiness ;
+- un template sans adapter ;
+- vérification qu’aucun sélecteur Puzzle n’apparaît dans le core.
+
+## Conclusion de la dette
+
+Le contrat de perception générique est décidé mais pas encore appliqué.
+
+Tant que `onirtech-template-puzzle` et `data-onirtech-ready` restent dans
+`AgentPocPanel`, le moteur agentique reste partiellement couplé à Puzzle et
+certains anciens templates peuvent bloquer à l’exécution.
