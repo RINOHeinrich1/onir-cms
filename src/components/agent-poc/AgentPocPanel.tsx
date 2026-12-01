@@ -408,6 +408,7 @@ function TreatmentTree({
   validationReport,
   missionStatus,
   analysisContext,
+  leaseActive,
   onRetry,
   retryDisabled,
 }: {
@@ -417,6 +418,7 @@ function TreatmentTree({
   validationReport: MissionValidationReport | null;
   missionStatus: AgentPocStatus;
   analysisContext?: TemplateAnalysisContext | undefined;
+  leaseActive: boolean;
   onRetry: (key: string) => void;
   retryDisabled: boolean;
 }) {
@@ -486,10 +488,12 @@ function TreatmentTree({
   const renderObjective = (objective: { key: string; title: string; goal: string }) => {
     const state = progress?.objectives.find((entry) => entry.key === objective.key);
     const events = eventsByObjective.get(objective.key) ?? [];
-    const objectiveStatus =
+    const persistedStatus =
       state?.status ??
       [...events].reverse().find((event) => event.status !== undefined)?.status ??
       "pending";
+    const objectiveStatus =
+      persistedStatus === "running" && !leaseActive ? "interrupted" : persistedStatus;
     const attempts = new Map<number, AgentLoopEvent[]>();
     for (const event of events) {
       const attempt = event.attempt ?? 0;
@@ -510,15 +514,16 @@ function TreatmentTree({
           <TraceStateIcon status={objectiveStatus} />
           <span className={styles.treeLabel}>
             {objective.title}
-            <small>{objectiveStatus}</small>
+            <small>{objectiveStatus === "interrupted" ? "interrompu" : objectiveStatus}</small>
           </span>
         </button>
         {isOpen ? (
           <div className={styles.treeChildren}>
             <p className={styles.treeDetail}>{objective.goal}</p>
-            {state?.status === "accepted_with_gaps" ||
-            state?.status === "blocked" ||
-            state?.status === "failed" ? (
+            {objectiveStatus === "accepted_with_gaps" ||
+            objectiveStatus === "blocked" ||
+            objectiveStatus === "failed" ||
+            objectiveStatus === "interrupted" ? (
               <button
                 type="button"
                 className={styles.treeRetry}
@@ -2452,9 +2457,7 @@ export function AgentPocPanel({
             setMissionProgressView(nextProgress);
             missionAttemptsRef.current = budget.attemptsUsed;
             missionElapsedMsRef.current = budget.elapsedMs;
-            missionStatusRef.current = nextProgress.objectives.some((o) => o.status === "running")
-              ? "waiting_user"
-              : "active";
+            missionStatusRef.current = "active";
           },
         },
       );
@@ -2765,6 +2768,31 @@ export function AgentPocPanel({
     return restoreAccepted();
   };
 
+  const reconcileTerminalFailure = (reason: string): void => {
+    const progress = missionProgressRef.current;
+    missionStatusRef.current = "paused";
+    setPendingInteraction(null);
+    setMissionPending(null);
+    if (progress === undefined) return;
+    const activeId = progress.activeObjectiveId;
+    if (activeId === null) return;
+    const nextProgress: MissionProgress = {
+      ...progress,
+      activeObjectiveId: null,
+      objectives: progress.objectives.map((objective) =>
+        objective.id === activeId && objective.status === "running"
+          ? {
+              ...objective,
+              status: "failed",
+              lastError: reason,
+            }
+          : objective,
+      ),
+    };
+    missionProgressRef.current = nextProgress;
+    setMissionProgressView(nextProgress);
+  };
+
   const runAgent = async (userInstruction = ""): Promise<void> => {
     const request = userInstruction.trim() === "" ? goal.trim() : userInstruction.trim();
     if (running || coherenceLost || request === "") return;
@@ -2829,6 +2857,7 @@ export function AgentPocPanel({
       if (cancelRequestedRef.current) {
         const restored = await restoreAccepted();
         missionStatusRef.current = "paused";
+        reconcileTerminalFailure("Traitement annulé.");
         updateMessage(assistant.id, {
           content: cancelledMessage(),
           status: "cancelled",
@@ -2888,7 +2917,7 @@ export function AgentPocPanel({
           status: "warning",
         });
       } else if (result.status === "blocked" || result.status === "failed") {
-        missionStatusRef.current = "paused";
+        reconcileTerminalFailure(result.reason);
         updateMessage(assistant.id, {
           content: "Je vérifie ce qui a bloqué et je prépare une piste de correction…",
           status: "error",
@@ -2951,6 +2980,7 @@ export function AgentPocPanel({
           timeoutMs: error.timeoutMs,
           cause: "timeout",
         });
+        reconcileTerminalFailure(error.message);
         const restored = await restoreIfCandidateApplied();
         updateMessage(assistant.id, {
           content: restored
@@ -2973,6 +3003,7 @@ export function AgentPocPanel({
           status: "error",
           cause: "http_error",
         });
+        reconcileTerminalFailure(`HTTP ${error.status} · phase=${error.phase} · ${error.body}`);
         const restored = await restoreIfCandidateApplied();
         updateMessage(assistant.id, {
           content: restored
@@ -2987,12 +3018,14 @@ export function AgentPocPanel({
       }
 
       if (aborted) {
+        reconcileTerminalFailure("Traitement annulé.");
         const restored = await restoreIfCandidateApplied();
         updateMessage(assistant.id, { content: cancelledMessage(), status: "cancelled" });
         if (!restored) setCoherenceLost(true);
         return;
       }
 
+      reconcileTerminalFailure(error instanceof Error ? error.message : "Erreur terminale.");
       const restored = await restoreIfCandidateApplied();
       updateMessage(assistant.id, {
         content: restored
@@ -3322,6 +3355,7 @@ export function AgentPocPanel({
                           entry.analysisContext !== undefined,
                       )?.analysisContext
                     }
+                    leaseActive={leaseView.status === "mine" || leaseView.status === "busy"}
                     retryDisabled={
                       message.requestId !== requestIdRef.current ||
                       running ||
