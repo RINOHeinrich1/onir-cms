@@ -28,6 +28,9 @@ export type AgentLoopEvent = {
   durationMs?: number;
   timeoutMs?: number;
   cause?: string;
+  objectiveKey?: string;
+  objectiveTitle?: string;
+  objectiveGoal?: string;
 };
 
 export type AgentPlanOutcome =

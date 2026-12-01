@@ -276,6 +276,9 @@
   .preview iframe {
     height: 100%;
   }
+  .treeBody {
+    max-height: 50vh;
+  }
   .shell[data-mobile-tab="chat"] .preview {
     display: none;
   }
@@ -483,6 +486,17 @@
   font-size: 0.72rem;
   cursor: pointer;
 }
+.headerIconButton {
+  display: grid;
+  width: 2.1rem;
+  height: 2.1rem;
+  padding: 0;
+  place-items: center;
+}
+.mobileTabs button {
+  display: grid;
+  place-items: center;
+}
 .warning {
   flex: none;
   margin: 0;
@@ -544,6 +558,208 @@
   font-size: 0.68rem;
   white-space: pre-wrap;
 }
+.messageTree {
+  margin-top: 0.5rem;
+}
+.tree {
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  overflow: hidden;
+  background: var(--surface);
+}
+.treeBar {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 2.6rem;
+  padding: 0.35rem 0.45rem;
+}
+.treeRoot {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  padding: 0.25rem;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+.treeRootTitle {
+  overflow: hidden;
+  font-size: 0.78rem;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.treeMeta {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+.treeTool {
+  display: grid;
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.35rem;
+  background: none;
+  color: var(--muted);
+  place-items: center;
+  cursor: pointer;
+}
+.treeTool:hover,
+.treeRow:hover,
+.treeRoot:hover {
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+}
+.treeTool svg,
+.treeChevron,
+.treeState {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.65;
+}
+.treeChevron {
+  color: var(--muted);
+}
+.treeBody {
+  max-height: 23rem;
+  overflow: auto;
+  padding: 0.35rem 0.45rem 0.55rem;
+  border-top: 1px solid var(--border);
+  scrollbar-color: var(--border) transparent;
+  scrollbar-width: thin;
+}
+.treeNode {
+  min-width: 0;
+}
+.treeChildren {
+  margin-left: 0.55rem;
+  padding-left: 0.55rem;
+  border-left: 1px solid var(--border);
+}
+.treeRow {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  width: 100%;
+  min-height: 1.9rem;
+  padding: 0.25rem 0.3rem 0.25rem 0.1rem;
+  border: 0;
+  border-radius: 0.35rem;
+  background: none;
+  color: var(--fg);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.treeSpacer {
+  width: 1rem;
+  flex: none;
+}
+.treeLabel {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+.treeLabel small {
+  display: block;
+  margin-top: 0.1rem;
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 400;
+}
+.treeState {
+  color: var(--muted);
+}
+.treeState[data-status="ok"] {
+  color: #2f9e44;
+}
+.treeState[data-status="run"] {
+  color: var(--accent);
+}
+.treeState[data-status="warn"] {
+  color: var(--orange);
+}
+.treeState[data-status="err"] {
+  color: #c92a2a;
+}
+.treeState[data-status="wait"] {
+  color: var(--muted);
+}
+.treeStateRun {
+  animation: treeSpin 1.5s linear infinite;
+}
+@keyframes treeSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.treeLeaf {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+  padding: 0.25rem 0.3rem 0.25rem 0.1rem;
+}
+.treeLeafIcon {
+  display: grid;
+  width: 1rem;
+  flex: none;
+  place-items: center;
+}
+.treeLeafBody {
+  min-width: 0;
+  flex: 1;
+}
+.treeLeafTitle {
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+.treeDetail {
+  margin: 0.15rem 0 0.25rem 0.5rem;
+  padding-left: 0.45rem;
+  border-left: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.68rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.treeEmpty {
+  margin: 0.25rem;
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+.treeRetry {
+  margin: 0.2rem 0 0.35rem;
+  padding: 0.25rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 0.35rem;
+  background: var(--surface-raised);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.68rem;
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  .treeStateRun {
+    animation: none;
+  }
+}
+
 .drawerBackdrop {
   position: fixed;
   inset: 0;

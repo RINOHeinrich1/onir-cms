@@ -130,7 +130,11 @@ function throwIfAborted(signal?: AbortSignal): void {
 function createMessage(
   role: ChatMessage["role"],
   content: string,
-  options: { status?: NonNullable<ChatMessage["status"]>; trace?: AgentLoopEvent[] } = {},
+  options: {
+    status?: NonNullable<ChatMessage["status"]>;
+    trace?: AgentLoopEvent[];
+    requestId?: string;
+  } = {},
 ): ChatMessage {
   return {
     id: messageId(role, Number(`${Date.now()}${Math.floor(Math.random() * 1000)}`)),
@@ -139,24 +143,8 @@ function createMessage(
     at: new Date().toISOString(),
     ...(options.status === undefined ? {} : { status: options.status }),
     ...(options.trace === undefined ? {} : { trace: options.trace }),
+    ...(options.requestId === undefined ? {} : { requestId: options.requestId }),
   };
-}
-
-function assistantTraceSummary(message: ChatMessage): string {
-  const trace = message.trace ?? [];
-  if (trace.length === 0) return "Aucune opération";
-  const errors = trace.filter((entry) => entry.status === "error").length;
-  const status =
-    errors > 0
-      ? "erreur"
-      : message.status === "running"
-        ? "en cours"
-        : message.status === "cancelled"
-          ? "annulé"
-          : message.status === "warning"
-            ? "à valider"
-            : "succès";
-  return `${trace.length} opération${trace.length > 1 ? "s" : ""} · ${status}`;
 }
 
 function normalizePersistedMessages(messages: ChatMessage[]): ChatMessage[] {
@@ -198,6 +186,64 @@ type ConversationSummary = {
   missionStatus: string | null;
 };
 
+function IconChat() {
+  return (
+    <svg aria-hidden="true" fill="none" height="18" viewBox="0 0 24 24" width="18">
+      <path
+        d="M21 12a8 8 0 0 1-8 8H7l-4 3v-5.5A8 8 0 1 1 21 12Z"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2"
+      />
+    </svg>
+  );
+}
+
+function IconChatPlus() {
+  return (
+    <svg aria-hidden="true" fill="none" height="18" viewBox="0 0 24 24" width="18">
+      <path
+        d="M21 11.5a8 8 0 0 1-8 8H7l-4 3v-5.5A8 8 0 1 1 21 11.5Z"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2"
+      />
+      <path d="M12 8v6M9 11h6" stroke="currentColor" strokeLinecap="round" strokeWidth="2" />
+    </svg>
+  );
+}
+
+function IconConversations() {
+  return (
+    <svg aria-hidden="true" fill="none" height="18" viewBox="0 0 24 24" width="18">
+      <path
+        d="M4 5h11v9H8l-4 3V5Zm16 5v9l-3-2h-6v-2"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2"
+      />
+    </svg>
+  );
+}
+
+function IconPreview() {
+  return (
+    <svg aria-hidden="true" fill="none" height="18" viewBox="0 0 24 24" width="18">
+      <path
+        d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2"
+      />
+      <circle cx="12" cy="12" r="2.8" stroke="currentColor" strokeWidth="2" />
+    </svg>
+  );
+}
+
 function IconSend() {
   return (
     <svg aria-hidden="true" fill="none" height="18" viewBox="0 0 24 24" width="18">
@@ -223,6 +269,413 @@ function IconTrash() {
         strokeWidth="2"
       />
     </svg>
+  );
+}
+
+type TraceTone = "ok" | "run" | "warn" | "err" | "wait";
+
+function traceTone(status: string | undefined): TraceTone {
+  if (
+    status === "success" ||
+    status === "satisfied" ||
+    status === "completed" ||
+    status === "validated" ||
+    status === "ok" ||
+    status === "passed"
+  ) {
+    return "ok";
+  }
+  if (status === "running" || status === "active" || status === "in_progress") return "run";
+  if (status === "warning" || status === "accepted_with_gaps" || status === "waiting_user") {
+    return "warn";
+  }
+  if (
+    status === "error" ||
+    status === "failed" ||
+    status === "blocked" ||
+    status === "inconsistent" ||
+    status === "non_conforme"
+  ) {
+    return "err";
+  }
+  return "wait";
+}
+
+function TraceStateIcon({ status }: { status: string | undefined }) {
+  const tone = traceTone(status);
+  if (tone === "run") {
+    return (
+      <svg
+        aria-hidden="true"
+        className={`${styles.treeState} ${styles.treeStateRun}`}
+        data-status={tone}
+        fill="none"
+        viewBox="0 0 24 24"
+      >
+        <path d="M12 3a9 9 0 1 1-9 9" />
+      </svg>
+    );
+  }
+  if (tone === "ok") {
+    return (
+      <svg
+        aria-hidden="true"
+        className={styles.treeState}
+        data-status={tone}
+        fill="none"
+        viewBox="0 0 24 24"
+      >
+        <circle cx="12" cy="12" r="9" />
+        <path d="m8 12 3 3 5-6" />
+      </svg>
+    );
+  }
+  if (tone === "warn") {
+    return (
+      <svg
+        aria-hidden="true"
+        className={styles.treeState}
+        data-status={tone}
+        fill="none"
+        viewBox="0 0 24 24"
+      >
+        <path d="M10.4 4.5 2.5 18a1.5 1.5 0 0 0 1.3 2.2h16.4a1.5 1.5 0 0 0 1.3-2.2L13.6 4.5a1.8 1.8 0 0 0-3.2 0Z" />
+        <path d="M12 9v4M12 16h.01" />
+      </svg>
+    );
+  }
+  if (tone === "err") {
+    return (
+      <svg
+        aria-hidden="true"
+        className={styles.treeState}
+        data-status={tone}
+        fill="none"
+        viewBox="0 0 24 24"
+      >
+        <circle cx="12" cy="12" r="9" />
+        <path d="m9 9 6 6m0-6-6 6" />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      aria-hidden="true"
+      className={styles.treeState}
+      data-status={tone}
+      fill="none"
+      viewBox="0 0 24 24"
+    >
+      <circle cx="12" cy="12" r="9" strokeDasharray="2.5 3" />
+    </svg>
+  );
+}
+
+function TraceChevron({ open }: { open: boolean }) {
+  return (
+    <svg aria-hidden="true" className={styles.treeChevron} fill="none" viewBox="0 0 24 24">
+      {open ? <path d="m6 9 6 6 6-6" /> : <path d="m9 18 6-6-6-6" />}
+    </svg>
+  );
+}
+
+function TreatmentTree({
+  messages,
+  objectives,
+  progress,
+  validationReport,
+  missionStatus,
+  onRetry,
+  retryDisabled,
+}: {
+  messages: ChatMessage[];
+  objectives: MissionObjective[];
+  progress: MissionProgress | undefined;
+  validationReport: MissionValidationReport | null;
+  missionStatus: AgentPocStatus;
+  onRetry: (key: string) => void;
+  retryDisabled: boolean;
+}) {
+  const [opened, setOpened] = useState<Set<string>>(
+    () => new Set(["root", "decomposition", "execution", "validation"]),
+  );
+  const events = messages.flatMap((message) => message.trace ?? []);
+  const conversationEvents = events.filter((event) => event.objectiveKey === undefined);
+  const eventsByObjective = new Map<string, AgentLoopEvent[]>();
+  const eventObjectiveKeys: string[] = [];
+  for (const event of events) {
+    if (event.objectiveKey === undefined) continue;
+    if (!eventsByObjective.has(event.objectiveKey)) eventObjectiveKeys.push(event.objectiveKey);
+    const bucket = eventsByObjective.get(event.objectiveKey) ?? [];
+    bucket.push(event);
+    eventsByObjective.set(event.objectiveKey, bucket);
+  }
+  const objectiveKeys = [
+    ...new Set([...objectives.map((item) => item.key), ...eventObjectiveKeys]),
+  ];
+  const objectiveDefinitions = objectiveKeys.map((key) => {
+    const existing = objectives.find((item) => item.key === key);
+    if (existing !== undefined) return existing;
+    const first = eventsByObjective.get(key)?.find((event) => event.objectiveTitle !== undefined);
+    return {
+      key,
+      title: first?.objectiveTitle ?? key,
+      goal: first?.objectiveGoal ?? "",
+    };
+  });
+  const allKeys = new Set<string>(["root", "decomposition", "execution", "validation"]);
+  for (const objective of objectiveDefinitions) {
+    allKeys.add(`objective:${objective.key}`);
+    const objectiveEvents = eventsByObjective.get(objective.key) ?? [];
+    for (const event of objectiveEvents) {
+      if (event.attempt !== undefined) allKeys.add(`${objective.key}:attempt:${event.attempt}`);
+    }
+  }
+  const toggle = (key: string): void => {
+    setOpened((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+  const expandAll = (): void => setOpened(new Set(allKeys));
+  const collapseAll = (): void => setOpened(new Set());
+
+  const renderEvent = (event: AgentLoopEvent, key: string) => (
+    <div key={key} className={styles.treeLeaf} data-status={event.status}>
+      <span className={styles.treeLeafIcon}>
+        <TraceStateIcon status={event.status} />
+      </span>
+      <div className={styles.treeLeafBody}>
+        <span className={styles.treeLeafTitle}>{event.title}</span>
+        {event.detail === undefined || event.detail === "" ? null : (
+          <p className={styles.treeDetail}>{event.detail}</p>
+        )}
+      </div>
+    </div>
+  );
+
+  const renderObjective = (objective: { key: string; title: string; goal: string }) => {
+    const state = progress?.objectives.find((entry) => entry.key === objective.key);
+    const events = eventsByObjective.get(objective.key) ?? [];
+    const objectiveStatus =
+      state?.status ??
+      [...events].reverse().find((event) => event.status !== undefined)?.status ??
+      "pending";
+    const attempts = new Map<number, AgentLoopEvent[]>();
+    for (const event of events) {
+      const attempt = event.attempt ?? 0;
+      attempts.set(attempt, [...(attempts.get(attempt) ?? []), event]);
+    }
+    const objectiveKey = `objective:${objective.key}`;
+    const isOpen = opened.has(objectiveKey);
+    const hasChildren = events.length > 0 || objective.goal.trim() !== "";
+    return (
+      <div key={objective.key} className={styles.treeNode}>
+        <button
+          type="button"
+          className={styles.treeRow}
+          aria-expanded={hasChildren ? isOpen : undefined}
+          onClick={() => hasChildren && toggle(objectiveKey)}
+        >
+          {hasChildren ? <TraceChevron open={isOpen} /> : <span className={styles.treeSpacer} />}
+          <TraceStateIcon status={objectiveStatus} />
+          <span className={styles.treeLabel}>
+            {objective.title}
+            <small>{objectiveStatus}</small>
+          </span>
+        </button>
+        {isOpen ? (
+          <div className={styles.treeChildren}>
+            <p className={styles.treeDetail}>{objective.goal}</p>
+            {state?.status === "accepted_with_gaps" ||
+            state?.status === "blocked" ||
+            state?.status === "failed" ? (
+              <button
+                type="button"
+                className={styles.treeRetry}
+                disabled={retryDisabled}
+                onClick={() => onRetry(objective.key)}
+              >
+                Réessayer
+              </button>
+            ) : null}
+            {[...attempts.entries()].map(([attempt, attemptEvents]) => {
+              const attemptKey = `${objective.key}:attempt:${attempt}`;
+              const attemptOpen = opened.has(attemptKey);
+              const attemptStatus =
+                attemptEvents.find((event) => event.status === "error")?.status ??
+                attemptEvents.find((event) => event.status === "warning")?.status ??
+                attemptEvents.find((event) => event.status === "running")?.status ??
+                attemptEvents[0]?.status;
+              if (attempt === 0) {
+                return attemptEvents.map((event, index) =>
+                  renderEvent(event, `${objective.key}:event:${index}`),
+                );
+              }
+              return (
+                <div key={attemptKey} className={styles.treeNode}>
+                  <button
+                    type="button"
+                    className={styles.treeRow}
+                    aria-expanded={attemptOpen}
+                    onClick={() => toggle(attemptKey)}
+                  >
+                    <TraceChevron open={attemptOpen} />
+                    <TraceStateIcon status={attemptStatus} />
+                    <span className={styles.treeLabel}>Tentative {attempt}</span>
+                  </button>
+                  {attemptOpen ? (
+                    <div className={styles.treeChildren}>
+                      {attemptEvents.map((event, index) =>
+                        renderEvent(event, `${attemptKey}:event:${index}`),
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
+  const validationStatus = validationReport?.status ?? "en attente";
+  const validationOpen = opened.has("validation");
+  return (
+    <section className={styles.tree} aria-label="Journal des traitements">
+      <div className={styles.treeBar}>
+        <button
+          type="button"
+          className={styles.treeRoot}
+          aria-expanded={opened.has("root")}
+          onClick={() => toggle("root")}
+        >
+          <TraceChevron open={opened.has("root")} />
+          <span className={styles.treeRootTitle}>Détails du traitement</span>
+          <span className={styles.treeMeta}>{objectiveDefinitions.length} objectif(s)</span>
+        </button>
+        <button
+          type="button"
+          className={styles.treeTool}
+          aria-label="Tout déplier"
+          title="Tout déplier"
+          onClick={expandAll}
+        >
+          <svg aria-hidden="true" fill="none" viewBox="0 0 24 24">
+            <path d="m7 8 5-5 5 5M7 16l5 5 5-5M4 12h16" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          className={styles.treeTool}
+          aria-label="Tout replier"
+          title="Tout replier"
+          onClick={collapseAll}
+        >
+          <svg aria-hidden="true" fill="none" viewBox="0 0 24 24">
+            <path d="m7 3 5 5 5-5M7 21l5-5 5 5M4 12h16" />
+          </svg>
+        </button>
+      </div>
+      {opened.has("root") ? (
+        <div className={styles.treeBody}>
+          {conversationEvents.length === 0 ? null : (
+            <div className={styles.treeNode}>
+              <button
+                type="button"
+                className={styles.treeRow}
+                aria-expanded={opened.has("execution")}
+                onClick={() => toggle("execution")}
+              >
+                <TraceChevron open={opened.has("execution")} />
+                <TraceStateIcon status={conversationEvents.at(-1)?.status} />
+                <span className={styles.treeLabel}>
+                  Routage et étapes générales
+                  <small>{conversationEvents.length} étape(s)</small>
+                </span>
+              </button>
+              {opened.has("execution") ? (
+                <div className={styles.treeChildren}>
+                  {conversationEvents.map((event, index) =>
+                    renderEvent(event, `general:event:${index}`),
+                  )}
+                </div>
+              ) : null}
+            </div>
+          )}
+          <div className={styles.treeNode}>
+            <button
+              type="button"
+              className={styles.treeRow}
+              aria-expanded={opened.has("decomposition")}
+              onClick={() => toggle("decomposition")}
+            >
+              <TraceChevron open={opened.has("decomposition")} />
+              <TraceStateIcon status={missionStatus} />
+              <span className={styles.treeLabel}>
+                Décomposition de la mission
+                <small>{objectiveDefinitions.length} objectif(s)</small>
+              </span>
+            </button>
+            {opened.has("decomposition") ? (
+              <div className={styles.treeChildren}>
+                {objectiveDefinitions.length === 0 ? (
+                  <p className={styles.treeEmpty}>Aucun objectif pour le moment.</p>
+                ) : (
+                  objectiveDefinitions.map(renderObjective)
+                )}
+              </div>
+            ) : null}
+          </div>
+          <div className={styles.treeNode}>
+            <button
+              type="button"
+              className={styles.treeRow}
+              aria-expanded={validationOpen}
+              onClick={() => toggle("validation")}
+            >
+              <TraceChevron open={validationOpen} />
+              <TraceStateIcon status={validationStatus} />
+              <span className={styles.treeLabel}>
+                Validation globale
+                <small>{validationReport === null ? "non lancée" : validationReport.status}</small>
+              </span>
+            </button>
+            {validationOpen && validationReport !== null ? (
+              <div className={styles.treeChildren}>
+                {validationReport.criteria.map((criterion) => (
+                  <div
+                    key={criterion.id}
+                    className={styles.treeLeaf}
+                    data-status={criterion.status}
+                  >
+                    <TraceStateIcon status={criterion.status} />
+                    <div className={styles.treeLeafBody}>
+                      <span className={styles.treeLeafTitle}>{criterion.label}</span>
+                      {criterion.detail === undefined ? null : (
+                        <p className={styles.treeDetail}>{criterion.detail}</p>
+                      )}
+                    </div>
+                  </div>
+                ))}
+                {validationReport.gaps.length === 0 ? null : (
+                  <p className={styles.treeDetail}>Écarts : {validationReport.gaps.join(" ; ")}</p>
+                )}
+                {validationReport.corrections.length === 0 ? null : (
+                  <p className={styles.treeDetail}>
+                    Corrections :{" "}
+                    {validationReport.corrections.map((entry) => entry.title).join(" ; ")}
+                  </p>
+                )}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </section>
   );
 }
 
@@ -255,6 +708,7 @@ export function AgentPocPanel({
   const candidateAppliedRef = useRef(false);
   const activeRequestRef = useRef("");
   const activeAssistantRef = useRef<string | null>(null);
+  const requestIdRef = useRef<string | null>(null);
   const traceRef = useRef<AgentLoopEvent[]>([]);
   const historyRef = useRef<ReturnType<typeof conversationHistory>>([]);
   const sessionIdRef = useRef<string | null>(null);
@@ -332,8 +786,39 @@ export function AgentPocPanel({
     );
   };
 
-  const addMessage = (role: ChatMessage["role"], content: string): void => {
-    setMessages((current) => [...current, createMessage(role, content)]);
+  const appendRequestEvent = (event: AgentLoopEvent): void => {
+    const requestId = requestIdRef.current;
+    if (requestId === null) return;
+    setMessages((current) => {
+      let target: string | null = null;
+      for (const message of current) {
+        if (message.role === "assistant" && message.requestId === requestId) target = message.id;
+      }
+      if (target === null) return current;
+      return current.map((message) =>
+        message.id === target ? { ...message, trace: [...(message.trace ?? []), event] } : message,
+      );
+    });
+  };
+
+  const addMessage = (
+    role: ChatMessage["role"],
+    content: string,
+    options: { requestId?: string; trace?: AgentLoopEvent[] } = {},
+  ): string => {
+    const message = createMessage(role, content, options);
+    setMessages((current) => [...current, message]);
+    return message.id;
+  };
+
+  const objectiveMetadata = (
+    key: string | undefined,
+  ): { objectiveTitle?: string; objectiveGoal?: string } => {
+    if (key === undefined) return {};
+    const objective = missionObjectivesRef.current.find((entry) => entry.key === key);
+    return objective === undefined
+      ? {}
+      : { objectiveTitle: objective.title, objectiveGoal: objective.goal };
   };
 
   const addRevision = (label: string, values: TemplateParamValues, stateHash: string): string => {
@@ -420,7 +905,18 @@ export function AgentPocPanel({
             const conversation = persisted.conversation;
             const mission = activeMission(conversation);
             missionsRef.current = conversation.missions;
-            setMessages(normalizePersistedMessages(conversation.messages as ChatMessage[]));
+            {
+              const restoredMessages = normalizePersistedMessages(
+                conversation.messages as ChatMessage[],
+              );
+              setMessages(restoredMessages);
+              requestIdRef.current =
+                [...restoredMessages]
+                  .reverse()
+                  .find(
+                    (message) => message.role === "assistant" && message.requestId !== undefined,
+                  )?.requestId ?? null;
+            }
             setRevisions(conversation.revisions as RevisionSnapshot[]);
             setCurrentRevisionId(conversation.currentRevisionId);
             currentParamsRef.current = conversation.acceptedValues;
@@ -746,7 +1242,15 @@ export function AgentPocPanel({
     sessionIdRef.current = session.id;
     setSessionId(session.id);
     missionsRef.current = conversation.missions;
-    setMessages(normalizePersistedMessages(conversation.messages as ChatMessage[]));
+    {
+      const restoredMessages = normalizePersistedMessages(conversation.messages as ChatMessage[]);
+      setMessages(restoredMessages);
+      requestIdRef.current =
+        [...restoredMessages]
+          .reverse()
+          .find((message) => message.role === "assistant" && message.requestId !== undefined)
+          ?.requestId ?? null;
+    }
     setRevisions(conversation.revisions as RevisionSnapshot[]);
     setCurrentRevisionId(conversation.currentRevisionId);
     currentParamsRef.current = conversation.acceptedValues;
@@ -1049,7 +1553,26 @@ export function AgentPocPanel({
     }
     decomposingRef.current = true;
     setDecomposing(true);
-    addMessage("assistant", "Je décompose la mission en objectifs…");
+    const requestId =
+      requestIdRef.current ??
+      (typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `request-${Date.now()}`);
+    requestIdRef.current = requestId;
+    const decompositionMessageId = addMessage(
+      "assistant",
+      "Je décompose la mission en objectifs…",
+      {
+        requestId,
+        trace: [
+          {
+            phase: "decision",
+            title: "Décomposition de la mission",
+            status: "running",
+          },
+        ],
+      },
+    );
     try {
       const response = await fetch(`/api/links/${linkId}/agent-poc/decompose`, {
         method: "POST",
@@ -1074,10 +1597,19 @@ export function AgentPocPanel({
       setMissionObjectivesView(data.decomposition.objectives);
       setMissionProgressView(data.missionProgress);
       setValidationReport(null);
-      addMessage(
-        "assistant",
-        "J’ai découpé la mission en objectifs. Consulte-les dans Objectifs avant de lancer les traitements.",
-      );
+      updateMessage(decompositionMessageId, {
+        content:
+          "J’ai découpé la mission en objectifs. Consulte-les dans l’arbre de traitement avant de lancer les exécutions.",
+        status: "success",
+        trace: [
+          {
+            phase: "decision",
+            title: "Décomposition de la mission",
+            detail: `${data.decomposition.objectives.length} objectif(s)`,
+            status: "success",
+          },
+        ],
+      });
     } catch (error) {
       addMessage(
         "assistant",
@@ -1093,6 +1625,11 @@ export function AgentPocPanel({
 
   const validateCurrentMission = async (): Promise<void> => {
     if (running || decomposing || coherenceLost || sessionIdRef.current === null) return;
+    appendRequestEvent({
+      phase: "decision",
+      title: "Validation globale",
+      status: "running",
+    });
     try {
       const response = await fetch(`/api/links/${linkId}/agent-poc/validate`, {
         method: "POST",
@@ -1107,7 +1644,24 @@ export function AgentPocPanel({
       if (!response.ok) throw new Error("Validation impossible");
       const data = (await response.json()) as { report: MissionValidationReport };
       setValidationReport(data.report);
+      appendRequestEvent({
+        phase: "decision",
+        title: "Validation globale",
+        detail: data.report.status,
+        status:
+          data.report.status === "validated"
+            ? "success"
+            : data.report.status === "failed"
+              ? "error"
+              : "warning",
+      });
     } catch (error) {
+      appendRequestEvent({
+        phase: "decision",
+        title: "Validation globale échouée",
+        ...(error instanceof Error ? { detail: error.message } : {}),
+        status: "error",
+      });
       addMessage(
         "assistant",
         error instanceof Error
@@ -1120,6 +1674,11 @@ export function AgentPocPanel({
   const handleUserTurn = async (): Promise<void> => {
     const request = goal.trim();
     if (running || routing || decomposing || coherenceLost || request === "") return;
+    const requestId =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `request-${Date.now()}`;
+    requestIdRef.current = requestId;
     const history = conversationHistory(messages);
     setGoal("");
     setRouting(true);
@@ -1150,8 +1709,17 @@ export function AgentPocPanel({
         message: string | null;
       };
       if (data.decision.mode === "answer" || data.decision.mode === "analyze") {
-        addMessage("user", request);
-        addMessage("assistant", data.message ?? "Je n’ai pas de réponse.");
+        addMessage("user", request, { requestId });
+        addMessage("assistant", data.message ?? "Je n’ai pas de réponse.", {
+          requestId,
+          trace: [
+            {
+              phase: "decision",
+              title: `Routage : ${data.decision.mode}`,
+              status: "success",
+            },
+          ],
+        });
         return;
       }
       if (missionStatusRef.current === "completed" || missionStatusRef.current === "cancelled") {
@@ -1159,7 +1727,7 @@ export function AgentPocPanel({
         missionGoalRef.current = request;
         missionStatusRef.current = "active";
       }
-      addMessage("user", request);
+      addMessage("user", request, { requestId });
       if (missionGoalRef.current.trim() === "") missionGoalRef.current = request;
       if (missionObjectivesRef.current.length === 0) {
         await decomposeCurrentMission();
@@ -1214,6 +1782,14 @@ export function AgentPocPanel({
           status: lease === null ? "lost" : "busy",
           ...(lease === null ? {} : { ownerId: lease.ownerId, expiresAt: lease.expiresAt }),
         });
+        appendRequestEvent({
+          phase: "observation",
+          title: lease === null ? "Lease perdu" : "Lease occupé",
+          ...(lease === null
+            ? {}
+            : { detail: `Expire à ${new Date(lease.expiresAt).toLocaleTimeString()}` }),
+          status: "error",
+        });
         return { ok: false, lease, status: lease === null ? "lost" : "busy" };
       }
       if (!response.ok) return { ok: false };
@@ -1226,10 +1802,18 @@ export function AgentPocPanel({
         stateVersion?: number;
       };
       if (data.stateVersion !== undefined) stateVersionRef.current = data.stateVersion;
-      if (action === "release") {
+      if (action === "acquire" && data.lease !== null && data.lease !== undefined) {
+        appendRequestEvent({
+          phase: "decision",
+          title: "Lease acquis",
+          detail: `Expire à ${new Date(data.lease.expiresAt).toLocaleTimeString()}`,
+          status: "success",
+        });
+      } else if (action === "release") {
         leaseTokenRef.current = null;
         leaseRawRef.current = null;
         setLeaseView({ status: "free" });
+        appendRequestEvent({ phase: "decision", title: "Lease libéré", status: "success" });
       } else if (action === "check") {
         if (data.held !== true) {
           leaseTokenRef.current = null;
@@ -1306,17 +1890,39 @@ export function AgentPocPanel({
     }
     setRunning(true);
     setMissionPending(null);
+    const requestId =
+      requestIdRef.current ??
+      (typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `request-${Date.now()}`);
+    requestIdRef.current = requestId;
     const controller = new AbortController();
     runAbortRef.current = controller;
     cancelRequestedRef.current = false;
     const renewTimer = window.setInterval(() => {
       void leaseRequest("renew", runLeaseId);
     }, LEASE_RENEW_MS);
-    const assistant = createMessage("assistant", "", { status: "running", trace: [] });
+    const assistant = createMessage("assistant", "", {
+      status: "running",
+      trace: [
+        {
+          phase: "decision",
+          title: "Routage : execute",
+          status: "success",
+        },
+        {
+          phase: "decision",
+          title: "Mission démarrée",
+          detail: missionGoalRef.current,
+          status: "running",
+        },
+      ],
+      requestId,
+    });
     activeAssistantRef.current = assistant.id;
-    addMessage("user", "Exécuter les objectifs de la mission.");
+    addMessage("user", "Exécuter les objectifs de la mission.", { requestId });
     setMessages((current) => [...current, assistant]);
-    traceRef.current = [];
+    traceRef.current = [...(assistant.trace ?? [])];
     missionStatusRef.current = "active";
     try {
       const result = await runMission(
@@ -1364,15 +1970,78 @@ export function AgentPocPanel({
                   candidateAppliedRef.current = false;
                   return buildAgentObservation({ values: restoredValues, render: restored.render });
                 },
-                verify,
-                emit,
+                verify: async (verifyInput) => {
+                  emit({
+                    phase: "observation",
+                    title: "Vérification sémantique",
+                    status: "running",
+                    objectiveKey: input.objective.key,
+                    objectiveTitle: input.objective.title,
+                    objectiveGoal: input.objective.goal,
+                  });
+                  try {
+                    const outcome = await verify(verifyInput);
+                    emit({
+                      phase: "decision",
+                      title: outcome.satisfied
+                        ? "Vérification satisfaite"
+                        : "Vérification non satisfaite",
+                      ...(outcome.reason || outcome.missing
+                        ? { detail: outcome.reason || outcome.missing }
+                        : {}),
+                      status: outcome.satisfied ? "success" : "warning",
+                      objectiveKey: input.objective.key,
+                      objectiveTitle: input.objective.title,
+                      objectiveGoal: input.objective.goal,
+                    });
+                    return outcome;
+                  } catch (error) {
+                    emit({
+                      phase: "observation",
+                      title: "Vérification indisponible",
+                      ...(error instanceof Error ? { detail: error.message } : {}),
+                      status: "error",
+                      objectiveKey: input.objective.key,
+                      objectiveTitle: input.objective.title,
+                      objectiveGoal: input.objective.goal,
+                    });
+                    throw error;
+                  }
+                },
+                emit: (event) =>
+                  emit({
+                    ...event,
+                    objectiveKey: input.objective.key,
+                    objectiveTitle: input.objective.title,
+                    objectiveGoal: input.objective.goal,
+                  }),
               },
             });
           },
           checkpoint: async ({ objective, result }) => {
-            if (result.status !== "success") throw new Error("Checkpoint sans succès.");
+            if (result.status !== "success") {
+              emit({
+                phase: "decision",
+                title: "Checkpoint refusé",
+                detail: "La tentative n’a pas abouti à un succès.",
+                status: "error",
+                objectiveKey: objective.key,
+                objectiveTitle: objective.title,
+                objectiveGoal: objective.goal,
+              });
+              throw new Error("Checkpoint sans succès.");
+            }
             const lease = await leaseRequest("check", runLeaseId);
             if (lease.ok !== true || lease.held !== true) {
+              emit({
+                phase: "decision",
+                title: "Checkpoint refusé",
+                detail: "Lease de mission perdu.",
+                status: "error",
+                objectiveKey: objective.key,
+                objectiveTitle: objective.title,
+                objectiveGoal: objective.goal,
+              });
               throw new Error("Lease de mission perdu.");
             }
             const evidence = [
@@ -1384,7 +2053,17 @@ export function AgentPocPanel({
             ];
             const evidenceErrors = validateObjectiveEvidence(objective, evidence);
             if (evidenceErrors.length > 0) {
-              throw new Error(evidenceErrors.map((error) => error.message).join(" ; "));
+              const detail = evidenceErrors.map((error) => error.message).join(" ; ");
+              emit({
+                phase: "decision",
+                title: "Checkpoint refusé",
+                detail,
+                status: "error",
+                objectiveKey: objective.key,
+                objectiveTitle: objective.title,
+                objectiveGoal: objective.goal,
+              });
+              throw new Error(detail);
             }
             const revisionId = addRevision(
               objective.title,
@@ -1407,12 +2086,85 @@ export function AgentPocPanel({
             };
             const checkpointErrors = validateMissionCheckpoint(checkpoint, objective);
             if (checkpointErrors.length > 0) {
-              throw new Error(checkpointErrors.map((error) => error.message).join(" ; "));
+              const detail = checkpointErrors.map((error) => error.message).join(" ; ");
+              emit({
+                phase: "decision",
+                title: "Checkpoint refusé",
+                detail,
+                status: "error",
+                objectiveKey: objective.key,
+                objectiveTitle: objective.title,
+                objectiveGoal: objective.goal,
+              });
+              throw new Error(detail);
             }
             currentParamsRef.current = result.values;
+            emit({
+              phase: "decision",
+              title: "Checkpoint enregistré",
+              detail: `Révision ${revisionId} · état ${result.observation.stateHash}`,
+              status: "success",
+              objectiveKey: objective.key,
+              objectiveTitle: objective.title,
+              objectiveGoal: objective.goal,
+            });
             return checkpoint;
           },
           observe: async () => observeValues(currentParamsRef.current),
+          emit: (event) => {
+            if (event.type === "objective_started") {
+              emit({
+                phase: "decision",
+                title: "Objectif démarré",
+                status: "running",
+                ...(event.objectiveKey === undefined
+                  ? {}
+                  : {
+                      detail: event.objectiveKey,
+                      objectiveKey: event.objectiveKey,
+                      ...objectiveMetadata(event.objectiveKey),
+                    }),
+              });
+            } else if (event.type === "objective_satisfied") {
+              emit({
+                phase: "decision",
+                title: "Objectif satisfait",
+                status: "success",
+                ...(event.objectiveKey === undefined
+                  ? {}
+                  : {
+                      detail: event.objectiveKey,
+                      objectiveKey: event.objectiveKey,
+                      ...objectiveMetadata(event.objectiveKey),
+                    }),
+              });
+            } else if (event.type === "objective_blocked") {
+              const blocked = missionProgressRef.current?.objectives.find(
+                (objective) => objective.key === event.objectiveKey,
+              );
+              emit({
+                phase: "decision",
+                title: "Objectif bloqué",
+                ...(blocked?.blockedReason === undefined && blocked?.lastError === undefined
+                  ? {}
+                  : { detail: blocked.blockedReason ?? blocked.lastError }),
+                status: "error",
+                ...(event.objectiveKey === undefined
+                  ? {}
+                  : {
+                      objectiveKey: event.objectiveKey,
+                      ...objectiveMetadata(event.objectiveKey),
+                    }),
+              });
+            } else if (event.type === "mission_finished") {
+              emit({
+                phase: "decision",
+                title: "Mission terminée",
+                ...(event.detail === undefined ? {} : { detail: event.detail }),
+                status: event.detail === "completed" ? "success" : "warning",
+              });
+            }
+          },
           saveProgress: async (nextProgress, budget) => {
             const lease = await leaseRequest("check", runLeaseId);
             if (lease.ok !== true || lease.held !== true) {
@@ -1438,6 +2190,14 @@ export function AgentPocPanel({
           status: "warning",
         });
         return;
+      }
+      if (!traceRef.current.some((entry) => entry.title === "Mission terminée")) {
+        emit({
+          phase: "decision",
+          title: "Mission terminée",
+          ...(result.reason === undefined ? {} : { detail: result.reason }),
+          status: result.status === "completed" ? "success" : "warning",
+        });
       }
       const count = result.progress.objectives.filter((o) => o.status === "satisfied").length;
       const finalMessage =
@@ -1639,6 +2399,7 @@ export function AgentPocPanel({
       const data = (await response.json()) as { session: { id: string } };
       sessionIdRef.current = data.session.id;
       setSessionId(data.session.id);
+      requestIdRef.current = null;
       const url = new URL(window.location.href);
       url.searchParams.set("surface", surface);
       url.searchParams.set("session", data.session.id);
@@ -1743,12 +2504,21 @@ export function AgentPocPanel({
     activeRequestRef.current = effectiveGoal;
     historyRef.current = conversationHistory(messages);
     traceRef.current = [];
-    const assistant = createMessage("assistant", "", { status: "running", trace: [] });
+    const requestId = requestIdRef.current ?? undefined;
+    const assistant = createMessage("assistant", "", {
+      status: "running",
+      trace: [],
+      ...(requestId === undefined ? {} : { requestId }),
+    });
     activeAssistantRef.current = assistant.id;
     setRunning(true);
     setPendingInteraction(null);
     setInteractionText("");
-    setMessages((current) => [...current, createMessage("user", request), assistant]);
+    setMessages((current) => [
+      ...current,
+      createMessage("user", request, requestId === undefined ? {} : { requestId }),
+      assistant,
+    ]);
 
     try {
       const result = await runAgentLoop({
@@ -1957,6 +2727,7 @@ export function AgentPocPanel({
   const cancelRun = (): void => {
     if (!running) return;
     cancelRequestedRef.current = true;
+    emit({ phase: "decision", title: "Annulation demandée", status: "warning" });
     if (activeAssistantRef.current !== null) {
       updateMessage(activeAssistantRef.current, {
         content: "Annulation en cours…",
@@ -2105,22 +2876,33 @@ export function AgentPocPanel({
       ? ""
       : `/liens/${linkId}/apercu?embed=1&surface=${surface}&preview=${encodeURIComponent(previewToken)}&v=${revision}`;
 
+  const lastAssistantByRequest = new Map<string, string>();
+  for (const message of messages) {
+    if (message.role === "assistant" && message.requestId !== undefined) {
+      lastAssistantByRequest.set(message.requestId, message.id);
+    }
+  }
+
   return (
     <main className={styles.shell} data-mobile-tab={mobileTab}>
       <nav className={styles.mobileTabs} aria-label="Vue de l’assistant">
         <button
           type="button"
           data-active={mobileTab === "chat"}
+          aria-label="Conversation"
+          title="Conversation"
           onClick={() => setMobileTab("chat")}
         >
-          Conversation
+          <IconChat />
         </button>
         <button
           type="button"
           data-active={mobileTab === "preview"}
+          aria-label="Aperçu"
+          title="Aperçu"
           onClick={() => setMobileTab("preview")}
         >
-          Aperçu
+          <IconPreview />
         </button>
       </nav>
       <aside className={styles.panel}>
@@ -2135,18 +2917,22 @@ export function AgentPocPanel({
           <div className={styles.headerActions}>
             <button
               type="button"
-              className={styles.historyButton}
+              className={`${styles.historyButton} ${styles.headerIconButton}`}
+              aria-label="Nouvelle conversation"
+              title="Nouvelle conversation"
               onClick={() => void startNewConversation()}
               disabled={running}
             >
-              Nouvelle conversation
+              <IconChatPlus />
             </button>
             <button
               type="button"
-              className={styles.historyButton}
+              className={`${styles.historyButton} ${styles.headerIconButton}`}
+              aria-label="Conversations"
+              title="Conversations"
               onClick={() => void loadConversations()}
             >
-              Conversations
+              <IconConversations />
             </button>
             <button
               type="button"
@@ -2170,24 +2956,6 @@ export function AgentPocPanel({
               <span className={styles.messageRole}>
                 {message.role === "user" ? "Vous" : "Assistant"}
               </span>
-              {message.trace !== undefined && message.trace.length > 0 ? (
-                <details className={styles.trace}>
-                  <summary>Détails de l’exécution · {assistantTraceSummary(message)}</summary>
-                  <div className={styles.traceList}>
-                    {message.trace.map((event) => (
-                      <div
-                        key={`${message.id}-${event.phase}-${event.title}-${event.attempt ?? ""}-${event.stepId ?? ""}-${event.detail ?? ""}`}
-                        className={styles.traceEntry}
-                        data-status={event.status}
-                      >
-                        <span>{event.phase}</span>
-                        <strong>{event.title}</strong>
-                        {event.detail === undefined ? null : <p>{event.detail}</p>}
-                      </div>
-                    ))}
-                  </div>
-                </details>
-              ) : null}
               {message.content === "" ? (
                 <p className={styles.thinking}>
                   {message.status === "running" ? "Je travaille sur votre demande…" : "…"}
@@ -2195,6 +2963,45 @@ export function AgentPocPanel({
               ) : (
                 <p>{message.content}</p>
               )}
+              {message.role === "assistant" &&
+              message.requestId !== undefined &&
+              lastAssistantByRequest.get(message.requestId) === message.id ? (
+                <div className={styles.messageTree}>
+                  <TreatmentTree
+                    messages={messages.filter((entry) => entry.requestId === message.requestId)}
+                    objectives={
+                      message.requestId === requestIdRef.current &&
+                      messages.some(
+                        (entry) =>
+                          entry.requestId === message.requestId &&
+                          (entry.trace ?? []).some((event) => event.objectiveKey !== undefined),
+                      )
+                        ? missionObjectivesView
+                        : []
+                    }
+                    progress={
+                      message.requestId === requestIdRef.current ? missionProgressView : undefined
+                    }
+                    validationReport={
+                      message.requestId === requestIdRef.current ? validationReport : null
+                    }
+                    missionStatus={
+                      message.requestId === requestIdRef.current
+                        ? missionStatusRef.current
+                        : "completed"
+                    }
+                    retryDisabled={
+                      message.requestId !== requestIdRef.current ||
+                      running ||
+                      decomposing ||
+                      coherenceLost
+                    }
+                    onRetry={(key) => {
+                      if (message.requestId === requestIdRef.current) void retryObjective(key);
+                    }}
+                  />
+                </div>
+              ) : null}
             </article>
           ))}
           <div ref={chatEndRef} />
@@ -2340,82 +3147,6 @@ export function AgentPocPanel({
                 </button>
               )}
             </div>
-          )}
-          {missionObjectivesView.length === 0 ? (
-            <p className={styles.objectiveEmpty}>Aucun objectif pour le moment.</p>
-          ) : (
-            <div className={styles.objectiveList}>
-              {missionObjectivesView.map((objective) => {
-                const state = missionProgressView?.objectives.find(
-                  (entry) => entry.key === objective.key,
-                );
-                return (
-                  <article
-                    key={objective.key}
-                    className={styles.objective}
-                    data-status={state?.status ?? "pending"}
-                  >
-                    <strong>{objective.title}</strong>
-                    <p>{objective.goal}</p>
-                    <span>{state?.status ?? "pending"}</span>
-                    {state?.revisionId === undefined ? null : (
-                      <em>Révision : {state.revisionId}</em>
-                    )}
-                    {state?.evidence === undefined || state.evidence.length === 0 ? null : (
-                      <em>{state.evidence.length} preuve(s)</em>
-                    )}
-                    {state?.status === "accepted_with_gaps" ||
-                    state?.status === "blocked" ||
-                    state?.status === "failed" ? (
-                      <button
-                        type="button"
-                        className={styles.historyButton}
-                        disabled={running || decomposing || coherenceLost}
-                        onClick={() => void retryObjective(objective.key)}
-                      >
-                        Réessayer
-                      </button>
-                    ) : null}
-                  </article>
-                );
-              })}
-            </div>
-          )}
-          {validationReport === null ? null : (
-            <section className={styles.validationReport}>
-              <strong>Validation : {validationReport.status}</strong>
-              <div className={styles.validationCriteria}>
-                {validationReport.criteria.map((criterion) => (
-                  <div key={criterion.id} data-status={criterion.status}>
-                    <span>{criterion.status}</span>
-                    <p>{criterion.label}</p>
-                    {criterion.detail === undefined ? null : <em>{criterion.detail}</em>}
-                  </div>
-                ))}
-              </div>
-              {validationReport.gaps.length === 0 ? null : (
-                <div>
-                  <strong>Écarts</strong>
-                  <ul>
-                    {validationReport.gaps.map((gap) => (
-                      <li key={gap}>{gap}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              {validationReport.corrections.length === 0 ? null : (
-                <div>
-                  <strong>Corrections proposées</strong>
-                  <ul>
-                    {validationReport.corrections.map((correction) => (
-                      <li key={correction.title}>
-                        {correction.title} — {correction.reason}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </section>
           )}
         </section>
 
