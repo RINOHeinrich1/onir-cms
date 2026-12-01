@@ -29,11 +29,13 @@ const valid = {
 describe("décomposition de mission", () => {
   it("retourne une décomposition valide", async () => {
     let prompt = "";
+    let system = "";
     const result = await decomposeMission(
       {
         aiFactory: fixedAiClientFactory({
           async complete(input) {
             prompt = input.messages[0]?.content ?? "";
+            system = input.system;
             return JSON.stringify(valid);
           },
         }),
@@ -44,6 +46,8 @@ describe("décomposition de mission", () => {
     expect(result.objectives[0]?.key).toBe("global-theme");
     expect(prompt).toContain("Refonte visuelle");
     expect(prompt).toContain("one atomic plan");
+    expect(system).toContain("state, render, reference, user, manual");
+    expect(system).toContain("jamais un tableau de chaînes");
   });
 
   it("répare une décomposition invalide avec les expériences précédentes", async () => {
