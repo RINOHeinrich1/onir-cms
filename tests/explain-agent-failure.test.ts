@@ -36,6 +36,13 @@ describe("explication IA d’un échec", () => {
         skills: [{ id: "puzzle-page-menu", title: "Créer une page et son entrée de menu" }],
         capabilities: [{ id: "add_block" }],
         candidates: [{ collection: "blocks", itemId: "nav_main", label: "Menu principal" }],
+        failureContext: {
+          objective: {
+            key: "colorer-menu",
+            scope: { collections: ["blocks"] },
+            acceptanceCriteria: ["Le menu est rouge."],
+          },
+        },
         values: { pages: [{ id: "home" }] },
         observation: {
           revision: 1,
@@ -61,5 +68,7 @@ describe("explication IA d’un échec", () => {
     expect(calls[0]?.messages[0]?.content).toContain("Le parent est inconnu");
     expect(calls[0]?.messages[0]?.content).toContain("puzzle-page-menu");
     expect(calls[0]?.messages[0]?.content).toContain("nav_main");
+    expect(calls[0]?.messages[0]?.content).toContain("colorer-menu");
+    expect(calls[0]?.messages[0]?.content).toContain("Le menu est rouge.");
   });
 });

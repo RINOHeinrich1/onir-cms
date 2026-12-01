@@ -3,8 +3,10 @@ import { errorResponse } from "@/app/api/_lib/errors";
 import { readJsonObject } from "@/app/api/_lib/http";
 import { requireRole } from "@/app/api/_lib/require-user";
 import { ValidationError } from "@/application/errors";
+import { addTokenUsage, emptyTokenUsage } from "@/application/use-cases/ai/token-usage";
 import { planTemplateEdit } from "@/application/use-cases/visual-templates/plan-template-edit";
 import { routeTemplateSkills } from "@/application/use-cases/visual-templates/route-template-skills";
+import { buildTemplateAnalysisContext } from "@/application/use-cases/visual-templates/template-analysis-context";
 import { buildTemplateCapabilities } from "@/application/use-cases/visual-templates/template-capabilities";
 import { validateTemplateEditReferences } from "@/domain/template-edit-references";
 import { collectTemplateEditCandidates } from "@/domain/template-edit-resolver";
@@ -63,7 +65,19 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
         (error) => `${error.field}|${error.message}`,
       ),
     );
-    const capabilities = buildTemplateCapabilities(loaded.editor, loaded.schema, values);
+    const skills = await templateSkillLoaderFor(pool).load(
+      loaded.templateId,
+      loaded.templateVersion,
+    );
+    const analysisContext = buildTemplateAnalysisContext({
+      templateId: loaded.templateId,
+      templateVersion: loaded.templateVersion,
+      schema: loaded.schema,
+      values,
+      capabilities: buildTemplateCapabilities(loaded.editor, loaded.schema, values),
+      skills,
+    });
+    const capabilities = analysisContext.capabilities;
     const candidates = collectTemplateEditCandidates(
       {
         request: prompt,
@@ -71,11 +85,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
         editor: loaded.editor,
         values,
       },
-      40,
-    );
-    const skills = await templateSkillLoaderFor(pool).load(
-      loaded.templateId,
-      loaded.templateVersion,
+      120,
     );
     const routingContext = {
       currentPage: null,
@@ -99,12 +109,17 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
         ...capabilities.actionKinds.map((kind) => ({ id: `action:${kind}`, label: kind })),
       ],
     };
+    let usage = emptyTokenUsage();
+    const onUsage = (entry: import("@/application/ports/ai-client").AiTokenUsage) => {
+      usage = addTokenUsage(usage, entry);
+    };
     const routed = await routeTemplateSkills({ aiFactory: pgAiClientFactory(pool) }, actor, {
       request: prompt,
       skills,
       ...(history.length === 0 ? {} : { history }),
       context: routingContext,
       signal: request.signal,
+      onUsage,
     });
     const selected = routed.skills.map((entry) => entry.skill.skill);
     const planned = await planTemplateEdit({ aiFactory: pgAiClientFactory(pool) }, actor, {
@@ -121,6 +136,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       ...(memory === undefined ? {} : { memory }),
       ...(history.length === 0 ? {} : { history }),
       planOnly: true,
+      onUsage,
       signal: request.signal,
       maxAttempts: 1,
       ...(previousPlan === undefined ? {} : { previousPlan }),
@@ -149,6 +165,8 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
         })),
         clarification: null,
         errors: referenceErrors.map((error) => `${error.field} — ${error.message}`),
+        contextHash: analysisContext.contextHash,
+        usage,
       });
     }
     return NextResponse.json({
@@ -168,6 +186,8 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       })),
       clarification: planned.status === "clarification" ? planned.message : null,
       errors: planned.status === "rejected" ? planned.errors : [],
+      contextHash: analysisContext.contextHash,
+      usage,
     });
   } catch (error) {
     return errorResponse(error);

@@ -3,6 +3,7 @@ import { errorResponse } from "@/app/api/_lib/errors";
 import { readJsonObject } from "@/app/api/_lib/http";
 import { requireRole } from "@/app/api/_lib/require-user";
 import { ValidationError } from "@/application/errors";
+import { addTokenUsage, emptyTokenUsage } from "@/application/use-cases/ai/token-usage";
 import type { AgentAttempt } from "@/application/use-cases/visual-templates/agent-poc/agent-attempt";
 import type { AgentLoopEvent } from "@/application/use-cases/visual-templates/agent-poc/agent-loop";
 import type { AgentObservation } from "@/application/use-cases/visual-templates/agent-poc/agent-observation";
@@ -76,6 +77,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
             ...(typeof entry.stepId === "string" ? { stepId: entry.stepId } : {}),
           }))
       : [];
+    let usage = emptyTokenUsage();
     const message = await explainAgentFailure({ aiFactory: pgAiClientFactory(pool) }, actor, {
       request: requestText,
       reason,
@@ -87,8 +89,12 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       skills,
       capabilities,
       candidates,
+      ...(body.context === undefined ? {} : { failureContext: body.context }),
+      onUsage: (entry) => {
+        usage = addTokenUsage(usage, entry);
+      },
     });
-    return NextResponse.json({ message });
+    return NextResponse.json({ message, usage });
   } catch (error) {
     return errorResponse(error);
   }

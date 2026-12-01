@@ -1,3 +1,4 @@
+import type { AiTokenUsage } from "@/application/ports/ai-client";
 import type { TemplateParamValues } from "@/domain/template-params";
 import type { AgentAttempt } from "./agent-attempt";
 import type { AgentInteractionRequest } from "./agent-interaction";
@@ -31,6 +32,15 @@ export type AgentLoopEvent = {
   objectiveKey?: string;
   objectiveTitle?: string;
   objectiveGoal?: string;
+  at?: string;
+  requestId?: string | undefined;
+  missionId?: string | undefined;
+  contextHash?: string | undefined;
+  tokensIn?: number;
+  tokensOut?: number;
+  model?: string;
+  cacheHit?: boolean;
+  errorCode?: string;
 };
 
 export type AgentPlanOutcome =
@@ -88,6 +98,7 @@ export type AgentVerifyOutcome = {
   satisfied: boolean;
   reason: string;
   missing: string;
+  usage?: AiTokenUsage;
 };
 
 export type AgentLoopPorts = {
@@ -303,6 +314,7 @@ export async function runAgentLoop(input: {
       attempt,
     });
 
+    const planStartedAt = now();
     const planned = await input.ports.plan({
       request: input.goal,
       values: currentValues,
@@ -313,6 +325,7 @@ export async function runAgentLoop(input: {
       memory,
     });
 
+    const planDurationMs = now() - planStartedAt;
     if (planned.status === "clarification") {
       const interaction: AgentInteractionRequest = {
         id: `thought-${attempt}`,
@@ -331,6 +344,7 @@ export async function runAgentLoop(input: {
         detail: planned.message,
         status: "warning",
         attempt,
+        durationMs: planDurationMs,
       });
       return {
         status: "clarification",
@@ -350,6 +364,7 @@ export async function runAgentLoop(input: {
         detail: planned.message,
         status: "success",
         attempt,
+        durationMs: planDurationMs,
       });
       return {
         status: "success",
@@ -373,6 +388,7 @@ export async function runAgentLoop(input: {
         detail: planned.errors.join(" ; ") || "Plan rejeté.",
         status: "warning",
         attempt,
+        durationMs: planDurationMs,
       });
       if (
         sameErrorCount >= AGENT_MAX_SAME_ERROR ||
@@ -416,6 +432,7 @@ export async function runAgentLoop(input: {
       detail: `${planned.warnings.length} warning(s)`,
       status: "success",
       attempt,
+      durationMs: planDurationMs,
     });
 
     input.ports.emit({
@@ -426,9 +443,19 @@ export async function runAgentLoop(input: {
       attempt,
     });
 
+    const actionStartedAt = now();
     const execution = await input.ports.execute({
       values: currentValues,
       rawPlan: planned.rawPlan,
+    });
+    const actionDurationMs = now() - actionStartedAt;
+    input.ports.emit({
+      phase: "observation",
+      title: execution.ok ? "Action terminée" : "Action échouée",
+      detail: execution.ok ? `${execution.logs.length} opération(s)` : execution.errors.join(" ; "),
+      status: execution.ok ? "success" : "error",
+      attempt,
+      durationMs: actionDurationMs,
     });
     const candidateHash = hashAgentState(execution.values);
     let currentAttempt: AgentAttempt = {

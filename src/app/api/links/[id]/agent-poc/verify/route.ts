@@ -4,7 +4,9 @@ import { readJsonObject } from "@/app/api/_lib/http";
 import { requireRole } from "@/app/api/_lib/require-user";
 import { organizationOf } from "@/application/actor";
 import { ValidationError } from "@/application/errors";
+import { addTokenUsage, emptyTokenUsage } from "@/application/use-cases/ai/token-usage";
 import { callStructuredAi } from "@/application/use-cases/chatbots/structured-ai-call";
+import { scopeWasTouched } from "@/application/use-cases/visual-templates/agent-poc/verification-scope";
 import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
 import { getPool } from "@/infrastructure/db/pool";
 
@@ -34,6 +36,18 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       body.execution !== null && typeof body.execution === "object"
         ? (body.execution as Record<string, unknown>)
         : {};
+    const verificationContext =
+      body.context !== null && typeof body.context === "object" && !Array.isArray(body.context)
+        ? (body.context as Record<string, unknown>)
+        : null;
+    const targetTouched = scopeWasTouched(verificationContext);
+    if (targetTouched === false) {
+      return NextResponse.json({
+        satisfied: false,
+        reason: "La cible de l’objectif n’a pas été modifiée.",
+        missing: "Le diff ne touche aucune collection ou aucun chemin du scope déclaré.",
+      });
+    }
     const client = await pgAiClientFactory(getPool()).forTarget(
       {
         organizationId: organizationOf(actor),
@@ -42,6 +56,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       },
       "assistant",
     );
+    let usage = emptyTokenUsage();
     const source = await callStructuredAi(client, {
       system: [
         "Tu vérifies si une observation d’aperçu satisfait l’objectif utilisateur.",
@@ -55,13 +70,18 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       user: [
         `Objectif : ${goal}`,
         `Observation : ${JSON.stringify(observation).slice(0, 12000)}`,
-        `Exécution : ${JSON.stringify(execution).slice(0, 4000)}`,
+        `Exécution : ${JSON.stringify(execution).slice(0, 12000)}`,
+        `Contexte de vérification : ${JSON.stringify(verificationContext).slice(0, 32000)}`,
       ].join("\n\n"),
+      onUsage: (entry) => {
+        usage = addTokenUsage(usage, entry);
+      },
     });
     return NextResponse.json({
       satisfied: source.satisfied === true,
       reason: text(source.reason),
       missing: text(source.missing),
+      usage,
     });
   } catch (error) {
     return errorResponse(error);

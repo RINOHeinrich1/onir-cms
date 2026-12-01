@@ -1,5 +1,5 @@
 import { AppError, BadGatewayError } from "@/application/errors";
-import type { AiClient } from "@/application/ports/ai-client";
+import type { AiClient, AiTokenUsage } from "@/application/ports/ai-client";
 import { extractAiJsonObject } from "@/domain/chatbot-ai-draft";
 
 /** Budgets génériques pour les modèles qui consomment des tokens en raisonnement. */
@@ -15,7 +15,12 @@ function isRetryableMessage(message: string): boolean {
  */
 export async function callStructuredAi(
   client: AiClient,
-  input: { system: string; user: string; signal?: AbortSignal },
+  input: {
+    system: string;
+    user: string;
+    signal?: AbortSignal;
+    onUsage?: (usage: AiTokenUsage) => void | Promise<void>;
+  },
 ): Promise<Record<string, unknown>> {
   let lastError: unknown = null;
   for (const maxTokens of AI_STRUCTURED_TOKEN_BUDGETS) {
@@ -26,6 +31,7 @@ export async function callStructuredAi(
         messages: [{ role: "user", content: input.user }],
         maxTokens,
         structured: true,
+        ...(input.onUsage === undefined ? {} : { onUsage: input.onUsage }),
         ...(input.signal === undefined ? {} : { signal: input.signal }),
       });
     } catch (error) {

@@ -1,5 +1,6 @@
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { ValidationError } from "@/application/errors";
+import type { AiTokenUsage } from "@/application/ports/ai-client";
 import type { AiClientFactory, ResolvedAiTarget } from "@/application/ports/ai-client-factory";
 import { callStructuredAi } from "@/application/use-cases/chatbots/structured-ai-call";
 import type { TemplateEditPlan } from "@/domain/template-edit-plan";
@@ -38,6 +39,7 @@ export type PlanTemplateEditInput = {
   planOnly?: boolean;
   providerId?: string;
   model?: string;
+  onUsage?: (usage: AiTokenUsage) => void | Promise<void>;
 };
 
 export type PlanTemplateEditDependencies = { aiFactory: AiClientFactory };
@@ -176,6 +178,7 @@ export async function planTemplateEdit(
     });
     const raw = await callStructuredAi(client, {
       ...prompt,
+      ...(input.onUsage === undefined ? {} : { onUsage: input.onUsage }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
     lastRaw = raw;

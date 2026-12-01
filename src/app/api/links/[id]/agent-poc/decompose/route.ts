@@ -4,6 +4,7 @@ import { readJsonObject } from "@/app/api/_lib/http";
 import { requireRole } from "@/app/api/_lib/require-user";
 import { organizationOf } from "@/application/actor";
 import { ValidationError } from "@/application/errors";
+import { addTokenUsage, emptyTokenUsage } from "@/application/use-cases/ai/token-usage";
 import {
   activeMission,
   migrateAgentPocState,
@@ -11,10 +12,20 @@ import {
 } from "@/application/use-cases/visual-templates/agent-poc/agent-conversation";
 import { decomposeMission } from "@/application/use-cases/visual-templates/agent-poc/decompose-mission";
 import { createMissionProgress } from "@/application/use-cases/visual-templates/agent-poc/mission-objective";
+import {
+  analysisContextSummary,
+  buildTemplateAnalysisContext,
+} from "@/application/use-cases/visual-templates/template-analysis-context";
+import { buildTemplateCapabilities } from "@/application/use-cases/visual-templates/template-capabilities";
 import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
 import { getPool } from "@/infrastructure/db/pool";
 import { pgTemplateEditSessionRepository } from "@/infrastructure/db/template-edit-session-repository";
-import { loadTemplateEditContext, surfaceFrom } from "../../ai-edit/context";
+import {
+  loadTemplateEditContext,
+  paramsFrom,
+  surfaceFrom,
+  templateSkillLoaderFor,
+} from "../../ai-edit/context";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -36,14 +47,33 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     const goal = typeof body.goal === "string" ? body.goal.trim() : "";
     if (goal === "") throw new ValidationError("goal requis");
     const pool = getPool();
-    await loadTemplateEditContext(pool, actor, id, surfaceFrom(body.surface));
+    const loaded = await loadTemplateEditContext(pool, actor, id, surfaceFrom(body.surface));
+    const values = paramsFrom(body.params, loaded.workingParams, loaded);
+    const capabilities = buildTemplateCapabilities(loaded.editor, loaded.schema, values);
+    const skills = await templateSkillLoaderFor(pool).load(
+      loaded.templateId,
+      loaded.templateVersion,
+    );
+    const analysisContext = buildTemplateAnalysisContext({
+      templateId: loaded.templateId,
+      templateVersion: loaded.templateVersion,
+      schema: loaded.schema,
+      values,
+      capabilities,
+      skills,
+    });
+    let usage = emptyTokenUsage();
     const decomposition = await decomposeMission({ aiFactory: pgAiClientFactory(pool) }, actor, {
       goal,
       constraints: strings(body.constraints),
+      analysisContext,
       ...(body.observation === undefined ? {} : { observation: body.observation }),
       ...(body.history === undefined ? {} : { history: body.history }),
       ...(body.memory === undefined ? {} : { memory: body.memory }),
       signal: request.signal,
+      onUsage: (entry) => {
+        usage = addTokenUsage(usage, entry);
+      },
     });
     const missionProgress = createMissionProgress(goal, strings(body.constraints), decomposition);
     const sessionId = typeof body.sessionId === "string" ? body.sessionId : "";
@@ -69,7 +99,13 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       });
       if (saved === null) throw new ValidationError("Session introuvable");
     }
-    return NextResponse.json({ decomposition, missionProgress });
+    return NextResponse.json({
+      decomposition,
+      missionProgress,
+      analysisContext,
+      analysisSummary: analysisContextSummary(analysisContext),
+      usage,
+    });
   } catch (error) {
     return errorResponse(error);
   }

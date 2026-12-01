@@ -31,7 +31,7 @@ export function buildTemplateSkillRoutingPrompt(input: {
       "Tu ne sélectionnes pas un skill sur un simple mot-clé : tu comprends l’intention, le contexte et les formulations.",
       "Si la demande est ambiguë, retourne une clarification et ne sélectionne rien.",
       "Si aucun skill ne correspond, retourne une liste vide.",
-      "Maximum 3 skills sélectionnés.",
+      "Maximum 5 skills sélectionnés.",
       'Réponds uniquement avec un JSON valide, sans markdown : {"skills":[{"id":"...","confidence":0.0,"reason":"..."}],"clarification":null|"..."}',
     ].join("\n"),
     user: [

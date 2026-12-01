@@ -54,6 +54,7 @@ import {
   runMission,
 } from "@/application/use-cases/visual-templates/agent-poc/run-mission";
 import type { MissionValidationReport } from "@/application/use-cases/visual-templates/agent-poc/validate-mission";
+import type { TemplateAnalysisContext } from "@/application/use-cases/visual-templates/template-analysis-context";
 import type { TemplateEditPlan } from "@/domain/template-edit-plan";
 import type { TemplateParamValues } from "@/domain/template-params";
 import styles from "./AgentPocPanel.module.css";
@@ -84,6 +85,8 @@ type PlanResponse = {
   skills: Array<{ id: string; version: string; confidence: number; reason: string }>;
   clarification: string | null;
   errors: string[];
+  contextHash?: string;
+  usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
 };
 
 const MISSION_MAX_ATTEMPTS = 40;
@@ -135,6 +138,7 @@ function createMessage(
     trace?: AgentLoopEvent[];
     requestId?: string;
     revisionId?: string;
+    analysisContext?: TemplateAnalysisContext;
   } = {},
 ): ChatMessage {
   return {
@@ -146,6 +150,7 @@ function createMessage(
     ...(options.trace === undefined ? {} : { trace: options.trace }),
     ...(options.requestId === undefined ? {} : { requestId: options.requestId }),
     ...(options.revisionId === undefined ? {} : { revisionId: options.revisionId }),
+    ...(options.analysisContext === undefined ? {} : { analysisContext: options.analysisContext }),
   };
 }
 
@@ -381,12 +386,28 @@ function TraceChevron({ open }: { open: boolean }) {
   );
 }
 
+function traceMeta(event: AgentLoopEvent): string[] {
+  const values: string[] = [];
+  if (event.at !== undefined) {
+    values.push(new Date(event.at).toLocaleTimeString());
+  }
+  if (event.durationMs !== undefined) values.push(`${Math.round(event.durationMs)} ms`);
+  if (event.tokensIn !== undefined || event.tokensOut !== undefined) {
+    values.push(`${event.tokensIn ?? 0} in / ${event.tokensOut ?? 0} out`);
+  }
+  if (event.model !== undefined) values.push(event.model);
+  if (event.cacheHit === true) values.push("cache hit");
+  if (event.errorCode !== undefined) values.push(event.errorCode);
+  return values;
+}
+
 function TreatmentTree({
   messages,
   objectives,
   progress,
   validationReport,
   missionStatus,
+  analysisContext,
   onRetry,
   retryDisabled,
 }: {
@@ -395,6 +416,7 @@ function TreatmentTree({
   progress: MissionProgress | undefined;
   validationReport: MissionValidationReport | null;
   missionStatus: AgentPocStatus;
+  analysisContext?: TemplateAnalysisContext | undefined;
   onRetry: (key: string) => void;
   retryDisabled: boolean;
 }) {
@@ -425,7 +447,7 @@ function TreatmentTree({
       goal: first?.objectiveGoal ?? "",
     };
   });
-  const allKeys = new Set<string>(["root", "decomposition", "execution", "validation"]);
+  const allKeys = new Set<string>(["root", "decomposition", "execution", "context", "validation"]);
   for (const objective of objectiveDefinitions) {
     allKeys.add(`objective:${objective.key}`);
     const objectiveEvents = eventsByObjective.get(objective.key) ?? [];
@@ -453,6 +475,9 @@ function TreatmentTree({
         <span className={styles.treeLeafTitle}>{event.title}</span>
         {event.detail === undefined || event.detail === "" ? null : (
           <p className={styles.treeDetail}>{event.detail}</p>
+        )}
+        {traceMeta(event).length === 0 ? null : (
+          <small className={styles.treeEventMeta}>{traceMeta(event).join(" · ")}</small>
         )}
       </div>
     </div>
@@ -608,6 +633,101 @@ function TreatmentTree({
               ) : null}
             </div>
           )}
+          {analysisContext === undefined ? null : (
+            <div className={styles.treeNode}>
+              <button
+                type="button"
+                className={styles.treeRow}
+                aria-expanded={opened.has("context")}
+                onClick={() => toggle("context")}
+              >
+                <TraceChevron open={opened.has("context")} />
+                <TraceStateIcon status="success" />
+                <span className={styles.treeLabel}>
+                  Contexte du Template
+                  <small>
+                    {analysisContext.schema.length} paramètre(s) · {analysisContext.skills.length}{" "}
+                    skill(s)
+                  </small>
+                </span>
+              </button>
+              {opened.has("context") ? (
+                <div className={styles.treeChildren}>
+                  <p className={styles.treeDetail}>
+                    {analysisContext.templateId} · {analysisContext.templateVersion} ·{" "}
+                    {analysisContext.contextHash}
+                  </p>
+                  <div className={styles.treeContextGroup}>
+                    <strong>Paramètres</strong>
+                    {analysisContext.schema.length === 0 ? (
+                      <span>Aucun paramètre.</span>
+                    ) : (
+                      analysisContext.schema.map((param) => (
+                        <div key={param.key} className={styles.treeContextItem}>
+                          <span>{param.label}</span>
+                          <code>{param.key}</code>
+                          <small>{param.type}</small>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                  <div className={styles.treeContextGroup}>
+                    <strong>Collections</strong>
+                    {analysisContext.capabilities.collections.length === 0 ? (
+                      <span>Aucune collection.</span>
+                    ) : (
+                      analysisContext.capabilities.collections.map((collection) => (
+                        <div key={collection.param} className={styles.treeContextItem}>
+                          <span>{collection.label}</span>
+                          <code>{collection.param}</code>
+                          <small>{collection.fields.join(", ")}</small>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                  <div className={styles.treeContextGroup}>
+                    <strong>Actions</strong>
+                    <span>
+                      {analysisContext.capabilities.actionKinds.length === 0
+                        ? "Aucune action."
+                        : analysisContext.capabilities.actionKinds.join(", ")}
+                    </span>
+                  </div>
+                  <div className={styles.treeContextGroup}>
+                    <strong>Règles d’insertion</strong>
+                    {analysisContext.capabilities.insertion.length === 0 ? (
+                      <span>Aucune règle.</span>
+                    ) : (
+                      analysisContext.capabilities.insertion.map((rule) => (
+                        <div
+                          key={`${rule.parentKind}:${rule.childCollection}:${rule.slot}`}
+                          className={styles.treeContextItem}
+                        >
+                          <span>{rule.parentKind}</span>
+                          <code>{rule.childCollection}</code>
+                          <small>{rule.allowedKinds.join(", ")}</small>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                  <div className={styles.treeContextGroup}>
+                    <strong>Skills</strong>
+                    {analysisContext.skills.length === 0 ? (
+                      <span>Aucun skill.</span>
+                    ) : (
+                      analysisContext.skills.map((skill) => (
+                        <div key={skill.id} className={styles.treeContextItem}>
+                          <span>{skill.title}</span>
+                          <code>{skill.id}</code>
+                          <small>{skill.operations.allowed.join(", ")}</small>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          )}
           <div className={styles.treeNode}>
             <button
               type="button"
@@ -752,6 +872,7 @@ export function AgentPocPanel({
   const activeRequestRef = useRef("");
   const activeAssistantRef = useRef<string | null>(null);
   const requestIdRef = useRef<string | null>(null);
+  const analysisContextRef = useRef<TemplateAnalysisContext | null>(null);
   const traceRef = useRef<AgentLoopEvent[]>([]);
   const historyRef = useRef<ReturnType<typeof conversationHistory>>([]);
   const sessionIdRef = useRef<string | null>(null);
@@ -824,7 +945,9 @@ export function AgentPocPanel({
 
   const updateMessage = (
     id: string,
-    patch: Partial<Pick<ChatMessage, "content" | "status" | "trace" | "revisionId">>,
+    patch: Partial<
+      Pick<ChatMessage, "content" | "status" | "trace" | "revisionId" | "analysisContext">
+    >,
   ): void => {
     setMessages((current) =>
       current.map((message) => (message.id === id ? { ...message, ...patch } : message)),
@@ -1311,6 +1434,9 @@ export function AgentPocPanel({
           .reverse()
           .find((message) => message.role === "assistant" && message.requestId !== undefined)
           ?.requestId ?? null;
+      analysisContextRef.current =
+        [...restoredMessages].reverse().find((message) => message.analysisContext !== undefined)
+          ?.analysisContext ?? null;
     }
     setRevisions(conversation.revisions as RevisionSnapshot[]);
     setCurrentRevisionId(conversation.currentRevisionId);
@@ -1457,6 +1583,16 @@ export function AgentPocPanel({
       "thought",
     );
     const data = (await (await requireOk(response, "thought")).json()) as PlanResponse;
+    if (data.usage !== undefined) {
+      emit({
+        phase: "thought",
+        title: "Consommation IA · planification",
+        ...(data.contextHash === undefined ? {} : { detail: data.contextHash }),
+        status: "success",
+        tokensIn: data.usage.promptTokens,
+        tokensOut: data.usage.completionTokens,
+      });
+    }
     if (data.status === "planned") {
       return {
         status: "planned",
@@ -1511,6 +1647,7 @@ export function AgentPocPanel({
     goal: string;
     observation: AgentObservation;
     execution: AgentExecutionOutcome;
+    context?: unknown;
   }): Promise<AgentVerifyOutcome> => {
     throwIfAborted(runAbortRef.current?.signal);
     const response = await fetchWithTimeout(
@@ -1522,6 +1659,7 @@ export function AgentPocPanel({
           goal: input.goal,
           observation: input.observation,
           execution: input.execution,
+          context: input.context,
         }),
       },
       timeouts.verifyMs,
@@ -1532,7 +1670,20 @@ export function AgentPocPanel({
   };
 
   const emit = (event: AgentLoopEvent): void => {
-    traceRef.current.push(event);
+    const enriched: AgentLoopEvent = {
+      ...event,
+      at: event.at ?? new Date().toISOString(),
+      ...((event.requestId ?? requestIdRef.current)
+        ? { requestId: event.requestId ?? requestIdRef.current ?? undefined }
+        : {}),
+      ...((event.missionId ?? missionIdRef.current)
+        ? { missionId: event.missionId ?? missionIdRef.current ?? undefined }
+        : {}),
+      ...((event.contextHash ?? analysisContextRef.current?.contextHash)
+        ? { contextHash: event.contextHash ?? analysisContextRef.current?.contextHash }
+        : {}),
+    };
+    traceRef.current.push(enriched);
     const assistantId = activeAssistantRef.current;
     if (assistantId === null) return;
     setMessages((current) =>
@@ -1546,7 +1697,7 @@ export function AgentPocPanel({
                   : event.status === "warning"
                     ? "warning"
                     : (message.status ?? "running"),
-              trace: [...(message.trace ?? []), event],
+              trace: [...(message.trace ?? []), enriched],
             }
           : message,
       ),
@@ -1558,7 +1709,16 @@ export function AgentPocPanel({
     result: { reason: string; lastAttempt: AgentAttempt | null; observation: AgentObservation },
     trace: AgentLoopEvent[],
     signal?: AbortSignal,
-  ): Promise<string | null> => {
+  ): Promise<{
+    message: string;
+    usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
+  } | null> => {
+    const failedState = missionProgressRef.current?.objectives.find(
+      (objective) => objective.status === "failed" || objective.status === "blocked",
+    );
+    const failedObjective = missionObjectivesRef.current.find(
+      (objective) => objective.key === failedState?.key,
+    );
     try {
       const response = await fetchWithTimeout(
         `/api/links/${linkId}/agent-poc/explain`,
@@ -1574,6 +1734,12 @@ export function AgentPocPanel({
             params: currentParamsRef.current,
             history: historyRef.current,
             surface,
+            context: {
+              objective: failedObjective ?? null,
+              objectiveState: failedState ?? null,
+              missionProgress: missionProgressRef.current ?? null,
+              analysisContext: analysisContextRef.current,
+            },
           }),
         },
         timeouts.explainMs,
@@ -1581,9 +1747,15 @@ export function AgentPocPanel({
         "observation",
       );
       if (!response.ok) return null;
-      const json = (await response.json()) as { message?: unknown };
+      const json = (await response.json()) as {
+        message?: unknown;
+        usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
+      };
       return typeof json.message === "string" && json.message.trim() !== ""
-        ? json.message.trim()
+        ? {
+            message: json.message.trim(),
+            ...(json.usage === undefined ? {} : { usage: json.usage }),
+          }
         : null;
     } catch {
       return null;
@@ -1642,6 +1814,7 @@ export function AgentPocPanel({
         body: JSON.stringify({
           goal: missionGoal,
           constraints: [],
+          params: currentParamsRef.current,
           sessionId: sessionIdRef.current,
           surface,
           history: historyRef.current,
@@ -1652,8 +1825,17 @@ export function AgentPocPanel({
       const data = (await response.json()) as {
         decomposition: { objectives: MissionObjective[] };
         missionProgress: MissionProgress;
+        analysisContext?: TemplateAnalysisContext;
+        analysisSummary?: {
+          parameters: number;
+          collections: number;
+          skills: number;
+          contextHash: string;
+        };
+        usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
       };
       missionGoalRef.current = missionGoal;
+      analysisContextRef.current = data.analysisContext ?? null;
       missionObjectivesRef.current = data.decomposition.objectives;
       missionProgressRef.current = data.missionProgress;
       setMissionObjectivesView(data.decomposition.objectives);
@@ -1667,10 +1849,20 @@ export function AgentPocPanel({
           {
             phase: "decision",
             title: "Décomposition de la mission",
-            detail: `${data.decomposition.objectives.length} objectif(s)`,
+            detail:
+              data.analysisSummary === undefined
+                ? `${data.decomposition.objectives.length} objectif(s)`
+                : `${data.decomposition.objectives.length} objectif(s) · ${data.analysisSummary.parameters} paramètre(s) · ${data.analysisSummary.collections} collection(s) · ${data.analysisSummary.skills} skill(s)`,
             status: "success",
+            ...(data.usage === undefined
+              ? {}
+              : {
+                  tokensIn: data.usage.promptTokens,
+                  tokensOut: data.usage.completionTokens,
+                }),
           },
         ],
+        ...(data.analysisContext === undefined ? {} : { analysisContext: data.analysisContext }),
       });
     } catch (error) {
       addMessage(
@@ -2013,6 +2205,7 @@ export function AgentPocPanel({
             return runAgentLoop({
               goal: goalContract,
               objectiveType: input.objective.type ?? "mutation",
+              verificationEnabled: (input.objective.type ?? "mutation") !== "audit",
               values: input.values,
               initialAttempts: 0,
               maxAttempts: input.attemptsLimit,
@@ -2042,7 +2235,20 @@ export function AgentPocPanel({
                     objectiveGoal: input.objective.goal,
                   });
                   try {
-                    const outcome = await verify(verifyInput);
+                    const verifyStartedAt = Date.now();
+                    const outcome = await verify({
+                      ...verifyInput,
+                      context: {
+                        objective: input.objective,
+                        baseValues: input.values,
+                        candidateValues: verifyInput.execution.values,
+                        baseHash: input.observation.stateHash,
+                        candidateHash: verifyInput.observation.stateHash,
+                        scope: input.objective.scope ?? null,
+                        acceptanceCriteria: input.objective.acceptanceCriteria,
+                        evidence: input.objective.evidence,
+                      },
+                    });
                     emit({
                       phase: "decision",
                       title: outcome.satisfied
@@ -2052,6 +2258,13 @@ export function AgentPocPanel({
                         ? { detail: outcome.reason || outcome.missing }
                         : {}),
                       status: outcome.satisfied ? "success" : "warning",
+                      durationMs: Date.now() - verifyStartedAt,
+                      ...(outcome.usage === undefined
+                        ? {}
+                        : {
+                            tokensIn: outcome.usage.promptTokens,
+                            tokensOut: outcome.usage.completionTokens,
+                          }),
                       objectiveKey: input.objective.key,
                       objectiveTitle: input.objective.title,
                       objectiveGoal: input.objective.goal,
@@ -2498,6 +2711,7 @@ export function AgentPocPanel({
       missionStatusRef.current = "active";
       lastAttemptRef.current = null;
       knowledgeRef.current = [];
+      analysisContextRef.current = null;
       memoryRef.current = emptyAgentMemory();
       leaseRawRef.current = null;
       missionsRef.current = [];
@@ -2520,6 +2734,7 @@ export function AgentPocPanel({
     try {
       const baseline = currentParamsRef.current;
       missionIdRef.current = crypto.randomUUID();
+      analysisContextRef.current = null;
       leaseRawRef.current = null;
       setGoal("");
       setPendingInteraction(null);
@@ -2690,8 +2905,17 @@ export function AgentPocPanel({
           if (!restored) setCoherenceLost(true);
           return;
         }
+        if (explanation?.usage !== undefined) {
+          emit({
+            phase: "decision",
+            title: "Consommation IA · explication",
+            status: "success",
+            tokensIn: explanation.usage.promptTokens,
+            tokensOut: explanation.usage.completionTokens,
+          });
+        }
         updateMessage(assistant.id, {
-          content: explanation ?? assistantResultMessage(result, request),
+          content: explanation?.message ?? assistantResultMessage(result, request),
           status: result.status === "blocked" ? "warning" : "error",
         });
       } else {
@@ -3090,6 +3314,13 @@ export function AgentPocPanel({
                       message.requestId === requestIdRef.current
                         ? missionStatusRef.current
                         : "completed"
+                    }
+                    analysisContext={
+                      messages.find(
+                        (entry) =>
+                          entry.requestId === message.requestId &&
+                          entry.analysisContext !== undefined,
+                      )?.analysisContext
                     }
                     retryDisabled={
                       message.requestId !== requestIdRef.current ||

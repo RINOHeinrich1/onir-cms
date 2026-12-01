@@ -1,4 +1,5 @@
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
+import type { AiTokenUsage } from "@/application/ports/ai-client";
 import type { AiClientFactory } from "@/application/ports/ai-client-factory";
 import type { AgentAttempt } from "./agent-attempt";
 import type { AgentLoopEvent } from "./agent-loop";
@@ -15,7 +16,9 @@ export type ExplainAgentFailureInput = {
   skills?: unknown;
   capabilities?: unknown;
   candidates?: unknown;
+  failureContext?: unknown;
   signal?: AbortSignal;
+  onUsage?: (usage: AiTokenUsage) => void | Promise<void>;
 };
 
 export type ExplainAgentFailureDependencies = {
@@ -28,6 +31,9 @@ const SYSTEM = [
   "Tu expliques à un utilisateur non technique pourquoi une demande n’a pas pu être appliquée, puis tu proposes la correction la plus probable.",
   "Tu dois t’appuyer sur tous les faits fournis : demande, historique, trace, tentative, observation, valeurs, skills, capacités et candidats.",
   "Analyse les erreurs et les contraintes du template avant de conclure.",
+  "Utilise l’objectif échoué, son scope, ses critères d’acceptation, ses preuves attendues, la progression de mission et le contexte d’analyse fournis.",
+  "Tu dois qualifier la cause parmi : cible invalide, capacité absente, scope incorrect, no-op, plan rejeté, exécution échouée, référence invalide, rendu non conforme, dépendance bloquée, budget ou lease.",
+  "La correction proposée doit respecter les skills et capacités fournis. Ne propose jamais une capacité absente du contexte.",
   "Propose une démarche étape par étape pour corriger le problème, avec les contraintes à respecter.",
   "Ne demande à l’utilisateur que les informations réellement absentes du contexte.",
   "Ne lui demande pas de reformuler une demande dont les informations sont déjà présentes dans l’historique, l’observation ou les valeurs.",
@@ -101,6 +107,7 @@ export async function explainAgentFailure(
     skills: input.skills,
     capabilities: input.capabilities,
     candidates: input.candidates,
+    failureContext: input.failureContext,
     trace: input.trace.map((event) => ({
       phase: event.phase,
       status: event.status,
@@ -115,12 +122,13 @@ export async function explainAgentFailure(
     messages: [
       {
         role: "user",
-        content: truncate(JSON.stringify(context), 24_000),
+        content: truncate(JSON.stringify(context), 80_000),
       },
     ],
     maxTokens: 1_600,
     usageOperation: "agent_failure_explanation",
     reasoning: "disabled",
+    ...(input.onUsage === undefined ? {} : { onUsage: input.onUsage }),
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   });
   return truncate(message.trim(), 2_500);

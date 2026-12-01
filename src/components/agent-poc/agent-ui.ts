@@ -2,6 +2,7 @@ import type {
   AgentLoopEvent,
   AgentLoopResult,
 } from "@/application/use-cases/visual-templates/agent-poc/agent-loop";
+import type { TemplateAnalysisContext } from "@/application/use-cases/visual-templates/template-analysis-context";
 import type { TemplateParamValues } from "@/domain/template-params";
 
 export type ChatMessage = {
@@ -13,6 +14,7 @@ export type ChatMessage = {
   trace?: AgentLoopEvent[];
   requestId?: string;
   revisionId?: string;
+  analysisContext?: TemplateAnalysisContext;
 };
 
 export type ConversationHistoryMessage = {

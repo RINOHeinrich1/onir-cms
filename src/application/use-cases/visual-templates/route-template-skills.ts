@@ -1,12 +1,13 @@
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { ValidationError } from "@/application/errors";
+import type { AiTokenUsage } from "@/application/ports/ai-client";
 import type { AiClientFactory, ResolvedAiTarget } from "@/application/ports/ai-client-factory";
 import type { LoadedTemplateSkill } from "@/application/ports/template-skill-loader";
 import { callStructuredAi } from "@/application/use-cases/chatbots/structured-ai-call";
 import type { TemplateEditHistoryMessage } from "./template-edit-history";
 import { buildTemplateSkillRoutingPrompt } from "./template-skill-routing-prompt";
 
-const MAX_SKILLS = 3;
+const MAX_SKILLS = 5;
 
 export type RoutedSkill = {
   skill: LoadedTemplateSkill;
@@ -40,6 +41,7 @@ export type RouteTemplateSkillsInput = {
   signal?: AbortSignal;
   providerId?: string;
   model?: string;
+  onUsage?: (usage: AiTokenUsage) => void | Promise<void>;
 };
 
 function text(value: unknown): string {
@@ -130,6 +132,7 @@ export async function routeTemplateSkills(
   });
   const json = await callStructuredAi(client, {
     ...prompt,
+    ...(input.onUsage === undefined ? {} : { onUsage: input.onUsage }),
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   });
   const allowed = new Set(input.skills.map((entry) => entry.skill.id));

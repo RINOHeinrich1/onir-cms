@@ -1,16 +1,20 @@
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { ValidationError } from "@/application/errors";
+import type { AiTokenUsage } from "@/application/ports/ai-client";
 import type { AiClientFactory } from "@/application/ports/ai-client-factory";
 import { callStructuredAi } from "@/application/use-cases/chatbots/structured-ai-call";
+import type { TemplateAnalysisContext } from "../template-analysis-context";
 import { type MissionDecomposition, validateMissionDecomposition } from "./mission-objective";
 
 export type DecomposeMissionInput = {
   goal: string;
   constraints: string[];
+  analysisContext?: TemplateAnalysisContext;
   observation?: unknown;
   history?: unknown;
   memory?: unknown;
   signal?: AbortSignal;
+  onUsage?: (usage: AiTokenUsage) => void | Promise<void>;
 };
 
 export type DecomposeMissionDependencies = {
@@ -25,6 +29,8 @@ const SYSTEM = [
   "Dans le modèle actuel : un objectif est exécuté par un plan atomique ; un échec de plan est rollbacké et ne produit pas d’objectif partiel.",
   "N’utilise jamais le statut partial.",
   "Chaque objectif doit avoir un key kebab-case, un goal, au moins un acceptanceCriterion, au moins une evidence attendue et éventuellement des dependencies.",
+  "Tu dois t’appuyer sur les capacités réelles du Template : paramètres, collections, actions, règles d’insertion et skills fournis.",
+  "Ne propose jamais un objectif qui exige une capacité absente du contexte.",
   "Les clés et dépendances portent uniquement sur les objectifs de la décomposition ; n’invente pas d’ID technique.",
   "Les budgets locaux sont optionnels et strictement positifs.",
   "Retourne uniquement un JSON conforme à MissionDecomposition, sans texte autour.",
@@ -60,6 +66,7 @@ export async function decomposeMission(
   const context = {
     goal: input.goal,
     constraints: input.constraints,
+    analysisContext: input.analysisContext,
     observation: input.observation,
     history: input.history,
     memory: input.memory,
@@ -73,7 +80,8 @@ export async function decomposeMission(
   };
   const raw = await callStructuredAi(client, {
     system: SYSTEM,
-    user: truncate(JSON.stringify(context), 24_000),
+    user: truncate(JSON.stringify(context), 80_000),
+    ...(input.onUsage === undefined ? {} : { onUsage: input.onUsage }),
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   });
   const candidate =
