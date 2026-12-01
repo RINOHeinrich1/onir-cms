@@ -468,22 +468,25 @@ function TreatmentTree({
   const expandAll = (): void => setOpened(new Set(allKeys));
   const collapseAll = (): void => setOpened(new Set());
 
-  const renderEvent = (event: AgentLoopEvent, key: string) => (
-    <div key={key} className={styles.treeLeaf} data-status={event.status}>
-      <span className={styles.treeLeafIcon}>
-        <TraceStateIcon status={event.status} />
-      </span>
-      <div className={styles.treeLeafBody}>
-        <span className={styles.treeLeafTitle}>{event.title}</span>
-        {event.detail === undefined || event.detail === "" ? null : (
-          <p className={styles.treeDetail}>{event.detail}</p>
-        )}
-        {traceMeta(event).length === 0 ? null : (
-          <small className={styles.treeEventMeta}>{traceMeta(event).join(" · ")}</small>
-        )}
+  const renderEvent = (event: AgentLoopEvent, key: string) => {
+    const visualStatus = event.status === "running" && !leaseActive ? "interrupted" : event.status;
+    return (
+      <div key={key} className={styles.treeLeaf} data-status={visualStatus}>
+        <span className={styles.treeLeafIcon}>
+          <TraceStateIcon status={visualStatus} />
+        </span>
+        <div className={styles.treeLeafBody}>
+          <span className={styles.treeLeafTitle}>{event.title}</span>
+          {event.detail === undefined || event.detail === "" ? null : (
+            <p className={styles.treeDetail}>{event.detail}</p>
+          )}
+          {traceMeta(event).length === 0 ? null : (
+            <small className={styles.treeEventMeta}>{traceMeta(event).join(" · ")}</small>
+          )}
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   const renderObjective = (objective: { key: string; title: string; goal: string }) => {
     const state = progress?.objectives.find((entry) => entry.key === objective.key);
@@ -2769,6 +2772,12 @@ export function AgentPocPanel({
   };
 
   const reconcileTerminalFailure = (reason: string): void => {
+    emit({
+      phase: "decision",
+      title: "Mission interrompue",
+      detail: reason,
+      status: "error",
+    });
     const progress = missionProgressRef.current;
     missionStatusRef.current = "paused";
     setPendingInteraction(null);
