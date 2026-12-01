@@ -55,6 +55,7 @@ import {
 } from "@/application/use-cases/visual-templates/agent-poc/mission-failure-report";
 import {
   acceptMissionObjectiveWithGaps,
+  appendUserClarification,
   type MissionCheckpoint,
   type MissionObjective,
   type MissionProgress,
@@ -2858,7 +2859,15 @@ export function AgentPocPanel({
     if (objective === undefined) return;
     missionObjectivesRef.current = missionObjectivesRef.current.map((entry) =>
       entry.key === objective.key
-        ? { ...entry, goal: `${entry.goal}\n\nPrécision utilisateur : ${text}` }
+        ? {
+            ...entry,
+            goal: appendUserClarification(
+              entry.goal,
+              missionPending.interaction.question,
+              missionPending.interaction.options,
+              text,
+            ),
+          }
         : entry,
     );
     setMissionObjectivesView(missionObjectivesRef.current);

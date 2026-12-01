@@ -62,9 +62,25 @@ describe("contrat des objectifs de mission", () => {
 });
 
 import {
+  appendUserClarification,
   createMissionProgress,
   setMissionObjectiveStatus,
 } from "@/application/use-cases/visual-templates/agent-poc/mission-objective";
+
+describe("précision utilisateur", () => {
+  it("conserve la question et les options avec la réponse", () => {
+    const goal = appendUserClarification(
+      "Créer un sidebar.",
+      "Quelle option choisir ?",
+      [{ label: "Option 1" }, { label: "Option 2" }],
+      "Option 2",
+    );
+    expect(goal).toContain("Créer un sidebar.");
+    expect(goal).toContain("Quelle option choisir ?");
+    expect(goal).toContain("- Option 2");
+    expect(goal).toContain("Option 2");
+  });
+});
 
 describe("progression de mission", () => {
   it("crée les objectifs en attente et exige une preuve pour satisfaire", () => {

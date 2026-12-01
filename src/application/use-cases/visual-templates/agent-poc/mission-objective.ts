@@ -311,6 +311,25 @@ function hasCycle(objectives: MissionObjective[]): boolean {
   return objectives.some((objective) => visit(objective.key));
 }
 
+export function appendUserClarification(
+  goal: string,
+  question: string,
+  options: Array<{ label: string }>,
+  answer: string,
+): string {
+  const optionLines = options.map((option) => `- ${option.label}`).join("\n");
+  return [
+    goal,
+    "",
+    "Question posée à l’utilisateur :",
+    question,
+    ...(optionLines === "" ? [] : ["", "Options proposées :", optionLines]),
+    "",
+    "Réponse / précision utilisateur :",
+    answer,
+  ].join("\n");
+}
+
 export function createMissionProgress(
   goal: string,
   constraints: string[],
