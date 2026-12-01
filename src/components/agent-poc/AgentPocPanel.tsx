@@ -44,6 +44,7 @@ import {
 import {
   type ConversationContextSummary,
   conversationMessagesToSummarize,
+  estimateConversationContextTokens,
   shouldSummarizeConversation,
 } from "@/application/use-cases/visual-templates/agent-poc/conversation-summary";
 import {
@@ -871,6 +872,20 @@ function IconHistory() {
   );
 }
 
+function IconCompress() {
+  return (
+    <svg aria-hidden="true" fill="none" height="18" viewBox="0 0 24 24" width="18">
+      <path
+        d="M4 7h16M7 3v4m10-4v4M7 17v4m10-4v4M4 17h16M9 12h6m-3-3v6"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2"
+      />
+    </svg>
+  );
+}
+
 function IconCopy() {
   return (
     <svg aria-hidden="true" fill="none" height="16" viewBox="0 0 24 24" width="16">
@@ -966,6 +981,8 @@ export function AgentPocPanel({
   const [coherenceLost, setCoherenceLost] = useState(false);
   const [mobileTab, setMobileTab] = useState<"chat" | "preview">("chat");
   const [applying, setApplying] = useState(false);
+  const [summarizing, setSummarizing] = useState(false);
+  const [summaryView, setSummaryView] = useState<ConversationContextSummary | null>(null);
   const [notice, setNotice] = useState<{ text: string; tone: "success" | "error" } | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -1166,6 +1183,7 @@ export function AgentPocPanel({
             currentParamsRef.current = conversation.acceptedValues;
             knowledgeRef.current = conversation.knowledge;
             summaryRef.current = conversation.summary ?? null;
+            setSummaryView(conversation.summary ?? null);
             stateVersionRef.current = persisted.stateVersion;
             missionIdRef.current = mission?.id ?? null;
             setGoal("");
@@ -1275,7 +1293,7 @@ export function AgentPocPanel({
           currentRevisionId,
           revisions,
           knowledge: knowledgeRef.current,
-          ...(summaryRef.current === null ? {} : { summary: summaryRef.current }),
+          ...(summaryView === null ? {} : { summary: summaryView }),
           activeMissionId: missionId,
           missions: missionsRef.current,
         },
@@ -1324,6 +1342,7 @@ export function AgentPocPanel({
     currentRevisionId,
     pendingInteraction,
     missionPending,
+    summaryView,
   ]);
 
   const waitForIframeLoad = async (previousCount: number, signal?: AbortSignal): Promise<void> => {
@@ -1492,6 +1511,7 @@ export function AgentPocPanel({
     currentParamsRef.current = conversation.acceptedValues;
     knowledgeRef.current = conversation.knowledge;
     summaryRef.current = conversation.summary ?? null;
+    setSummaryView(conversation.summary ?? null);
     stateVersionRef.current = persisted.stateVersion;
     missionIdRef.current = mission?.id ?? null;
     setGoal("");
@@ -2022,9 +2042,42 @@ export function AgentPocPanel({
       });
       if (!response.ok) return;
       const data = (await response.json()) as { summary?: ConversationContextSummary };
-      if (data.summary !== undefined) summaryRef.current = data.summary;
+      if (data.summary !== undefined) {
+        summaryRef.current = data.summary;
+        setSummaryView(data.summary);
+      }
     } catch {
       // Keep raw history if summarization fails.
+    }
+  };
+
+  const compressConversationContext = async (): Promise<void> => {
+    if (summarizing || messages.length <= 20) return;
+    setSummarizing(true);
+    try {
+      const response = await fetch(`/api/links/${linkId}/agent-poc/summarize`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messages: conversationMessagesToSummarize(messages),
+          previousSummary: summaryRef.current,
+        }),
+      });
+      if (!response.ok) throw new Error("Compression impossible");
+      const data = (await response.json()) as { summary?: ConversationContextSummary };
+      if (data.summary === undefined) throw new Error("Résumé vide");
+      summaryRef.current = data.summary;
+      setSummaryView(data.summary);
+      showNotice("Contexte conversationnel compressé.");
+    } catch (error) {
+      showNotice(
+        error instanceof Error
+          ? `Compression impossible : ${error.message}`
+          : "Compression impossible.",
+        "error",
+      );
+    } finally {
+      setSummarizing(false);
     }
   };
 
@@ -3437,6 +3490,13 @@ export function AgentPocPanel({
       ? ""
       : `/liens/${linkId}/apercu?embed=1&surface=${surface}&preview=${encodeURIComponent(previewToken)}&v=${revision}`;
 
+  const thresholdTokens = summaryView?.thresholdTokens ?? 200000;
+  const contextTokens = estimateConversationContextTokens(messages, summaryView);
+  const contextPercent = Math.min(
+    100,
+    Math.round((contextTokens / Math.max(thresholdTokens, 1)) * 100),
+  );
+
   const lastAssistantByRequest = new Map<string, string>();
   for (const message of messages) {
     if (message.role === "assistant" && message.requestId !== undefined) {
@@ -3471,6 +3531,30 @@ export function AgentPocPanel({
           <div>
             <span className={styles.eyebrow}>AGENT BETA · ÉDITION ASSISTÉE</span>
             <strong>{label}</strong>
+          </div>
+          <div className={styles.contextMeter}>
+            <button
+              type="button"
+              className={`${styles.historyButton} ${styles.headerIconButton}`}
+              aria-label="Compresser le contexte conversationnel"
+              title={
+                messages.length <= 20
+                  ? "Pas assez de messages anciens à compresser"
+                  : `Compresser le contexte · seuil ${summaryView?.thresholdTokens ?? 200000} tokens`
+              }
+              disabled={summarizing || messages.length <= 20}
+              onClick={() => void compressConversationContext()}
+            >
+              <IconCompress />
+            </button>
+            <span
+              title={`${contextTokens} tokens estimés / ${thresholdTokens} · ${Math.max(
+                0,
+                thresholdTokens - contextTokens,
+              )} restants`}
+            >
+              {contextPercent}%
+            </span>
           </div>
           <div className={styles.headerActions}>
             <button

@@ -514,6 +514,18 @@
   cursor: not-allowed;
 }
 
+.contextMeter {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--muted);
+  font-size: 0.65rem;
+  font-variant-numeric: tabular-nums;
+}
+.contextMeter .headerIconButton {
+  color: var(--muted);
+}
 .headerActions {
   display: flex;
   flex: none;

@@ -43,3 +43,12 @@ export function conversationMessagesToSummarize(
 ): Array<{ content: string; id?: string }> {
   return messages.slice(0, Math.max(0, messages.length - CONVERSATION_SUMMARY_KEEP_LAST));
 }
+
+export function estimateConversationContextTokens(
+  messages: Array<{ content: string }>,
+  summary: ConversationContextSummary | null,
+): number {
+  const recent = messages.slice(-CONVERSATION_SUMMARY_KEEP_LAST);
+  const summaryMessage = summary?.text.trim() ? [{ content: summary.text }] : [];
+  return estimateConversationTokens([...summaryMessage, ...recent]);
+}
