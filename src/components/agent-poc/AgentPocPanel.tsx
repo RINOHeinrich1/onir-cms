@@ -134,6 +134,7 @@ function createMessage(
     status?: NonNullable<ChatMessage["status"]>;
     trace?: AgentLoopEvent[];
     requestId?: string;
+    revisionId?: string;
   } = {},
 ): ChatMessage {
   return {
@@ -144,6 +145,7 @@ function createMessage(
     ...(options.status === undefined ? {} : { status: options.status }),
     ...(options.trace === undefined ? {} : { trace: options.trace }),
     ...(options.requestId === undefined ? {} : { requestId: options.requestId }),
+    ...(options.revisionId === undefined ? {} : { revisionId: options.revisionId }),
   };
 }
 
@@ -679,6 +681,33 @@ function TreatmentTree({
   );
 }
 
+function IconCopy() {
+  return (
+    <svg aria-hidden="true" fill="none" height="16" viewBox="0 0 24 24" width="16">
+      <rect height="13" rx="2" stroke="currentColor" strokeWidth="2" width="13" x="8" y="8" />
+      <path
+        d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"
+        stroke="currentColor"
+        strokeWidth="2"
+      />
+    </svg>
+  );
+}
+
+function IconRestore() {
+  return (
+    <svg aria-hidden="true" fill="none" height="16" viewBox="0 0 24 24" width="16">
+      <path
+        d="M4 10a8 8 0 1 1 2.3 6.7M4 4v6h6"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2"
+      />
+    </svg>
+  );
+}
+
 export function AgentPocPanel({
   linkId,
   surface,
@@ -745,6 +774,8 @@ export function AgentPocPanel({
   const [coherenceLost, setCoherenceLost] = useState(false);
   const [mobileTab, setMobileTab] = useState<"chat" | "preview">("chat");
   const [applying, setApplying] = useState(false);
+  const [notice, setNotice] = useState<{ text: string; tone: "success" | "error" } | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [conversationsOpen, setConversationsOpen] = useState(false);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
@@ -779,7 +810,7 @@ export function AgentPocPanel({
 
   const updateMessage = (
     id: string,
-    patch: Partial<Pick<ChatMessage, "content" | "status" | "trace">>,
+    patch: Partial<Pick<ChatMessage, "content" | "status" | "trace" | "revisionId">>,
   ): void => {
     setMessages((current) =>
       current.map((message) => (message.id === id ? { ...message, ...patch } : message)),
@@ -809,6 +840,25 @@ export function AgentPocPanel({
     const message = createMessage(role, content, options);
     setMessages((current) => [...current, message]);
     return message.id;
+  };
+
+  const showNotice = (text: string, tone: "success" | "error" = "success"): void => {
+    setNotice({ text, tone });
+    if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => {
+      setNotice(null);
+      noticeTimerRef.current = null;
+    }, 3600);
+  };
+
+  const copyMessage = async (message: ChatMessage): Promise<void> => {
+    if (message.content.trim() === "") return;
+    try {
+      await navigator.clipboard.writeText(message.content);
+      showNotice("Message copié.");
+    } catch {
+      showNotice("Copie du message impossible.", "error");
+    }
   };
 
   const objectiveMetadata = (
@@ -1178,16 +1228,13 @@ export function AgentPocPanel({
         throw new Error(body.message ?? "Application impossible");
       }
       await applyPreview(currentParamsRef.current);
-      addMessage(
-        "assistant",
-        `Modifications appliquées au lien global pour la surface « ${surface} ».`,
-      );
+      showNotice(`Modifications appliquées au lien global pour la surface « ${surface} ».`);
     } catch (error) {
-      addMessage(
-        "assistant",
+      showNotice(
         error instanceof Error
           ? `Application impossible : ${error.message}`
           : "Application impossible.",
+        "error",
       );
     } finally {
       setApplying(false);
@@ -1216,15 +1263,15 @@ export function AgentPocPanel({
         await startNewConversation();
         setConversationsOpen(false);
       } else {
-        addMessage("assistant", "Conversation supprimée.");
+        showNotice("Conversation supprimée.");
         await loadConversations();
       }
     } catch (error) {
-      addMessage(
-        "assistant",
+      showNotice(
         error instanceof Error
           ? `Suppression impossible : ${error.message}`
           : "Suppression impossible.",
+        "error",
       );
     }
   };
@@ -1325,9 +1372,10 @@ export function AgentPocPanel({
   const copyConversationLink = async (): Promise<void> => {
     try {
       await navigator.clipboard.writeText(window.location.href);
-      addMessage("assistant", "Lien de cette conversation copié.");
+      showNotice("Lien de cette conversation copié.");
     } catch (error) {
       console.error("Copie du lien impossible", error);
+      showNotice("Copie du lien impossible.", "error");
     }
   };
 
@@ -1859,9 +1907,9 @@ export function AgentPocPanel({
     if (leaseView.status !== "mine" || leaseTokenRef.current === null) return;
     const result = await leaseRequest("release", leaseTokenRef.current);
     if (!result.ok) {
-      addMessage(
-        "assistant",
+      showNotice(
         "Impossible de libérer le lease : une autre exécution le détient peut-être déjà.",
+        "error",
       );
     }
   };
@@ -1880,11 +1928,11 @@ export function AgentPocPanel({
     if (!acquired.ok || runLeaseId === undefined) {
       executingRef.current = false;
       const expiresAt = acquired.lease?.expiresAt;
-      addMessage(
-        "assistant",
+      showNotice(
         expiresAt === undefined
           ? "Impossible d’acquérir l’exécution de la mission. Réessaie après rechargement."
           : `Cette mission est déjà en cours d’exécution. Réessaie après ${new Date(expiresAt).toLocaleTimeString()}.`,
+        "error",
       );
       return;
     }
@@ -2099,6 +2147,9 @@ export function AgentPocPanel({
               throw new Error(detail);
             }
             currentParamsRef.current = result.values;
+            if (activeAssistantRef.current !== null) {
+              updateMessage(activeAssistantRef.current, { revisionId });
+            }
             emit({
               phase: "decision",
               title: "Checkpoint enregistré",
@@ -2564,10 +2615,11 @@ export function AgentPocPanel({
         candidateAppliedRef.current = false;
         currentParamsRef.current = result.values;
         setCoherenceLost(false);
-        addRevision(request, result.values, result.observation.stateHash);
+        const revisionId = addRevision(request, result.values, result.observation.stateHash);
         updateMessage(assistant.id, {
           content: assistantResultMessage(result, request),
           status: "success",
+          revisionId,
         });
       } else if (result.status === "inconsistent") {
         missionStatusRef.current = "paused";
@@ -2908,11 +2960,8 @@ export function AgentPocPanel({
       <aside className={styles.panel}>
         <header className={styles.header}>
           <div>
-            <span className={styles.eyebrow}>ASSISTANT D’ÉDITION</span>
+            <span className={styles.eyebrow}>AGENT BETA · ÉDITION ASSISTÉE</span>
             <strong>{label}</strong>
-            <span className={styles.hint}>
-              Brouillon d’aperçu · rien n’est publié automatiquement
-            </span>
           </div>
           <div className={styles.headerActions}>
             <button
@@ -2944,6 +2993,12 @@ export function AgentPocPanel({
           </div>
         </header>
 
+        {notice === null ? null : (
+          <p className={styles.notice} data-tone={notice.tone} role="status">
+            {notice.text}
+          </p>
+        )}
+
         {coherenceLost ? (
           <p className={styles.warning}>
             La cohérence de l’aperçu n’est plus garantie. Recharge la page.
@@ -2953,9 +3008,39 @@ export function AgentPocPanel({
         <div className={styles.chat} aria-live="polite">
           {messages.map((message) => (
             <article key={message.id} className={styles.message} data-role={message.role}>
-              <span className={styles.messageRole}>
-                {message.role === "user" ? "Vous" : "Assistant"}
-              </span>
+              <div className={styles.messageTopline}>
+                <span className={styles.messageRole}>
+                  {message.role === "user" ? "Vous" : "Assistant"}
+                </span>
+                <div className={styles.messageActions}>
+                  <button
+                    type="button"
+                    className={styles.messageAction}
+                    aria-label="Copier le message"
+                    title="Copier le message"
+                    onClick={() => void copyMessage(message)}
+                  >
+                    <IconCopy />
+                  </button>
+                  {message.role === "assistant" &&
+                  message.revisionId !== undefined &&
+                  revisions.some((entry) => entry.id === message.revisionId) ? (
+                    <button
+                      type="button"
+                      className={styles.messageAction}
+                      aria-label="Restaurer l’état de ce message"
+                      title="Restaurer l’état de ce message"
+                      disabled={running || coherenceLost || pendingInteraction !== null}
+                      onClick={() => {
+                        const snapshot = revisions.find((entry) => entry.id === message.revisionId);
+                        if (snapshot !== undefined) void restoreRevision(snapshot);
+                      }}
+                    >
+                      <IconRestore />
+                    </button>
+                  ) : null}
+                </div>
+              </div>
               {message.content === "" ? (
                 <p className={styles.thinking}>
                   {message.status === "running" ? "Je travaille sur votre demande…" : "…"}

@@ -12,6 +12,7 @@ export type ChatMessage = {
   status?: "running" | "success" | "warning" | "error" | "cancelled";
   trace?: AgentLoopEvent[];
   requestId?: string;
+  revisionId?: string;
 };
 
 export type ConversationHistoryMessage = {

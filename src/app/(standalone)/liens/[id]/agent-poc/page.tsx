@@ -12,7 +12,7 @@ import { getSessionContext } from "@/infrastructure/session/current-user";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "POC Agent — Édition assistée",
+  title: "Agent Beta — Édition assistée",
 };
 
 type PageProps = {

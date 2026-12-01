@@ -18,9 +18,9 @@
 }
 .header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.5rem;
   flex: none;
 }
 .header > div {
@@ -279,6 +279,9 @@
   .treeBody {
     max-height: 50vh;
   }
+  .messageActions {
+    opacity: 1;
+  }
   .shell[data-mobile-tab="chat"] .preview {
     display: none;
   }
@@ -297,11 +300,52 @@
   padding: 0.15rem 0.1rem;
 }
 .message {
+  position: relative;
   max-width: 92%;
   padding: 0.6rem 0.7rem;
   border: 1px solid var(--border);
   border-radius: 0.65rem;
   background: var(--surface);
+}
+.messageTopline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 1.1rem;
+}
+.messageTopline .messageRole {
+  margin-bottom: 0;
+}
+.messageActions {
+  display: flex;
+  gap: 0.1rem;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.message:hover .messageActions,
+.message:focus-within .messageActions {
+  opacity: 1;
+}
+.messageAction {
+  display: grid;
+  width: 1.35rem;
+  height: 1.35rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.3rem;
+  background: none;
+  color: var(--muted);
+  place-items: center;
+  cursor: pointer;
+}
+.messageAction:hover {
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  color: var(--fg);
+}
+.messageAction:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .message[data-role="user"] {
   align-self: flex-end;
@@ -473,7 +517,9 @@
 .headerActions {
   display: flex;
   flex: none;
+  align-items: center;
   gap: 0.4rem;
+  flex-wrap: nowrap;
 }
 .historyButton {
   flex: none;
@@ -484,6 +530,7 @@
   color: var(--fg);
   font: inherit;
   font-size: 0.72rem;
+  white-space: nowrap;
   cursor: pointer;
 }
 .headerIconButton {
@@ -496,6 +543,21 @@
 .mobileTabs button {
   display: grid;
   place-items: center;
+}
+.notice {
+  flex: none;
+  margin: 0;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid color-mix(in srgb, #2f9e44 35%, var(--border));
+  border-radius: 0.4rem;
+  background: color-mix(in srgb, #2f9e44 9%, var(--surface));
+  color: #237a39;
+  font-size: 0.75rem;
+}
+.notice[data-tone="error"] {
+  border-color: color-mix(in srgb, #c92a2a 35%, var(--border));
+  background: color-mix(in srgb, #c92a2a 9%, var(--surface));
+  color: #c92a2a;
 }
 .warning {
   flex: none;
