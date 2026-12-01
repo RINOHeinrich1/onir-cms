@@ -46,6 +46,60 @@ describe("décomposition de mission", () => {
     expect(prompt).toContain("one atomic plan");
   });
 
+  it("répare une décomposition invalide avec les expériences précédentes", async () => {
+    const invalid = {
+      ...valid,
+      objectives: [
+        {
+          ...valid.objectives[0],
+          title: "",
+          evidence: [],
+        },
+      ],
+    };
+    const prompts: string[] = [];
+    const result = await decomposeMission(
+      {
+        aiFactory: fixedAiClientFactory({
+          async complete(input: AiCompletionInput) {
+            prompts.push(input.messages[0]?.content ?? "");
+            return JSON.stringify(prompts.length === 1 ? invalid : valid);
+          },
+        }),
+      },
+      ADMIN,
+      { goal: "Refonte visuelle", constraints: [] },
+    );
+    expect(result.objectives[0]?.key).toBe("global-theme");
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain("title requis");
+    expect(prompts[1]).toContain("experiences");
+    expect(prompts[1]).toContain("objectives[0].evidence");
+  });
+
+  it("arrête après trois tentatives de réparation", async () => {
+    let calls = 0;
+    const invalid = {
+      ...valid,
+      objectives: [{ ...valid.objectives[0], title: "", evidence: [] }],
+    };
+    await expect(
+      decomposeMission(
+        {
+          aiFactory: fixedAiClientFactory({
+            async complete() {
+              calls += 1;
+              return JSON.stringify(invalid);
+            },
+          }),
+        },
+        ADMIN,
+        { goal: "Refonte visuelle", constraints: [] },
+      ),
+    ).rejects.toThrow("4 tentatives");
+    expect(calls).toBe(4);
+  });
+
   it("transmet les skills, les capacités et les tokens à la décomposition", async () => {
     let prompt = "";
     let usage = 0;

@@ -78,13 +78,7 @@ export async function decomposeMission(
       evidenceKinds: ["state", "render", "reference", "user", "manual"],
     },
   };
-  const raw = await callStructuredAi(client, {
-    system: SYSTEM,
-    user: truncate(JSON.stringify(context), 80_000),
-    ...(input.onUsage === undefined ? {} : { onUsage: input.onUsage }),
-    ...(input.signal === undefined ? {} : { signal: input.signal }),
-  });
-  const candidate =
+  const normalize = (raw: unknown): unknown =>
     raw !== null && typeof raw === "object" && !Array.isArray(raw)
       ? {
           ...(raw as Record<string, unknown>),
@@ -96,11 +90,44 @@ export async function decomposeMission(
               : "Décomposition générée par l’agent.",
         }
       : raw;
-  const validated = validateMissionDecomposition(candidate);
-  if (!validated.ok) {
-    throw new ValidationError(
-      validated.errors.map((error) => `${error.path} — ${error.message}`).join(" ; "),
-    );
+  const experiences: Array<{ attempt: number; avoid: string[] }> = [];
+  let candidate: unknown = null;
+  let lastErrors: Array<{ path: string; message: string }> = [];
+  for (let attempt = 0; attempt <= 3; attempt += 1) {
+    const user =
+      attempt === 0
+        ? truncate(JSON.stringify(context), 80_000)
+        : truncate(
+            JSON.stringify({
+              repair: {
+                attempt,
+                instruction:
+                  "Corrige uniquement le JSON précédent. Conserve les objectifs valides, complète les champs manquants et respecte les expériences ci-dessous.",
+                previousCandidate: truncate(JSON.stringify(candidate), 24_000),
+                previousErrors: lastErrors,
+                experiences,
+              },
+              mission: context,
+            }),
+            110_000,
+          );
+    const raw = await callStructuredAi(client, {
+      system: SYSTEM,
+      user,
+      ...(input.onUsage === undefined ? {} : { onUsage: input.onUsage }),
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
+    });
+    candidate = normalize(raw);
+    const validated = validateMissionDecomposition(candidate);
+    if (validated.ok) return validated.value;
+    lastErrors = validated.errors;
+    const avoid = [...new Set(validated.errors.map((error) => `${error.path} — ${error.message}`))];
+    experiences.push({ attempt: attempt + 1, avoid });
+    if (attempt === 3) {
+      throw new ValidationError(
+        `Décomposition invalide après ${attempt + 1} tentatives : ${avoid.join(" ; ")}`,
+      );
+    }
   }
-  return validated.value;
+  throw new ValidationError("Décomposition impossible");
 }
