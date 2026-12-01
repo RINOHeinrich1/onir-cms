@@ -285,7 +285,7 @@ describe("accepted_with_gaps et dépendances", () => {
 });
 
 describe("dépendances hard", () => {
-  it("ne continue pas après accepted_with_gaps sur une dépendance hard", async () => {
+  it("continue après accepted_with_gaps sur une dépendance hard", async () => {
     const ctx = context(["objective-a", "objective-b"]);
     const definitionB = ctx.objectives[1];
     if (definitionB === undefined) throw new Error("fixture");
@@ -307,8 +307,10 @@ describe("dépendances hard", () => {
       }),
       saveProgress: async () => undefined,
     });
-    expect(result.status).toBe("blocked");
-    expect(result.progress.objectives.find((o) => o.key === "objective-b")?.status).toBe("pending");
+    expect(result.status).toBe("completed");
+    expect(result.progress.objectives.find((o) => o.key === "objective-b")?.status).toBe(
+      "satisfied",
+    );
   });
 });
 

@@ -108,7 +108,10 @@ function runnableObjective(
   );
   const satisfied = new Set(
     progress.objectives
-      .filter((objective) => objective.status === "satisfied")
+      .filter(
+        (objective) =>
+          objective.status === "satisfied" || objective.status === "accepted_with_gaps",
+      )
       .map((objective) => objective.key),
   );
   for (const definition of objectives) {
