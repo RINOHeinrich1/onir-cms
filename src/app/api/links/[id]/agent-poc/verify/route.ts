@@ -6,6 +6,7 @@ import { organizationOf } from "@/application/actor";
 import { ValidationError } from "@/application/errors";
 import { addTokenUsage, emptyTokenUsage } from "@/application/use-cases/ai/token-usage";
 import { callStructuredAi } from "@/application/use-cases/chatbots/structured-ai-call";
+import { changesTouchScope } from "@/application/use-cases/visual-templates/agent-poc/value-diff";
 import { scopeWasTouched } from "@/application/use-cases/visual-templates/agent-poc/verification-scope";
 import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
 import { getPool } from "@/infrastructure/db/pool";
@@ -40,7 +41,49 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       body.context !== null && typeof body.context === "object" && !Array.isArray(body.context)
         ? (body.context as Record<string, unknown>)
         : null;
-    const targetTouched = scopeWasTouched(verificationContext);
+    const changes = Array.isArray(verificationContext?.changes)
+      ? verificationContext.changes.filter(
+          (entry): entry is { path: string; before: unknown; after: unknown } =>
+            entry !== null && typeof entry === "object" && typeof entry.path === "string",
+        )
+      : null;
+    if (changes !== null && changes.length === 0) {
+      return NextResponse.json({
+        satisfied: false,
+        reason: "Aucune valeur du template n’a changé.",
+        missing: "Le diff des valeurs est vide.",
+      });
+    }
+    const scope =
+      verificationContext?.scope !== null &&
+      typeof verificationContext?.scope === "object" &&
+      !Array.isArray(verificationContext.scope)
+        ? (verificationContext.scope as Record<string, unknown>)
+        : null;
+    const targetTouched =
+      changes === null
+        ? scopeWasTouched(verificationContext)
+        : changesTouchScope(
+            changes,
+            scope === null
+              ? undefined
+              : {
+                  ...(Array.isArray(scope.paths)
+                    ? {
+                        paths: scope.paths.filter(
+                          (entry): entry is string => typeof entry === "string",
+                        ),
+                      }
+                    : {}),
+                  ...(Array.isArray(scope.collections)
+                    ? {
+                        collections: scope.collections.filter(
+                          (entry): entry is string => typeof entry === "string",
+                        ),
+                      }
+                    : {}),
+                },
+          );
     if (targetTouched === false) {
       return NextResponse.json({
         satisfied: false,

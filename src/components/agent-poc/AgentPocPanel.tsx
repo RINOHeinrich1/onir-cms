@@ -54,6 +54,7 @@ import {
   runMission,
 } from "@/application/use-cases/visual-templates/agent-poc/run-mission";
 import type { MissionValidationReport } from "@/application/use-cases/visual-templates/agent-poc/validate-mission";
+import { diffTemplateValues } from "@/application/use-cases/visual-templates/agent-poc/value-diff";
 import type { TemplateAnalysisContext } from "@/application/use-cases/visual-templates/template-analysis-context";
 import type { TemplateEditPlan } from "@/domain/template-edit-plan";
 import type { TemplateParamValues } from "@/domain/template-params";
@@ -479,6 +480,21 @@ function TreatmentTree({
           <span className={styles.treeLeafTitle}>{event.title}</span>
           {event.detail === undefined || event.detail === "" ? null : (
             <p className={styles.treeDetail}>{event.detail}</p>
+          )}
+          {event.changes === undefined || event.changes.length === 0 ? null : (
+            <div className={styles.treeDiff}>
+              {event.changes.slice(0, 12).map((change) => (
+                <div key={change.path} className={styles.treeDiffItem}>
+                  <code>{change.path === "" ? "(racine)" : change.path}</code>
+                  <span>
+                    {JSON.stringify(change.before)} → {JSON.stringify(change.after)}
+                  </span>
+                </div>
+              ))}
+              {event.changes.length > 12 ? (
+                <small>+ {event.changes.length - 12} autre(s) changement(s)</small>
+              ) : null}
+            </div>
           )}
           {traceMeta(event).length === 0 ? null : (
             <small className={styles.treeEventMeta}>{traceMeta(event).join(" · ")}</small>
@@ -2065,6 +2081,20 @@ export function AgentPocPanel({
       };
       if (data.stateVersion !== undefined) stateVersionRef.current = data.stateVersion;
       if (action === "acquire" && data.lease !== null && data.lease !== undefined) {
+        if (data.lease.leaseId !== undefined) {
+          leaseTokenRef.current = data.lease.leaseId;
+        }
+        leaseRawRef.current = {
+          leaseId: data.lease.leaseId ?? "",
+          ownerId: data.lease.ownerId,
+          acquiredAt: data.lease.acquiredAt ?? new Date().toISOString(),
+          expiresAt: data.lease.expiresAt,
+        };
+        setLeaseView({
+          status: "mine",
+          ownerId: data.lease.ownerId,
+          expiresAt: data.lease.expiresAt,
+        });
         appendRequestEvent({
           phase: "decision",
           title: "Lease acquis",
@@ -2213,6 +2243,7 @@ export function AgentPocPanel({
             return runAgentLoop({
               goal: goalContract,
               objectiveType: input.objective.type ?? "mutation",
+              objectiveScope: input.objective.scope,
               verificationEnabled: (input.objective.type ?? "mutation") !== "audit",
               values: input.values,
               initialAttempts: 0,
@@ -2252,6 +2283,7 @@ export function AgentPocPanel({
                         candidateValues: verifyInput.execution.values,
                         baseHash: input.observation.stateHash,
                         candidateHash: verifyInput.observation.stateHash,
+                        changes: diffTemplateValues(input.values, verifyInput.execution.values),
                         scope: input.objective.scope ?? null,
                         acceptanceCriteria: input.objective.acceptanceCriteria,
                         evidence: input.objective.evidence,

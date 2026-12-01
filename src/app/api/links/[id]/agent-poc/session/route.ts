@@ -8,7 +8,12 @@ import {
   migrateAgentPocState,
   promoteCompletedMission,
 } from "@/application/use-cases/visual-templates/agent-poc/agent-conversation";
-import { startTemplateEditSession } from "@/application/use-cases/visual-templates/template-edit-session";
+import { reconcileConversationTemplate } from "@/application/use-cases/visual-templates/agent-poc/reconcile-conversation-template";
+import {
+  startTemplateEditSession,
+  type TemplateEditSessionContext,
+} from "@/application/use-cases/visual-templates/template-edit-session";
+import type { TemplateEditSession } from "@/domain/template-edit-session";
 import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
 import { getPool } from "@/infrastructure/db/pool";
 import { pgTemplateEditAuditRepository } from "@/infrastructure/db/template-edit-audit-repository";
@@ -24,6 +29,27 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 type RouteContext = { params: Promise<{ id: string }> };
+
+async function reconcileSession(
+  sessions: ReturnType<typeof pgTemplateEditSessionRepository>,
+  organizationId: string,
+  linkId: string,
+  session: TemplateEditSession,
+  loaded: TemplateEditSessionContext,
+): Promise<TemplateEditSession> {
+  const state = migrateAgentPocState(session.state.agentPoc);
+  if (state === null) return session;
+  const reconciled = reconcileConversationTemplate(state, {
+    schema: loaded.schema,
+    editor: loaded.editor,
+  });
+  if (!reconciled.reconciled) return session;
+  const saved = await sessions.save(organizationId, linkId, session.id, {
+    ...session.state,
+    agentPoc: reconciled.state,
+  });
+  return saved ?? session;
+}
 
 /** POST /api/links/[id]/agent-poc/session — reprend ou crée la mission. */
 export async function POST(request: Request, context: RouteContext): Promise<NextResponse> {
@@ -54,6 +80,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
         session = await sessions.find(organizationOf(actor), id, session.id);
         if (session === null) throw new ValidationError("Conversation introuvable");
       }
+      session = await reconcileSession(sessions, organizationOf(actor), id, session, loaded);
       return NextResponse.json({ session });
     }
     if (body.new === true) {
@@ -85,6 +112,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
         if (saved !== null) session = saved;
       }
     }
+    session = await reconcileSession(sessions, organizationOf(actor), id, session, loaded);
     return NextResponse.json({ session });
   } catch (error) {
     return errorResponse(error);

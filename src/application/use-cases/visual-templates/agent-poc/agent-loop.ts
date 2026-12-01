@@ -10,6 +10,7 @@ import {
   shouldStopForRepeatedError,
 } from "./agent-memory";
 import { type AgentObservation, hashAgentState } from "./agent-observation";
+import { changesTouchScope, diffTemplateValues, type ValueChange } from "./value-diff";
 
 export type AgentLoopPhase =
   | "initial-observation"
@@ -32,6 +33,7 @@ export type AgentLoopEvent = {
   objectiveKey?: string;
   objectiveTitle?: string;
   objectiveGoal?: string;
+  changes?: ValueChange[];
   at?: string;
   requestId?: string | undefined;
   missionId?: string | undefined;
@@ -259,6 +261,13 @@ export async function runAgentLoop(input: {
   maxDurationMs?: number;
   verificationEnabled?: boolean;
   objectiveType?: "mutation" | "audit" | "verification";
+  objectiveScope?:
+    | {
+        paths?: string[];
+        collections?: string[];
+        kinds?: string[];
+      }
+    | undefined;
   memory?: AgentOperationalMemory;
   ports: AgentLoopPorts;
 }): Promise<AgentLoopResult> {
@@ -621,9 +630,46 @@ export async function runAgentLoop(input: {
       attempt,
     });
 
-    const noOp =
-      input.objectiveType !== "audit" &&
-      candidateObservation.stateHash === currentObservation.stateHash;
+    const changes = diffTemplateValues(currentValues, execution.values);
+    const scopeTouched = changesTouchScope(changes, input.objectiveScope);
+    const wrongTarget = changes.length > 0 && scopeTouched === false;
+    const noOp = input.objectiveType !== "audit" && changes.length === 0;
+    input.ports.emit({
+      phase: "observation",
+      title: wrongTarget
+        ? "Diff hors cible"
+        : changes.length === 0
+          ? "Aucun changement"
+          : "Diff observé",
+      detail:
+        changes.length === 0
+          ? "Aucune valeur du template n’a changé."
+          : `${changes.length} changement(s) de valeurs.`,
+      status: wrongTarget ? "error" : changes.length === 0 ? "warning" : "success",
+      attempt,
+      changes,
+    });
+    if (wrongTarget) {
+      const reason = "Les changements ne touchent pas la cible de l’objectif.";
+      currentAttempt = { ...currentAttempt, errors: [reason] };
+      lastAttempt = currentAttempt;
+      recordAttemptMemory(memory, lastAttempt, planSignature(planned.rawPlan));
+      input.ports.emit({
+        phase: "decision",
+        title: "Décision : cible non modifiée",
+        detail: reason,
+        status: "error",
+        attempt,
+      });
+      return {
+        status: "failed",
+        reason,
+        values: currentValues,
+        observation: currentObservation,
+        attempts: attempt,
+        lastAttempt,
+      };
+    }
     if (input.verificationEnabled !== true && !noOp) {
       const finalAttempt = committed(currentAttempt, candidateObservation.stateHash);
       lastAttempt = finalAttempt;

@@ -33,10 +33,13 @@ function observation(revision: number): AgentObservation {
   };
 }
 
-function execution(ok: boolean): AgentExecutionOutcome {
+function execution(
+  ok: boolean,
+  values: AgentExecutionOutcome["values"] = {},
+): AgentExecutionOutcome {
   return {
     ok,
-    values: {},
+    values,
     logs: [
       {
         stepId: "step-1",
@@ -139,7 +142,7 @@ describe("boucle agentique", () => {
           warnings: [],
           attempts: 1,
         }),
-        execute: async () => execution(true),
+        execute: async () => execution(true, { title: "modifié" }),
         observeCandidate: async () => observation(2),
         restore,
         verify: async () => ({
@@ -220,6 +223,32 @@ describe("boucle agentique", () => {
     if (result.status !== "failed") return;
     expect(result.reason).toContain("section Notre équipe");
     expect(verify).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejette un diff qui ne touche pas la cible de l’objectif", async () => {
+    const result = await runAgentLoop({
+      goal: "ajouter un bloc services",
+      values: { accent: "red" },
+      objectiveType: "mutation",
+      objectiveScope: { collections: ["blocks"] },
+      ports: {
+        initialObservation: async () => observation(1),
+        plan: async () => ({
+          status: "planned",
+          rawPlan: { step: "set" },
+          warnings: [],
+          attempts: 1,
+        }),
+        execute: async () => execution(true, { accent: "blue" }),
+        observeCandidate: async () => observation(2),
+        restore: async () => observation(1),
+        verify: async () => ({ satisfied: true, reason: "", missing: "" }),
+        emit: () => undefined,
+      },
+    });
+    expect(result.status).toBe("failed");
+    if (result.status !== "failed") return;
+    expect(result.reason).toContain("cible");
   });
 
   it("demande une clarification en pensée sans exécuter", async () => {

@@ -2,6 +2,7 @@ import type { Pool } from "pg";
 import type { Actor } from "@/application/actor";
 import { ValidationError } from "@/application/errors";
 import type { TemplateEditSessionContext } from "@/application/use-cases/visual-templates/template-edit-session";
+import { channelsForLink } from "@/domain/entities/chat";
 import {
   validateTemplateEditorCollectionValues,
   validateTemplateEditorStructureValues,
@@ -70,22 +71,22 @@ export async function loadTemplateEditContext(
   if (organizationId === null) throw new ValidationError("Organisation absente");
   const link = await pgChatLinkRepository(pool).findById(organizationId, linkId);
   if (link === null) throw new ValidationError("Lien introuvable");
-  if (link.visualTemplateId === null || link.visualTemplateVersion === null) {
-    throw new ValidationError("Aucun template visuel rattaché à ce lien");
+  const channel = channelsForLink(link)[surface];
+  const templateId = channel.visualTemplateId ?? link.visualTemplateId;
+  const templateVersion = channel.visualTemplateVersion ?? link.visualTemplateVersion;
+  if (templateId === null || templateVersion === null) {
+    throw new ValidationError("Aucun template visuel rattaché à cette surface");
   }
-  const version = await pgVisualTemplateRepository(pool).findVersion(
-    link.visualTemplateId,
-    link.visualTemplateVersion,
-  );
+  const version = await pgVisualTemplateRepository(pool).findVersion(templateId, templateVersion);
   if (version === null) throw new ValidationError("Version de template introuvable");
   return {
     organizationId,
     linkId,
     surface,
-    templateId: link.visualTemplateId,
-    templateVersion: link.visualTemplateVersion,
+    templateId,
+    templateVersion,
     editor: version.manifest.editor ?? { version: 1, regions: [], bindings: [] },
     schema: version.manifest.params,
-    workingParams: link.visualTemplateParams,
+    workingParams: channel.visualTemplateParams,
   };
 }

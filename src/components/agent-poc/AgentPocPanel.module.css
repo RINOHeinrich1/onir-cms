@@ -817,6 +817,25 @@
   color: var(--faint);
   font-size: 0.62rem;
 }
+.treeDiff {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0.2rem 0 0.25rem 0.5rem;
+  padding-left: 0.45rem;
+  border-left: 1px solid var(--border);
+}
+.treeDiffItem {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  color: var(--muted);
+  font-size: 0.66rem;
+  overflow-wrap: anywhere;
+}
+.treeDiffItem code {
+  color: var(--fg);
+  font-size: 0.64rem;
+}
 .treeEventMeta {
   display: block;
   margin-top: 0.1rem;
