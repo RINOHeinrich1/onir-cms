@@ -2,6 +2,7 @@ import type {
   AgentLoopEvent,
   AgentLoopResult,
 } from "@/application/use-cases/visual-templates/agent-poc/agent-loop";
+import type { ConversationContextSummary } from "@/application/use-cases/visual-templates/agent-poc/conversation-summary";
 import type { TemplateAnalysisContext } from "@/application/use-cases/visual-templates/template-analysis-context";
 import type { TemplateParamValues } from "@/domain/template-params";
 
@@ -38,11 +39,16 @@ export function cloneValues(values: TemplateParamValues): TemplateParamValues {
   return JSON.parse(JSON.stringify(values)) as TemplateParamValues;
 }
 
-export function conversationHistory(messages: ChatMessage[]): ConversationHistoryMessage[] {
-  return messages
+export function conversationHistory(
+  messages: ChatMessage[],
+  summary: ConversationContextSummary | null = null,
+): ConversationHistoryMessage[] {
+  const recent = messages
     .filter((message) => message.content.trim() !== "")
     .slice(-20)
     .map((message) => ({ role: message.role, content: message.content }));
+  if (summary === null || summary.text.trim() === "") return recent;
+  return [{ role: "assistant", content: `Résumé du contexte ancien : ${summary.text}` }, ...recent];
 }
 
 function shortRequest(request: string): string {

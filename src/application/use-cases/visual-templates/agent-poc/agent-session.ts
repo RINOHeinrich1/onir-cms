@@ -3,6 +3,7 @@ import type { AgentAttempt } from "./agent-attempt";
 import type { AgentInteractionRequest } from "./agent-interaction";
 import type { AgentKnowledgeEntry } from "./agent-knowledge";
 import type { AgentOperationalMemory } from "./agent-memory";
+import type { ConversationContextSummary } from "./conversation-summary";
 import type { MissionObjective, MissionProgress } from "./mission-objective";
 
 export type AgentPocStatus = "active" | "waiting_user" | "paused" | "completed" | "cancelled";
@@ -49,6 +50,7 @@ export type AgentConversationSnapshot = {
   knowledge: AgentKnowledgeEntry[];
   activeMissionId: string | null;
   missions: AgentMissionSnapshot[];
+  summary?: ConversationContextSummary | undefined;
 };
 
 export type AgentPocSessionState = {

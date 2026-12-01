@@ -132,3 +132,5 @@ ADR qui remplace la précédente.
 | [0132](./0132-cycle-vie-demande-mission.md) | Cycle de vie demande ↔ mission | Proposé |
 | [0133](./0133-inspection-entites-rendu-template.md) | Inspection générique des entités de rendu du template | Proposé |
 | [0134](./0134-recherche-preuves-dom-apercu.md) | Recherche intelligente de preuves dans le DOM de l’aperçu | Proposé |
+| [0135](./0135-rapport-echec-structure-et-reformulation-ia.md) | Rapport d’échec structuré et reformulation IA | Proposé |
+| [0136](./0136-resume-contexte-conversationnel.md) | Résumé structuré du contexte conversationnel | Proposé |

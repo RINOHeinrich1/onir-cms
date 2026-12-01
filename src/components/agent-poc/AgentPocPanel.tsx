@@ -42,6 +42,17 @@ import {
   DEFAULT_AGENT_TIMEOUTS,
 } from "@/application/use-cases/visual-templates/agent-poc/agent-timeouts";
 import {
+  type ConversationContextSummary,
+  conversationMessagesToSummarize,
+  shouldSummarizeConversation,
+} from "@/application/use-cases/visual-templates/agent-poc/conversation-summary";
+import {
+  buildMissionFailureReport,
+  buildStandaloneFailureReport,
+  formatMissionFailureReport,
+  type MissionFailureReport,
+} from "@/application/use-cases/visual-templates/agent-poc/mission-failure-report";
+import {
   acceptMissionObjectiveWithGaps,
   type MissionCheckpoint,
   type MissionObjective,
@@ -932,6 +943,7 @@ export function AgentPocPanel({
   const lastAttemptRef = useRef<AgentAttempt | null>(null);
   const memoryRef = useRef<AgentOperationalMemory>(emptyAgentMemory());
   const knowledgeRef = useRef<AgentKnowledgeEntry[]>([]);
+  const summaryRef = useRef<ConversationContextSummary | null>(null);
   const stateVersionRef = useRef(0);
   const leaseTokenRef = useRef<string | null>(null);
   const ownerIdRef = useRef<string>(
@@ -1153,6 +1165,7 @@ export function AgentPocPanel({
             setCurrentRevisionId(conversation.currentRevisionId);
             currentParamsRef.current = conversation.acceptedValues;
             knowledgeRef.current = conversation.knowledge;
+            summaryRef.current = conversation.summary ?? null;
             stateVersionRef.current = persisted.stateVersion;
             missionIdRef.current = mission?.id ?? null;
             setGoal("");
@@ -1262,6 +1275,7 @@ export function AgentPocPanel({
           currentRevisionId,
           revisions,
           knowledge: knowledgeRef.current,
+          ...(summaryRef.current === null ? {} : { summary: summaryRef.current }),
           activeMissionId: missionId,
           missions: missionsRef.current,
         },
@@ -1477,6 +1491,7 @@ export function AgentPocPanel({
     setCurrentRevisionId(conversation.currentRevisionId);
     currentParamsRef.current = conversation.acceptedValues;
     knowledgeRef.current = conversation.knowledge;
+    summaryRef.current = conversation.summary ?? null;
     stateVersionRef.current = persisted.stateVersion;
     missionIdRef.current = mission?.id ?? null;
     setGoal("");
@@ -1744,6 +1759,7 @@ export function AgentPocPanel({
     result: { reason: string; lastAttempt: AgentAttempt | null; observation: AgentObservation },
     trace: AgentLoopEvent[],
     signal?: AbortSignal,
+    failureReport?: MissionFailureReport | null,
   ): Promise<{
     message: string;
     usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
@@ -1800,6 +1816,7 @@ export function AgentPocPanel({
               missionProgress: missionProgressRef.current ?? null,
               analysisContext: analysisContextRef.current,
               previewEvidence,
+              failureReport: failureReport ?? null,
             },
           }),
         },
@@ -1928,9 +1945,12 @@ export function AgentPocPanel({
     } catch (error) {
       addMessage(
         "assistant",
-        error instanceof Error
-          ? `Je n’ai pas pu décomposer la mission : ${error.message}`
-          : "Je n’ai pas pu décomposer la mission.",
+        formatMissionFailureReport(
+          buildStandaloneFailureReport({
+            cause: "decomposition",
+            reason: error instanceof Error ? error.message : "Décomposition impossible.",
+          }),
+        ),
       );
     } finally {
       decomposingRef.current = false;
@@ -1979,10 +1999,32 @@ export function AgentPocPanel({
       });
       addMessage(
         "assistant",
-        error instanceof Error
-          ? `Je n’ai pas pu valider la mission : ${error.message}`
-          : "Je n’ai pas pu valider la mission.",
+        formatMissionFailureReport(
+          buildStandaloneFailureReport({
+            cause: "validation",
+            reason: error instanceof Error ? error.message : "Validation impossible.",
+          }),
+        ),
       );
+    }
+  };
+
+  const ensureConversationSummary = async (): Promise<void> => {
+    if (!shouldSummarizeConversation(messages)) return;
+    try {
+      const response = await fetch(`/api/links/${linkId}/agent-poc/summarize`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messages: conversationMessagesToSummarize(messages),
+          previousSummary: summaryRef.current,
+        }),
+      });
+      if (!response.ok) return;
+      const data = (await response.json()) as { summary?: ConversationContextSummary };
+      if (data.summary !== undefined) summaryRef.current = data.summary;
+    } catch {
+      // Keep raw history if summarization fails.
     }
   };
 
@@ -1994,7 +2036,8 @@ export function AgentPocPanel({
         ? crypto.randomUUID()
         : `request-${Date.now()}`;
     requestIdRef.current = requestId;
-    const history = conversationHistory(messages);
+    await ensureConversationSummary();
+    const history = conversationHistory(messages, summaryRef.current);
     setGoal("");
     setRouting(true);
     try {
@@ -2073,9 +2116,12 @@ export function AgentPocPanel({
     } catch (error) {
       addMessage(
         "assistant",
-        error instanceof Error
-          ? `Je n’ai pas pu traiter ce message : ${error.message}`
-          : "Je n’ai pas pu traiter ce message.",
+        formatMissionFailureReport(
+          buildStandaloneFailureReport({
+            cause: "routing",
+            reason: error instanceof Error ? error.message : "Routage impossible.",
+          }),
+        ),
       );
     } finally {
       setRouting(false);
@@ -2600,8 +2646,21 @@ export function AgentPocPanel({
         setMissionProgressView(result.progress);
         missionProgressRef.current = result.progress;
         setMissionPending({ ...result.pending, assistantId: assistant.id });
+        const pendingObjective = missionObjectivesRef.current.find(
+          (objective) => objective.key === result.pending?.objectiveKey,
+        );
+        const options = result.pending?.interaction.options
+          .map((option) => `- ${option.label}`)
+          .join("\n");
         updateMessage(assistant.id, {
-          content: "Mission suspendue : une validation ou une précision est nécessaire.",
+          content: [
+            `Mission suspendue sur « ${pendingObjective?.title ?? result.pending?.objectiveKey ?? "un objectif"} ».`,
+            result.pending?.interaction.question ??
+              "Une validation ou une précision est nécessaire.",
+            options === undefined || options === "" ? "" : `Options :\n${options}`,
+          ]
+            .filter((line) => line !== "")
+            .join("\n\n"),
           status: "warning",
         });
         return;
@@ -2615,9 +2674,15 @@ export function AgentPocPanel({
         });
       }
       const count = result.progress.objectives.filter((o) => o.status === "satisfied").length;
+      const accepted = result.progress.objectives.filter(
+        (o) => o.status === "accepted_with_gaps",
+      ).length;
+      const waiting = result.progress.objectives.filter(
+        (o) => o.status === "pending" || o.status === "running",
+      ).length;
       const finalMessage =
         result.status === "completed"
-          ? `Exécution terminée : ${count} objectif(s) techniquement satisfait(s). Vérifie le résultat dans l’aperçu à droite, puis clique sur Valider pour confirmer.`
+          ? `Exécution terminée : ${count} objectif(s) satisfait(s), ${accepted} avec écarts acceptés, ${waiting} en attente. Vérifie le résultat dans l’aperçu, puis clique sur Valider pour confirmer.`
           : result.status === "waiting_user"
             ? "Mission suspendue : une précision ou une validation est nécessaire."
             : `Mission arrêtée : ${result.reason ?? "un objectif n’a pas pu être exécuté."}`;
@@ -2950,7 +3015,7 @@ export function AgentPocPanel({
     runAbortRef.current = controller;
     cancelRequestedRef.current = false;
     activeRequestRef.current = effectiveGoal;
-    historyRef.current = conversationHistory(messages);
+    historyRef.current = conversationHistory(messages, summaryRef.current);
     traceRef.current = [];
     const requestId = requestIdRef.current ?? undefined;
     const assistant = createMessage("assistant", "", {
@@ -3062,11 +3127,24 @@ export function AgentPocPanel({
           content: "Je vérifie ce qui a bloqué et je prépare une piste de correction…",
           status: "error",
         });
+        const progress = missionProgressRef.current;
+        const failureReport =
+          /budget/i.test(result.reason) || progress === undefined
+            ? null
+            : buildMissionFailureReport({
+                missionId: missionIdRef.current ?? "legacy-mission",
+                progress,
+                objectives: missionObjectivesRef.current,
+                reason: result.reason,
+                status: result.status,
+                trace: traceRef.current,
+              });
         const explanation = await explainFailure(
           request,
           result,
           traceRef.current,
           controller.signal,
+          failureReport,
         );
         if (cancelRequestedRef.current) {
           const restored = await restoreIfCandidateApplied();
@@ -3084,7 +3162,11 @@ export function AgentPocPanel({
           });
         }
         updateMessage(assistant.id, {
-          content: explanation?.message ?? assistantResultMessage(result, request),
+          content:
+            explanation?.message ??
+            (failureReport === null
+              ? assistantResultMessage(result, request)
+              : formatMissionFailureReport(failureReport)),
           status: result.status === "blocked" ? "warning" : "error",
         });
       } else {
@@ -3101,6 +3183,20 @@ export function AgentPocPanel({
         error instanceof AgentCancelledError ||
         controller.signal.aborted;
       const candidateWasApplied = candidateAppliedRef.current;
+      const progress = missionProgressRef.current;
+      const failureReport =
+        progress === undefined
+          ? null
+          : buildMissionFailureReport({
+              missionId: missionIdRef.current ?? "legacy-mission",
+              progress,
+              objectives: missionObjectivesRef.current,
+              reason: error instanceof Error ? error.message : "Erreur terminale.",
+              status: "failed",
+              trace: traceRef.current,
+            });
+      const failureSuffix =
+        failureReport === null ? "" : `\n\n${formatMissionFailureReport(failureReport)}`;
 
       if (timeout) {
         const phase =
@@ -3168,11 +3264,13 @@ export function AgentPocPanel({
       reconcileTerminalFailure(error instanceof Error ? error.message : "Erreur terminale.");
       const restored = await restoreIfCandidateApplied();
       updateMessage(assistant.id, {
-        content: restored
-          ? candidateWasApplied
-            ? "Je n’ai pas pu terminer cette demande. L’état précédent de l’aperçu a été restauré."
-            : "Je n’ai pas pu terminer cette demande. Aucune modification n’a été appliquée."
-          : "Je n’ai pas pu terminer cette demande et je ne peux pas garantir la cohérence de l’aperçu. Recharge la page.",
+        content: `${
+          restored
+            ? candidateWasApplied
+              ? "Je n’ai pas pu terminer cette demande. L’état précédent de l’aperçu a été restauré."
+              : "Je n’ai pas pu terminer cette demande. Aucune modification n’a été appliquée."
+            : "Je n’ai pas pu terminer cette demande et je ne peux pas garantir la cohérence de l’aperçu. Recharge la page."
+        }${failureSuffix}`,
         status: "error",
       });
       if (!restored) setCoherenceLost(true);
