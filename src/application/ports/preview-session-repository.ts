@@ -48,4 +48,9 @@ export type PreviewSessionRepository = {
   ): Promise<PreviewSession | null>;
   findByTokenHash(tokenHash: string): Promise<PreviewSession | null>;
   deleteExpired(): Promise<number>;
+  deleteByLinkSurface(
+    organizationId: string,
+    linkId: string,
+    surface: PreviewSurface,
+  ): Promise<number>;
 };

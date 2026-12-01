@@ -254,6 +254,36 @@ unique :
 Aucune perte de révision, de checkpoint ou d’interaction en attente n’est
 acceptée pendant la transition.
 
+## Application globale d’une conversation
+
+Une conversation travaille sur une copie de travail. L’application globale est
+une action explicite, jamais automatique.
+
+Procédure :
+
+1. choisir la conversation source ;
+2. extraire son état accepté ;
+3. écrire les paramètres dans le canal du lien pour la surface cible ;
+4. invalider puis rafraîchir les aperçus de cette surface ;
+5. tracer l’événement d’audit ;
+6. éventuellement créer une nouvelle version de template.
+
+L’action est exposée par un bouton **Appliquer** dans un header dédié au-dessus
+de l’aperçu. Le bouton n’est pas flottant et n’est pas présenté comme un sélecteur
+de destination : il applique la conversation actuellement ouverte à la surface
+courante.
+
+Invariants :
+
+- seuls les paramètres acceptés de la conversation sont appliqués ;
+- la surface cible est celle de la conversation ouverte ;
+- aucun changement global n’est effectué sans confirmation explicite ;
+- les aperçus de la surface sont invalidés après application ;
+- un événement d’audit `link_saved` est écrit ;
+- la suppression ou la modification d’une autre conversation n’est pas affectée ;
+- la création d’une nouvelle version de template reste une option, pas un effet
+  automatique.
+
 ## Invariants
 
 - Une conversation peut avoir zéro, une ou plusieurs missions.

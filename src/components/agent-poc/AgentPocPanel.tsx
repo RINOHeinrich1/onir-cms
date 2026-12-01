@@ -290,6 +290,7 @@ export function AgentPocPanel({
   const [interactionText, setInteractionText] = useState("");
   const [coherenceLost, setCoherenceLost] = useState(false);
   const [mobileTab, setMobileTab] = useState<"chat" | "preview">("chat");
+  const [applying, setApplying] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [conversationsOpen, setConversationsOpen] = useState(false);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
@@ -658,6 +659,43 @@ export function AgentPocPanel({
     const render = await readRender(next.token, next.revision, signal);
     currentTokenRef.current = next.token;
     return { token: next.token, render };
+  };
+
+  const applyConversationGlobally = async (): Promise<void> => {
+    if (sessionIdRef.current === null || running || applying) return;
+    if (
+      !window.confirm(
+        `Appliquer les paramètres de cette conversation au lien global pour la surface « ${surface} » ?\n\nLes aperçus de cette surface seront invalidés puis rafraîchis.`,
+      )
+    ) {
+      return;
+    }
+    setApplying(true);
+    try {
+      const response = await fetch(`/api/links/${linkId}/agent-poc/apply`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: sessionIdRef.current, surface }),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => ({}))) as { message?: string };
+        throw new Error(body.message ?? "Application impossible");
+      }
+      await applyPreview(currentParamsRef.current);
+      addMessage(
+        "assistant",
+        `Modifications appliquées au lien global pour la surface « ${surface} ».`,
+      );
+    } catch (error) {
+      addMessage(
+        "assistant",
+        error instanceof Error
+          ? `Application impossible : ${error.message}`
+          : "Application impossible.",
+      );
+    } finally {
+      setApplying(false);
+    }
   };
 
   const deleteConversation = async (conversation: ConversationSummary): Promise<void> => {
@@ -2517,19 +2555,35 @@ export function AgentPocPanel({
       ) : null}
 
       <section className={styles.preview}>
-        {previewSrc === "" ? (
-          <p>Préparation de l’aperçu…</p>
-        ) : (
-          <iframe
-            key={previewSrc}
-            ref={iframeRef}
-            src={previewSrc}
-            title="Aperçu agent"
-            onLoad={() => {
-              iframeLoadRef.current += 1;
-            }}
-          />
-        )}
+        <header className={styles.previewHeader}>
+          <div>
+            <strong>Aperçu</strong>
+            <span className={styles.hint}>Surface {surface}</span>
+          </div>
+          <button
+            type="button"
+            className={styles.applyButton}
+            disabled={applying || running || sessionId === null || coherenceLost}
+            onClick={() => void applyConversationGlobally()}
+          >
+            {applying ? "Application…" : "Appliquer"}
+          </button>
+        </header>
+        <div className={styles.previewBody}>
+          {previewSrc === "" ? (
+            <p>Préparation de l’aperçu…</p>
+          ) : (
+            <iframe
+              key={previewSrc}
+              ref={iframeRef}
+              src={previewSrc}
+              title="Aperçu agent"
+              onLoad={() => {
+                iframeLoadRef.current += 1;
+              }}
+            />
+          )}
+        </div>
       </section>
     </main>
   );
