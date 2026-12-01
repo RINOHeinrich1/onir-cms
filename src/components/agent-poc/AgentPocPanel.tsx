@@ -3690,6 +3690,20 @@ export function AgentPocPanel({
                   />
                 </div>
               ) : null}
+              {message.role === "assistant" &&
+              message.requestId === requestIdRef.current &&
+              missionObjectivesView.length > 0 &&
+              missionStatusRef.current !== "active" &&
+              !running ? (
+                <button
+                  type="button"
+                  className={styles.inlineValidate}
+                  disabled={decomposing || coherenceLost}
+                  onClick={() => void validateCurrentMission()}
+                >
+                  Valider
+                </button>
+              ) : null}
             </article>
           ))}
           <div ref={chatEndRef} />
@@ -3763,80 +3777,41 @@ export function AgentPocPanel({
           </section>
         )}
 
-        <section className={styles.missionCard}>
-          <div className={styles.missionHeader}>
-            <strong>Mission</strong>
-            <div className={styles.headerActions}>
+        {leaseView.status === "free" ? null : (
+          <section className={styles.leaseInfo} data-status={leaseView.status}>
+            <strong>
+              {leaseView.status === "mine"
+                ? "Exécution en cours dans cette session"
+                : leaseView.status === "busy"
+                  ? "Exécution en cours dans une autre session"
+                  : leaseView.status === "expired"
+                    ? "Exécution interrompue : lease expiré"
+                    : "Lease d’exécution perdu"}
+            </strong>
+            {leaseView.expiresAt === undefined ? null : (
+              <span>Expire à {new Date(leaseView.expiresAt).toLocaleTimeString()}</span>
+            )}
+            {leaseView.status === "busy" ? (
+              <span>Attends l’expiration ou récupère la mission après ce délai.</span>
+            ) : leaseView.status === "expired" || leaseView.status === "lost" ? (
               <button
                 type="button"
                 className={styles.historyButton}
-                disabled={running || decomposing || coherenceLost}
-                onClick={() => void decomposeCurrentMission()}
-              >
-                {decomposing ? "Décomposition…" : "Décomposer"}
-              </button>
-              <button
-                type="button"
-                className={styles.historyButton}
-                disabled={
-                  running ||
-                  decomposing ||
-                  coherenceLost ||
-                  missionObjectivesView.length === 0 ||
-                  missionProgressView === undefined
-                }
                 onClick={() => void executeMission()}
               >
-                Exécuter
+                Reprendre l’exécution
               </button>
+            ) : (
               <button
                 type="button"
                 className={styles.historyButton}
-                disabled={
-                  running || decomposing || coherenceLost || missionObjectivesView.length === 0
-                }
-                onClick={() => void validateCurrentMission()}
+                onClick={() => void releaseLease()}
               >
-                Valider
+                Libérer le lease
               </button>
-            </div>
-          </div>
-          {leaseView.status === "free" ? null : (
-            <div className={styles.leaseInfo} data-status={leaseView.status}>
-              <strong>
-                {leaseView.status === "mine"
-                  ? "Exécution en cours dans cette session"
-                  : leaseView.status === "busy"
-                    ? "Exécution en cours dans une autre session"
-                    : leaseView.status === "expired"
-                      ? "Exécution interrompue : lease expiré"
-                      : "Lease d’exécution perdu"}
-              </strong>
-              {leaseView.expiresAt === undefined ? null : (
-                <span>Expire à {new Date(leaseView.expiresAt).toLocaleTimeString()}</span>
-              )}
-              {leaseView.status === "busy" ? (
-                <span>Attends l’expiration ou récupère la mission après ce délai.</span>
-              ) : leaseView.status === "expired" || leaseView.status === "lost" ? (
-                <button
-                  type="button"
-                  className={styles.historyButton}
-                  onClick={() => void executeMission()}
-                >
-                  Reprendre l’exécution
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className={styles.historyButton}
-                  onClick={() => void releaseLease()}
-                >
-                  Libérer le lease
-                </button>
-              )}
-            </div>
-          )}
-        </section>
+            )}
+          </section>
+        )}
 
         <form
           className={styles.composer}

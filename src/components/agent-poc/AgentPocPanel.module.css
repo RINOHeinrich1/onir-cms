@@ -632,6 +632,22 @@
   font-size: 0.68rem;
   white-space: pre-wrap;
 }
+.inlineValidate {
+  align-self: flex-start;
+  margin-top: 0.45rem;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  background: var(--surface-raised);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+.inlineValidate:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
 .messageTree {
   margin-top: 0.5rem;
 }
