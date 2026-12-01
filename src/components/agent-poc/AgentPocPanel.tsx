@@ -53,6 +53,7 @@ import {
   type MissionPendingInteraction,
   runMission,
 } from "@/application/use-cases/visual-templates/agent-poc/run-mission";
+import { decideTurnAction } from "@/application/use-cases/visual-templates/agent-poc/turn-action";
 import type { MissionValidationReport } from "@/application/use-cases/visual-templates/agent-poc/validate-mission";
 import { diffTemplateValues } from "@/application/use-cases/visual-templates/agent-poc/value-diff";
 import type { TemplateAnalysisContext } from "@/application/use-cases/visual-templates/template-analysis-context";
@@ -1134,7 +1135,7 @@ export function AgentPocPanel({
             knowledgeRef.current = conversation.knowledge;
             stateVersionRef.current = persisted.stateVersion;
             missionIdRef.current = mission?.id ?? null;
-            setGoal(mission?.goal ?? "");
+            setGoal("");
             missionGoalRef.current = mission?.goal ?? "";
             missionStatusRef.current = mission?.status ?? "active";
             missionAttemptsRef.current = mission?.budget.attemptsUsed ?? 0;
@@ -1468,7 +1469,7 @@ export function AgentPocPanel({
     knowledgeRef.current = conversation.knowledge;
     stateVersionRef.current = persisted.stateVersion;
     missionIdRef.current = mission?.id ?? null;
-    setGoal(mission?.goal ?? "");
+    setGoal("");
     missionGoalRef.current = mission?.goal ?? "";
     missionStatusRef.current = mission?.status ?? "active";
     missionAttemptsRef.current = mission?.budget.attemptsUsed ?? 0;
@@ -2000,10 +2001,32 @@ export function AgentPocPanel({
         });
         return;
       }
-      if (missionStatusRef.current === "completed" || missionStatusRef.current === "cancelled") {
+      const progress = missionProgressRef.current;
+      const hasFailedObjective =
+        progress?.objectives.some(
+          (objective) => objective.status === "failed" || objective.status === "blocked",
+        ) ?? false;
+      const effectiveMissionStatus =
+        missionStatusRef.current === "active" &&
+        hasFailedObjective &&
+        (progress?.activeObjectiveId ?? null) === null
+          ? ("paused" as const)
+          : missionStatusRef.current;
+      const action = decideTurnAction({
+        mode: data.decision.mode,
+        missionStatus: effectiveMissionStatus,
+        hasInteraction: pendingInteraction !== null,
+      });
+      if (action === "start_mission") {
         await startNewMission();
         missionGoalRef.current = request;
         missionStatusRef.current = "active";
+      } else if (action === "answer_interaction") {
+        showNotice(
+          "Réponds à la validation en attente avant d’envoyer une nouvelle demande.",
+          "error",
+        );
+        return;
       }
       addMessage("user", request, { requestId });
       if (missionGoalRef.current.trim() === "") missionGoalRef.current = request;

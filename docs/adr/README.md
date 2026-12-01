@@ -129,3 +129,4 @@ ADR qui remplace la précédente.
 | [0129](./0129-orchestration-adaptative.md) | Orchestration adaptative des objectifs | Proposé |
 | [0130](./0130-absorption-session-agentique-conversation.md) | Absorption de la session agentique par la conversation | Proposé |
 | [0131](./0131-politique-contexte-ia-performance.md) | Politique de contexte IA : performance avant économie de tokens | Proposé |
+| [0132](./0132-cycle-vie-demande-mission.md) | Cycle de vie demande ↔ mission | Proposé |
