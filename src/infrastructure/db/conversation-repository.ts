@@ -438,6 +438,19 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
       return row ? toConversation(row) : null;
     },
 
+    async listInternalConversations(organizationId, userId): Promise<Conversation[]> {
+      const { rows } = await pool.query<ConversationRow>(
+        `SELECT ${CONVERSATION_COLUMNS} FROM conversations
+          WHERE organization_id = $1
+            AND access_mode = 'internal'
+            AND ($2::uuid IS NULL OR internal_user_id = $2)
+          ORDER BY COALESCE(last_message_at, created_at) DESC
+          LIMIT 200`,
+        [organizationId, userId],
+      );
+      return rows.map((row) => toConversation(row));
+    },
+
     async listWithDetails(
       organizationId,
       filter,

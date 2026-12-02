@@ -354,6 +354,7 @@ export async function startInternalConversation(
   deps: InternalConversationDependencies,
   actor: Actor,
   linkId: string,
+  conversationId?: string,
 ): Promise<StartedConversation> {
   assertCan(actor, "chat:use");
   const organizationId = organizationOf(actor);
@@ -376,6 +377,19 @@ export async function startInternalConversation(
     throw new ForbiddenError("Utilisateur inactif");
   }
   const user = toPublicUser(userRecord);
+
+  if (conversationId !== undefined) {
+    const target = await deps.conversations.findById(organizationId, conversationId);
+    if (
+      target === null ||
+      target.accessMode !== "internal" ||
+      target.linkId !== linkId ||
+      (!isAdmin && target.internalUserId !== user.id)
+    ) {
+      throw new NotFoundError("Conversation introuvable");
+    }
+    return { conversation: target, prospect: null, resumed: true };
+  }
 
   const open = await deps.conversations.findOpenByLinkAndInternalUser(
     organizationId,

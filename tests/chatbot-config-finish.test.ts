@@ -305,6 +305,7 @@ function makeDeps(input: {
     findByIdForVerifiedVisitor: async () => null,
     findOpenByLinkAndInternalUser: async () => null,
     findByIdForInternalUser: async () => null,
+    listInternalConversations: async () => [],
     listWithDetails: async () => [],
     countByStatut: async () => ({ enCours: 0, finalisees: 0 }),
     markFinalisee: async () => {

@@ -16,14 +16,18 @@ import { getSessionContext } from "@/infrastructure/session/current-user";
 
 export const dynamic = "force-dynamic";
 
-type PageProps = { params: Promise<{ linkId: string }> };
+type PageProps = {
+  params: Promise<{ linkId: string }>;
+  searchParams: Promise<{ conversation?: string }>;
+};
 
-export default async function InternalAssistantPage({ params }: PageProps) {
+export default async function InternalAssistantPage({ params, searchParams }: PageProps) {
   const context = await getSessionContext();
   if (context === null) redirect("/login");
   if (!actorCan(context.actor, "chat:use")) redirect("/dashboard");
 
   const { linkId } = await params;
+  const { conversation: requestedConversationId } = await searchParams;
   const pool = getPool();
   const links = pgChatLinkRepository(pool);
   const link = await links.findById(context.actor.organizationId ?? "", linkId);
@@ -43,6 +47,7 @@ export default async function InternalAssistantPage({ params }: PageProps) {
       },
       context.actor,
       linkId,
+      requestedConversationId,
     );
     const messages = await pgConversationRepository(pool).listMessages(
       conversation.organizationId,
@@ -63,6 +68,7 @@ export default async function InternalAssistantPage({ params }: PageProps) {
             initialMessages={messages.map((message) =>
               toPublicChatMessage(message, conversation.organizationId),
             )}
+            readOnly={conversation.statut === "finalisee"}
           />
         </div>
       </div>

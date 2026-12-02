@@ -177,6 +177,18 @@ const ITEMS: readonly NavItem[] = [
     action: "conversations:list",
     icon: "conversations",
   },
+  {
+    href: "/mes-assistants",
+    label: "Mes assistants",
+    action: "chat:use",
+    icon: "conversations",
+  },
+  {
+    href: "/mes-conversations",
+    label: "Mes conversations",
+    action: "chat:use",
+    icon: "conversations",
+  },
   { href: "/leads", label: "Leads", action: "project:read", icon: "leads" },
   {
     href: "/fiches-collecte",

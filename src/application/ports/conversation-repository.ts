@@ -120,6 +120,9 @@ export interface ConversationRepository {
     id: string,
   ): Promise<Conversation | null>;
 
+  /** Conversations internes d'un utilisateur, ou toutes pour un admin. */
+  listInternalConversations(organizationId: string, userId: string | null): Promise<Conversation[]>;
+
   /** Liste enrichie filtrée par statut (filtre serveur). */
   listWithDetails(
     organizationId: string,

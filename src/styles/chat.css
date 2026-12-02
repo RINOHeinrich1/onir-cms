@@ -1806,3 +1806,114 @@ body:has(.widget-page) {
   min-height: 0;
   overflow: hidden;
 }
+
+/* Catalogue interne — mes assistants et mes conversations. */
+.internal-catalog {
+  display: grid;
+  gap: 1.1rem;
+  width: min(1000px, 100%);
+  margin: 0 auto;
+  padding: 1.2rem;
+}
+
+.internal-catalog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.internal-catalog-head h1 {
+  margin: 0.15rem 0 0.35rem;
+}
+
+.internal-catalog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.internal-catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 0.8rem;
+}
+
+.internal-assistant-card {
+  display: grid;
+  gap: 0.45rem;
+  min-height: 170px;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface);
+  color: inherit;
+  text-decoration: none;
+}
+
+.internal-assistant-card:hover {
+  border-color: var(--accent);
+}
+
+.internal-assistant-icon {
+  display: grid;
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 0.55rem;
+  background: var(--surface-raised);
+  font-size: 0.72rem;
+  font-weight: 700;
+  place-items: center;
+}
+
+.internal-assistant-open {
+  align-self: end;
+  margin-top: auto;
+  color: var(--accent);
+  font-size: 0.8rem;
+}
+
+.internal-conversation-list {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.internal-conversation-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.7rem;
+  background: var(--surface);
+  color: inherit;
+  text-decoration: none;
+}
+
+.internal-conversation-card:hover {
+  border-color: var(--accent);
+}
+
+.internal-conversation-card > span:first-child {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.internal-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.7rem;
+  padding: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 0.7rem;
+  background: var(--surface);
+}
+
+.internal-filters .field {
+  min-width: 170px;
+}
