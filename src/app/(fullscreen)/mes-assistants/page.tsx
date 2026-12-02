@@ -38,9 +38,6 @@ export default async function MyAssistantsPage() {
           <h1>Mes assistants</h1>
           <p className="hint">Les assistants auxquels vous avez accès dans cette organisation.</p>
         </div>
-        <Link className="btn ghost small" href="/mes-conversations">
-          Mes conversations
-        </Link>
       </header>
 
       {internalLinks.length === 0 ? (

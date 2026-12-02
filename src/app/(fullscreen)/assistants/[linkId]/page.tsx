@@ -9,6 +9,7 @@ import {
   toContractMessages,
 } from "@/application/use-cases/visual-templates/link-template";
 import { ChatWindow } from "@/components/chat/ChatWindow";
+import { InternalAssistantFrame } from "@/components/chat/InternalAssistantFrame";
 import { TemplateHost } from "@/components/templates/TemplateHost";
 import { TemplateLoader } from "@/components/templates/TemplateLoader";
 import { channelsForLink } from "@/domain/entities/chat";
@@ -64,6 +65,21 @@ export default async function InternalAssistantPage({ params, searchParams }: Pa
       conversation.organizationId,
       conversation.id,
     );
+    const isAdmin = context.actor.isSuperAdmin || context.actor.role === "admin";
+    const internalConversations = (
+      await pgConversationRepository(pool).listInternalConversations(
+        conversation.organizationId,
+        isAdmin ? null : context.actor.id,
+      )
+    )
+      .filter((item) => item.linkId === linkId)
+      .map((item) => ({
+        id: item.id,
+        statut: item.statut,
+        lastMessageAt: item.lastMessageAt,
+        createdAt: item.createdAt,
+        ownerName: item.visitorNom || item.visitorEmail || "Utilisateur",
+      }));
     const channel = {
       ...channelsForLink(link).page,
       enabled: true,
@@ -98,37 +114,34 @@ export default async function InternalAssistantPage({ params, searchParams }: Pa
             },
           };
     return (
-      <div className="assistant-internal-page">
-        <header className="assistant-internal-header">
-          <div>
-            <span className="eyebrow">Assistant interne</span>
-            <h1>{link.label}</h1>
-          </div>
-          <span className="badge badge-soft">Accès organisation</span>
-        </header>
-        <div className="assistant-internal-chat">
-          {spec !== null && templateBaseContext !== null ? (
-            <>
-              <TemplateLoader />
-              <TemplateHost
-                token=""
-                template={spec}
-                baseContext={templateBaseContext}
-                conversationId={conversation.id}
-                initialMessages={contract}
-              />
-            </>
-          ) : (
-            <ChatWindow
+      <InternalAssistantFrame
+        linkId={linkId}
+        label={link.label || "Assistant interne"}
+        conversations={internalConversations}
+        activeConversationId={conversation.id}
+        showOwner={isAdmin}
+      >
+        {spec !== null && templateBaseContext !== null ? (
+          <>
+            <TemplateLoader />
+            <TemplateHost
+              token=""
+              template={spec}
+              baseContext={templateBaseContext}
               conversationId={conversation.id}
-              initialMessages={messages.map((message) =>
-                toPublicChatMessage(message, conversation.organizationId),
-              )}
-              readOnly={conversation.statut === "finalisee"}
+              initialMessages={contract}
             />
-          )}
-        </div>
-      </div>
+          </>
+        ) : (
+          <ChatWindow
+            conversationId={conversation.id}
+            initialMessages={messages.map((message) =>
+              toPublicChatMessage(message, conversation.organizationId),
+            )}
+            readOnly={conversation.statut === "finalisee"}
+          />
+        )}
+      </InternalAssistantFrame>
     );
   } catch {
     notFound();
