@@ -1917,3 +1917,8 @@ body:has(.widget-page) {
 .internal-filters .field {
   min-width: 170px;
 }
+
+.internal-assistant-link {
+  color: inherit;
+  text-decoration: none;
+}

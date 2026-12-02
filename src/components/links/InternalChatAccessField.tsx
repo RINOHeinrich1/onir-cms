@@ -15,7 +15,10 @@ type Member = {
 
 type Props = {
   linkId: string;
+  /** Mode interne réellement enregistré sur le lien. */
   active: boolean;
+  /** Mode interne sélectionné dans le brouillon, pas encore enregistré. */
+  draftActive?: boolean;
 };
 
 function memberLabel(member: Member): string {
@@ -24,7 +27,7 @@ function memberLabel(member: Member): string {
 }
 
 /** Sélection nominative des utilisateurs d'un assistant interne (ADR-0138). */
-export function InternalChatAccessField({ linkId, active }: Props) {
+export function InternalChatAccessField({ linkId, active, draftActive = false }: Props) {
   const [members, setMembers] = useState<Member[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState("");
@@ -113,8 +116,9 @@ export function InternalChatAccessField({ linkId, active }: Props) {
   if (!active) {
     return (
       <p className="hint">
-        Sélectionnez « Interne ONIR-CMS » dans le canal page pour définir les utilisateurs
-        autorisés.
+        {draftActive
+          ? "Enregistrez le chatbot pour configurer les utilisateurs autorisés."
+          : "Sélectionnez « Interne ONIR-CMS » dans le canal page pour définir les utilisateurs autorisés."}
       </p>
     );
   }

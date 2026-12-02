@@ -590,7 +590,11 @@ export function ChatbotEditForm({
             />
             <InternalChatAccessField
               linkId={link.id}
-              active={channels.page.enabled && channels.page.identificationMode === "internal"}
+              active={
+                channelsForLink(link).page.enabled &&
+                channelsForLink(link).page.identificationMode === "internal"
+              }
+              draftActive={channels.page.enabled && channels.page.identificationMode === "internal"}
             />
             <UserStateField value={userStateEnabled} onChange={setUserStateEnabled} />
             <LinkDataBindingsField

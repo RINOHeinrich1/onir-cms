@@ -52,17 +52,42 @@ export default async function MyAssistantsPage() {
           </p>
         </section>
       ) : (
-        <div className="internal-catalog-grid">
-          {internalLinks.map((link) => (
-            <Link className="internal-assistant-card" href={`/assistants/${link.id}`} key={link.id}>
-              <span className="internal-assistant-icon" aria-hidden="true">
-                IA
-              </span>
-              <strong>{link.label || "Assistant interne"}</strong>
-              <span className="hint">Accès réservé aux utilisateurs autorisés.</span>
-              <span className="internal-assistant-open">Ouvrir l’assistant →</span>
-            </Link>
-          ))}
+        <div className="links-admin">
+          <div className="chatbot-grid chatbot-grid--links">
+            {internalLinks.map((link) => (
+              <Link
+                className="chatbot-card chatbot-card--links internal-assistant-link"
+                href={`/assistants/${link.id}`}
+                key={link.id}
+              >
+                <div className="chatbot-card-media">
+                  <div className="chatbot-card-fallback">
+                    <span className="chatbot-card-mark" aria-hidden="true">
+                      IA
+                    </span>
+                  </div>
+                  <span className="chatbot-status-pill is-muted">
+                    <span className="chatbot-status-dot" aria-hidden="true" />
+                    Interne
+                  </span>
+                </div>
+                <div className="chatbot-card-body">
+                  <h2 title={link.label || "Assistant interne"}>
+                    {link.label || "Assistant interne"}
+                  </h2>
+                  <p className="chatbot-card-subtitle">
+                    Assistant interne sécurisé, réservé aux utilisateurs autorisés.
+                  </p>
+                  <div className="chatbot-card-footer">
+                    <span className="chatbot-card-visits">Accès organisation</span>
+                    <span className="btn small chatbot-card-manage">
+                      Ouvrir <span aria-hidden="true">→</span>
+                    </span>
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
         </div>
       )}
     </div>

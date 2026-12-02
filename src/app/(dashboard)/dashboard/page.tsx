@@ -35,7 +35,7 @@ export default async function DashboardHomePage() {
     redirect("/login");
   }
   if (!actorCan(context.actor, "dashboard:view")) {
-    redirect("/conversations");
+    redirect(context.actor.role === "utilisateur_assistant" ? "/mes-assistants" : "/conversations");
   }
 
   if (context.actor.organizationId === null) {

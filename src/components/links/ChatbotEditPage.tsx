@@ -27,8 +27,9 @@ export function ChatbotEditPage({
         aiProviders={options.aiProviders}
         canAssignAi={options.canAssignAi}
         onSaved={() => {
-          router.push("/liens");
-          router.refresh();
+          // Navigation document complète : les canaux viennent d'être modifiés
+          // et la liste doit relire l'état serveur (libellé du menu inclus).
+          window.location.assign("/liens");
         }}
         onCancel={goBack}
       />

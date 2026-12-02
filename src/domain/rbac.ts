@@ -190,7 +190,7 @@ const OPERATEUR: readonly Action[] = [
   "conversations:summarize",
 ];
 
-const UTILISATEUR_ASSISTANT: readonly Action[] = ["dashboard:view", "chat:use"];
+const UTILISATEUR_ASSISTANT: readonly Action[] = ["chat:use"];
 
 const MATRIX: Record<Role, readonly Action[]> = {
   admin: ACTIONS,
