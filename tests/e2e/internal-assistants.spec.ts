@@ -41,6 +41,13 @@ test("assistant interne — accès backoffice, reprise et vues admin", async ({ 
 
     await page.goto("/conversations-internes");
     await expect(page.getByText(fixture.label)).toBeVisible();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/assistants/${fixture.linkId}`);
+    const conversationsButton = page.getByRole("button", { name: /Conversations/ });
+    await expect(conversationsButton).toBeVisible();
+    await conversationsButton.click();
+    await expect(page.getByRole("dialog", { name: "Conversations" })).toBeVisible();
   } finally {
     await pool.end();
     await fixture.cleanup();
