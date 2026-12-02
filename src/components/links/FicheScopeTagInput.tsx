@@ -56,7 +56,7 @@ export function FicheScopeTagInput({
 
   return (
     <div className="fiche-scope-field">
-      <span className="fiche-scope-label">Fiches de collecte interrogées</span>
+      <span className="fiche-scope-label">Modèles de fiches interrogées</span>
       <div className="fiche-scope-control">
         <div className="fiche-scope-tags">
           {selected.map((option) => (
@@ -81,7 +81,7 @@ export function FicheScopeTagInput({
             aria-controls={listId}
             value={query}
             disabled={disabled}
-            placeholder={selected.length === 0 ? "Rechercher une fiche de collecte…" : "Ajouter…"}
+            placeholder={selected.length === 0 ? "Rechercher un modèle de fiches…" : "Ajouter…"}
             onFocus={() => setOpen(true)}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -110,7 +110,7 @@ export function FicheScopeTagInput({
         {open ? (
           <div id={listId} className="fiche-scope-suggestions">
             {suggestions.length === 0 ? (
-              <p className="fiche-scope-empty">Aucune fiche de collecte trouvée.</p>
+              <p className="fiche-scope-empty">Aucun modèle de fiches trouvé.</p>
             ) : (
               suggestions.map((option, index) => (
                 <div key={option.key} className="fiche-scope-suggestion">
@@ -130,7 +130,7 @@ export function FicheScopeTagInput({
         ) : null}
       </div>
       <span className="hint">
-        La recherche portera sur toutes les instances de ces fiches de collecte dans l’organisation.
+        La recherche portera sur toutes les instances de ces modèles de fiches dans l’organisation.
       </span>
     </div>
   );

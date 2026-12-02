@@ -25,7 +25,7 @@ function initialValues(fields: readonly TemplateField[]): Record<string, unknown
   return Object.fromEntries(fields.map((field) => [field.name, field.type === "multi" ? [] : ""]));
 }
 
-/** Création manuelle d'une fiche à partir d'une fiche de collecte (ADR-0055). */
+/** Création manuelle d'une fiche à partir d'un modèle de fiches (ADR-0055). */
 export function FicheForm({ links, onSaved, onCancel }: FicheFormProps) {
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
@@ -45,7 +45,7 @@ export function FicheForm({ links, onSaved, onCancel }: FicheFormProps) {
         const response = await fetch("/api/fiches-collecte");
         const json = (await response.json()) as { fiches?: FicheCollecteDto[]; error?: string };
         if (!response.ok || json.fiches === undefined) {
-          throw new Error(json.error ?? "Impossible de charger les fiches de collecte");
+          throw new Error(json.error ?? "Impossible de charger les modèles de fiches");
         }
         if (!cancelled) setCollectes(json.fiches);
       } catch (cause) {
@@ -75,7 +75,7 @@ export function FicheForm({ links, onSaved, onCancel }: FicheFormProps) {
     setPending(true);
     setError(null);
     if (selected === null) {
-      setError("Choisissez une fiche de collecte");
+      setError("Choisissez un modèle de fiches");
       setPending(false);
       return;
     }
@@ -208,14 +208,14 @@ export function FicheForm({ links, onSaved, onCancel }: FicheFormProps) {
       {error !== null ? <p className="alert error">{error}</p> : null}
 
       <label className="field">
-        Fiche de collecte *
+        Modèle de fiches *
         <select
           value={collecteId}
           disabled={pending || collectes === null}
           required
           onChange={(event) => selectCollecte(event.target.value)}
         >
-          <option value="">— Choisir une fiche de collecte —</option>
+          <option value="">— Choisir un modèle de fiches —</option>
           {(collectes ?? []).map((collecte) => (
             <option key={collecte.id} value={collecte.id}>
               {collecte.label} (v{collecte.version})
@@ -226,16 +226,16 @@ export function FicheForm({ links, onSaved, onCancel }: FicheFormProps) {
 
       {collectes !== null && collectes.length === 0 ? (
         <p className="hint">
-          Aucune fiche de collecte disponible. Créez-en une dans{" "}
+          Aucun modèle de fiches disponible. Créez-en un dans{" "}
           <a className="link" href="/fiches-collecte">
-            Fiches de collecte
+            Modèles de fiches
           </a>
           .
         </p>
       ) : null}
 
       {selected === null ? (
-        <p className="hint">Choisissez une fiche pour afficher ses champs.</p>
+        <p className="hint">Choisissez un modèle de fiches pour afficher ses champs.</p>
       ) : (
         <>
           <p className="hint">

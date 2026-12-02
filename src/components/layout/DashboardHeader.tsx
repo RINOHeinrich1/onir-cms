@@ -180,7 +180,7 @@ const ITEMS: readonly NavItem[] = [
   { href: "/leads", label: "Leads", action: "project:read", icon: "leads" },
   {
     href: "/fiches-collecte",
-    label: "Fiches de collecte",
+    label: "Modèles de fiches",
     action: "fiches_collecte:list",
     icon: "fichesCollecte",
   },

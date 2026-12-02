@@ -7,7 +7,7 @@ import { confirmDialog } from "@/components/ui/confirm";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
 import type { FicheCollecteDto } from "./types";
 
-/** Liste des fiches de collecte réutilisables (ADR-0049). */
+/** Liste des modèles de fiches réutilisables (ADR-0049). */
 export function FichesCollecteTable({
   initialFiches,
   canWrite,
@@ -21,7 +21,9 @@ export function FichesCollecteTable({
   useToastOnMessage(error);
 
   const remove = async (fiche: FicheCollecteDto): Promise<void> => {
-    if (!(await confirmDialog(`Supprimer la fiche « ${fiche.label} » et son historique ?`))) {
+    if (
+      !(await confirmDialog(`Supprimer le modèle de fiches « ${fiche.label} » et son historique ?`))
+    ) {
       return;
     }
     setError(null);
@@ -46,7 +48,7 @@ export function FichesCollecteTable({
       {canWrite ? (
         <div className="tools" style={{ marginBottom: "1.5rem" }}>
           <Link href="/fiches-collecte/nouveau" className="btn small">
-            Nouvelle fiche de collecte
+            Nouveau modèle de fiches
           </Link>
         </div>
       ) : null}
@@ -101,8 +103,8 @@ export function FichesCollecteTable({
             {items.length === 0 ? (
               <tr>
                 <td colSpan={canWrite ? 6 : 5}>
-                  Aucune fiche réutilisable. Créez-en une, ou ouvrez un chatbot pour enregistrer une
-                  de ses fiches ici.
+                  Aucun modèle de fiches réutilisable. Créez-en un, ou ouvrez un chatbot pour
+                  enregistrer un de ses modèles de fiches ici.
                 </td>
               </tr>
             ) : null}

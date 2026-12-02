@@ -18,7 +18,7 @@ import { FicheScopeTagInput } from "./FicheScopeTagInput";
 type Props = {
   value: ChatbotSearchToolDraft;
   onChange: (next: ChatbotSearchToolDraft) => void;
-  /** Fiches de collecte du chatbot (fallback avant chargement de l'organisation). */
+  /** Modèles de fiches du chatbot (fallback avant chargement de l'organisation). */
   fiches: FicheDraft[];
   /** Lien public : les modes backoffice et la portée organisation sont interdits. */
   publicLink: boolean;
@@ -48,7 +48,7 @@ type FicheOption = {
   statuses?: FicheStatusDefinition[];
 };
 
-/** Statuts non archivés des fiches sélectionnées (union par clé). */
+/** Statuts non archivés des modèles de fiches sélectionnés (union par clé). */
 function statusOptionsFor(fiches: FicheOption[], ficheTypes: string[]): StatusOption[] {
   const selected = fiches.filter((fiche) => ficheTypes.includes(fiche.key));
   const byKey = new Map<string, StatusOption>();
@@ -192,8 +192,8 @@ export function ChatbotSearchToolFields({
           <span>Statuts fixes appliqués</span>
           {availableStatuses.length === 0 ? (
             <p className="hint">
-              Aucun statut non archivé disponible pour les fiches sélectionnées. Ajoutez des statuts
-              dans la fiche de collecte.
+              Aucun statut non archivé disponible pour les modèles de fiches sélectionnés. Ajoutez
+              des statuts dans le modèle de fiches.
             </p>
           ) : (
             <div className="chatbot-fiche-options">

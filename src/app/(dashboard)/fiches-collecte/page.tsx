@@ -10,10 +10,10 @@ import { getSessionContext } from "@/infrastructure/session/current-user";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Fiches de collecte",
+  title: "Modèles de fiches",
 };
 
-/** Fiches de collecte réutilisables (ADR-0049). */
+/** Modèles de fiches réutilisables (ADR-0049). */
 export default async function FichesCollectePage() {
   const context = await getSessionContext();
   if (context === null) redirect("/login");
@@ -29,7 +29,7 @@ export default async function FichesCollectePage() {
       <div className="page-head">
         <div>
           <span className="eyebrow">Prospection</span>
-          <h1 className="text-title">Fiches de collecte</h1>
+          <h1 className="text-title">Modèles de fiches</h1>
         </div>
       </div>
       <FichesCollecteTable

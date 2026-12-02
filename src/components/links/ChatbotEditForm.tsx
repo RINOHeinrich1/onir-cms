@@ -217,13 +217,13 @@ export function ChatbotEditForm({
     }
     if (index === 1 && config !== null) {
       if (config.mission !== "inform" && config.fiches.length === 0) {
-        return "Sélectionnez au moins une fiche de collecte pour cette opération.";
+        return "Sélectionnez au moins un modèle de fiches pour cette opération.";
       }
       if (
         config.collectionMode === "semi_heuristic" &&
         (config.mission === "inform" || config.fiches.length === 0)
       ) {
-        return "La collecte semi-heuristique exige une fiche et une opération de collecte.";
+        return "La collecte semi-heuristique exige un modèle de fiches et une opération de collecte.";
       }
     }
     if (index === 2 && config !== null) {
@@ -249,7 +249,7 @@ export function ChatbotEditForm({
         config.fallback.questions.length === 0 &&
         !config.fallback.showCollectionForm
       ) {
-        return "Ajoutez au moins une question de secours ou autorisez la fiche de collecte.";
+        return "Ajoutez au moins une question de secours ou autorisez le modèle de fiches.";
       }
     }
     return null;
@@ -494,8 +494,8 @@ export function ChatbotEditForm({
             <div className="chatbot-step-head">
               <h4>Collecte</h4>
               <p className="hint">
-                Choisissez la fiche que le chatbot remplira lorsque le visiteur veut recueillir des
-                informations.
+                Choisissez le modèle de fiches que le chatbot remplira lorsque le visiteur veut
+                recueillir des informations.
               </p>
             </div>
             {config === null ? (
@@ -727,7 +727,7 @@ export function ChatbotEditForm({
               <dd>
                 {config === null || !config.fallback.enabled
                   ? "Désactivé"
-                  : `${config.fallback.questions.length} question(s)${config.fallback.showCollectionForm ? " · fiche de collecte" : ""}`}
+                  : `${config.fallback.questions.length} question(s)${config.fallback.showCollectionForm ? " · modèle de fiches" : ""}`}
               </dd>
               <dt>Quotas</dt>
               <dd>{quotasSummary}</dd>

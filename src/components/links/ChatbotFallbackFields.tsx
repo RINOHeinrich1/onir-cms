@@ -50,7 +50,7 @@ function moveQuestion(value: ChatbotFallback, index: number, direction: -1 | 1):
 
 /**
  * Éditeur du secours heuristique (ADR-0059) : questions/réponses fermées et
- * accès à la fiche de collecte existante. Aucun mot-clé, aucun formulaire
+ * accès au modèle de fiches existant. Aucun mot-clé, aucun formulaire
  * parallèle.
  */
 export function ChatbotFallbackFields({ value, onChange }: Props) {
@@ -89,7 +89,7 @@ export function ChatbotFallbackFields({ value, onChange }: Props) {
             checked={value.showCollectionForm}
             onChange={(event) => onChange({ ...value, showCollectionForm: event.target.checked })}
           />
-          Proposer « Remplir le formulaire » avec la fiche de collecte existante
+          Proposer « Remplir le formulaire » avec le modèle de fiches existant
         </label>
       </fieldset>
 

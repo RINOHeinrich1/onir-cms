@@ -149,7 +149,7 @@ function payload(draft: Draft): Record<string, unknown> {
       };
     });
   const renderTemplate =
-    `# ${draft.label.trim() === "" ? "Fiche de collecte" : draft.label.trim()}\n\n` +
+    `# ${draft.label.trim() === "" ? "Modèle de fiches" : draft.label.trim()}\n\n` +
     (fields.length === 0
       ? ""
       : fields.map((field) => `- **${field.label}** : {{${field.name}}}`).join("\n")) +
@@ -174,7 +174,7 @@ function payload(draft: Draft): Record<string, unknown> {
   };
 }
 
-/** Création / édition d'une fiche de collecte réutilisable (ADR-0049). */
+/** Création / édition d'un modèle de fiches réutilisable (ADR-0049). */
 export function FicheCollecteForm({
   fiche,
   onSaved,
@@ -361,7 +361,7 @@ export function FicheCollecteForm({
                 onChange={(event) => updateField(index, { ficheKey: event.target.value })}
                 required
               >
-                <option value="">Choisir une fiche…</option>
+                <option value="">Choisir un modèle de fiches…</option>
                 {availableFiches
                   .filter((entry) => entry.id !== fiche?.id)
                   .map((entry) => (
@@ -371,7 +371,7 @@ export function FicheCollecteForm({
                   ))}
               </select>
               {availableFiches.length === 0 ? (
-                <span className="hint">Aucune fiche de collecte disponible.</span>
+                <span className="hint">Aucun modèle de fiches disponible.</span>
               ) : null}
             </label>
           ) : null}
@@ -465,8 +465,8 @@ export function FicheCollecteForm({
         </button>
       </div>
       <p className="hint">
-        Les statuts sont des métadonnées internes : ils ne sont pas des champs de la fiche et ne
-        sont jamais affichés au visiteur.
+        Les statuts sont des métadonnées internes : ils ne sont pas des champs du modèle de fiches
+        et ne sont jamais affichés au visiteur.
       </p>
       {draft.statuses.map((status, index) => (
         <div className="field-row" key={status.key === "" ? status.updatedAt : status.key}>
@@ -551,7 +551,7 @@ export function FicheCollecteForm({
           {pending
             ? "Enregistrement…"
             : fiche === null
-              ? "Créer la fiche"
+              ? "Créer le modèle de fiches"
               : "Enregistrer la version"}
         </button>
         <button

@@ -21,7 +21,7 @@ export function ChatPortal({
   anonymous?: boolean;
   /** Champs fichier du modèle de raisonnement (ADR-0034). */
   attachmentFields?: TemplateFormField[];
-  /** Faux pour un chatbot de présentation sans fiche de collecte. */
+  /** Faux pour un chatbot de présentation sans modèle de fiches. */
   canFinish?: boolean;
 }) {
   const [started, setStarted] = useState<{
