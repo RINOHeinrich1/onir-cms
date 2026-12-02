@@ -71,11 +71,13 @@ describe("session d'historique OTP", () => {
       organizationId: "org-1",
       linkId: "link-1",
       email: "Visiteur@Example.com",
+      verifiedAt: new Date(0).toISOString(),
     });
     expect(verifyChatHistorySession(token)).toMatchObject({
       organizationId: "org-1",
       linkId: "link-1",
       email: "visiteur@example.com",
+      verifiedAt: new Date(0).toISOString(),
     });
     expect(CHAT_HISTORY_COOKIE).toBe("onir_chat_history");
   });
@@ -85,12 +87,14 @@ describe("session d'historique OTP", () => {
       organizationId: "org-1",
       linkId: "link-1",
       email: "visiteur@example.com",
+      verifiedAt: new Date(0).toISOString(),
     });
     expect(verifyChatHistorySession(`${token}x`)).toBeNull();
     const expired = createChatHistorySession({
       organizationId: "org-1",
       linkId: "link-1",
       email: "visiteur@example.com",
+      verifiedAt: new Date(0).toISOString(),
       ttlMs: -1,
     });
     expect(verifyChatHistorySession(expired)).toBeNull();

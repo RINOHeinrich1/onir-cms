@@ -2,6 +2,8 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { toPublicChatMessage } from "@/application/use-cases/attachments/attachment-dto";
 import { openConversationHistory } from "@/application/use-cases/chat/conversation-history";
+import { hashLinkToken } from "@/domain/link-token";
+import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { CHAT_HISTORY_COOKIE, verifyChatHistorySession } from "@/lib/chat-history-session";
@@ -20,8 +22,17 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
     const body = await readJsonObject(request);
     const conversationId = body === null ? undefined : stringField(body, "conversationId");
-    if (conversationId === undefined) {
-      return NextResponse.json({ error: "Conversation manquante" }, { status: 400 });
+    const token = body === null ? undefined : stringField(body, "token");
+    if (conversationId === undefined || token === undefined) {
+      return NextResponse.json({ error: "Conversation ou lien manquant" }, { status: 400 });
+    }
+    const link = await pgChatLinkRepository(getPool()).findByTokenHash(hashLinkToken(token.trim()));
+    if (
+      link === null ||
+      link.id !== session.linkId ||
+      link.organizationId !== session.organizationId
+    ) {
+      return NextResponse.json({ error: "Conversation introuvable" }, { status: 404 });
     }
     const opened = await openConversationHistory(
       { conversations: pgConversationRepository(getPool()) },

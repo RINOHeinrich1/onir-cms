@@ -63,6 +63,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         organizationId: conversation.organizationId,
         linkId: conversation.linkId,
         email: verified.challenge.email,
+        verifiedAt: verified.emailVerifiedAt,
       }),
       chatHistoryCookieOptions(),
     );

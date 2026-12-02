@@ -12,6 +12,7 @@ export type ChatHistorySession = {
   organizationId: string;
   linkId: string;
   email: string;
+  verifiedAt: string;
   expiresAt: number;
 };
 
@@ -24,6 +25,7 @@ export function createChatHistorySession(input: {
   organizationId: string;
   linkId: string;
   email: string;
+  verifiedAt: string;
   ttlMs?: number;
 }): string {
   const payload: ChatHistorySession = {
@@ -31,6 +33,7 @@ export function createChatHistorySession(input: {
     organizationId: input.organizationId,
     linkId: input.linkId,
     email: input.email.trim().toLowerCase(),
+    verifiedAt: input.verifiedAt,
     expiresAt: Date.now() + (input.ttlMs ?? CHAT_HISTORY_SESSION_TTL_MS),
   };
   const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
@@ -57,6 +60,7 @@ export function verifyChatHistorySession(token: string | undefined): ChatHistory
       typeof record.organizationId !== "string" ||
       typeof record.linkId !== "string" ||
       typeof record.email !== "string" ||
+      typeof record.verifiedAt !== "string" ||
       typeof record.expiresAt !== "number" ||
       !Number.isFinite(record.expiresAt) ||
       record.expiresAt <= Date.now()
@@ -68,6 +72,7 @@ export function verifyChatHistorySession(token: string | undefined): ChatHistory
       organizationId: record.organizationId,
       linkId: record.linkId,
       email: record.email.trim().toLowerCase(),
+      verifiedAt: record.verifiedAt,
       expiresAt: record.expiresAt,
     };
   } catch {

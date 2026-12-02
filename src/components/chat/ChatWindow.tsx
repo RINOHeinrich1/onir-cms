@@ -43,6 +43,8 @@ type ChatWindowProps = {
   attachmentFields?: TemplateFormField[];
   /** Faux pour un chatbot de présentation sans modèle de fiches. */
   canFinish?: boolean;
+  /** Conversation terminée : transcript consultable, composer masqué. */
+  readOnly?: boolean;
 };
 
 /** Heure courte (HH:MM) d'un message, dans la locale du navigateur. */
@@ -117,6 +119,7 @@ export function ChatWindow({
   initialMessages,
   attachmentFields = [],
   canFinish = true,
+  readOnly = false,
 }: ChatWindowProps) {
   const [activeConversationId, setActiveConversationId] = useState<string | null>(conversationId);
   const [messages, setMessages] = useState<Message[]>(initialMessages ?? []);
@@ -616,7 +619,10 @@ export function ChatWindow({
   };
 
   const canSend =
-    (draft.trim() !== "" || pendingAttachments.length > 0) && !pending && uploadingField === null;
+    !readOnly &&
+    (draft.trim() !== "" || pendingAttachments.length > 0) &&
+    !pending &&
+    uploadingField === null;
 
   return (
     <div className="chat">
@@ -777,100 +783,109 @@ export function ChatWindow({
         </p>
       ) : null}
 
-      <form className="chat-composer" ref={formRef} onSubmit={send}>
-        {attachmentFields.length > 0 ? (
-          <div className="chat-attachments-bar">
-            {attachmentFields.map((field) => {
-              const maxFiles = field.maxFiles ?? 1;
-              const count = attachmentCount(field.name);
-              const full = count >= maxFiles;
-              return (
-                <label
-                  key={field.name}
-                  className={`chat-attach-button${full ? " disabled" : ""}`}
-                  title={
-                    field.accept === undefined ? undefined : `Formats : ${field.accept.join(", ")}`
-                  }
-                >
-                  {uploadingField === field.name
-                    ? "Envoi…"
-                    : `Joindre ${field.label}${maxFiles > 1 ? ` (${count}/${maxFiles})` : ""}`}
-                  <input
-                    className="sr-only"
-                    type="file"
-                    accept={field.accept?.join(",")}
-                    multiple={maxFiles > 1}
-                    disabled={full || uploadingField !== null || pending || finishing}
-                    onChange={(event) => onFiles(event, field)}
-                  />
-                </label>
-              );
-            })}
-          </div>
-        ) : null}
+      {readOnly ? (
+        <p className="chat-readonly" role="status">
+          Cette conversation est terminée. Vous pouvez consulter l’historique, mais plus envoyer de
+          message.
+        </p>
+      ) : (
+        <form className="chat-composer" ref={formRef} onSubmit={send}>
+          {attachmentFields.length > 0 ? (
+            <div className="chat-attachments-bar">
+              {attachmentFields.map((field) => {
+                const maxFiles = field.maxFiles ?? 1;
+                const count = attachmentCount(field.name);
+                const full = count >= maxFiles;
+                return (
+                  <label
+                    key={field.name}
+                    className={`chat-attach-button${full ? " disabled" : ""}`}
+                    title={
+                      field.accept === undefined
+                        ? undefined
+                        : `Formats : ${field.accept.join(", ")}`
+                    }
+                  >
+                    {uploadingField === field.name
+                      ? "Envoi…"
+                      : `Joindre ${field.label}${maxFiles > 1 ? ` (${count}/${maxFiles})` : ""}`}
+                    <input
+                      className="sr-only"
+                      type="file"
+                      accept={field.accept?.join(",")}
+                      multiple={maxFiles > 1}
+                      disabled={full || uploadingField !== null || pending || finishing}
+                      onChange={(event) => onFiles(event, field)}
+                    />
+                  </label>
+                );
+              })}
+            </div>
+          ) : null}
 
-        {pendingAttachments.length > 0 ? (
-          <ul className="chat-pending-attachments">
-            {pendingAttachments.map((attachment) => (
-              <li key={attachment.id}>
-                <span>
-                  {attachment.fieldLabel} — {attachment.originalName}
-                </span>
+          {pendingAttachments.length > 0 ? (
+            <ul className="chat-pending-attachments">
+              {pendingAttachments.map((attachment) => (
+                <li key={attachment.id}>
+                  <span>
+                    {attachment.fieldLabel} — {attachment.originalName}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void removePendingAttachment(attachment)}
+                    aria-label={`Retirer ${attachment.originalName}`}
+                  >
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+
+          <div className="chat-composer-inner">
+            <label className="sr-only" htmlFor="chat-message">
+              Votre message
+            </label>
+            <textarea
+              id="chat-message"
+              ref={inputRef}
+              className="chat-input"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={onKeyDown}
+              placeholder="Écrivez votre message…"
+              rows={1}
+              maxLength={4000}
+            />
+            <div className="chat-actions">
+              {anonymous || !canFinish ? null : (
                 <button
                   type="button"
-                  onClick={() => void removePendingAttachment(attachment)}
-                  aria-label={`Retirer ${attachment.originalName}`}
+                  className="chat-finish"
+                  disabled={finishing || docs !== null || messages.length === 0}
+                  onClick={() => void finish()}
                 >
-                  ×
+                  {finishing ? "…" : "Terminer"}
                 </button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-
-        <div className="chat-composer-inner">
-          <label className="sr-only" htmlFor="chat-message">
-            Votre message
-          </label>
-          <textarea
-            id="chat-message"
-            ref={inputRef}
-            className="chat-input"
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder="Écrivez votre message…"
-            rows={1}
-            maxLength={4000}
-          />
-          <div className="chat-actions">
-            {anonymous || !canFinish ? null : (
-              <button
-                type="button"
-                className="chat-finish"
-                disabled={finishing || docs !== null || messages.length === 0}
-                onClick={() => void finish()}
-              >
-                {finishing ? "…" : "Terminer"}
+              )}
+              <button type="submit" className="chat-send" disabled={!canSend} aria-label="Envoyer">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d="M4 12l16-8-6 8 6 8-16-8z"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                  />
+                </svg>
               </button>
-            )}
-            <button type="submit" className="chat-send" disabled={!canSend} aria-label="Envoyer">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M4 12l16-8-6 8 6 8-16-8z"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinejoin="round"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </button>
+            </div>
           </div>
-        </div>
-        <p className="chat-composer-hint">
-          Entrée pour envoyer · Maj+Entrée pour un retour à la ligne
-        </p>
-      </form>
+          <p className="chat-composer-hint">
+            Entrée pour envoyer · Maj+Entrée pour un retour à la ligne
+          </p>
+        </form>
+      )}
     </div>
   );
 }

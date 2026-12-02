@@ -8,8 +8,9 @@
 ## Avancement
 
 - Lot 0 — à valider : ADR-0138 et ADR-0139.
-- Lot 1 — fait : socle serveur historique + session OTP (UI publique au lot 2).
-- Lots 2 à 8 — à faire.
+- Lot 1 — fait : socle serveur historique + session OTP.
+- Lot 2 — fait pour l’UI publique OTP par défaut ; template au lot 4.
+- Lots 3 à 8 — à faire.
 
 ## Lot 0 — Décisions
 
