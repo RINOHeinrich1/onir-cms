@@ -11,7 +11,7 @@
 - Lot 1 — fait : socle serveur historique + session OTP.
 - Lot 2 — fait pour l’UI publique OTP par défaut ; template au lot 4.
 - Lot 3 — fait : capacité `history`, types et actions SDK.
-- Lot 4 — en cours : actions d’historique dans `TemplateHost` ; fallback et aperçu à faire.
+- Lot 4 — fait : actions d’historique, fallback liste standard et aperçu simulé.
 - Lots 5 à 8 — à faire.
 
 ## Lot 0 — Décisions

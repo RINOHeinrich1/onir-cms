@@ -983,7 +983,27 @@ export function TemplateHost({
         return baseContext.state.messages;
       },
       loadConversations: async (options) => {
-        if (preview) return { conversations: [], nextCursor: null };
+        if (preview) {
+          return {
+            conversations: [
+              {
+                id: "preview-conversation-1",
+                title: "Projet Aurora",
+                assistantName: baseContext.link.label,
+                lastMessageAt: new Date().toISOString(),
+                status: "en_cours",
+              },
+              {
+                id: "preview-conversation-2",
+                title: "Question support",
+                assistantName: baseContext.link.label,
+                lastMessageAt: new Date(Date.now() - 86_400_000).toISOString(),
+                status: "finalisee",
+              },
+            ],
+            nextCursor: null,
+          };
+        }
         const params = new URLSearchParams({
           token,
           limit: String(options?.limit ?? 20),
@@ -1004,7 +1024,25 @@ export function TemplateHost({
       },
       openConversation: async (requestedConversationId) => {
         if (preview) {
+          const isFinished = requestedConversationId === "preview-conversation-2";
           setConversationId(requestedConversationId);
+          setStatus(isFinished ? "finalisee" : "en_cours");
+          setMessages([
+            {
+              id: "preview-history-1",
+              role: "user",
+              content: "Bonjour, je souhaite reprendre ce projet.",
+              medias: [],
+              at: new Date(Date.now() - 3_600_000).toISOString(),
+            },
+            {
+              id: "preview-history-2",
+              role: "assistant",
+              content: "(aperçu) Votre historique est bien chargé.",
+              medias: [],
+              at: new Date(Date.now() - 3_500_000).toISOString(),
+            },
+          ]);
           setPhase("chat");
           return;
         }
@@ -1036,7 +1074,15 @@ export function TemplateHost({
       startConversation: async () => {
         if (preview) {
           setConversationId("preview-conversation");
-          setMessages([]);
+          setMessages([
+            {
+              id: "preview-new-1",
+              role: "assistant",
+              content: "(aperçu) Nouvelle conversation démarrée.",
+              medias: [],
+              at: new Date().toISOString(),
+            },
+          ]);
           setStatus("en_cours");
           setPhase("chat");
           return;
