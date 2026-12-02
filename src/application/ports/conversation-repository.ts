@@ -8,6 +8,7 @@ import type {
   StatutConversation,
   VisitorContact,
 } from "@/domain/entities/chat";
+import type { ConversationHistoryPage } from "@/domain/entities/conversation-history";
 import type { ConversationIncidentKind } from "@/domain/entities/conversation-incident";
 import type { MessageBlock } from "@/domain/tool-blocks";
 
@@ -82,6 +83,26 @@ export interface ConversationRepository {
     prospectId: string,
     channel?: "page" | "widget",
   ): Promise<Conversation | null>;
+  /**
+   * Historique d'un visiteur OTP vérifié : uniquement les conversations du
+   * couple (lien, email vérifié), dans l'organisation du lien.
+   */
+  listHistoryForVerifiedVisitor(
+    organizationId: string,
+    linkId: string,
+    email: string,
+    cursor: string | null,
+    limit: number,
+  ): Promise<ConversationHistoryPage>;
+
+  /** Ouvre une conversation uniquement si elle appartient au visiteur vérifié. */
+  findByIdForVerifiedVisitor(
+    organizationId: string,
+    linkId: string,
+    email: string,
+    id: string,
+  ): Promise<Conversation | null>;
+
   /** Liste enrichie filtrée par statut (filtre serveur). */
   listWithDetails(
     organizationId: string,

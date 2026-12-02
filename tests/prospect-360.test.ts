@@ -139,6 +139,8 @@ function deps() {
     findMessage: async () => null,
     setMessageMedias: async () => null,
     findOpenByLinkAndProspect: async () => null,
+    listHistoryForVerifiedVisitor: async () => ({ conversations: [], nextCursor: null }),
+    findByIdForVerifiedVisitor: async () => null,
     listWithDetails: async () => [],
     countByStatut: async () => ({ enCours: 0, finalisees: 0 }),
     markFinalisee: async () => undefined,

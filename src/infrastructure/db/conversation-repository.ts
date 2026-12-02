@@ -20,6 +20,7 @@ import {
   isStatutConversation,
   type VisitorContact,
 } from "@/domain/entities/chat";
+import type { ConversationHistoryPage } from "@/domain/entities/conversation-history";
 import type { ConversationIncidentKind } from "@/domain/entities/conversation-incident";
 import { isTypeMedia } from "@/domain/entities/media";
 import { parseMessageBlocks } from "@/domain/tool-blocks";
@@ -227,6 +228,43 @@ function toMessage(row: MessageRow): ChatMessage {
   };
 }
 
+type HistoryCursor = { at: string; id: string };
+
+const HISTORY_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function encodeHistoryCursor(row: {
+  last_message_at: Date | null;
+  created_at: Date;
+  id: string;
+}): string {
+  return Buffer.from(
+    JSON.stringify({
+      at: (row.last_message_at ?? row.created_at).toISOString(),
+      id: row.id,
+    } satisfies HistoryCursor),
+  ).toString("base64url");
+}
+
+function decodeHistoryCursor(cursor: string | null): HistoryCursor | null {
+  if (cursor === null) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as unknown;
+    if (parsed === null || typeof parsed !== "object") return null;
+    const record = parsed as Record<string, unknown>;
+    if (
+      typeof record.at !== "string" ||
+      typeof record.id !== "string" ||
+      !HISTORY_UUID_PATTERN.test(record.id) ||
+      Number.isNaN(new Date(record.at).getTime())
+    ) {
+      return null;
+    }
+    return { at: record.at, id: record.id };
+  } catch {
+    return null;
+  }
+}
+
 /** Adapter PostgreSQL du port `ConversationRepository` (B020, scopé ADR-0025). */
 export function pgConversationRepository(pool: Pool): ConversationRepository {
   return {
@@ -277,6 +315,90 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
       );
       const row = rows[0];
       return row ? toConversation(row) : null;
+    },
+
+    async listHistoryForVerifiedVisitor(
+      organizationId,
+      linkId,
+      email,
+      cursor,
+      limit,
+    ): Promise<ConversationHistoryPage> {
+      const decoded = decodeHistoryCursor(cursor);
+      const pageSize = Math.max(1, Math.min(50, limit));
+      const { rows } = await pool.query<{
+        id: string;
+        link_id: string;
+        link_label: string;
+        statut: string;
+        last_message_at: Date | null;
+        created_at: Date;
+      }>(
+        `SELECT c.id, c.link_id, l.label AS link_label, c.statut,
+                c.last_message_at, c.created_at
+           FROM conversations c
+           JOIN chat_links l
+             ON l.id = c.link_id AND l.organization_id = c.organization_id
+          JOIN organizations o
+             ON o.id = c.organization_id
+          WHERE c.organization_id = $1
+            AND c.link_id = $2
+            AND lower(c.visitor_email) = lower($3)
+            AND c.visitor_email_verified_at IS NOT NULL
+            AND c.archivee = false
+            AND c.channel = 'page'
+            AND l.actif = true
+            AND o.suspended_at IS NULL
+            AND (
+              $4::timestamptz IS NULL
+              OR (COALESCE(c.last_message_at, c.created_at), c.id) < ($4::timestamptz, $5::uuid)
+            )
+          ORDER BY COALESCE(c.last_message_at, c.created_at) DESC, c.id DESC
+          LIMIT $6`,
+        [organizationId, linkId, email, decoded?.at ?? null, decoded?.id ?? null, pageSize + 1],
+      );
+      const pageRows = rows.slice(0, pageSize);
+      const last = pageRows.at(-1);
+      return {
+        conversations: pageRows.map((row) => ({
+          id: row.id,
+          linkId: row.link_id,
+          assistantName: row.link_label,
+          title: row.link_label,
+          statut: isStatutConversation(row.statut) ? row.statut : "en_cours",
+          lastMessageAt: row.last_message_at ? row.last_message_at.toISOString() : null,
+          createdAt: row.created_at.toISOString(),
+        })),
+        nextCursor: rows.length > pageSize && last !== undefined ? encodeHistoryCursor(last) : null,
+      };
+    },
+
+    async findByIdForVerifiedVisitor(
+      organizationId,
+      linkId,
+      email,
+      id,
+    ): Promise<Conversation | null> {
+      const { rows } = await pool.query<ConversationRow>(
+        `SELECT ${CONVERSATION_COLUMNS}
+           FROM conversations
+          WHERE organization_id = $1
+            AND link_id = $2
+            AND id = $3
+            AND lower(visitor_email) = lower($4)
+            AND visitor_email_verified_at IS NOT NULL
+            AND archivee = false`,
+        [organizationId, linkId, id, email],
+      );
+      const row = rows[0];
+      if (!row) return null;
+      const names = await loadUserNames(
+        pool,
+        [row.assigned_user_id, row.last_operator_user_id].filter(
+          (value): value is string => value !== null,
+        ),
+      );
+      return toConversation(row, names);
     },
 
     async listWithDetails(

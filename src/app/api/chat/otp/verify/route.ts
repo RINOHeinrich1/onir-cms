@@ -3,6 +3,11 @@ import { toPublicChatMessage } from "@/application/use-cases/attachments/attachm
 import { startConversation } from "@/application/use-cases/chat/start-conversation";
 import { verifyEmailOtp } from "@/application/use-cases/otp/email-otp";
 import { isChatLinkSurface } from "@/domain/entities/chat";
+import {
+  CHAT_HISTORY_COOKIE,
+  chatHistoryCookieOptions,
+  createChatHistorySession,
+} from "@/lib/chat-history-session";
 import { chatOtpLimiter } from "@/lib/chat-limiters";
 import { errorResponse } from "../../../_lib/errors";
 import { clientIp, readJsonObject, stringField } from "../../../_lib/http";
@@ -47,11 +52,21 @@ export async function POST(request: Request): Promise<NextResponse> {
     });
     const conversations = startConversationDependencies().conversations;
     const history = await conversations.listMessages(conversation.organizationId, conversation.id);
-    return NextResponse.json({
+    const response = NextResponse.json({
       conversationId: conversation.id,
       mode: conversation.interventionMode,
       messages: history.map((message) => toPublicChatMessage(message, conversation.organizationId)),
     });
+    response.cookies.set(
+      CHAT_HISTORY_COOKIE,
+      createChatHistorySession({
+        organizationId: conversation.organizationId,
+        linkId: conversation.linkId,
+        email: verified.challenge.email,
+      }),
+      chatHistoryCookieOptions(),
+    );
+    return response;
   } catch (error) {
     return errorResponse(error);
   }
