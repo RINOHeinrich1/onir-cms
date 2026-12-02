@@ -14,7 +14,8 @@
 - Lot 4 — fait : actions d’historique, fallback liste standard et aperçu simulé.
 - Lot 5 — fait : rôle, grants nominatifs, route backoffice, gardes APIs, sélection UI.
 - Lot 6 — fait : Mes assistants, Mes conversations, reprise, vue admin filtrée.
-- Lots 7 à 8 — à faire.
+- Lot 7 — fait : template appliqué à la route interne, Starter déclare `internal`.
+- Lot 8 — à faire.
 
 ## Lot 0 — Décisions
 

@@ -63,7 +63,7 @@ export const TEMPLATE_CAPABILITIES = [
 export type TemplateCapability = (typeof TEMPLATE_CAPABILITIES)[number];
 
 /** Modes d'identification dont le template sait rendre l'interface (ADR-0099). */
-export const TEMPLATE_IDENTIFICATION_MODES = ["contact", "anonymous", "otp"] as const;
+export const TEMPLATE_IDENTIFICATION_MODES = ["contact", "anonymous", "otp", "internal"] as const;
 export type TemplateIdentificationMode = (typeof TEMPLATE_IDENTIFICATION_MODES)[number];
 export const DEFAULT_TEMPLATE_IDENTIFICATION_MODES: readonly TemplateIdentificationMode[] = [
   "contact",

@@ -47,7 +47,8 @@
   "identificationModes": [
     "contact",
     "anonymous",
-    "otp"
+    "otp",
+    "internal"
   ],
   "capabilities": [
     "messages",
