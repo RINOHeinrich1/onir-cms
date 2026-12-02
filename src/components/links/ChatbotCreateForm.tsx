@@ -402,13 +402,13 @@ export function ChatbotCreateForm({
     }
     if (index === 1) {
       if (config.mission !== "inform" && config.fiches.length === 0) {
-        return "Sélectionnez au moins une fiche de collecte pour cette opération.";
+        return "Sélectionnez au moins un modèle de fiches pour cette opération.";
       }
       if (
         config.collectionMode === "semi_heuristic" &&
         (config.mission === "inform" || config.fiches.length === 0)
       ) {
-        return "La collecte semi-heuristique exige une fiche et une opération de collecte.";
+        return "La collecte semi-heuristique exige un modèle de fiches et une opération de collecte.";
       }
       return null;
     }
@@ -435,7 +435,7 @@ export function ChatbotCreateForm({
         config.fallback.questions.length === 0 &&
         !config.fallback.showCollectionForm
       ) {
-        return "Ajoutez au moins une question de secours ou autorisez la fiche de collecte.";
+        return "Ajoutez au moins une question de secours ou autorisez le modèle de fiches.";
       }
       return null;
     }
@@ -837,8 +837,8 @@ export function ChatbotCreateForm({
               <div className="chatbot-step-head">
                 <h4>Collecte</h4>
                 <p className="hint">
-                  Choisissez la fiche que le chatbot remplira lorsque l’utilisateur veut recueillir
-                  des informations.
+                  Choisissez le modèle de fiches que le chatbot remplira lorsque l’utilisateur veut
+                  recueillir des informations.
                 </p>
               </div>
               <ChatbotFichePicker
@@ -1069,7 +1069,7 @@ export function ChatbotCreateForm({
                 <dt>Secours</dt>
                 <dd>
                   {config.fallback.enabled
-                    ? `${config.fallback.questions.length} question(s)${config.fallback.showCollectionForm ? " · fiche de collecte" : ""}`
+                    ? `${config.fallback.questions.length} question(s)${config.fallback.showCollectionForm ? " · modèle de fiches" : ""}`
                     : "Désactivé"}
                 </dd>
                 <dt>Quotas</dt>
@@ -1083,7 +1083,7 @@ export function ChatbotCreateForm({
                 </li>
                 <li className="ok">
                   {config.fiches.length === 0
-                    ? "Aucune fiche de collecte"
+                    ? "Aucun modèle de fiches"
                     : `${config.fiches.length} fiche${config.fiches.length > 1 ? "s" : ""} de collecte`}
                 </li>
                 <li className="ok">

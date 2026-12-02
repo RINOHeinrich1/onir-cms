@@ -151,7 +151,7 @@ function BuilderGenerating({
           </span>
           <span>
             <strong>Configuration du chatbot</strong>
-            <small>Analyse du brief et préparation de la fiche de collecte.</small>
+            <small>Analyse du brief et préparation du modèle de fiches.</small>
           </span>
         </li>
         <li className={`is-${themeState}`}>
@@ -998,7 +998,7 @@ export function ChatbotBuilderDialog({ open, onClose }: { open: boolean; onClose
                     <dd>
                       {session.brief.mission === "collect" || session.brief.mission === "hybrid"
                         ? (session.brief.collectionGoal ?? "À définir")
-                        : "Aucune fiche de collecte"}
+                        : "Aucun modèle de fiches"}
                     </dd>
                   </div>
                   <div>
@@ -1136,7 +1136,7 @@ export function ChatbotBuilderDialog({ open, onClose }: { open: boolean; onClose
               <dt>Secours</dt>
               <dd>
                 {generation.draft.fallback.enabled
-                  ? `${generation.draft.fallback.questions.length} question(s)${generation.draft.fallback.showCollectionForm ? " · fiche de collecte" : ""}`
+                  ? `${generation.draft.fallback.questions.length} question(s)${generation.draft.fallback.showCollectionForm ? " · modèle de fiches" : ""}`
                   : "Désactivé"}
               </dd>
               <dt>Canaux</dt>
@@ -1195,7 +1195,7 @@ export function ChatbotBuilderDialog({ open, onClose }: { open: boolean; onClose
               </li>
               <li className="ok">
                 {generation.mission === "inform"
-                  ? "Aucune fiche de collecte en mission informative"
+                  ? "Aucun modèle de fiches en mission informative"
                   : `${generation.draft.fields.length} champ(s) de collecte`}
               </li>
               <li

@@ -49,7 +49,7 @@ function updateField(
 
 /**
  * Éditeur de configuration autonome : prompt système, réglages simples et
- * 1..N fiches de collecte (ADR-0049). Aucune notion de modèle de raisonnement.
+ * 1..N modèles de fiches (ADR-0049). Aucune notion de modèle de raisonnement.
  */
 export function ChatbotConfigFields({ value, onChange }: Props) {
   const [fichesCollecte, setFichesCollecte] = useState<FicheCollecteOption[]>([]);
@@ -76,7 +76,7 @@ export function ChatbotConfigFields({ value, onChange }: Props) {
     const fiche = fichesCollecte.find((entry) => entry.id === selectedFiche);
     if (fiche === undefined) return;
     if (!canAddFiche) {
-      setImportError(`${MAX_FICHES_PER_CHATBOT} fiches de collecte maximum`);
+      setImportError(`${MAX_FICHES_PER_CHATBOT} modèles de fiches maximum`);
       return;
     }
     setImportError(null);
@@ -97,10 +97,10 @@ export function ChatbotConfigFields({ value, onChange }: Props) {
         onChange={(mission) => onChange({ ...value, mission })}
       />
       <fieldset className="fieldset">
-        <legend>Choisir une fiche existante</legend>
+        <legend>Choisir un modèle existant</legend>
         <div className="field-row">
           <label className="field">
-            Fiche de collecte réutilisable
+            Modèle de fiches réutilisable
             <select
               value={selectedFiche}
               onChange={(event) => setSelectedFiche(event.target.value)}
@@ -124,15 +124,15 @@ export function ChatbotConfigFields({ value, onChange }: Props) {
           </button>
         </div>
         <span className="hint">
-          La fiche est copiée dans la configuration du chatbot (snapshot). Une modification
-          ultérieure de la fiche réutilisable n’affecte pas ce chatbot.
+          Le modèle de fiches est copié dans la configuration du chatbot (snapshot). Une
+          modification ultérieure du modèle de fiches n’affecte pas ce chatbot.
         </span>
         {importError !== null ? <p className="alert error">{importError}</p> : null}
       </fieldset>
       <ChatbotBehaviorFields value={value} onChange={onChange} />
 
       <div className="chatbot-fiches-head">
-        <strong>Fiches de collecte ({value.fiches.length})</strong>
+        <strong>Modèles de fiches ({value.fiches.length})</strong>
         <button
           type="button"
           className="btn ghost small"
@@ -140,7 +140,7 @@ export function ChatbotConfigFields({ value, onChange }: Props) {
             onChange({ ...value, fiches: [...value.fiches, emptyFiche(value.fiches.length)] })
           }
         >
-          Ajouter une fiche
+          Ajouter un modèle de fiches
         </button>
       </div>
 
@@ -203,7 +203,7 @@ export function ChatbotConfigFields({ value, onChange }: Props) {
             />
           </label>
           <label className="field">
-            Instructions de la fiche
+            Instructions du modèle de fiches
             <textarea
               rows={2}
               value={fiche.instructions}

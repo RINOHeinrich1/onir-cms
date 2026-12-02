@@ -105,3 +105,33 @@ ADR qui remplace la précédente.
 | [0106](./0106-build-standalone-domaine-personnalise-chatbot.md) | Build standalone et domaine personnalisé par chatbot | Proposé |
 | [0107](./0107-build-standalone-telechargeable.md) | Build standalone téléchargeable pour hébergement autonome | Proposé |
 | [0108](./0108-structured-template-editor-v2.md) | Structured Template Editor V2 — séparer les données du modèle d’édition | Proposé |
+| [0109](./0109-edition-template-assistee-ia-resolution-cible.md) | Édition assistée des templates par IA — résolution de cible sans curseur | Proposé |
+| [0110](./0110-template-skills-installes-avec-version.md) | Skills de template installés avec la version du template | Proposé |
+| [0111](./0111-planner-edition-ia-references-retry.md) | Planner d’édition IA, références symboliques et retry borné | Proposé |
+| [0112](./0112-plan-dsl-et-compilateur-operations.md) | Plan DSL et compilateur d’opérations pour l’édition IA | Proposé |
+| [0113](./0113-boucle-agentique-fidele.md) | Boucle agentique fidèle pour l’édition IA de l’interface de template | Proposé |
+| [0114](./0114-human-in-loop-workflow-agentique.md) | Human-in-loop dans la boucle agentique d’édition de template | Proposé |
+| [0115](./0115-unset-references-optionnelles.md) | Sémantique `unset` pour les références optionnelles | Proposé |
+| [0116](./0116-coherence-transactionnelle-apercu-candidat.md) | Cohérence transactionnelle de l’aperçu candidat | Proposé |
+| [0117](./0117-contexte-conversationnel-planner.md) | Contexte conversationnel transmis au planner agentique | Proposé |
+| [0118](./0118-skills-composition-et-routage-contextuel.md) | Skills de composition et routage contextuel générique | Proposé |
+| [0119](./0119-session-agentique-mission.md) | Session agentique par mission utilisateur | Proposé |
+| [0120](./0120-delais-annulation-boucle-agentique.md) | Délais et annulation cohérents dans la boucle agentique | Proposé |
+| [0121](./0121-memoire-operationnelle-mission.md) | Mémoire opérationnelle de mission et validation préalable | Proposé |
+| [0122](./0122-orchestration-adaptative-missions-agentiques.md) | Orchestration adaptative des missions agentiques complexes | Proposé |
+| [0123](./0123-mission-conversationnelle-unifiee.md) | Mission conversationnelle unifiée et validation inline | Proposé |
+
+| [0124](./0124-persistance-cycle-vie-mission.md) | Persistance et cycle de vie des missions agentiques | Proposé |
+| [0125](./0125-checkpoints-preuves-revisions.md) | Cohérence transactionnelle des checkpoints, preuves et révisions | Proposé |
+| [0126](./0126-contrat-objectif-interactions-humaines.md) | Contrat d’objectif et sémantique des interactions humaines | Proposé |
+| [0127](./0127-robustesse-exceptions-budget.md) | Robustesse des exceptions et budget IA réel | Proposé |
+| [0128](./0128-perception-visuelle-decouplage-template.md) | Perception visuelle générique et découplage du template | Proposé |
+| [0129](./0129-orchestration-adaptative.md) | Orchestration adaptative des objectifs | Proposé |
+| [0130](./0130-absorption-session-agentique-conversation.md) | Absorption de la session agentique par la conversation | Proposé |
+| [0131](./0131-politique-contexte-ia-performance.md) | Politique de contexte IA : performance avant économie de tokens | Proposé |
+| [0132](./0132-cycle-vie-demande-mission.md) | Cycle de vie demande ↔ mission | Proposé |
+| [0133](./0133-inspection-entites-rendu-template.md) | Inspection générique des entités de rendu du template | Proposé |
+| [0134](./0134-recherche-preuves-dom-apercu.md) | Recherche intelligente de preuves dans le DOM de l’aperçu | Proposé |
+| [0135](./0135-rapport-echec-structure-et-reformulation-ia.md) | Rapport d’échec structuré et reformulation IA | Proposé |
+| [0136](./0136-resume-contexte-conversationnel.md) | Résumé structuré du contexte conversationnel | Proposé |
+| [0137](./0137-propriete-ressources-ia-partagees.md) | Propriété des ressources IA partagées et administration en lecture seule | Proposé |

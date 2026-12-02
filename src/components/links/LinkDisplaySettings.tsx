@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChatLinkWithUrl } from "@/application/use-cases/links/link-urls";
+import { useDisplayAssistantRegistration } from "@/components/assistant/DisplayAssistantProvider";
 import { TemplateCover } from "@/components/templates/TemplateCover";
 import { confirmDialog } from "@/components/ui/confirm";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
@@ -70,7 +71,7 @@ function StudioIcon({
   name,
   size = 16,
 }: {
-  name: "back" | "expand" | "external" | "inspect" | "monitor" | "tablet" | "smartphone";
+  name: "back" | "expand" | "external" | "inspect" | "monitor" | "tablet" | "smartphone" | "reset";
   size?: number;
 }) {
   const paths = {
@@ -106,6 +107,12 @@ function StudioIcon({
         <path d="M12 3v3m0 12v3M3 12h3m12 0h3" />
         <circle cx="12" cy="12" r="4" />
         <path d="m8.5 15.5-2 2" />
+      </>
+    ),
+    reset: (
+      <>
+        <path d="M4 4v6h6" />
+        <path d="M4.5 10a8 8 0 1 1 1.7 7" />
       </>
     ),
   };
@@ -205,6 +212,7 @@ export function LinkDisplaySettings({
 }) {
   const router = useRouter();
   const toast = useToast();
+  const [resettingTemplate, setResettingTemplate] = useState(false);
   const initialDraftsRef = useRef<ChannelDrafts | null>(null);
   if (initialDraftsRef.current === null) initialDraftsRef.current = initialDrafts(link);
   const [drafts, setDrafts] = useState<ChannelDrafts>(
@@ -223,6 +231,11 @@ export function LinkDisplaySettings({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mobileTab, setMobileTab] = useState<MobileTab>("preview");
+  const setDisplayAssistant = useDisplayAssistantRegistration();
+  const displayAssistantActions = useRef({
+    apply: (_values: TemplateParamValues): void => {},
+    save: async (): Promise<void> => {},
+  });
   const [gallerySearch, setGallerySearch] = useState("");
   const [paramTab, setParamTab] = useState<ParamTab>("all");
   const [paramSearch, setParamSearch] = useState("");
@@ -242,6 +255,27 @@ export function LinkDisplaySettings({
   const [savedDrafts, setSavedDrafts] = useState(() => JSON.stringify(initialDrafts(link)));
   const dirty = JSON.stringify(drafts) !== savedDrafts;
   useToastOnMessage(error);
+
+  const resetTemplate = async (): Promise<void> => {
+    const accepted = await confirmDialog(
+      "Réinitialiser tous les paramètres du template aux valeurs par défaut ? Les modifications d’affichage non enregistrées seront perdues.",
+    );
+    if (!accepted) return;
+    setResettingTemplate(true);
+    try {
+      const response = await fetch(`/api/links/${link.id}/visual-template/reset`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ surface }),
+      });
+      if (!response.ok) throw new Error("Réinitialisation impossible");
+      toast.success("Template réinitialisé aux valeurs par défaut.");
+      window.location.reload();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Réinitialisation impossible");
+      setResettingTemplate(false);
+    }
+  };
 
   useEffect(() => {
     if (window.matchMedia("(max-width: 720px)").matches) setDevice("mobile");
@@ -766,6 +800,16 @@ export function LinkDisplaySettings({
     <div className={`display-studio-toolbar${mobile ? " display-studio-toolbar--mobile" : ""}`}>
       <span className="display-studio-surface-dot" data-surface={surface} />
       <strong>{surface === "page" ? "Aperçu page" : "Aperçu widget"}</strong>
+      <button
+        type="button"
+        className="display-studio-icon-button"
+        title="Réinitialiser le template aux valeurs par défaut"
+        aria-label="Réinitialiser le template aux valeurs par défaut"
+        disabled={resettingTemplate}
+        onClick={() => void resetTemplate()}
+      >
+        <StudioIcon name="reset" />
+      </button>
       {surface === "page" ? (
         <div className="display-device-switch" role="tablist" aria-label="Taille de l’aperçu">
           {(["desktop", "tablet", "mobile"] as const).map((entry) => (
@@ -913,6 +957,30 @@ export function LinkDisplaySettings({
     setMobileTab("preview");
     setParamTab("all");
   };
+
+  displayAssistantActions.current = {
+    apply: (values) => recordParams(values),
+    save: async () => {
+      await save();
+    },
+  };
+
+  useEffect(() => {
+    if (!canEdit) {
+      setDisplayAssistant(null);
+      return;
+    }
+    setDisplayAssistant({
+      linkId: link.id,
+      surface,
+      selectedRegion,
+      params: draft.params as TemplateParamValues,
+      canEdit,
+      onApply: (values) => displayAssistantActions.current.apply(values),
+      onSave: () => displayAssistantActions.current.save(),
+    });
+    return () => setDisplayAssistant(null);
+  }, [canEdit, draft.params, link.id, selectedRegion, setDisplayAssistant, surface]);
 
   return (
     <section className="display-studio">

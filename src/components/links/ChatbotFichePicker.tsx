@@ -27,7 +27,7 @@ type Props = {
   onChange: (fiches: FicheDraft[]) => void;
 };
 
-/** Sélection MULTIPLE de fiches de collecte existantes (snapshot à la création). */
+/** Sélection MULTIPLE de modèles de fiches existants (snapshot à la création). */
 export function ChatbotFichePicker({ value, onChange }: Props) {
   const [options, setOptions] = useState<FicheCollecteOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -45,13 +45,13 @@ export function ChatbotFichePicker({ value, onChange }: Props) {
       .then((json) => {
         if (cancelled) return;
         if (json?.fiches === undefined) {
-          setError("Impossible de charger les fiches de collecte");
+          setError("Impossible de charger les modèles de fiches");
           return;
         }
         setOptions(json.fiches);
       })
       .catch(() => {
-        if (!cancelled) setError("Impossible de charger les fiches de collecte");
+        if (!cancelled) setError("Impossible de charger les modèles de fiches");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -94,7 +94,7 @@ export function ChatbotFichePicker({ value, onChange }: Props) {
       return;
     }
     if (value.length >= MAX_FICHES_PER_CHATBOT) {
-      setError(`${MAX_FICHES_PER_CHATBOT} fiches de collecte maximum`);
+      setError(`${MAX_FICHES_PER_CHATBOT} modèles de fiches maximum`);
       return;
     }
     if (value.some((fiche) => fiche.key === option.key)) {
@@ -114,34 +114,34 @@ export function ChatbotFichePicker({ value, onChange }: Props) {
   return (
     <div className="chatbot-fiche-picker">
       <fieldset className="fieldset">
-        <legend>Choisir parmi les fiches existantes</legend>
+        <legend>Choisir parmi les modèles de fiches existants</legend>
         <p className="hint">
-          Sélectionnez une ou plusieurs fiches. Une copie (snapshot) est enregistrée dans le chatbot
-          : les modifications ultérieures des fiches réutilisables ne l’affectent pas.
+          Sélectionnez un ou plusieurs modèles de fiches. Une copie (snapshot) est enregistrée dans
+          le chatbot : les modifications ultérieures des modèles de fiches ne l’affectent pas.
         </p>
         <div className="chatbot-fiche-picker-tools">
           <input
             type="search"
             value={query}
-            placeholder="Rechercher une fiche…"
-            aria-label="Rechercher une fiche de collecte"
+            placeholder="Rechercher un modèle de fiches…"
+            aria-label="Rechercher un modèle de fiches"
             onChange={(event) => setQuery(event.target.value)}
           />
           <button type="button" className="btn small" onClick={() => setCreating(true)}>
-            + Créer une fiche
+            + Créer un modèle de fiches
           </button>
           <a href="/fiches-collecte" target="_blank" rel="noreferrer" className="btn ghost small">
-            Gérer les fiches
+            Gérer les modèles de fiches
           </a>
         </div>
 
         {error !== null ? <p className="alert error">{error}</p> : null}
-        {loading ? <p className="hint">Chargement des fiches…</p> : null}
+        {loading ? <p className="hint">Chargement des modèles de fiches…</p> : null}
         {!loading && options.length === 0 ? (
           <p className="hint">
-            Aucune fiche de collecte n’existe encore.{" "}
+            Aucun modèle de fiches n’existe encore.{" "}
             <a href="/fiches-collecte" target="_blank" rel="noreferrer">
-              Créez-en une
+              Créez-en un
             </a>{" "}
             pour continuer.
           </p>
@@ -168,14 +168,14 @@ export function ChatbotFichePicker({ value, onChange }: Props) {
               );
             })}
             {visibleOptions.length === 0 ? (
-              <p className="hint">Aucune fiche ne correspond à cette recherche.</p>
+              <p className="hint">Aucun modèle de fiches ne correspond à cette recherche.</p>
             ) : null}
           </div>
         ) : null}
       </fieldset>
 
       {creating ? (
-        <Modal title="Nouvelle fiche de collecte" onClose={() => setCreating(false)} wide>
+        <Modal title="Nouveau modèle de fiches" onClose={() => setCreating(false)} wide>
           <FicheCollecteForm
             fiche={null}
             onCancel={() => setCreating(false)}
@@ -200,7 +200,8 @@ export function ChatbotFichePicker({ value, onChange }: Props) {
         </p>
         {value.length === 0 && options.length > 0 ? (
           <p className="hint">
-            Aucune fiche sélectionnée : le chatbot ne collectera aucun champ automatiquement.
+            Aucun modèle de fiches sélectionné : le chatbot ne collectera aucun champ
+            automatiquement.
           </p>
         ) : value.length === 0 ? null : (
           <ul>

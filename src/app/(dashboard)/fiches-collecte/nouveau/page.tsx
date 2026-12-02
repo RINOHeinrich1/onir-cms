@@ -7,7 +7,7 @@ import { getSessionContext } from "@/infrastructure/session/current-user";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Nouvelle fiche de collecte",
+  title: "Nouveau modèle de fiches",
 };
 
 export default async function NouvelleFicheCollectePage() {
@@ -19,8 +19,8 @@ export default async function NouvelleFicheCollectePage() {
     <section>
       <div className="page-head">
         <div>
-          <span className="eyebrow">Fiches de collecte</span>
-          <h1 className="text-title">Nouvelle fiche</h1>
+          <span className="eyebrow">Modèles de fiches</span>
+          <h1 className="text-title">Nouveau modèle de fiches</h1>
         </div>
       </div>
       <FicheCollecteForm fiche={null} />

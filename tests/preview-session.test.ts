@@ -64,6 +64,7 @@ function deps(overrides: { invalidTemplate?: boolean } = {}) {
     }),
     findByTokenHash: async (tokenHash) => sessions.get(tokenHash) ?? null,
     deleteExpired: vi.fn(async () => 0),
+    deleteByLinkSurface: vi.fn(async () => 0),
   };
   const links = {
     findById: vi.fn(async () => LINK),

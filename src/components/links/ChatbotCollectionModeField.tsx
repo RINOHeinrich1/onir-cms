@@ -58,7 +58,9 @@ export function ChatbotCollectionModeField({
               : "L’IA conduit la collecte par la conversation et enrichit la fiche au fil des messages."}
           </p>
         ) : (
-          <p className="hint">Ajoutez au moins une fiche pour choisir une stratégie de collecte.</p>
+          <p className="hint">
+            Ajoutez au moins un modèle de fiches pour choisir une stratégie de collecte.
+          </p>
         )}
       </fieldset>
     </section>

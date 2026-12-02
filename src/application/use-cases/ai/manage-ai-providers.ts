@@ -1,6 +1,7 @@
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import {
   ConflictError,
+  ForbiddenError,
   NotFoundError,
   UnprocessableError,
   ValidationError,
@@ -73,6 +74,14 @@ function resolveBaseUrl(
 
 function isUniqueViolation(error: unknown): boolean {
   return (error as { code?: string }).code === "23505";
+}
+
+function assertOwnedProvider(provider: AiProvider, organizationId: string): void {
+  if (provider.organizationId !== organizationId) {
+    throw new ForbiddenError(
+      "Ressource IA partagée : seule l’organisation propriétaire peut la modifier",
+    );
+  }
 }
 
 function sealKeyOrThrow(apiKey: string) {
@@ -149,6 +158,7 @@ export async function updateAiProvider(
   if (existing === null || existing.archivedAt !== null) {
     throw new NotFoundError("Fournisseur introuvable");
   }
+  assertOwnedProvider(existing, organizationId);
 
   const source = sourceOf(input);
   const preset =
@@ -204,6 +214,7 @@ export async function archiveAiProvider(
   if (existing === null || existing.archivedAt !== null) {
     throw new NotFoundError("Fournisseur introuvable");
   }
+  assertOwnedProvider(existing, organizationId);
 
   const links = await deps.providers.countLinksUsing(organizationId, id);
   if (links > 0) {

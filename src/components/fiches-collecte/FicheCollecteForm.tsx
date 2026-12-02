@@ -4,6 +4,15 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useState } from "react";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
 import {
+  ATTACHMENT_MAX_BYTES,
+  ATTACHMENT_MAX_FILES,
+  ATTACHMENT_PRESET_LABELS,
+  ATTACHMENT_PRESETS,
+  type AttachmentMime,
+  type AttachmentPreset,
+  presetAccept,
+} from "@/domain/entities/attachment";
+import {
   isFicheReferenceFieldType,
   TEMPLATE_FIELD_TYPES,
   type TemplateFieldType,
@@ -23,7 +32,12 @@ type FieldDraft = {
   example: string;
   unit: string;
   ficheKey: string;
+  accept: AttachmentMime[];
+  maxFiles: number;
+  maxBytes: number;
 };
+
+const DEFAULT_FILE_ACCEPT = presetAccept("all");
 
 const FIELD_TYPE_OPTIONS: { value: TemplateFieldType; label: string }[] = [
   ...TEMPLATE_FIELD_TYPES.map((type) => ({ value: type, label: type })),
@@ -41,6 +55,14 @@ type Draft = {
   fields: FieldDraft[];
   statuses: StatusDraft[];
 };
+
+function filePresetOf(accept: readonly AttachmentMime[]): AttachmentPreset | "" {
+  const value = [...new Set(accept)].sort().join(",");
+  for (const preset of ATTACHMENT_PRESETS) {
+    if ([...presetAccept(preset)].sort().join(",") === value) return preset;
+  }
+  return "";
+}
 
 function newId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -69,6 +91,9 @@ function draftFromFiche(fiche: FicheCollecteDto | null): Draft {
           example: "",
           unit: "",
           ficheKey: "",
+          accept: [...DEFAULT_FILE_ACCEPT],
+          maxFiles: 1,
+          maxBytes: ATTACHMENT_MAX_BYTES,
         },
       ],
       statuses: [],
@@ -92,6 +117,15 @@ function draftFromFiche(fiche: FicheCollecteDto | null): Draft {
       example: field.example ?? "",
       unit: field.unit ?? "",
       ficheKey: field.ficheKey ?? "",
+      accept:
+        field.file === undefined || field.file.accept.length === 0
+          ? [...DEFAULT_FILE_ACCEPT]
+          : [...field.file.accept],
+      maxFiles: Math.max(1, Math.min(ATTACHMENT_MAX_FILES, field.file?.maxFiles ?? 1)),
+      maxBytes: Math.max(
+        1,
+        Math.min(ATTACHMENT_MAX_BYTES, field.file?.maxBytes ?? ATTACHMENT_MAX_BYTES),
+      ),
     })),
   };
 }
@@ -146,10 +180,19 @@ function payload(draft: Draft): Record<string, unknown> {
         ...(field.example.trim() === "" ? {} : { example: field.example.trim() }),
         ...(field.type === "number" && field.unit.trim() !== "" ? { unit: field.unit.trim() } : {}),
         ...(isFicheReferenceFieldType(field.type) ? { ficheKey: field.ficheKey.trim() } : {}),
+        ...(field.type === "file"
+          ? {
+              file: {
+                accept: field.accept,
+                maxFiles: field.maxFiles,
+                maxBytes: field.maxBytes,
+              },
+            }
+          : {}),
       };
     });
   const renderTemplate =
-    `# ${draft.label.trim() === "" ? "Fiche de collecte" : draft.label.trim()}\n\n` +
+    `# ${draft.label.trim() === "" ? "Modèle de fiches" : draft.label.trim()}\n\n` +
     (fields.length === 0
       ? ""
       : fields.map((field) => `- **${field.label}** : {{${field.name}}}`).join("\n")) +
@@ -174,7 +217,7 @@ function payload(draft: Draft): Record<string, unknown> {
   };
 }
 
-/** Création / édition d'une fiche de collecte réutilisable (ADR-0049). */
+/** Création / édition d'un modèle de fiches réutilisable (ADR-0049). */
 export function FicheCollecteForm({
   fiche,
   onSaved,
@@ -361,7 +404,7 @@ export function FicheCollecteForm({
                 onChange={(event) => updateField(index, { ficheKey: event.target.value })}
                 required
               >
-                <option value="">Choisir une fiche…</option>
+                <option value="">Choisir un modèle de fiches…</option>
                 {availableFiches
                   .filter((entry) => entry.id !== fiche?.id)
                   .map((entry) => (
@@ -371,7 +414,7 @@ export function FicheCollecteForm({
                   ))}
               </select>
               {availableFiches.length === 0 ? (
-                <span className="hint">Aucune fiche de collecte disponible.</span>
+                <span className="hint">Aucun modèle de fiches disponible.</span>
               ) : null}
             </label>
           ) : null}
@@ -395,6 +438,67 @@ export function FicheCollecteForm({
                 onChange={(event) => updateField(index, { unit: event.target.value })}
               />
             </label>
+          ) : null}
+          {field.type === "file" ? (
+            <>
+              <label className="field">
+                Formats acceptés
+                <select
+                  value={filePresetOf(field.accept)}
+                  onChange={(event) => {
+                    if (event.target.value === "") return;
+                    const preset = event.target.value as AttachmentPreset;
+                    updateField(index, { accept: presetAccept(preset) });
+                  }}
+                >
+                  {filePresetOf(field.accept) === "" ? (
+                    <option value="">Formats personnalisés</option>
+                  ) : null}
+                  {ATTACHMENT_PRESETS.map((preset) => (
+                    <option key={preset} value={preset}>
+                      {ATTACHMENT_PRESET_LABELS[preset]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                Nombre de fichiers max
+                <input
+                  type="number"
+                  min={1}
+                  max={ATTACHMENT_MAX_FILES}
+                  value={field.maxFiles}
+                  onChange={(event) =>
+                    updateField(index, {
+                      maxFiles: Math.max(
+                        1,
+                        Math.min(
+                          ATTACHMENT_MAX_FILES,
+                          Number.parseInt(event.target.value, 10) || 1,
+                        ),
+                      ),
+                    })
+                  }
+                />
+              </label>
+              <label className="field">
+                Taille max (Mo)
+                <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={Math.max(1, Math.round(field.maxBytes / (1024 * 1024)))}
+                  onChange={(event) =>
+                    updateField(index, {
+                      maxBytes:
+                        Math.max(1, Math.min(10, Number.parseInt(event.target.value, 10) || 10)) *
+                        1024 *
+                        1024,
+                    })
+                  }
+                />
+              </label>
+            </>
           ) : null}
           <button
             type="button"
@@ -430,6 +534,9 @@ export function FicheCollecteForm({
                   example: "",
                   unit: "",
                   ficheKey: "",
+                  accept: [...DEFAULT_FILE_ACCEPT],
+                  maxFiles: 1,
+                  maxBytes: ATTACHMENT_MAX_BYTES,
                 },
               ],
             })
@@ -465,8 +572,8 @@ export function FicheCollecteForm({
         </button>
       </div>
       <p className="hint">
-        Les statuts sont des métadonnées internes : ils ne sont pas des champs de la fiche et ne
-        sont jamais affichés au visiteur.
+        Les statuts sont des métadonnées internes : ils ne sont pas des champs du modèle de fiches
+        et ne sont jamais affichés au visiteur.
       </p>
       {draft.statuses.map((status, index) => (
         <div className="field-row" key={status.key === "" ? status.updatedAt : status.key}>
@@ -551,7 +658,7 @@ export function FicheCollecteForm({
           {pending
             ? "Enregistrement…"
             : fiche === null
-              ? "Créer la fiche"
+              ? "Créer le modèle de fiches"
               : "Enregistrer la version"}
         </button>
         <button

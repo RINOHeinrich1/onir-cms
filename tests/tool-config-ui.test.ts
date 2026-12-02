@@ -53,7 +53,7 @@ describe("payload public de l'outil de recherche", () => {
 
     const withoutFiche = { ...internal, ficheTypes: [] };
     expect(searchToolDraftViolations(withoutFiche, false)).toContain(
-      "Sélectionnez au moins une fiche de collecte à interroger",
+      "Sélectionnez au moins un modèle de fiches à interroger",
     );
     expect(searchToolDraftViolations({ ...internal, statusMode: "hidden_fixed" }, true)).toEqual(
       [],

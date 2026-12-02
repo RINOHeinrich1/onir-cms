@@ -137,6 +137,7 @@ export default async function ConfigurationPage({
             initialProviders={providers}
             canManage={actorCan(context.actor, "ai:manage")}
             legacyAvailable={legacyAiCredentials() !== null}
+            activeOrganizationId={context.actor.organizationId}
           />
         </section>
       ) : null}
