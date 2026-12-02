@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { actorCan } from "@/application/actor";
+import { ChatbotTemplatePreview } from "@/components/links/ChatbotTemplatePreview";
+import { chatbotTemplatePreviewUrl } from "@/components/links/chatbot-preview-url";
 import { channelsForLink } from "@/domain/entities/chat";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgInternalChatAccessRepository } from "@/infrastructure/db/internal-chat-access-repository";
@@ -58,11 +60,10 @@ export default async function MyAssistantsPage() {
                 key={link.id}
               >
                 <div className="chatbot-card-media">
-                  <div className="chatbot-card-fallback">
-                    <span className="chatbot-card-mark" aria-hidden="true">
-                      IA
-                    </span>
-                  </div>
+                  <ChatbotTemplatePreview
+                    url={chatbotTemplatePreviewUrl(link)}
+                    name={link.label || "Assistant interne"}
+                  />
                   <span className="chatbot-status-pill is-muted">
                     <span className="chatbot-status-dot" aria-hidden="true" />
                     Interne

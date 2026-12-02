@@ -1,8 +1,7 @@
 "use client";
 
-import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useChatbotBuilder } from "@/components/chatbot-builder/ChatbotBuilderProvider";
 import {
   pruneSelection,
@@ -25,6 +24,8 @@ import { usePagination } from "@/components/ui/use-pagination";
 import { channelsForLink, chatLinkBlockReason } from "@/domain/entities/chat";
 import { resolveActionMenuPlacement } from "./action-menu-placement";
 import { ChatbotAnalysisModal } from "./ChatbotAnalysisModal";
+import { ChatbotTemplatePreview } from "./ChatbotTemplatePreview";
+import { chatbotTemplatePreviewUrl } from "./chatbot-preview-url";
 import { CHATBOT_STEPS } from "./chatbot-steps";
 import { NewChatbotChoiceModal } from "./NewChatbotChoiceModal";
 import type { AiProviderOption, ChatbotDraftRow, ChatLinkRow } from "./types";
@@ -51,15 +52,6 @@ function displaySettingsHrefFor(link: ChatLinkRow): string {
   const channels = channelsForLink(link);
   const previewSurface = channels.page.enabled || !channels.widget.enabled ? "page" : "widget";
   return `/liens/${link.id}/apercu?surface=${previewSurface}`;
-}
-
-const DEFAULT_CHATBOT_PREVIEW = "/chatbot-default.webp";
-
-function templatePreviewUrl(link: ChatLinkRow): string {
-  if (link.visualTemplateId === null || link.visualTemplateVersion === null) {
-    return DEFAULT_CHATBOT_PREVIEW;
-  }
-  return `/api/template-assets/${encodeURIComponent(link.visualTemplateId)}/${encodeURIComponent(link.visualTemplateVersion)}/preview.png`;
 }
 
 type ChatbotSection = "all" | "active" | "drafts";
@@ -202,34 +194,6 @@ function RobotIllustration() {
         <circle cx="309" cy="104" r="4" fill="#004a38" opacity="0.42" />
       </g>
     </svg>
-  );
-}
-
-/** Petit aperçu du template visuel associé au chatbot. */
-function ChatbotTemplatePreview({
-  url,
-  name,
-  fallback,
-}: {
-  url: string;
-  name: string;
-  fallback?: ReactNode;
-}) {
-  const [failed, setFailed] = useState(false);
-  if (failed) {
-    return <div className="chatbot-card-preview chatbot-card-preview--fallback">{fallback}</div>;
-  }
-  return (
-    <div className="chatbot-card-preview">
-      <Image
-        src={url}
-        alt={`Aperçu du template ${name}`}
-        fill
-        unoptimized
-        sizes="(max-width: 56rem) 100vw, 360px"
-        onError={() => setFailed(true)}
-      />
-    </div>
   );
 }
 
@@ -738,7 +702,7 @@ export function LinksTable({
         </button>
         {pagination.pageItems.map((link) => {
           const displaySettingsHref = displaySettingsHrefFor(link);
-          const previewUrl = templatePreviewUrl(link);
+          const previewUrl = chatbotTemplatePreviewUrl(link);
           const channels = channelsForLink(link);
           const widgetEnabled = channels.widget.enabled;
           const internal = channels.page.identificationMode === "internal";
