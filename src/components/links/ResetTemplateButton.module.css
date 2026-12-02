@@ -18,3 +18,20 @@
   opacity: 0.55;
   cursor: not-allowed;
 }
+
+.inlineButton {
+  flex: none;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid #b42318;
+  border-radius: 0.45rem;
+  background: #fff;
+  color: #b42318;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.inlineButton:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

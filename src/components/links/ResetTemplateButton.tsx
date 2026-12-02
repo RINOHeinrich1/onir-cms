@@ -7,10 +7,12 @@ export function ResetTemplateButton({
   linkId,
   surface,
   sessionId,
+  inline = false,
 }: {
   linkId: string;
   surface: "page" | "widget";
   sessionId?: string | null;
+  inline?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const reset = async (): Promise<void> => {
@@ -38,7 +40,12 @@ export function ResetTemplateButton({
     }
   };
   return (
-    <button type="button" className={styles.button} disabled={busy} onClick={() => void reset()}>
+    <button
+      type="button"
+      className={inline ? styles.inlineButton : styles.button}
+      disabled={busy}
+      onClick={() => void reset()}
+    >
       {busy ? "Réinitialisation…" : "Réinitialiser le template"}
     </button>
   );

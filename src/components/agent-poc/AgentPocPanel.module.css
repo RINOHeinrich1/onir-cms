@@ -188,6 +188,12 @@
 .previewHeader strong {
   font-size: 0.78rem;
 }
+.previewHeaderActions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.4rem;
+}
 .applyButton {
   flex: none;
   padding: 0.5rem 0.75rem;

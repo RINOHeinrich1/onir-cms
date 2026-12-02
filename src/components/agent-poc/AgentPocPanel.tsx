@@ -72,6 +72,7 @@ import { decideTurnAction } from "@/application/use-cases/visual-templates/agent
 import type { MissionValidationReport } from "@/application/use-cases/visual-templates/agent-poc/validate-mission";
 import { diffTemplateValues } from "@/application/use-cases/visual-templates/agent-poc/value-diff";
 import type { TemplateAnalysisContext } from "@/application/use-cases/visual-templates/template-analysis-context";
+import { ResetTemplateButton } from "@/components/links/ResetTemplateButton";
 import type { TemplateEditPlan } from "@/domain/template-edit-plan";
 import type { TemplateParamValues } from "@/domain/template-params";
 import { createBrowserPreviewDomSource } from "@/infrastructure/browser/preview-dom-source";
@@ -3996,14 +3997,17 @@ export function AgentPocPanel({
             <strong>Aperçu</strong>
             <span className={styles.hint}>Surface {surface}</span>
           </div>
-          <button
-            type="button"
-            className={styles.applyButton}
-            disabled={applying || running || sessionId === null || coherenceLost}
-            onClick={() => void applyConversationGlobally()}
-          >
-            {applying ? "Application…" : "Appliquer"}
-          </button>
+          <div className={styles.previewHeaderActions}>
+            <ResetTemplateButton linkId={linkId} surface={surface} sessionId={sessionId} inline />
+            <button
+              type="button"
+              className={styles.applyButton}
+              disabled={applying || running || sessionId === null || coherenceLost}
+              onClick={() => void applyConversationGlobally()}
+            >
+              {applying ? "Application…" : "Appliquer"}
+            </button>
+          </div>
         </header>
         <div className={styles.previewBody}>
           {previewSrc === "" ? (

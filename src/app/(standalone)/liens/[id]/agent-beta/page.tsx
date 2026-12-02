@@ -3,7 +3,6 @@ import { notFound, redirect } from "next/navigation";
 import { actorCan } from "@/application/actor";
 import { linkListItems } from "@/application/use-cases/links/link-urls";
 import { AgentPocPanel } from "@/components/agent-poc/AgentPocPanel";
-import { ResetTemplateButton } from "@/components/links/ResetTemplateButton";
 import { type ChatLinkSurface, channelsForLink } from "@/domain/entities/chat";
 import { resolveAgentTimeouts } from "@/infrastructure/config/agent-timeouts";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
@@ -49,18 +48,15 @@ export default async function AgentPocPage({ params, searchParams }: PageProps) 
 
   const channel = channels[surface];
   return (
-    <>
-      <ResetTemplateButton linkId={link.id} surface={surface} sessionId={initialSessionId} />
-      <AgentPocPanel
-        linkId={link.id}
-        surface={surface}
-        initialParams={channel.visualTemplateParams}
-        templateId={channel.visualTemplateId}
-        templateVersion={channel.visualTemplateVersion}
-        label={link.label}
-        timeouts={resolveAgentTimeouts()}
-        initialSessionId={initialSessionId}
-      />
-    </>
+    <AgentPocPanel
+      linkId={link.id}
+      surface={surface}
+      initialParams={channel.visualTemplateParams}
+      templateId={channel.visualTemplateId}
+      templateVersion={channel.visualTemplateVersion}
+      label={link.label}
+      timeouts={resolveAgentTimeouts()}
+      initialSessionId={initialSessionId}
+    />
   );
 }
