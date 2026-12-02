@@ -11731,3 +11731,21 @@ a.subtab {
   outline: 2px solid var(--accent, #245a3f);
   outline-offset: 1px;
 }
+
+/* Badge discret des nouveautés livrées. */
+.new-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.35rem;
+  padding: 0.08rem 0.36rem;
+  border: 1px solid color-mix(in srgb, #dc2626 28%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, #dc2626 10%, transparent);
+  color: #b91c1c;
+  font-size: 0.56rem;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  line-height: 1.4;
+  text-transform: uppercase;
+  vertical-align: middle;
+}

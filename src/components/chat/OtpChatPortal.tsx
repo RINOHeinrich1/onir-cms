@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { NewBadge } from "@/components/ui/NewBadge";
 import type { TemplateFormField } from "@/domain/template-contract";
 import { ChatWindow } from "./ChatWindow";
 import { OtpGate } from "./OtpGate";
@@ -192,7 +193,7 @@ export function OtpChatPortal({
         <header className="chat-history-head">
           <div>
             <h1 className="text-title" id="chat-history-title">
-              Mes conversations
+              Mes conversations <NewBadge />
             </h1>
             <p className="hint">Retrouvez vos échanges et reprenez une discussion.</p>
           </div>

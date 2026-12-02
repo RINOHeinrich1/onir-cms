@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { NewBadge } from "@/components/ui/NewBadge";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
 import { getPool } from "@/infrastructure/db/pool";
@@ -68,7 +69,9 @@ export default async function InternalConversationsAdminPage({
     <div className="internal-catalog">
       <header className="internal-catalog-head">
         <div>
-          <span className="eyebrow">Administration</span>
+          <span className="eyebrow">
+            Administration <NewBadge />
+          </span>
           <h1>Toutes les conversations internes</h1>
           <p className="hint">Vue des échanges internes de l’organisation.</p>
         </div>

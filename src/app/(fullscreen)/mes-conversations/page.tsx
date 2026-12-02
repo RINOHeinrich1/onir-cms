@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { actorCan } from "@/application/actor";
+import { NewBadge } from "@/components/ui/NewBadge";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
 import { getPool } from "@/infrastructure/db/pool";
@@ -36,7 +37,9 @@ export default async function MyInternalConversationsPage() {
     <div className="internal-catalog">
       <header className="internal-catalog-head">
         <div>
-          <span className="eyebrow">Espace interne</span>
+          <span className="eyebrow">
+            Espace interne <NewBadge />
+          </span>
           <h1>Mes conversations</h1>
           <p className="hint">Reprenez une discussion avec vos assistants internes.</p>
         </div>

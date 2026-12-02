@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { actorCan } from "@/application/actor";
 import { ChatbotTemplatePreview } from "@/components/links/ChatbotTemplatePreview";
 import { chatbotTemplatePreviewUrl } from "@/components/links/chatbot-preview-url";
+import { NewBadge } from "@/components/ui/NewBadge";
 import { channelsForLink } from "@/domain/entities/chat";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgInternalChatAccessRepository } from "@/infrastructure/db/internal-chat-access-repository";
@@ -36,7 +37,9 @@ export default async function MyAssistantsPage() {
     <div className="internal-catalog">
       <header className="internal-catalog-head">
         <div>
-          <span className="eyebrow">Espace interne</span>
+          <span className="eyebrow">
+            Espace interne <NewBadge />
+          </span>
           <h1>Mes assistants</h1>
           <p className="hint">Les assistants auxquels vous avez accès dans cette organisation.</p>
         </div>

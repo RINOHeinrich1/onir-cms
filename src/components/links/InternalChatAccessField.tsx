@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { NewBadge } from "@/components/ui/NewBadge";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
 import { ROLE_LABELS, ROLES, type Role } from "@/domain/entities/user";
 
@@ -126,7 +127,9 @@ export function InternalChatAccessField({ linkId, active, draftActive = false }:
   return (
     <section className="internal-access-field" aria-labelledby="internal-access-title">
       <div className="chatbot-step-head">
-        <h4 id="internal-access-title">Accès interne</h4>
+        <h4 id="internal-access-title">
+          Accès interne <NewBadge />
+        </h4>
         <p className="hint">
           Les administrateurs de l’organisation y ont toujours accès. Les autres utilisateurs
           doivent être sélectionnés nommément.

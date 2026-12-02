@@ -1,6 +1,7 @@
 "use client";
 
 import { type ReactNode, useState } from "react";
+import { NewBadge } from "@/components/ui/NewBadge";
 
 export type InternalConversationItem = {
   id: string;
@@ -42,7 +43,9 @@ export function InternalAssistantFrame({
     <div className="assistant-internal-page">
       <header className="assistant-internal-header">
         <div>
-          <span className="eyebrow">Assistant interne</span>
+          <span className="eyebrow">
+            Assistant interne <NewBadge />
+          </span>
           <h1>{label}</h1>
         </div>
         <div className="assistant-internal-actions">
@@ -81,7 +84,9 @@ export function InternalAssistantFrame({
           >
             <header className="internal-panel-head">
               <div>
-                <span className="eyebrow">Cet assistant</span>
+                <span className="eyebrow">
+                  Cet assistant <NewBadge />
+                </span>
                 <h2 id="internal-conversations-title">Conversations</h2>
               </div>
               <button
