@@ -1015,12 +1015,7 @@ export function AgentPocPanel({
   const [missionPending, setMissionPending] = useState<
     (MissionPendingInteraction & { assistantId: string }) | null
   >(null);
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    createMessage(
-      "assistant",
-      "Agent Beta. Je peux uniquement modifier les éléments et paramètres autorisés par le Template. Décrivez votre besoin : je prépare une proposition, vous validez l’aperçu, puis vous pouvez l’appliquer.",
-    ),
-  ]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [revisions, setRevisions] = useState<RevisionSnapshot[]>([
     {
       id: "initial",
@@ -3018,12 +3013,7 @@ export function AgentPocPanel({
       url.searchParams.set("session", data.session.id);
       window.history.replaceState(null, "", url);
       missionIdRef.current = "legacy-mission";
-      setMessages([
-        createMessage(
-          "assistant",
-          "Agent Beta. Je peux uniquement modifier ce que le Template autorise. Décrivez la modification souhaitée.",
-        ),
-      ]);
+      setMessages([]);
       setRevisions([
         {
           id: "initial",
@@ -3585,492 +3575,507 @@ export function AgentPocPanel({
   }
 
   return (
-    <main className={styles.shell} data-mobile-tab={mobileTab}>
-      <nav className={styles.mobileTabs} aria-label="Vue de l’assistant">
-        <button
-          type="button"
-          data-active={mobileTab === "chat"}
-          aria-label="Conversation"
-          title="Conversation"
-          onClick={() => setMobileTab("chat")}
-        >
-          <IconChat />
-        </button>
-        <button
-          type="button"
-          data-active={mobileTab === "preview"}
-          aria-label="Aperçu"
-          title="Aperçu"
-          onClick={() => setMobileTab("preview")}
-        >
-          <IconPreview />
-        </button>
-      </nav>
-      <aside className={styles.panel}>
-        <header className={styles.header}>
-          <div>
-            <span className={styles.eyebrow}>AGENT BETA · ÉDITION ASSISTÉE</span>
-            <strong>{label}</strong>
-          </div>
-          <div className={styles.contextMeter}>
-            <button
-              type="button"
-              className={`${styles.historyButton} ${styles.headerIconButton}`}
-              aria-label="Compresser le contexte conversationnel"
-              title={
-                messages.length <= 20
-                  ? "Pas assez de messages anciens à compresser"
-                  : `Compresser le contexte · seuil ${summaryView?.thresholdTokens ?? 200000} tokens`
-              }
-              disabled={summarizing || messages.length <= 20}
-              onClick={() => void compressConversationContext()}
-            >
-              <IconCompress />
-            </button>
-            <span
-              title={`${contextTokens} tokens estimés / ${thresholdTokens} · ${Math.max(
-                0,
-                thresholdTokens - contextTokens,
-              )} restants`}
-            >
-              {contextPercent}%
-            </span>
-          </div>
-          <div className={styles.headerActions}>
-            <button
-              type="button"
-              className={`${styles.historyButton} ${styles.headerIconButton}`}
-              aria-label="Nouvelle conversation"
-              title="Nouvelle conversation"
-              onClick={() => void startNewConversation()}
-              disabled={running}
-            >
-              <IconChatPlus />
-            </button>
-            <button
-              type="button"
-              className={`${styles.historyButton} ${styles.headerIconButton}`}
-              aria-label="Conversations"
-              title="Conversations"
-              onClick={() => void loadConversations()}
-            >
-              <IconConversations />
-            </button>
-            <button
-              type="button"
-              className={`${styles.historyButton} ${styles.headerIconButton}`}
-              aria-label="Historique des traitements"
-              title="Historique des traitements"
-              onClick={() => setHistoryOpen(true)}
-            >
-              <IconHistory />
-            </button>
-          </div>
-        </header>
+    <div className={styles.pageFrame}>
+      <header className={styles.pageBanner}>
+        <strong>
+          Agent Beta — Je peux uniquement modifier ce que le Template autorise. Décrivez la
+          modification souhaitée.
+        </strong>
+        <span>Testé principalement sur Puzzle 2.0 alpha.</span>
+      </header>
+      <main className={styles.shell} data-mobile-tab={mobileTab}>
+        <nav className={styles.mobileTabs} aria-label="Vue de l’assistant">
+          <button
+            type="button"
+            data-active={mobileTab === "chat"}
+            aria-label="Conversation"
+            title="Conversation"
+            onClick={() => setMobileTab("chat")}
+          >
+            <IconChat />
+          </button>
+          <button
+            type="button"
+            data-active={mobileTab === "preview"}
+            aria-label="Aperçu"
+            title="Aperçu"
+            onClick={() => setMobileTab("preview")}
+          >
+            <IconPreview />
+          </button>
+        </nav>
+        <aside className={styles.panel}>
+          <header className={styles.header}>
+            <div>
+              <span className={styles.eyebrow}>AGENT BETA · ÉDITION ASSISTÉE</span>
+              <strong>{label}</strong>
+            </div>
+            <div className={styles.contextMeter}>
+              <button
+                type="button"
+                className={`${styles.historyButton} ${styles.headerIconButton}`}
+                aria-label="Compresser le contexte conversationnel"
+                title={
+                  messages.length <= 20
+                    ? "Pas assez de messages anciens à compresser"
+                    : `Compresser le contexte · seuil ${summaryView?.thresholdTokens ?? 200000} tokens`
+                }
+                disabled={summarizing || messages.length <= 20}
+                onClick={() => void compressConversationContext()}
+              >
+                <IconCompress />
+              </button>
+              <span
+                title={`${contextTokens} tokens estimés / ${thresholdTokens} · ${Math.max(
+                  0,
+                  thresholdTokens - contextTokens,
+                )} restants`}
+              >
+                {contextPercent}%
+              </span>
+            </div>
+            <div className={styles.headerActions}>
+              <button
+                type="button"
+                className={`${styles.historyButton} ${styles.headerIconButton}`}
+                aria-label="Nouvelle conversation"
+                title="Nouvelle conversation"
+                onClick={() => void startNewConversation()}
+                disabled={running}
+              >
+                <IconChatPlus />
+              </button>
+              <button
+                type="button"
+                className={`${styles.historyButton} ${styles.headerIconButton}`}
+                aria-label="Conversations"
+                title="Conversations"
+                onClick={() => void loadConversations()}
+              >
+                <IconConversations />
+              </button>
+              <button
+                type="button"
+                className={`${styles.historyButton} ${styles.headerIconButton}`}
+                aria-label="Historique des traitements"
+                title="Historique des traitements"
+                onClick={() => setHistoryOpen(true)}
+              >
+                <IconHistory />
+              </button>
+            </div>
+          </header>
 
-        {notice === null ? null : (
-          <p className={styles.notice} data-tone={notice.tone} role="status">
-            {notice.text}
-          </p>
-        )}
+          {notice === null ? null : (
+            <p className={styles.notice} data-tone={notice.tone} role="status">
+              {notice.text}
+            </p>
+          )}
 
-        {coherenceLost ? (
-          <p className={styles.warning}>
-            La cohérence de l’aperçu n’est plus garantie. Recharge la page.
-          </p>
-        ) : null}
+          {coherenceLost ? (
+            <p className={styles.warning}>
+              La cohérence de l’aperçu n’est plus garantie. Recharge la page.
+            </p>
+          ) : null}
 
-        <div className={styles.chat} aria-live="polite">
-          {messages.map((message) => (
-            <article key={message.id} className={styles.message} data-role={message.role}>
-              <div className={styles.messageTopline}>
-                <span className={styles.messageRole}>
-                  {message.role === "user" ? "Vous" : "Assistant"}
-                </span>
-                <div className={styles.messageActions}>
-                  <button
-                    type="button"
-                    className={styles.messageAction}
-                    aria-label="Copier le message"
-                    title="Copier le message"
-                    onClick={() => void copyMessage(message)}
-                  >
-                    <IconCopy />
-                  </button>
-                  {message.role === "assistant" &&
-                  message.revisionId !== undefined &&
-                  revisions.some((entry) => entry.id === message.revisionId) ? (
+          <div className={styles.chat} aria-live="polite">
+            {messages.map((message) => (
+              <article key={message.id} className={styles.message} data-role={message.role}>
+                <div className={styles.messageTopline}>
+                  <span className={styles.messageRole}>
+                    {message.role === "user" ? "Vous" : "Assistant"}
+                  </span>
+                  <div className={styles.messageActions}>
                     <button
                       type="button"
                       className={styles.messageAction}
-                      aria-label="Restaurer l’état de ce message"
-                      title="Restaurer l’état de ce message"
-                      disabled={running || coherenceLost || pendingInteraction !== null}
-                      onClick={() => {
-                        const snapshot = revisions.find((entry) => entry.id === message.revisionId);
-                        if (snapshot !== undefined) void restoreRevision(snapshot);
-                      }}
+                      aria-label="Copier le message"
+                      title="Copier le message"
+                      onClick={() => void copyMessage(message)}
                     >
-                      <IconRestore />
+                      <IconCopy />
                     </button>
-                  ) : null}
+                    {message.role === "assistant" &&
+                    message.revisionId !== undefined &&
+                    revisions.some((entry) => entry.id === message.revisionId) ? (
+                      <button
+                        type="button"
+                        className={styles.messageAction}
+                        aria-label="Restaurer l’état de ce message"
+                        title="Restaurer l’état de ce message"
+                        disabled={running || coherenceLost || pendingInteraction !== null}
+                        onClick={() => {
+                          const snapshot = revisions.find(
+                            (entry) => entry.id === message.revisionId,
+                          );
+                          if (snapshot !== undefined) void restoreRevision(snapshot);
+                        }}
+                      >
+                        <IconRestore />
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+                {message.content === "" ? (
+                  <p className={styles.thinking}>
+                    {message.status === "running" ? "Je travaille sur votre demande…" : "…"}
+                  </p>
+                ) : (
+                  <p>{message.content}</p>
+                )}
+                {message.role === "assistant" &&
+                message.requestId !== undefined &&
+                lastAssistantByRequest.get(message.requestId) === message.id ? (
+                  <div className={styles.messageTree}>
+                    <TreatmentTree
+                      messages={messages.filter((entry) => entry.requestId === message.requestId)}
+                      objectives={
+                        message.requestId === requestIdRef.current &&
+                        messages.some(
+                          (entry) =>
+                            entry.requestId === message.requestId &&
+                            (entry.trace ?? []).some((event) => event.objectiveKey !== undefined),
+                        )
+                          ? missionObjectivesView
+                          : []
+                      }
+                      progress={
+                        message.requestId === requestIdRef.current ? missionProgressView : undefined
+                      }
+                      validationReport={
+                        message.requestId === requestIdRef.current ? validationReport : null
+                      }
+                      missionStatus={
+                        message.requestId === requestIdRef.current
+                          ? missionStatusRef.current
+                          : "completed"
+                      }
+                      analysisContext={
+                        messages.find(
+                          (entry) =>
+                            entry.requestId === message.requestId &&
+                            entry.analysisContext !== undefined,
+                        )?.analysisContext
+                      }
+                      leaseActive={leaseView.status === "mine" || leaseView.status === "busy"}
+                      retryDisabled={
+                        message.requestId !== requestIdRef.current ||
+                        running ||
+                        decomposing ||
+                        coherenceLost
+                      }
+                      onRetry={(key) => {
+                        if (message.requestId === requestIdRef.current) void retryObjective(key);
+                      }}
+                    />
+                  </div>
+                ) : null}
+                {message.role === "assistant" &&
+                message.requestId === requestIdRef.current &&
+                missionObjectivesView.length > 0 &&
+                missionStatusRef.current !== "active" &&
+                !running ? (
+                  <button
+                    type="button"
+                    className={styles.inlineValidate}
+                    disabled={decomposing || coherenceLost}
+                    onClick={() => void validateCurrentMission()}
+                  >
+                    Valider
+                  </button>
+                ) : null}
+              </article>
+            ))}
+            <div ref={chatEndRef} />
+          </div>
+
+          {pendingInteraction === null ? null : (
+            <section className={styles.interaction}>
+              <p className={styles.interactionQuestion}>{pendingInteraction.request.question}</p>
+              <div className={styles.interactionOptions}>
+                {pendingInteraction.request.options.map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    className={option.id === "keep" ? styles.keep : styles.cancel}
+                    onClick={() => void submitInteraction(option.id)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                className={styles.input}
+                rows={2}
+                value={interactionText}
+                onChange={(event) => setInteractionText(event.target.value)}
+                placeholder="Précisez votre réponse ou la correction à appliquer…"
+              />
+              <button
+                type="button"
+                className={styles.secondary}
+                onClick={() => void submitInteraction(defaultInteractionOption())}
+              >
+                Envoyer la précision
+              </button>
+            </section>
+          )}
+
+          {missionPending === null ? null : (
+            <section className={styles.interaction}>
+              <p className={styles.interactionQuestion}>{missionPending.interaction.question}</p>
+              <div className={styles.interactionOptions}>
+                <button
+                  type="button"
+                  className={styles.keep}
+                  onClick={() => void keepMissionResult()}
+                >
+                  Garder
+                </button>
+                <button
+                  type="button"
+                  className={styles.cancel}
+                  onClick={() => void cancelMissionResult()}
+                >
+                  Annuler
+                </button>
+              </div>
+              <textarea
+                className={styles.input}
+                rows={2}
+                value={interactionText}
+                onChange={(event) => setInteractionText(event.target.value)}
+                placeholder="Corriger : précisez ce qu’il faut modifier…"
+              />
+              <button
+                type="button"
+                className={styles.secondary}
+                onClick={() => void correctMissionResult()}
+              >
+                Envoyer la correction
+              </button>
+            </section>
+          )}
+
+          {leaseView.status === "free" ? null : (
+            <section className={styles.leaseInfo} data-status={leaseView.status}>
+              <strong>
+                {leaseView.status === "mine"
+                  ? "Exécution en cours dans cette session"
+                  : leaseView.status === "busy"
+                    ? "Exécution en cours dans une autre session"
+                    : leaseView.status === "expired"
+                      ? "Exécution interrompue : lease expiré"
+                      : "Lease d’exécution perdu"}
+              </strong>
+              {leaseView.expiresAt === undefined ? null : (
+                <span>Expire à {new Date(leaseView.expiresAt).toLocaleTimeString()}</span>
+              )}
+              {leaseView.status === "busy" ? (
+                <span>Attends l’expiration ou récupère la mission après ce délai.</span>
+              ) : leaseView.status === "expired" || leaseView.status === "lost" ? (
+                <button
+                  type="button"
+                  className={styles.historyButton}
+                  onClick={() => void executeMission()}
+                >
+                  Reprendre l’exécution
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className={styles.historyButton}
+                  onClick={() => void releaseLease()}
+                >
+                  Libérer le lease
+                </button>
+              )}
+            </section>
+          )}
+
+          <form
+            className={styles.composer}
+            onSubmit={(event) => {
+              event.preventDefault();
+              void handleUserTurn();
+            }}
+          >
+            <textarea
+              className={styles.input}
+              rows={2}
+              value={goal}
+              onChange={(event) => setGoal(event.target.value)}
+              placeholder="Décrivez la modification souhaitée…"
+              disabled={running || routing || coherenceLost || missionPending !== null}
+            />
+            <div className={styles.composerActions}>
+              {running ? (
+                <button type="button" className={styles.cancelAction} onClick={cancelRun}>
+                  Annuler
+                </button>
+              ) : null}
+              <button
+                type="submit"
+                className={`${styles.primary} ${styles.iconButton}`}
+                aria-label="Envoyer le message"
+                title="Envoyer"
+                disabled={
+                  running || routing || coherenceLost || goal.trim() === "" || previewToken === null
+                }
+              >
+                <IconSend />
+              </button>
+            </div>
+          </form>
+        </aside>
+
+        {conversationsOpen ? (
+          <div className={styles.drawerBackdrop}>
+            <aside className={styles.drawer}>
+              <div className={styles.drawerHeader}>
+                <strong>Conversations</strong>
+                <div className={styles.headerActions}>
+                  <button
+                    type="button"
+                    className={styles.close}
+                    onClick={() => void copyConversationLink()}
+                  >
+                    Copier le lien
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.close}
+                    onClick={() => setConversationsOpen(false)}
+                  >
+                    Fermer
+                  </button>
                 </div>
               </div>
-              {message.content === "" ? (
-                <p className={styles.thinking}>
-                  {message.status === "running" ? "Je travaille sur votre demande…" : "…"}
-                </p>
+              {conversationsLoading ? (
+                <p className={styles.hint}>Chargement des conversations…</p>
+              ) : conversations.length === 0 ? (
+                <p className={styles.hint}>Aucune conversation pour cette surface.</p>
               ) : (
-                <p>{message.content}</p>
-              )}
-              {message.role === "assistant" &&
-              message.requestId !== undefined &&
-              lastAssistantByRequest.get(message.requestId) === message.id ? (
-                <div className={styles.messageTree}>
-                  <TreatmentTree
-                    messages={messages.filter((entry) => entry.requestId === message.requestId)}
-                    objectives={
-                      message.requestId === requestIdRef.current &&
-                      messages.some(
-                        (entry) =>
-                          entry.requestId === message.requestId &&
-                          (entry.trace ?? []).some((event) => event.objectiveKey !== undefined),
-                      )
-                        ? missionObjectivesView
-                        : []
-                    }
-                    progress={
-                      message.requestId === requestIdRef.current ? missionProgressView : undefined
-                    }
-                    validationReport={
-                      message.requestId === requestIdRef.current ? validationReport : null
-                    }
-                    missionStatus={
-                      message.requestId === requestIdRef.current
-                        ? missionStatusRef.current
-                        : "completed"
-                    }
-                    analysisContext={
-                      messages.find(
-                        (entry) =>
-                          entry.requestId === message.requestId &&
-                          entry.analysisContext !== undefined,
-                      )?.analysisContext
-                    }
-                    leaseActive={leaseView.status === "mine" || leaseView.status === "busy"}
-                    retryDisabled={
-                      message.requestId !== requestIdRef.current ||
-                      running ||
-                      decomposing ||
-                      coherenceLost
-                    }
-                    onRetry={(key) => {
-                      if (message.requestId === requestIdRef.current) void retryObjective(key);
-                    }}
-                  />
+                <div className={styles.revisionList}>
+                  {conversations.map((conversation) => (
+                    <div key={conversation.id} className={styles.conversationRow}>
+                      <button
+                        type="button"
+                        className={styles.revision}
+                        disabled={running}
+                        onClick={() => void openConversation(conversation)}
+                      >
+                        <strong>{conversation.title}</strong>
+                        <span>
+                          {new Date(conversation.updatedAt).toLocaleString()} ·{" "}
+                          {conversation.messageCount} message(s)
+                        </span>
+                        <em>
+                          {conversation.status === "active" ? "Ouvrir" : "Reprendre"}
+                          {conversation.missionStatus === null
+                            ? ""
+                            : ` · mission ${conversation.missionStatus}`}
+                        </em>
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.conversationDelete}
+                        aria-label={`Supprimer la conversation « ${conversation.title} »`}
+                        title="Supprimer la conversation"
+                        disabled={running}
+                        onClick={() => void deleteConversation(conversation)}
+                      >
+                        <IconTrash />
+                      </button>
+                    </div>
+                  ))}
                 </div>
-              ) : null}
-              {message.role === "assistant" &&
-              message.requestId === requestIdRef.current &&
-              missionObjectivesView.length > 0 &&
-              missionStatusRef.current !== "active" &&
-              !running ? (
-                <button
-                  type="button"
-                  className={styles.inlineValidate}
-                  disabled={decomposing || coherenceLost}
-                  onClick={() => void validateCurrentMission()}
-                >
-                  Valider
-                </button>
-              ) : null}
-            </article>
-          ))}
-          <div ref={chatEndRef} />
-        </div>
-
-        {pendingInteraction === null ? null : (
-          <section className={styles.interaction}>
-            <p className={styles.interactionQuestion}>{pendingInteraction.request.question}</p>
-            <div className={styles.interactionOptions}>
-              {pendingInteraction.request.options.map((option) => (
-                <button
-                  key={option.id}
-                  type="button"
-                  className={option.id === "keep" ? styles.keep : styles.cancel}
-                  onClick={() => void submitInteraction(option.id)}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-            <textarea
-              className={styles.input}
-              rows={2}
-              value={interactionText}
-              onChange={(event) => setInteractionText(event.target.value)}
-              placeholder="Précisez votre réponse ou la correction à appliquer…"
-            />
-            <button
-              type="button"
-              className={styles.secondary}
-              onClick={() => void submitInteraction(defaultInteractionOption())}
-            >
-              Envoyer la précision
-            </button>
-          </section>
-        )}
-
-        {missionPending === null ? null : (
-          <section className={styles.interaction}>
-            <p className={styles.interactionQuestion}>{missionPending.interaction.question}</p>
-            <div className={styles.interactionOptions}>
-              <button
-                type="button"
-                className={styles.keep}
-                onClick={() => void keepMissionResult()}
-              >
-                Garder
-              </button>
-              <button
-                type="button"
-                className={styles.cancel}
-                onClick={() => void cancelMissionResult()}
-              >
-                Annuler
-              </button>
-            </div>
-            <textarea
-              className={styles.input}
-              rows={2}
-              value={interactionText}
-              onChange={(event) => setInteractionText(event.target.value)}
-              placeholder="Corriger : précisez ce qu’il faut modifier…"
-            />
-            <button
-              type="button"
-              className={styles.secondary}
-              onClick={() => void correctMissionResult()}
-            >
-              Envoyer la correction
-            </button>
-          </section>
-        )}
-
-        {leaseView.status === "free" ? null : (
-          <section className={styles.leaseInfo} data-status={leaseView.status}>
-            <strong>
-              {leaseView.status === "mine"
-                ? "Exécution en cours dans cette session"
-                : leaseView.status === "busy"
-                  ? "Exécution en cours dans une autre session"
-                  : leaseView.status === "expired"
-                    ? "Exécution interrompue : lease expiré"
-                    : "Lease d’exécution perdu"}
-            </strong>
-            {leaseView.expiresAt === undefined ? null : (
-              <span>Expire à {new Date(leaseView.expiresAt).toLocaleTimeString()}</span>
-            )}
-            {leaseView.status === "busy" ? (
-              <span>Attends l’expiration ou récupère la mission après ce délai.</span>
-            ) : leaseView.status === "expired" || leaseView.status === "lost" ? (
-              <button
-                type="button"
-                className={styles.historyButton}
-                onClick={() => void executeMission()}
-              >
-                Reprendre l’exécution
-              </button>
-            ) : (
-              <button
-                type="button"
-                className={styles.historyButton}
-                onClick={() => void releaseLease()}
-              >
-                Libérer le lease
-              </button>
-            )}
-          </section>
-        )}
-
-        <form
-          className={styles.composer}
-          onSubmit={(event) => {
-            event.preventDefault();
-            void handleUserTurn();
-          }}
-        >
-          <textarea
-            className={styles.input}
-            rows={2}
-            value={goal}
-            onChange={(event) => setGoal(event.target.value)}
-            placeholder="Décrivez la modification souhaitée…"
-            disabled={running || routing || coherenceLost || missionPending !== null}
-          />
-          <div className={styles.composerActions}>
-            {running ? (
-              <button type="button" className={styles.cancelAction} onClick={cancelRun}>
-                Annuler
-              </button>
-            ) : null}
-            <button
-              type="submit"
-              className={`${styles.primary} ${styles.iconButton}`}
-              aria-label="Envoyer le message"
-              title="Envoyer"
-              disabled={
-                running || routing || coherenceLost || goal.trim() === "" || previewToken === null
-              }
-            >
-              <IconSend />
-            </button>
+              )}
+            </aside>
           </div>
-        </form>
-      </aside>
+        ) : null}
 
-      {conversationsOpen ? (
-        <div className={styles.drawerBackdrop}>
-          <aside className={styles.drawer}>
-            <div className={styles.drawerHeader}>
-              <strong>Conversations</strong>
-              <div className={styles.headerActions}>
+        {historyOpen ? (
+          <div className={styles.drawerBackdrop}>
+            <aside className={styles.drawer}>
+              <div className={styles.drawerHeader}>
+                <strong>Historique de l’aperçu</strong>
                 <button
                   type="button"
                   className={styles.close}
-                  onClick={() => void copyConversationLink()}
-                >
-                  Copier le lien
-                </button>
-                <button
-                  type="button"
-                  className={styles.close}
-                  onClick={() => setConversationsOpen(false)}
+                  onClick={() => setHistoryOpen(false)}
                 >
                   Fermer
                 </button>
               </div>
-            </div>
-            {conversationsLoading ? (
-              <p className={styles.hint}>Chargement des conversations…</p>
-            ) : conversations.length === 0 ? (
-              <p className={styles.hint}>Aucune conversation pour cette surface.</p>
-            ) : (
               <div className={styles.revisionList}>
-                {conversations.map((conversation) => (
-                  <div key={conversation.id} className={styles.conversationRow}>
-                    <button
-                      type="button"
-                      className={styles.revision}
-                      disabled={running}
-                      onClick={() => void openConversation(conversation)}
-                    >
-                      <strong>{conversation.title}</strong>
-                      <span>
-                        {new Date(conversation.updatedAt).toLocaleString()} ·{" "}
-                        {conversation.messageCount} message(s)
-                      </span>
-                      <em>
-                        {conversation.status === "active" ? "Ouvrir" : "Reprendre"}
-                        {conversation.missionStatus === null
-                          ? ""
-                          : ` · mission ${conversation.missionStatus}`}
-                      </em>
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.conversationDelete}
-                      aria-label={`Supprimer la conversation « ${conversation.title} »`}
-                      title="Supprimer la conversation"
-                      disabled={running}
-                      onClick={() => void deleteConversation(conversation)}
-                    >
-                      <IconTrash />
-                    </button>
-                  </div>
+                {[...revisions].reverse().map((entry) => (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    className={styles.revision}
+                    data-current={entry.id === currentRevisionId}
+                    disabled={running || coherenceLost || pendingInteraction !== null}
+                    onClick={() => void restoreRevision(entry)}
+                  >
+                    <strong>{entry.label}</strong>
+                    <span>{new Date(entry.createdAt).toLocaleString()}</span>
+                    {entry.id === currentRevisionId ? (
+                      <em>État courant</em>
+                    ) : (
+                      <em>Revenir à cet état</em>
+                    )}
+                  </button>
                 ))}
               </div>
-            )}
-          </aside>
-        </div>
-      ) : null}
+            </aside>
+          </div>
+        ) : null}
 
-      {historyOpen ? (
-        <div className={styles.drawerBackdrop}>
-          <aside className={styles.drawer}>
-            <div className={styles.drawerHeader}>
-              <strong>Historique de l’aperçu</strong>
-              <button type="button" className={styles.close} onClick={() => setHistoryOpen(false)}>
-                Fermer
+        <section className={styles.preview}>
+          <header className={styles.previewHeader}>
+            <div>
+              <strong>Aperçu</strong>
+              <span className={styles.hint}>Surface {surface}</span>
+            </div>
+            <div className={styles.previewHeaderActions}>
+              <button
+                type="button"
+                className={styles.previewResetButton}
+                aria-label="Réinitialiser le template aux valeurs par défaut"
+                title="Réinitialiser le template aux valeurs par défaut"
+                disabled={running || coherenceLost}
+                onClick={() => void resetTemplate()}
+              >
+                <IconResetTemplate />
+              </button>
+              <button
+                type="button"
+                className={styles.applyButton}
+                disabled={applying || running || sessionId === null || coherenceLost}
+                onClick={() => void applyConversationGlobally()}
+              >
+                {applying ? "Application…" : "Appliquer"}
               </button>
             </div>
-            <div className={styles.revisionList}>
-              {[...revisions].reverse().map((entry) => (
-                <button
-                  key={entry.id}
-                  type="button"
-                  className={styles.revision}
-                  data-current={entry.id === currentRevisionId}
-                  disabled={running || coherenceLost || pendingInteraction !== null}
-                  onClick={() => void restoreRevision(entry)}
-                >
-                  <strong>{entry.label}</strong>
-                  <span>{new Date(entry.createdAt).toLocaleString()}</span>
-                  {entry.id === currentRevisionId ? (
-                    <em>État courant</em>
-                  ) : (
-                    <em>Revenir à cet état</em>
-                  )}
-                </button>
-              ))}
-            </div>
-          </aside>
-        </div>
-      ) : null}
-
-      <section className={styles.preview}>
-        <header className={styles.previewHeader}>
-          <div>
-            <strong>Aperçu</strong>
-            <span className={styles.hint}>Surface {surface}</span>
+          </header>
+          <div className={styles.previewBody}>
+            {previewSrc === "" ? (
+              <p>Préparation de l’aperçu…</p>
+            ) : (
+              <iframe
+                key={previewSrc}
+                ref={iframeRef}
+                src={previewSrc}
+                title="Aperçu agent"
+                onLoad={() => {
+                  iframeLoadRef.current += 1;
+                }}
+              />
+            )}
           </div>
-          <div className={styles.previewHeaderActions}>
-            <button
-              type="button"
-              className={styles.previewResetButton}
-              aria-label="Réinitialiser le template aux valeurs par défaut"
-              title="Réinitialiser le template aux valeurs par défaut"
-              disabled={running || coherenceLost}
-              onClick={() => void resetTemplate()}
-            >
-              <IconResetTemplate />
-            </button>
-            <button
-              type="button"
-              className={styles.applyButton}
-              disabled={applying || running || sessionId === null || coherenceLost}
-              onClick={() => void applyConversationGlobally()}
-            >
-              {applying ? "Application…" : "Appliquer"}
-            </button>
-          </div>
-        </header>
-        <div className={styles.previewBody}>
-          {previewSrc === "" ? (
-            <p>Préparation de l’aperçu…</p>
-          ) : (
-            <iframe
-              key={previewSrc}
-              ref={iframeRef}
-              src={previewSrc}
-              title="Aperçu agent"
-              onLoad={() => {
-                iframeLoadRef.current += 1;
-              }}
-            />
-          )}
-        </div>
-      </section>
-    </main>
+        </section>
+      </main>
+    </div>
   );
 }
