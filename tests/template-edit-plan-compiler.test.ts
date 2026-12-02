@@ -264,6 +264,10 @@ describe("validation préalable des collections partagées", () => {
         },
       ],
     });
-    expect(codes(result)).toContain("SHARED_COLLECTION_MUTATION");
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.plan.warnings?.some((warning) => warning.includes("SHARED_MUTATION"))).toBe(
+      true,
+    );
   });
 });

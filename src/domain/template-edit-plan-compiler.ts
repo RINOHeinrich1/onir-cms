@@ -202,11 +202,18 @@ function compileValue(input: {
     );
   }
   if (input.allowReference && typeof input.value === "string") {
+    const match = [...input.candidates.values()].find(
+      (candidate) =>
+        input.expected.includes(candidate.collection) &&
+        (candidate.itemId === input.value ||
+          `${candidate.collection}:${candidate.itemId}` === input.value),
+    );
+    if (match !== undefined) return match.itemId;
     input.errors.push(
       error(
         "INVALID_REFERENCE_TYPE",
         input.path,
-        "Un champ de référence exige { $candidate } ou { $ref }.",
+        "Un champ de référence exige { $candidate } ou { $ref }, ou un identifiant existant.",
         { stepId: input.stepId, received: "string" },
       ),
     );
@@ -294,17 +301,6 @@ function compileSet(
       error("INVALID_FIELD", `steps.${step.id}.field`, "Champ inconnu dans la collection.", {
         stepId: step.id,
       }),
-    );
-    return null;
-  }
-  if (isSharedCollection(input.editor, candidate.collection)) {
-    errors.push(
-      error(
-        "SHARED_COLLECTION_MUTATION",
-        `steps.${step.id}.candidateId`,
-        "Collection partagée : créez une copie locale avant de la modifier.",
-        { stepId: step.id },
-      ),
     );
     return null;
   }
@@ -534,17 +530,6 @@ function compileOperation(
       );
       return null;
     }
-    if (isSharedCollection(input.editor, candidate.collection)) {
-      errors.push(
-        error(
-          "SHARED_COLLECTION_MUTATION",
-          `steps.${step.id}.field`,
-          "Collection partagée : créez une copie locale avant de la modifier.",
-          { stepId: step.id },
-        ),
-      );
-      return null;
-    }
     const reference = referencesFor(input.editor, candidate.collection, operation.field);
     if (reference === null || reference.optional !== true) {
       errors.push(
@@ -590,13 +575,22 @@ function compileOperation(
   }
   if (operation.op !== "move") return null;
   const target = candidates.get(operation.candidateId);
-  const parent = candidates.get(String(operation.parent));
-  if (target === undefined || parent === undefined) {
-    errors.push(
-      error("INVALID_CANDIDATE_ID", `steps.${step.id}`, "Candidat move inconnu.", {
-        stepId: step.id,
-      }),
-    );
+  const parent = compileParentTarget({
+    value: operation.parent,
+    path: `steps.${step.id}.parent`,
+    step,
+    candidates,
+    previousSteps,
+    errors,
+  });
+  if (target === undefined || parent === null) {
+    if (target === undefined) {
+      errors.push(
+        error("INVALID_CANDIDATE_ID", `steps.${step.id}`, "Candidat move inconnu.", {
+          stepId: step.id,
+        }),
+      );
+    }
     return null;
   }
   return {
@@ -607,15 +601,32 @@ function compileOperation(
       itemKey: target.itemKey,
       itemId: target.itemId,
     },
-    parent: {
-      kind: "collectionItem",
-      collection: parent.collection,
-      itemKey: parent.itemKey,
-      itemId: parent.itemId,
-      ...(parent.itemKind === undefined ? {} : { itemKind: parent.itemKind }),
-    },
+    parent,
     position: operation.position,
   };
+}
+
+function operationCollection(operation: TemplateEditOperation): string | null {
+  if (operation.op === "insert") return operation.target.collection;
+  if (operation.op === "insertChild") return operation.child.collection;
+  const target = operation.target;
+  if (target.kind === "collectionItem" || target.kind === "collectionItemField") {
+    return target.collection;
+  }
+  if (target.kind === "page") return target.collection;
+  return null;
+}
+
+function sharedMutationWarnings(plan: TemplateEditPlan, editor: TemplateEditorManifest): string[] {
+  const warnings: string[] = [];
+  for (const step of plan.steps) {
+    const collection = operationCollection(step.operation);
+    if (collection === null || !isSharedCollection(editor, collection)) continue;
+    warnings.push(
+      `SHARED_MUTATION: la collection partagée ${collection} est modifiée par l’étape ${step.id}. Cette modification peut affecter plusieurs pages ou plusieurs blocs.`,
+    );
+  }
+  return warnings;
 }
 
 export function compileTemplateEditPlan(
@@ -651,14 +662,19 @@ export function compileTemplateEditPlan(
   }
 
   if (errors.length > 0) return { ok: false, errors };
+  const compiledPlan: TemplateEditPlan = {
+    steps,
+    ...(plan.warnings === undefined ? {} : { warnings: plan.warnings }),
+    ...(plan.clarification === undefined ? {} : { clarification: plan.clarification }),
+  };
+  const warnings = sharedMutationWarnings(compiledPlan, input.editor);
+  if (warnings.length > 0) {
+    compiledPlan.warnings = [...(compiledPlan.warnings ?? []), ...warnings];
+  }
   return {
     ok: true,
     value: {
-      plan: {
-        steps,
-        ...(plan.warnings === undefined ? {} : { warnings: plan.warnings }),
-        ...(plan.clarification === undefined ? {} : { clarification: plan.clarification }),
-      },
+      plan: compiledPlan,
       intent: plan.intent,
       baseHash: plan.baseHash,
     },

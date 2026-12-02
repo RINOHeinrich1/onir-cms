@@ -1665,6 +1665,39 @@ export function AgentPocPanel({
       });
     }
     if (data.status === "planned") {
+      const sharedWarnings = data.warnings.filter((warning) =>
+        warning.startsWith("SHARED_MUTATION:"),
+      );
+      if (sharedWarnings.length > 0) {
+        let message = sharedWarnings.join("\n");
+        try {
+          const confirmResponse = await fetch(`/api/links/${linkId}/agent-poc/confirm-shared`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ request: input.request, warnings: sharedWarnings }),
+            ...(runAbortRef.current?.signal === undefined
+              ? {}
+              : { signal: runAbortRef.current.signal }),
+          });
+          if (confirmResponse.ok) {
+            const confirmData = (await confirmResponse.json()) as { message?: string };
+            if (typeof confirmData.message === "string" && confirmData.message !== "") {
+              message = confirmData.message;
+            }
+          }
+        } catch {
+          // Keep raw warning fallback.
+        }
+        if (!window.confirm(message)) {
+          return {
+            status: "rejected",
+            errors: ["Modification annulée : collection partagée non confirmée."],
+            warnings: data.warnings,
+            rawPlan: data.planRaw,
+            attempts: data.attempts,
+          };
+        }
+      }
       return {
         status: "planned",
         rawPlan: data.planRaw,
