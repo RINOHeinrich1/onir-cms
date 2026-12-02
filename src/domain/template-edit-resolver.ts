@@ -196,10 +196,9 @@ function buildIndex(editor: TemplateEditorManifest, values: TemplateParamValues)
   const pageCollection = editor.version === 2 ? (editor.structure?.roots ?? null) : null;
   const structure = buildTemplateStructureIndex(editor, values);
   const structuralCollections = new Set(
-    [
-      editor.version === 2 ? editor.structure?.children?.through : undefined,
-      editor.version === 2 ? editor.structure?.regions?.collection : undefined,
-    ].filter((param): param is string => param !== undefined),
+    [editor.version === 2 ? editor.structure?.children?.through : undefined].filter(
+      (param): param is string => param !== undefined,
+    ),
   );
   const items: IndexedItem[] = [];
 

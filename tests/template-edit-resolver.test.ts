@@ -52,6 +52,13 @@ describe("résolution lexicale de cible d'édition", () => {
     expect(result.candidates.some((candidate) => candidate.itemId === "about_text")).toBe(false);
   });
 
+  it("expose une région comme candidat générique", () => {
+    const result = resolve("utilise la zone En-tête", "home");
+    const region = result.candidates.find((candidate) => candidate.itemId === "header_main");
+    expect(region?.collection).toBe("regions");
+    expect(region?.itemKind).toBe("header");
+  });
+
   it("utilise la sélection comme signal prioritaire", () => {
     const result = resolveTemplateEditTarget({
       request: "change le fond",

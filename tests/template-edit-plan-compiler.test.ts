@@ -66,6 +66,45 @@ describe("compilateur du Plan DSL", () => {
     });
   });
 
+  it("compile un déplacement de bloc vers une région et l’association d’une page", () => {
+    const result = compileTemplateEditPlan(
+      input("place la navigation dans la région En-tête", {
+        schemaVersion: 1,
+        intent: "update",
+        steps: [
+          {
+            id: "move-nav",
+            operation: {
+              op: "move",
+              candidateId: "blocks:nav_main",
+              parent: "regions:header_home",
+              position: 0,
+            },
+          },
+          {
+            id: "attach-page",
+            operation: {
+              op: "set",
+              candidateId: "pages:home",
+              field: "left_sidebar_id",
+              value: { $candidate: "regions:header_home" },
+            },
+          },
+        ],
+      }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.plan.steps[0]?.operation).toMatchObject({
+      op: "move",
+      parent: { collection: "regions", itemId: "header_home" },
+    });
+    expect(result.value.plan.steps[1]?.operation).toMatchObject({
+      op: "set",
+      target: { collection: "pages", itemId: "home", field: "left_sidebar_id" },
+    });
+  });
+
   it("refuse une référence de mauvaise collection", () => {
     const result = compileTemplateEditPlan(
       input("change le style de la carte", {
