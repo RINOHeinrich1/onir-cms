@@ -1,6 +1,13 @@
 import type { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Actor } from "@/application/actor";
+import { ForbiddenError } from "@/application/errors";
 import type { CreateChatLinkInput } from "@/application/ports/chat-link-repository";
+import {
+  archiveAiProvider,
+  updateAiProvider,
+} from "@/application/use-cases/ai/manage-ai-providers";
+import { deleteAiCluster, updateAiCluster } from "@/application/use-cases/ai/manage-ai-usage";
 import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
 import { pgAiGrantRepository } from "@/infrastructure/db/ai-grant-repository";
 import { pgAiProviderModelRepository } from "@/infrastructure/db/ai-model-repository";
@@ -282,5 +289,43 @@ describe("partage du catalogue IA", () => {
         linkInput({ aiProviderId: providerId, aiModel: "model-granted" }),
       ),
     ).rejects.toMatchObject({ code: "23503" });
+  });
+
+  it("refuse qu’une organisation bénéficiaire modifie ou supprime les ressources partagées", async () => {
+    const { providerId } = await seedProvider();
+    await pgAiGrantRepository(pool).grant(targetOrg, { kind: "provider", providerId }, grantor);
+    const cluster = await pool.query<{ id: string }>(
+      `INSERT INTO ai_clusters (organization_id, label) VALUES ($1, 'Cluster partagé') RETURNING id`,
+      [ownerOrg],
+    );
+    const clusterId = cluster.rows[0]?.id;
+    if (clusterId === undefined) throw new Error("cluster");
+    await pgAiGrantRepository(pool).grant(targetOrg, { kind: "cluster", clusterId }, grantor);
+    const actor: Actor = {
+      id: grantor,
+      role: "admin",
+      organizationId: targetOrg,
+      isSuperAdmin: false,
+    };
+    const providers = pgAiProviderRepository(pool);
+    const usage = pgAiUsageRepository(pool);
+    const deps = {
+      providers,
+      models: pgAiProviderModelRepository(pool),
+      usage,
+    };
+    await expect(
+      updateAiProvider({ providers }, actor, providerId, { label: "Modifié par bénéficiaire" }),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(archiveAiProvider({ providers }, actor, providerId)).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+    await expect(
+      updateAiCluster(deps, actor, clusterId, {
+        label: "Modifié par bénéficiaire",
+        members: [],
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(deleteAiCluster(deps, actor, clusterId)).rejects.toBeInstanceOf(ForbiddenError);
   });
 });

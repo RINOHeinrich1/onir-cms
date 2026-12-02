@@ -41,9 +41,11 @@ function draftFromCluster(cluster: AiCluster): ClusterDraft {
 export function AiClustersPanel({
   providers,
   canManage,
+  activeOrganizationId,
 }: {
   providers: AiProviderDto[];
   canManage: boolean;
+  activeOrganizationId: string | null;
 }) {
   const [clusters, setClusters] = useState<AiCluster[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -281,47 +283,51 @@ export function AiClustersPanel({
 
       <div className="ai-cluster-list">
         {clusters.length === 0 ? <p className="hint">Aucun cluster configuré.</p> : null}
-        {clusters.map((cluster) => (
-          <div className="ai-cluster-card" key={cluster.id}>
-            <div className="page-head" style={{ marginBottom: "0.5rem" }}>
-              <strong>
-                {cluster.label}{" "}
-                {cluster.actif ? null : <span className="badge orange">inactif</span>}
-              </strong>
-              {canManage ? (
-                <div className="tools">
-                  <button
-                    type="button"
-                    className="btn ghost small"
-                    onClick={() => {
-                      setEditingId(cluster.id);
-                      setDraft(draftFromCluster(cluster));
-                    }}
-                  >
-                    Modifier
-                  </button>
-                  <button
-                    type="button"
-                    className="btn danger ghost small"
-                    onClick={() => void remove(cluster)}
-                  >
-                    Supprimer
-                  </button>
-                </div>
-              ) : null}
+        {clusters.map((cluster) => {
+          const shared =
+            activeOrganizationId !== null && cluster.organizationId !== activeOrganizationId;
+          return (
+            <div className="ai-cluster-card" key={cluster.id}>
+              <div className="page-head" style={{ marginBottom: "0.5rem" }}>
+                <strong>
+                  {cluster.label} {shared ? <span className="badge muted">partagé</span> : null}{" "}
+                  {cluster.actif ? null : <span className="badge orange">inactif</span>}
+                </strong>
+                {canManage && !shared ? (
+                  <div className="tools">
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      onClick={() => {
+                        setEditingId(cluster.id);
+                        setDraft(draftFromCluster(cluster));
+                      }}
+                    >
+                      Modifier
+                    </button>
+                    <button
+                      type="button"
+                      className="btn danger ghost small"
+                      onClick={() => void remove(cluster)}
+                    >
+                      Supprimer
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+              {cluster.description === "" ? null : <p className="hint">{cluster.description}</p>}
+              <ol className="ai-cluster-members-read">
+                {cluster.members.map((member) => (
+                  <li key={member.position}>
+                    {providers.find((provider) => provider.id === member.providerId)?.label ??
+                      "Fournisseur"}{" "}
+                    · {member.model}
+                  </li>
+                ))}
+              </ol>
             </div>
-            {cluster.description === "" ? null : <p className="hint">{cluster.description}</p>}
-            <ol className="ai-cluster-members-read">
-              {cluster.members.map((member) => (
-                <li key={member.position}>
-                  {providers.find((provider) => provider.id === member.providerId)?.label ??
-                    "Fournisseur"}{" "}
-                  · {member.model}
-                </li>
-              ))}
-            </ol>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </section>
   );

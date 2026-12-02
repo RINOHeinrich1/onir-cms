@@ -1,4 +1,4 @@
 import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
 
-/** Fiche de collecte exposée au client. */
+/** Modèle de fiches exposé au client. */
 export type FicheCollecteDto = FicheCollecte;

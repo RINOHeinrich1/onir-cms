@@ -168,7 +168,7 @@ export function ChatbotAiAssistPanel({
         <div>
           <strong>Décrivez le chatbot, l’IA prépare sa configuration.</strong>
           <p className="hint">
-            L’IA analyse la description, le site et les documents, puis prépare la fiche de collecte
+            L’IA analyse la description, le site et les documents, puis prépare le modèle de fiches
             et le comportement. Vous relisez et validez avant l’enregistrement.
           </p>
         </div>

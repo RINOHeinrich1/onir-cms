@@ -7,6 +7,9 @@ import {
   type LinkTemplateDependencies,
   loadTemplateSpec,
 } from "@/application/use-cases/visual-templates/link-template";
+import { AssistantFairy } from "@/components/assistant/AssistantFairy";
+import { DisplayAssistantProvider } from "@/components/assistant/DisplayAssistantProvider";
+import { ChatbotBuilderProvider } from "@/components/chatbot-builder/ChatbotBuilderProvider";
 import { LinkDisplaySettings } from "@/components/links/LinkDisplaySettings";
 import type { VisualTemplateOption } from "@/components/links/types";
 import { TemplatePreviewEditor } from "@/components/templates/TemplatePreviewEditor";
@@ -119,16 +122,31 @@ export default async function ApercuLinkPage({ params, searchParams }: PageProps
       : "page";
 
   if (query.embed !== "1") {
+    const launcherSurface = requested ?? fallbackSurface;
     return (
-      <main className="display-studio-page">
-        <LinkDisplaySettings
-          link={link}
-          linkOptions={linkOptions}
-          visualTemplates={visualTemplates}
-          canEdit={canEdit}
-          initialSurface={requested ?? fallbackSurface}
-        />
-      </main>
+      <DisplayAssistantProvider>
+        <ChatbotBuilderProvider>
+          <main className="display-studio-page">
+            <LinkDisplaySettings
+              link={link}
+              linkOptions={linkOptions}
+              visualTemplates={visualTemplates}
+              canEdit={canEdit}
+              initialSurface={launcherSurface}
+            />
+          </main>
+          {canEdit ? (
+            <a
+              className="assistant-launcher agent-beta-launcher"
+              href={`/liens/${link.id}/agent-beta?surface=${launcherSurface}`}
+              aria-label="Ouvrir l’Agent Beta"
+              title="Ouvrir l’Agent Beta"
+            >
+              <AssistantFairy />
+            </a>
+          ) : null}
+        </ChatbotBuilderProvider>
+      </DisplayAssistantProvider>
     );
   }
 

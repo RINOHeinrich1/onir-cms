@@ -428,7 +428,7 @@ export function searchToolDraftViolations(
   if (!searchTool.enabled) return [];
   const errors: string[] = [];
   if (searchTool.ficheTypes.length === 0) {
-    errors.push("Sélectionnez au moins une fiche de collecte à interroger");
+    errors.push("Sélectionnez au moins un modèle de fiches à interroger");
   }
   if (publicLink && searchTool.statusMode !== "hidden_fixed") {
     errors.push("Le mode de statut backoffice est interdit sur un lien public");
@@ -515,7 +515,7 @@ export function chatbotConfigPayload(
           return { draft: field, name };
         });
       const renderTemplate =
-        `# ${fiche.label.trim() === "" ? "Fiche de collecte" : fiche.label.trim()}\n\n` +
+        `# ${fiche.label.trim() === "" ? "Modèle de fiches" : fiche.label.trim()}\n\n` +
         (fields.length === 0
           ? ""
           : fields

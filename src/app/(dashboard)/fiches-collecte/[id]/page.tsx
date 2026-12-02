@@ -10,7 +10,7 @@ import { getSessionContext } from "@/infrastructure/session/current-user";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Modifier la fiche de collecte",
+  title: "Modifier le modèle de fiches",
 };
 
 type PageProps = { params: Promise<{ id: string }> };
@@ -32,7 +32,7 @@ export default async function EditFicheCollectePage({ params }: PageProps) {
     <section>
       <div className="page-head">
         <div>
-          <span className="eyebrow">Fiches de collecte</span>
+          <span className="eyebrow">Modèles de fiches</span>
           <h1 className="text-title">{fiche.label}</h1>
         </div>
       </div>

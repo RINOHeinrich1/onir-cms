@@ -116,5 +116,14 @@ export function pgPreviewSessionRepository(pool: Pool): PreviewSessionRepository
       const result = await pool.query("DELETE FROM preview_sessions WHERE expires_at <= now()");
       return result.rowCount ?? 0;
     },
+
+    async deleteByLinkSurface(organizationId, linkId, surface) {
+      const result = await pool.query(
+        `DELETE FROM preview_sessions
+          WHERE organization_id = $1 AND link_id = $2 AND surface = $3`,
+        [organizationId, linkId, surface],
+      );
+      return result.rowCount ?? 0;
+    },
   };
 }

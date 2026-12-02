@@ -12,7 +12,7 @@ const LABELS: Record<ChatbotMission, string> = {
 const EXPLANATIONS: Record<ChatbotMission, string> = {
   collect: "Aucune source de recherche, de connaissances ou de médias n’est consommée.",
   inform:
-    "Aucune fiche de collecte n’est utilisée. Les sources actives sont définies dans l’étape Alimentation.",
+    "Aucun modèle de fiches n’est utilisé. Les sources actives sont définies dans l’étape Alimentation.",
   hybrid:
     "Les étapes Collecte et Alimentation sont affichées. La collecte est privilégiée si une fiche est déjà en cours ou demandée explicitement.",
 };

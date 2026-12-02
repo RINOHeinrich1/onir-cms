@@ -41,7 +41,7 @@ type ChatWindowProps = {
   initialMessages?: ChatMessageDto[];
   /** Champs fichier demandés par le modèle (ADR-0034). */
   attachmentFields?: TemplateFormField[];
-  /** Faux pour un chatbot de présentation sans fiche de collecte. */
+  /** Faux pour un chatbot de présentation sans modèle de fiches. */
   canFinish?: boolean;
 };
 
@@ -740,7 +740,7 @@ export function ChatWindow({
           )}
           {fallbackMenu.showCollectionForm ? (
             <p className="hint">
-              La fiche de collecte reste disponible dans le formulaire du chatbot.
+              Le modèle de fiches reste disponible dans le formulaire du chatbot.
             </p>
           ) : null}
         </section>

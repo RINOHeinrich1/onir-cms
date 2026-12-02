@@ -223,7 +223,7 @@ function FallbackPanel({
         <p className="hint">Aucune question de secours n’est configurée.</p>
       )}
       {menu.showCollectionForm ? (
-        <p className="hint">La fiche de collecte reste disponible dans le formulaire du chatbot.</p>
+        <p className="hint">Le modèle de fiches reste disponible dans le formulaire du chatbot.</p>
       ) : null}
     </section>
   );

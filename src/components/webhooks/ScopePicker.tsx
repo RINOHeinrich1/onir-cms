@@ -63,7 +63,7 @@ function optionsFor(groups: VisibleGroup[]): PickerOption[] {
             id: allOptionId(group.bot.chatLinkId),
             chatLinkId: group.bot.chatLinkId,
             ficheKey: "",
-            label: "Toutes les fiches",
+            label: "Tous les modèles de fiches",
             groupLabel: group.bot.label,
             all: true,
           },
@@ -103,7 +103,8 @@ export function ScopePicker({
   const selectedFiche = selectedBot?.fiches.find((fiche) => fiche.key === value.ficheKey);
   const selectedLabel = selectedBot?.label ?? "Sélectionner un périmètre";
   const selectedDetail =
-    selectedFiche?.label ?? (value.ficheKey === "" ? "Toutes les fiches" : "Fiche introuvable");
+    selectedFiche?.label ??
+    (value.ficheKey === "" ? "Tous les modèles de fiches" : "Modèle de fiches introuvable");
 
   const groups = useMemo(() => groupsFor(query, chatbots), [query, chatbots]);
   const options = useMemo(() => optionsFor(groups), [groups]);
@@ -347,14 +348,14 @@ export function ScopePicker({
                           id: allOptionId(group.bot.chatLinkId),
                           chatLinkId: group.bot.chatLinkId,
                           ficheKey: "",
-                          label: "Toutes les fiches",
+                          label: "Tous les modèles de fiches",
                           groupLabel: group.bot.label,
                           all: true,
                         })
                       }
                     >
                       <span className="wh-scope-option-label">
-                        Toutes les fiches
+                        Tous les modèles de fiches
                         <span className="wh-scope-badge">Tout</span>
                       </span>
                       <span className="wh-scope-check" aria-hidden="true">
