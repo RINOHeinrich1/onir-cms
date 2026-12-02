@@ -3581,7 +3581,10 @@ export function AgentPocPanel({
           Agent Beta — Je peux uniquement modifier ce que le Template autorise. Décrivez la
           modification souhaitée.
         </strong>
-        <span>Testé principalement sur Puzzle 2.0 alpha.</span>
+        <span>
+          Testé principalement avec Puzzle et des demandes simples : changement de couleur, ajout de
+          section, ajout d’article, etc.
+        </span>
       </header>
       <main className={styles.shell} data-mobile-tab={mobileTab}>
         <nav className={styles.mobileTabs} aria-label="Vue de l’assistant">
