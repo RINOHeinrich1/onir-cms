@@ -85,7 +85,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
         editor: loaded.editor,
         values,
       },
-      120,
+      500,
     );
     const routingContext = {
       currentPage: null,

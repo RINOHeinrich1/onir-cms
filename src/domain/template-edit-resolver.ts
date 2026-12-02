@@ -487,7 +487,7 @@ export function collectTemplateEditCandidates(
     const scored = scoreItem(item, input.request, terms, page, { ...detectHints(input.request) });
     candidates.push(toCandidate(item, scored.score, scored.reasons));
   }
-  return sortCandidates(candidates).slice(0, Math.min(Math.max(limit, 1), 60));
+  return sortCandidates(candidates).slice(0, Math.min(Math.max(limit, 1), 500));
 }
 
 export function resolveTemplateEditTarget(
