@@ -15,9 +15,16 @@ export type TemplateEditTarget = {
   scope: TemplateStructureScope;
 };
 
+export type TemplateEditCandidateRelations = {
+  parentId: string | null;
+  parentKind: string | null;
+  childIds: string[];
+};
+
 export type TemplateEditCandidate = TemplateEditTarget & {
   score: number;
   reasons: string[];
+  relations?: TemplateEditCandidateRelations;
 };
 
 export type TemplateEditHints = {

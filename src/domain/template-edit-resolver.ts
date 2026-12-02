@@ -16,6 +16,11 @@ type IndexedItem = {
   aliases: string[];
   search: string;
   kind: string;
+  relations?: {
+    parentId: string | null;
+    parentKind: string | null;
+    childIds: string[];
+  };
 };
 
 type ManifestIndex = {
@@ -191,8 +196,49 @@ function aliasesFor(
   return [...aliases].filter((alias) => alias !== "");
 }
 
+function buildPlacementRelations(
+  editor: TemplateEditorManifest,
+  values: TemplateParamValues,
+): Map<string, { parentId: string | null; parentKind: string | null; childIds: string[] }> {
+  const relations = new Map<
+    string,
+    { parentId: string | null; parentKind: string | null; childIds: string[] }
+  >();
+  const structure = editor.version === 2 ? editor.structure?.children : undefined;
+  if (structure === undefined) return relations;
+  const raw = values[structure.through];
+  if (!Array.isArray(raw)) return relations;
+  for (const entry of raw) {
+    if (!isRecord(entry)) continue;
+    const parentId = scalar(entry[structure.parentKey]);
+    const childId = scalar(entry[structure.childKey]);
+    const parentKind =
+      structure.parentKindKey === undefined ? null : scalar(entry[structure.parentKindKey]);
+    if (parentId === "" || childId === "") continue;
+    const parent = relations.get(parentId) ?? {
+      parentId: null,
+      parentKind: null,
+      childIds: [],
+    };
+    if (!parent.childIds.includes(childId)) parent.childIds.push(childId);
+    relations.set(parentId, parent);
+    const child = relations.get(childId) ?? {
+      parentId: null,
+      parentKind: null,
+      childIds: [],
+    };
+    relations.set(childId, {
+      ...child,
+      parentId,
+      parentKind: parentKind === "" ? null : parentKind,
+    });
+  }
+  return relations;
+}
+
 function buildIndex(editor: TemplateEditorManifest, values: TemplateParamValues): ManifestIndex {
   const collections = editor.version === 2 ? (editor.collections ?? []) : [];
+  const placementRelations = buildPlacementRelations(editor, values);
   const pageCollection = editor.version === 2 ? (editor.structure?.roots ?? null) : null;
   const structure = buildTemplateStructureIndex(editor, values);
   const structuralCollections = new Set(
@@ -228,11 +274,13 @@ function buildIndex(editor: TemplateEditorManifest, values: TemplateParamValues)
       };
       const strings: string[] = [label, itemId, itemKind];
       collectStrings(entry, strings);
+      const relation = placementRelations.get(itemId);
       items.push({
         target,
         aliases: aliasesFor(collection, entry, itemId, label),
         search: normalize(strings.join(" ")),
         kind,
+        ...(relation === undefined ? {} : { relations: relation }),
       });
     }
   }
@@ -393,7 +441,12 @@ function findSelectedItem(
 }
 
 function toCandidate(item: IndexedItem, score: number, reasons: string[]): TemplateEditCandidate {
-  return { ...item.target, score, reasons };
+  return {
+    ...item.target,
+    score,
+    reasons,
+    ...(item.relations === undefined ? {} : { relations: item.relations }),
+  };
 }
 
 function selectableItems(
@@ -474,13 +527,6 @@ export function collectTemplateEditCandidates(
     ...index.items.filter((item) => item.target.kind === "collectionItem"),
   ];
   for (const item of pool) {
-    if (
-      page !== null &&
-      item.target.scope.kind === "page" &&
-      item.target.scope.pageId !== page.pageId
-    ) {
-      continue;
-    }
     const key = `${item.target.collection}:${item.target.itemId}`;
     if (seen.has(key)) continue;
     seen.add(key);

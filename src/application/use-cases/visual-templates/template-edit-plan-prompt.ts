@@ -13,7 +13,7 @@ import {
   type TemplateEditHistoryMessage,
 } from "./template-edit-history";
 
-export const PLAN_PROMPT_MAX_CANDIDATES = 40;
+export const PLAN_PROMPT_MAX_CANDIDATES = 500;
 const MAX_SKILLS = 3;
 
 function isRecord(value: unknown): value is Record<string, TemplateParamValue> {
@@ -64,6 +64,7 @@ export function buildTemplateEditPlanPrompt(input: {
     label: candidate.label,
     kind: candidate.itemKind ?? null,
     scope: candidate.scope,
+    relations: candidate.relations ?? null,
     current: itemFor(input.values, candidate.collection, candidate.itemKey, candidate.itemId),
   }));
   const skills = input.skills.map((skill) => ({
