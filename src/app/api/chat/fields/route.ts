@@ -14,6 +14,7 @@ import { getPool } from "@/infrastructure/db/pool";
 import { pgWebhookEndpointRepository } from "@/infrastructure/db/webhook-endpoint-repository";
 import { publishChatEvent } from "@/lib/chat-events";
 import { chatFallbackLimiter } from "@/lib/chat-limiters";
+import { requireConversationAccess } from "../../_lib/conversation-access";
 import { errorResponse } from "../../_lib/errors";
 import { clientIp, readJsonObject, stringField } from "../../_lib/http";
 
@@ -51,7 +52,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
     const pool = getPool();
     const conversations = pgConversationRepository(pool);
-    const conversation = await conversations.findByIdPublic(conversationId);
+    const conversation = await requireConversationAccess(conversationId);
     if (conversation === null) throw new NotFoundError("Conversation introuvable");
     if (conversation.statut === "finalisee") {
       throw new ValidationError("Conversation déjà terminée");

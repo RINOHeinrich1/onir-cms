@@ -7,7 +7,13 @@
  * `isSuperAdmin` est un flag plateforme, indépendant des organisations.
  */
 
-export const ROLES = ["admin", "marketeur", "lecteur", "operateur"] as const;
+export const ROLES = [
+  "admin",
+  "marketeur",
+  "lecteur",
+  "operateur",
+  "utilisateur_assistant",
+] as const;
 
 export type Role = (typeof ROLES)[number];
 
@@ -16,6 +22,7 @@ export const ROLE_LABELS = {
   marketeur: "Marketeur",
   lecteur: "Lecteur",
   operateur: "Opérateur chat",
+  utilisateur_assistant: "Utilisateur d’assistants",
 } satisfies Record<Role, string>;
 
 export function roleLabel(role: Role): string {

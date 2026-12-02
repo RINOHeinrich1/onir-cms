@@ -1,0 +1,48 @@
+import { expect, test } from "@playwright/test";
+import { Pool } from "pg";
+import { createChatbotFixture, e2eDatabaseUrl } from "./helpers/adr0067-fixtures";
+
+const enabled = (process.env.E2E_DATABASE_URL ?? process.env.TEST_DATABASE_URL) !== undefined;
+
+test.skip(!enabled, "Base E2E non configurée");
+
+test("assistant interne — accès backoffice, reprise et vues admin", async ({ page, request }) => {
+  const fixture = await createChatbotFixture();
+  const pool = new Pool({ connectionString: e2eDatabaseUrl(), max: 2 });
+  try {
+    await pool.query("UPDATE chat_links SET identification_mode = 'internal' WHERE id = $1", [
+      fixture.linkId,
+    ]);
+    await pool.query(
+      `UPDATE chat_link_channels
+          SET identification_mode = 'internal',
+              enabled = (channel = 'page')
+        WHERE link_id = $1`,
+      [fixture.linkId],
+    );
+
+    const publicPage = await request.get(`/l/${fixture.linkToken}`);
+    expect(publicPage.status()).toBe(404);
+
+    await page.goto("/login");
+    await page.getByLabel("Email").fill(fixture.adminEmail);
+    await page.locator('input[name="password"]').fill(fixture.adminPassword);
+    await page.getByRole("button", { name: "Se connecter" }).click();
+    await page.waitForURL((url) => url.pathname === "/dashboard");
+
+    await page.goto(`/assistants/${fixture.linkId}`);
+    await expect(page.getByRole("heading", { name: fixture.label })).toBeVisible();
+
+    await page.goto("/mes-assistants");
+    await expect(page.getByText(fixture.label)).toBeVisible();
+
+    await page.goto("/mes-conversations");
+    await expect(page.getByText(fixture.label)).toBeVisible();
+
+    await page.goto("/conversations-internes");
+    await expect(page.getByText(fixture.label)).toBeVisible();
+  } finally {
+    await pool.end();
+    await fixture.cleanup();
+  }
+});

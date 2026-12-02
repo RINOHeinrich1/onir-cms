@@ -57,11 +57,13 @@ export const TEMPLATE_CAPABILITIES = [
   // Contrats de données déclarés (ADR-0026) : ressources structurées servies
   // par un fournisseur (SQL en v1), validées contre le schéma du template.
   "data",
+  // Historique de conversations médié par l'hôte (ADR-0139).
+  "history",
 ] as const;
 export type TemplateCapability = (typeof TEMPLATE_CAPABILITIES)[number];
 
 /** Modes d'identification dont le template sait rendre l'interface (ADR-0099). */
-export const TEMPLATE_IDENTIFICATION_MODES = ["contact", "anonymous", "otp"] as const;
+export const TEMPLATE_IDENTIFICATION_MODES = ["contact", "anonymous", "otp", "internal"] as const;
 export type TemplateIdentificationMode = (typeof TEMPLATE_IDENTIFICATION_MODES)[number];
 export const DEFAULT_TEMPLATE_IDENTIFICATION_MODES: readonly TemplateIdentificationMode[] = [
   "contact",

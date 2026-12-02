@@ -77,7 +77,7 @@ export default async function ChatPortalPage({ params }: PageProps) {
     notFound();
   }
   const channel = channelsForLink(link).page;
-  if (!channel.enabled) {
+  if (!channel.enabled || channel.identificationMode === "internal") {
     notFound();
   }
   const organization = await pgOrganizationRepository(pool).findById(link.organizationId);

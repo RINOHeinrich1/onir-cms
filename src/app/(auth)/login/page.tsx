@@ -3,7 +3,8 @@ import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/auth/LoginForm";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { LegalFooter } from "@/components/legal/LegalFooter";
-import { getCurrentUser } from "@/infrastructure/session/current-user";
+import { NO_ORGANIZATION_PATH } from "@/domain/session";
+import { getSessionContext } from "@/infrastructure/session/current-user";
 import { env } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
@@ -13,9 +14,17 @@ export const metadata: Metadata = {
 };
 
 export default async function LoginPage() {
-  const user = await getCurrentUser();
-  if (user !== null) {
-    redirect(user.mustChangePassword ? "/change-password" : "/dashboard");
+  const context = await getSessionContext();
+  if (context !== null) {
+    redirect(
+      context.user.mustChangePassword
+        ? "/change-password"
+        : context.actor.organizationId === null && !context.actor.isSuperAdmin
+          ? NO_ORGANIZATION_PATH
+          : context.actor.role === "utilisateur_assistant"
+            ? "/mes-assistants"
+            : "/dashboard",
+    );
   }
 
   const commercial = env("BILLING_ENABLED") === "true";
