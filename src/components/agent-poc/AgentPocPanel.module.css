@@ -194,6 +194,23 @@
   align-items: center;
   gap: 0.4rem;
 }
+.previewResetButton {
+  display: grid;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, #c92a2a 45%, var(--border));
+  border-radius: 0.4rem;
+  background: color-mix(in srgb, #c92a2a 8%, var(--surface));
+  color: #c92a2a;
+  place-items: center;
+  cursor: pointer;
+}
+.previewResetButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
 .applyButton {
   flex: none;
   padding: 0.5rem 0.75rem;

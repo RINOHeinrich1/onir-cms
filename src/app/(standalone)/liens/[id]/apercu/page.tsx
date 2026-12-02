@@ -11,7 +11,6 @@ import { AssistantFairy } from "@/components/assistant/AssistantFairy";
 import { DisplayAssistantProvider } from "@/components/assistant/DisplayAssistantProvider";
 import { ChatbotBuilderProvider } from "@/components/chatbot-builder/ChatbotBuilderProvider";
 import { LinkDisplaySettings } from "@/components/links/LinkDisplaySettings";
-import { ResetTemplateButton } from "@/components/links/ResetTemplateButton";
 import type { VisualTemplateOption } from "@/components/links/types";
 import { TemplatePreviewEditor } from "@/components/templates/TemplatePreviewEditor";
 import {
@@ -128,7 +127,6 @@ export default async function ApercuLinkPage({ params, searchParams }: PageProps
       <DisplayAssistantProvider>
         <ChatbotBuilderProvider>
           <main className="display-studio-page">
-            <ResetTemplateButton linkId={link.id} surface={launcherSurface} />
             <LinkDisplaySettings
               link={link}
               linkOptions={linkOptions}

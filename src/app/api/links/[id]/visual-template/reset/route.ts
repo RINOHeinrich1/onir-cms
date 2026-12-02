@@ -10,6 +10,7 @@ import { channelsForLink } from "@/domain/entities/chat";
 import { mergeTemplateParams } from "@/domain/template-params";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { getPool } from "@/infrastructure/db/pool";
+import { pgPreviewSessionRepository } from "@/infrastructure/db/preview-session-repository";
 import { pgTemplateEditSessionRepository } from "@/infrastructure/db/template-edit-session-repository";
 import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
 
@@ -72,6 +73,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     });
     if (updated === null) throw new ValidationError("Lien introuvable");
 
+    await pgPreviewSessionRepository(pool).deleteByLinkSurface(organizationId, id, surface);
     const sessions = pgTemplateEditSessionRepository(pool);
     const requestedSessionId = typeof body.sessionId === "string" ? body.sessionId : "";
     const session =

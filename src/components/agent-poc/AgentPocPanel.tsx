@@ -72,7 +72,6 @@ import { decideTurnAction } from "@/application/use-cases/visual-templates/agent
 import type { MissionValidationReport } from "@/application/use-cases/visual-templates/agent-poc/validate-mission";
 import { diffTemplateValues } from "@/application/use-cases/visual-templates/agent-poc/value-diff";
 import type { TemplateAnalysisContext } from "@/application/use-cases/visual-templates/template-analysis-context";
-import { ResetTemplateButton } from "@/components/links/ResetTemplateButton";
 import type { TemplateEditPlan } from "@/domain/template-edit-plan";
 import type { TemplateParamValues } from "@/domain/template-params";
 import { createBrowserPreviewDomSource } from "@/infrastructure/browser/preview-dom-source";
@@ -888,6 +887,20 @@ function IconCompress() {
   );
 }
 
+function IconResetTemplate() {
+  return (
+    <svg aria-hidden="true" fill="none" height="18" viewBox="0 0 24 24" width="18">
+      <path
+        d="M4 4v6h6M4.5 10a8 8 0 1 1 1.7 7"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2"
+      />
+    </svg>
+  );
+}
+
 function IconCopy() {
   return (
     <svg aria-hidden="true" fill="none" height="16" viewBox="0 0 24 24" width="16">
@@ -1445,6 +1458,30 @@ export function AgentPocPanel({
       );
     } finally {
       setApplying(false);
+    }
+  };
+
+  const resetTemplate = async (): Promise<void> => {
+    if (
+      !window.confirm(
+        "Réinitialiser tous les paramètres du template aux valeurs par défaut ? Cette action annule aussi les modifications acceptées dans cette conversation.",
+      )
+    ) {
+      return;
+    }
+    try {
+      const response = await fetch(`/api/links/${linkId}/visual-template/reset`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          surface,
+          ...(sessionIdRef.current === null ? {} : { sessionId: sessionIdRef.current }),
+        }),
+      });
+      if (!response.ok) throw new Error("Réinitialisation impossible");
+      window.location.reload();
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : "Réinitialisation impossible", "error");
     }
   };
 
@@ -3998,7 +4035,16 @@ export function AgentPocPanel({
             <span className={styles.hint}>Surface {surface}</span>
           </div>
           <div className={styles.previewHeaderActions}>
-            <ResetTemplateButton linkId={linkId} surface={surface} sessionId={sessionId} inline />
+            <button
+              type="button"
+              className={styles.previewResetButton}
+              aria-label="Réinitialiser le template aux valeurs par défaut"
+              title="Réinitialiser le template aux valeurs par défaut"
+              disabled={running || coherenceLost}
+              onClick={() => void resetTemplate()}
+            >
+              <IconResetTemplate />
+            </button>
             <button
               type="button"
               className={styles.applyButton}
