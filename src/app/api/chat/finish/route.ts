@@ -18,6 +18,7 @@ import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { pgWebhookEndpointRepository } from "@/infrastructure/db/webhook-endpoint-repository";
 import { renderMarkdownPdf } from "@/infrastructure/pdf/markdown-pdf";
 import { publishChatEvent } from "@/lib/chat-events";
+import { requireConversationAccess } from "../../_lib/conversation-access";
 import { errorResponse } from "../../_lib/errors";
 import { readJsonObject, stringField } from "../../_lib/http";
 
@@ -38,6 +39,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       return NextResponse.json({ error: "Conversation manquante" }, { status: 400 });
     }
     conversationId = parsedConversationId;
+    await requireConversationAccess(conversationId);
     const abandonPending = body?.abandonPending === true;
     const pool = getPool();
     const finished = await finishConversation(

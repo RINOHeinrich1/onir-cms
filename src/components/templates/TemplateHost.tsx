@@ -9,6 +9,8 @@ import {
   type TemplateAction,
   type TemplateAttachment,
   type TemplateContextPayload,
+  type TemplateConversationPage,
+  type TemplateConversationQuery,
   type TemplateGeneratedFiche,
   type TemplateMessage,
   type TemplateSpec,
@@ -44,6 +46,9 @@ type TemplateActions = {
     ficheInstanceId?: string;
   }): Promise<void>;
   request(capability: TemplateCapability): Promise<unknown>;
+  loadConversations(options?: TemplateConversationQuery): Promise<TemplateConversationPage>;
+  openConversation(conversationId: string): Promise<void>;
+  startConversation(): Promise<void>;
   openMedia(url: string): void;
   resize(height: number): void;
   openWidget(options?: { width?: number; height?: number }): void;
@@ -977,6 +982,136 @@ export function TemplateHost({
         if (capability === "theme") return baseContext.theme;
         return baseContext.state.messages;
       },
+      loadConversations: async (options) => {
+        if (preview) {
+          return {
+            conversations: [
+              {
+                id: "preview-conversation-1",
+                title: "Projet Aurora",
+                assistantName: baseContext.link.label,
+                lastMessageAt: new Date().toISOString(),
+                status: "en_cours",
+              },
+              {
+                id: "preview-conversation-2",
+                title: "Question support",
+                assistantName: baseContext.link.label,
+                lastMessageAt: new Date(Date.now() - 86_400_000).toISOString(),
+                status: "finalisee",
+              },
+            ],
+            nextCursor: null,
+          };
+        }
+        const params = new URLSearchParams({
+          token,
+          limit: String(options?.limit ?? 20),
+        });
+        if (options?.cursor !== undefined) params.set("cursor", options.cursor);
+        if (options?.assistantId !== undefined) params.set("assistantId", options.assistantId);
+        if (options?.status !== undefined) params.set("status", options.status);
+        const response = await fetch(`${platform}/history?${params.toString()}`, {
+          cache: "no-store",
+        });
+        const json = (await response.json().catch(() => null)) as
+          | (TemplateConversationPage & { error?: string })
+          | null;
+        if (!response.ok || json === null || !Array.isArray(json.conversations)) {
+          throw new Error(json?.error ?? "Historique indisponible");
+        }
+        return { conversations: json.conversations, nextCursor: json.nextCursor };
+      },
+      openConversation: async (requestedConversationId) => {
+        if (preview) {
+          const isFinished = requestedConversationId === "preview-conversation-2";
+          setConversationId(requestedConversationId);
+          setStatus(isFinished ? "finalisee" : "en_cours");
+          setMessages([
+            {
+              id: "preview-history-1",
+              role: "user",
+              content: "Bonjour, je souhaite reprendre ce projet.",
+              medias: [],
+              at: new Date(Date.now() - 3_600_000).toISOString(),
+            },
+            {
+              id: "preview-history-2",
+              role: "assistant",
+              content: "(aperçu) Votre historique est bien chargé.",
+              medias: [],
+              at: new Date(Date.now() - 3_500_000).toISOString(),
+            },
+          ]);
+          setPhase("chat");
+          return;
+        }
+        const response = await fetch(`${platform}/history/open`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token, conversationId: requestedConversationId }),
+        });
+        const json = (await response.json().catch(() => null)) as {
+          conversationId?: string;
+          statut?: "en_cours" | "finalisee";
+          messages?: ApiChatMessage[];
+          error?: string;
+        } | null;
+        if (!response.ok || json === null || typeof json.conversationId !== "string") {
+          throw new Error(json?.error ?? "Ouverture de la conversation impossible");
+        }
+        const converted = (json.messages ?? []).map((message) =>
+          fromApiMessage(message, allowAttachments),
+        );
+        conversationRef.current = json.conversationId;
+        setConversationId(json.conversationId);
+        setMessages(converted);
+        setStatus(json.statut === "finalisee" ? "finalisee" : "en_cours");
+        const latest = converted[converted.length - 1];
+        if (latest !== undefined) lastAtRef.current = latest.at;
+        setPhase("chat");
+      },
+      startConversation: async () => {
+        if (preview) {
+          setConversationId("preview-conversation");
+          setMessages([
+            {
+              id: "preview-new-1",
+              role: "assistant",
+              content: "(aperçu) Nouvelle conversation démarrée.",
+              medias: [],
+              at: new Date().toISOString(),
+            },
+          ]);
+          setStatus("en_cours");
+          setPhase("chat");
+          return;
+        }
+        const response = await fetch(`${platform}/history/start`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token }),
+        });
+        const json = (await response.json().catch(() => null)) as {
+          conversationId?: string;
+          statut?: "en_cours" | "finalisee";
+          messages?: ApiChatMessage[];
+          error?: string;
+        } | null;
+        if (!response.ok || json === null || typeof json.conversationId !== "string") {
+          throw new Error(json?.error ?? "Démarrage de la conversation impossible");
+        }
+        const converted = (json.messages ?? []).map((message) =>
+          fromApiMessage(message, allowAttachments),
+        );
+        conversationRef.current = json.conversationId;
+        setConversationId(json.conversationId);
+        setMessages(converted);
+        setStatus(json.statut === "finalisee" ? "finalisee" : "en_cours");
+        const latest = converted[converted.length - 1];
+        if (latest !== undefined) lastAtRef.current = latest.at;
+        setPhase("chat");
+      },
       openMedia: (url) => {
         window.open(url, "_blank", "noopener,noreferrer");
       },
@@ -1098,6 +1233,7 @@ export function TemplateHost({
       state: {
         phase,
         status,
+        activeConversationId: conversationId,
         messages,
         typing,
         ...(template.capabilities.includes("attachments") ? { pendingAttachments } : {}),
@@ -1127,6 +1263,7 @@ export function TemplateHost({
     }),
     [
       baseContext,
+      conversationId,
       phase,
       status,
       messages,

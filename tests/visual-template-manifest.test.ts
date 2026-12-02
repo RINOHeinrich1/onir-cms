@@ -46,13 +46,15 @@ describe("validateTemplateManifest — norme v1", () => {
     }
   });
 
-  it("accepte otp et refuse un mode d'identification inconnu", () => {
+  it("accepte otp/interne et refuse un mode d'identification inconnu", () => {
     const ok = validateTemplateManifest(
-      manifest({ identificationModes: ["contact", "anonymous", "otp"] }),
+      manifest({ identificationModes: ["contact", "anonymous", "otp", "internal"] }),
     );
     expect(ok.ok).toBe(true);
-    if (ok.ok) expect(ok.value.identificationModes).toEqual(["contact", "anonymous", "otp"]);
-    expect(validateTemplateManifest(manifest({ identificationModes: ["internal"] })).ok).toBe(
+    if (ok.ok) {
+      expect(ok.value.identificationModes).toEqual(["contact", "anonymous", "otp", "internal"]);
+    }
+    expect(validateTemplateManifest(manifest({ identificationModes: ["federated"] })).ok).toBe(
       false,
     );
   });

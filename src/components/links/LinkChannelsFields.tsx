@@ -67,6 +67,7 @@ export function LinkChannelsFields({
   };
 
   const toggle = (channel: ChatLinkSurface, enabled: boolean): void => {
+    if (channel === "widget" && enabled && value.page.identificationMode === "internal") return;
     const nextDraft: ChannelDraft = {
       ...value[channel],
       enabled,
@@ -113,13 +114,16 @@ export function LinkChannelsFields({
             <input
               type="checkbox"
               checked={value[channel].enabled}
+              disabled={channel === "widget" && value.page.identificationMode === "internal"}
               onChange={(event) => toggle(channel, event.target.checked)}
             />
             <span>
               <strong>{LABELS[channel]}</strong>
               <small>
                 {channel === "page"
-                  ? "URL publique /l/<jeton>"
+                  ? value.page.identificationMode === "internal"
+                    ? "Accès backoffice /assistants/<id>"
+                    : "URL publique /l/<jeton>"
                   : "Snippet à intégrer sur un site tiers"}
               </small>
             </span>
@@ -159,15 +163,24 @@ export function LinkChannelsFields({
               Identification
               <select
                 value={draft.identificationMode}
-                onChange={(event) =>
-                  setDraft({
-                    identificationMode: event.target.value as ActiveLinkIdentificationMode,
-                  })
-                }
+                onChange={(event) => {
+                  const mode = event.target.value as ActiveLinkIdentificationMode;
+                  if (mode === "internal") {
+                    onChange({
+                      ...value,
+                      page: { ...value.page, enabled: true, identificationMode: "internal" },
+                      widget: { ...value.widget, enabled: false },
+                    });
+                    onActiveChange("page");
+                    return;
+                  }
+                  setDraft({ identificationMode: mode });
+                }}
               >
                 <option value="contact">Nom et contact</option>
                 <option value="anonymous">Anonyme</option>
                 <option value="otp">Code par email (OTP)</option>
+                <option value="internal">Interne ONIR-CMS</option>
               </select>
             </label>
           )}

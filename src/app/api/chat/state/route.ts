@@ -11,6 +11,7 @@ import { pgConversationRepository } from "@/infrastructure/db/conversation-repos
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { chatStateLimiter } from "@/lib/chat-limiters";
+import { requireConversationAccess } from "../../_lib/conversation-access";
 import { errorResponse } from "../../_lib/errors";
 import { clientIp, readJsonObject, stringField } from "../../_lib/http";
 
@@ -59,7 +60,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     } | null = null;
     if (conversationId !== undefined) {
       const conversations = pgConversationRepository(pool);
-      const conversation = await conversations.findByIdPublic(conversationId);
+      const conversation = await requireConversationAccess(conversationId);
       if (conversation === null) {
         throw new NotFoundError("Conversation introuvable");
       }

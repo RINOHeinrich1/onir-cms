@@ -8,6 +8,7 @@ import type {
   StatutConversation,
   VisitorContact,
 } from "@/domain/entities/chat";
+import type { ConversationHistoryPage } from "@/domain/entities/conversation-history";
 import type { ConversationIncidentKind } from "@/domain/entities/conversation-incident";
 import type { MessageBlock } from "@/domain/tool-blocks";
 
@@ -25,6 +26,9 @@ export type CreateConversationInput = {
   channel?: "page" | "widget";
   /** Configuration chatbot utilisée (ADR-0049). */
   configId?: string | null;
+  /** Contexte d'accès (ADR-0138). */
+  accessMode?: "public" | "internal";
+  internalUserId?: string | null;
 };
 
 /** Compteurs de conversations actives (non archivées), par statut. */
@@ -82,6 +86,43 @@ export interface ConversationRepository {
     prospectId: string,
     channel?: "page" | "widget",
   ): Promise<Conversation | null>;
+  /**
+   * Historique d'un visiteur OTP vérifié : uniquement les conversations du
+   * couple (lien, email vérifié), dans l'organisation du lien.
+   */
+  listHistoryForVerifiedVisitor(
+    organizationId: string,
+    linkId: string,
+    email: string,
+    cursor: string | null,
+    limit: number,
+  ): Promise<ConversationHistoryPage>;
+
+  /** Ouvre une conversation uniquement si elle appartient au visiteur vérifié. */
+  findByIdForVerifiedVisitor(
+    organizationId: string,
+    linkId: string,
+    email: string,
+    id: string,
+  ): Promise<Conversation | null>;
+
+  /** Conversation interne ouverte pour (lien, utilisateur) — reprise. */
+  findOpenByLinkAndInternalUser(
+    organizationId: string,
+    linkId: string,
+    userId: string,
+  ): Promise<Conversation | null>;
+
+  /** Ouvre une conversation interne uniquement pour son propriétaire. */
+  findByIdForInternalUser(
+    organizationId: string,
+    userId: string,
+    id: string,
+  ): Promise<Conversation | null>;
+
+  /** Conversations internes d'un utilisateur, ou toutes pour un admin. */
+  listInternalConversations(organizationId: string, userId: string | null): Promise<Conversation[]>;
+
   /** Liste enrichie filtrée par statut (filtre serveur). */
   listWithDetails(
     organizationId: string,

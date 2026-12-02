@@ -123,6 +123,28 @@ export type TemplateMessage = {
   knowledge?: ConnaissanceRef[];
 };
 
+/** Résumé d'une conversation pour la capacité `history` (ADR-0139). */
+export type TemplateConversationSummary = {
+  id: string;
+  title: string;
+  assistantName: string;
+  lastMessageAt: string | null;
+  status: "en_cours" | "finalisee";
+  unreadCount?: number;
+};
+
+export type TemplateConversationPage = {
+  conversations: TemplateConversationSummary[];
+  nextCursor: string | null;
+};
+
+export type TemplateConversationQuery = {
+  cursor?: string;
+  limit?: number;
+  assistantId?: string;
+  status?: "en_cours" | "finalisee";
+};
+
 export type TemplateMediaItem = { id: string; libelle: string; url: string };
 
 export type TemplateFormField = {
@@ -174,6 +196,8 @@ export type TemplateContextPayload = {
   state: {
     phase: "identity" | "otp" | "chat";
     status: "en_cours" | "finalisee";
+    /** Conversation active connue de l'hôte (additif, ADR-0139). */
+    activeConversationId?: string | null;
     messages: TemplateMessage[];
     typing: boolean;
     /** Pièces téléversées mais pas encore envoyées (capacité `attachments`). */

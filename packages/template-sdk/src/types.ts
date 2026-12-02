@@ -21,7 +21,8 @@ export type TemplateCapability =
   | "knowledge"
   | "attachments"
   | "fallback"
-  | "data";
+  | "data"
+  | "history";
 
 /** Mode du Shadow DOM (option de `defineTemplate`). */
 export type ShadowDomMode = "open" | "closed" | "none";
@@ -308,6 +309,28 @@ export type TemplateMessage = {
   knowledge?: TemplateKnowledgeRef[];
 };
 
+/** Résumé d'une conversation pour la capacité `history` (ADR-0139). */
+export type TemplateConversationSummary = {
+  id: string;
+  title: string;
+  assistantName: string;
+  lastMessageAt: string | null;
+  status: "en_cours" | "finalisee";
+  unreadCount?: number;
+};
+
+export type TemplateConversationPage = {
+  conversations: TemplateConversationSummary[];
+  nextCursor: string | null;
+};
+
+export type TemplateConversationQuery = {
+  cursor?: string;
+  limit?: number;
+  assistantId?: string;
+  status?: "en_cours" | "finalisee";
+};
+
 /** Média d'une galerie (ressource `media`). */
 export type TemplateMediaItem = { id: string; libelle: string; url: string };
 
@@ -353,6 +376,8 @@ export type TemplateGeneratedFiche = {
 export type TemplateState = {
   phase: "identity" | "otp" | "chat";
   status: "en_cours" | "finalisee";
+  /** Conversation active connue de l'hôte (additif, ADR-0139). */
+  activeConversationId?: string | null;
   messages: TemplateMessage[];
   typing: boolean;
   /** Pièces téléversées mais pas encore envoyées (capacité `attachments`). */
@@ -464,6 +489,9 @@ export type TemplateActions = {
     ficheInstanceId?: string;
   }): Promise<void>;
   request(capability: TemplateCapability): Promise<unknown>;
+  loadConversations(options?: TemplateConversationQuery): Promise<TemplateConversationPage>;
+  openConversation(conversationId: string): Promise<void>;
+  startConversation(): Promise<void>;
   openMedia(url: string): void;
   resize(height: number): void;
   openWidget(options?: { width?: number; height?: number }): void;

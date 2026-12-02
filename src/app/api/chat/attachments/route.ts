@@ -12,6 +12,7 @@ import { getPool } from "@/infrastructure/db/pool";
 import { pgStorageQuotaRepository } from "@/infrastructure/db/storage-quota-repository";
 import { attachmentStorage } from "@/infrastructure/storage/attachments";
 import { chatAttachmentLimiter } from "@/lib/chat-limiters";
+import { requireConversationAccess } from "../../_lib/conversation-access";
 import { errorResponse } from "../../_lib/errors";
 import { clientIp } from "../../_lib/http";
 
@@ -36,6 +37,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     if (typeof conversationId !== "string" || conversationId.trim() === "") {
       return NextResponse.json({ error: "Conversation manquante" }, { status: 400 });
     }
+    await requireConversationAccess(conversationId.trim());
     if (typeof fieldName !== "string" || fieldName.trim() === "") {
       return NextResponse.json({ error: "Champ manquant" }, { status: 400 });
     }

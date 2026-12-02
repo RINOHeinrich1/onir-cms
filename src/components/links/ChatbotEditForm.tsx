@@ -40,6 +40,7 @@ import {
   previousChatbotStep,
   visibleChatbotStepIndices,
 } from "./chatbot-steps";
+import { InternalChatAccessField } from "./InternalChatAccessField";
 import { type ChannelDrafts, channelApiPayload, LinkChannelsFields } from "./LinkChannelsFields";
 import { LinkDataBindingsField } from "./LinkDataBindingsField";
 import { type LinkQuotaDraft, LinkQuotaFields } from "./LinkQuotaFields";
@@ -586,6 +587,14 @@ export function ChatbotEditForm({
               type={link.type}
               visualTemplates={visualTemplates}
               confidentialites={confidentialites}
+            />
+            <InternalChatAccessField
+              linkId={link.id}
+              active={
+                channelsForLink(link).page.enabled &&
+                channelsForLink(link).page.identificationMode === "internal"
+              }
+              draftActive={channels.page.enabled && channels.page.identificationMode === "internal"}
             />
             <UserStateField value={userStateEnabled} onChange={setUserStateEnabled} />
             <LinkDataBindingsField

@@ -8,6 +8,7 @@ import { pgMediaRepository } from "@/infrastructure/db/media-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { chatMediaLimiter } from "@/lib/chat-limiters";
+import { requireConversationAccess } from "../../_lib/conversation-access";
 import { errorResponse } from "../../_lib/errors";
 import { clientIp, readJsonObject, stringField } from "../../_lib/http";
 
@@ -30,6 +31,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       return NextResponse.json({ error: "Paramètres manquants" }, { status: 400 });
     }
 
+    await requireConversationAccess(conversationId);
     const limit = chatMediaLimiter(`${clientIp(request)}:${conversationId}`);
     if (limit.limited) {
       return NextResponse.json(

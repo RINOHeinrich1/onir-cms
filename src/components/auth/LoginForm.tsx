@@ -8,6 +8,7 @@ import { NO_ORGANIZATION_PATH } from "@/domain/session";
 
 type LoginResponse = {
   ok?: boolean;
+  role?: string;
   mustChangePassword?: boolean;
   organization?: { id: string; name: string } | null;
   organizations?: { id: string; name: string }[];
@@ -55,7 +56,9 @@ export function LoginForm({ commercial = false }: { commercial?: boolean }) {
           ? "/change-password"
           : json.organization == null
             ? NO_ORGANIZATION_PATH
-            : "/dashboard";
+            : json.role === "utilisateur_assistant"
+              ? "/mes-assistants"
+              : "/dashboard";
       // Navigation document complète : évite la course replace/refresh et garantit
       // que le cookie de session est présent au premier rendu serveur (ADR-0092).
       window.location.replace(target);

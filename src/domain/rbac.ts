@@ -190,11 +190,14 @@ const OPERATEUR: readonly Action[] = [
   "conversations:summarize",
 ];
 
+const UTILISATEUR_ASSISTANT: readonly Action[] = ["chat:use"];
+
 const MATRIX: Record<Role, readonly Action[]> = {
   admin: ACTIONS,
   marketeur: MARKETEUR,
   lecteur: READ_ONLY,
   operateur: OPERATEUR,
+  utilisateur_assistant: UTILISATEUR_ASSISTANT,
 };
 
 /** Le rôle `role` peut-il effectuer l'action `action` ? */

@@ -29,6 +29,7 @@ import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { pgWebhookEndpointRepository } from "@/infrastructure/db/webhook-endpoint-repository";
 import { publishChatEvent } from "@/lib/chat-events";
 import { chatMessageLimiter } from "@/lib/chat-limiters";
+import { requireConversationAccess } from "../_lib/conversation-access";
 import { errorResponse } from "../_lib/errors";
 import { clientIp, readJsonObject, stringField } from "../_lib/http";
 
@@ -53,6 +54,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       return NextResponse.json({ error: "Conversation manquante" }, { status: 400 });
     }
     conversationId = parsedConversationId;
+    await requireConversationAccess(conversationId);
 
     const limit = chatMessageLimiter(`${clientIp(request)}:${conversationId}`);
     if (limit.limited) {

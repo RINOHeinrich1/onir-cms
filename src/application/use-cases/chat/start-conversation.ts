@@ -1,10 +1,13 @@
-import { NotFoundError, ValidationError } from "@/application/errors";
+import { type Actor, assertCan, organizationOf } from "@/application/actor";
+import { ForbiddenError, NotFoundError, ValidationError } from "@/application/errors";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
 import type { ConversationFicheInstanceRepository } from "@/application/ports/conversation-fiche-instance-repository";
 import type { ConversationRepository } from "@/application/ports/conversation-repository";
+import type { InternalChatAccessRepository } from "@/application/ports/internal-chat-access-repository";
 import type { OrganizationRepository } from "@/application/ports/organization-repository";
 import type { ProspectRepository } from "@/application/ports/prospect-repository";
+import { toPublicUser, type UserRepository } from "@/application/ports/user-repository";
 import { assertChatLinkAvailable } from "@/application/use-cases/chat/chat-link-quota";
 import { resolveCurrentConfig } from "@/application/use-cases/chat/chatbot-config-runtime";
 import { ensureMonoFicheInstance } from "@/application/use-cases/chat/fiche-instances";
@@ -16,6 +19,7 @@ import {
   type VisitorContact,
 } from "@/domain/entities/chat";
 import type { Prospect } from "@/domain/entities/prospect";
+import { displayUserName } from "@/domain/entities/user";
 import { hashLinkToken } from "@/domain/link-token";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -158,6 +162,9 @@ export async function startConversation(
   const channel = channelsForLink(link)[channelKind];
   if (!channel.enabled) {
     throw new NotFoundError("Canal de diffusion désactivé");
+  }
+  if (channel.identificationMode === "internal") {
+    throw new NotFoundError("Lien interne : accès backoffice requis");
   }
   const organizationId = link.organizationId;
   const organization = await deps.organizations.findById(organizationId);
@@ -331,4 +338,81 @@ export async function startConversation(
   });
   await prepareChatbotConfig(deps, link, conversation);
   return { conversation, prospect, resumed: false };
+}
+
+export type InternalConversationDependencies = StartConversationDependencies & {
+  users: UserRepository;
+  internalAccess: InternalChatAccessRepository;
+};
+
+/**
+ * Démarre ou reprend la conversation interne d'un utilisateur ONIR-CMS.
+ * L'identité vient de l'acteur session ; seuls les utilisateurs nommément
+ * autorisés (ou administrateurs) peuvent ouvrir le lien interne.
+ */
+export async function startInternalConversation(
+  deps: InternalConversationDependencies,
+  actor: Actor,
+  linkId: string,
+  conversationId?: string,
+): Promise<StartedConversation> {
+  assertCan(actor, "chat:use");
+  const organizationId = organizationOf(actor);
+  const link = await deps.links.findById(organizationId, linkId);
+  if (link === null || !link.actif) throw new NotFoundError("Assistant introuvable");
+  const channel = channelsForLink(link).page;
+  if (!channel.enabled || channel.identificationMode !== "internal" || link.type !== "standard") {
+    throw new NotFoundError("Assistant interne introuvable");
+  }
+  const organization = await deps.organizations.findById(organizationId);
+  if (organization === null || organization.suspendedAt !== null) {
+    throw new NotFoundError("Assistant introuvable");
+  }
+  const isAdmin = actor.isSuperAdmin || actor.role === "admin";
+  if (!isAdmin && !(await deps.internalAccess.isGranted(organizationId, linkId, actor.id))) {
+    throw new ForbiddenError("Accès à cet assistant non autorisé");
+  }
+  const userRecord = await deps.users.findById(actor.id);
+  if (userRecord === null || !userRecord.actif) {
+    throw new ForbiddenError("Utilisateur inactif");
+  }
+  const user = toPublicUser(userRecord);
+
+  if (conversationId !== undefined) {
+    const target = await deps.conversations.findById(organizationId, conversationId);
+    if (
+      target === null ||
+      target.accessMode !== "internal" ||
+      target.linkId !== linkId ||
+      (!isAdmin && target.internalUserId !== user.id)
+    ) {
+      throw new NotFoundError("Conversation introuvable");
+    }
+    return { conversation: target, prospect: null, resumed: true };
+  }
+
+  const open = await deps.conversations.findOpenByLinkAndInternalUser(
+    organizationId,
+    linkId,
+    user.id,
+  );
+  if (open !== null) {
+    await prepareChatbotConfig(deps, link, open);
+    return { conversation: open, prospect: null, resumed: true };
+  }
+
+  const conversation = await deps.conversations.create(organizationId, {
+    linkId,
+    visitorNom: displayUserName(user),
+    visitorEmail: user.email,
+    visitorContacts: [],
+    prospectId: null,
+    consentementAt: null,
+    confidentialiteId: null,
+    channel: "page",
+    accessMode: "internal",
+    internalUserId: user.id,
+  });
+  await prepareChatbotConfig(deps, link, conversation);
+  return { conversation, prospect: null, resumed: false };
 }

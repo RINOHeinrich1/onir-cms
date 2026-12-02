@@ -6,6 +6,7 @@ import { getPool } from "@/infrastructure/db/pool";
 import { getChatEventBus } from "@/infrastructure/realtime";
 import { chatPollLimiter } from "@/lib/chat-limiters";
 import { sseFrame } from "@/lib/chat-realtime";
+import { requireConversationAccess } from "../../_lib/conversation-access";
 import { errorResponse } from "../../_lib/errors";
 import { clientIp } from "../../_lib/http";
 
@@ -35,8 +36,7 @@ export async function GET(request: Request): Promise<Response> {
 
     const pool = getPool();
     const conversations = pgConversationRepository(pool);
-    const conversation = await conversations.findByIdPublic(conversationId);
-    if (conversation === null) throw new NotFoundError("Conversation introuvable");
+    const conversation = await requireConversationAccess(conversationId);
     const organization = await pgOrganizationRepository(pool).findById(conversation.organizationId);
     if (organization === null || organization.suspendedAt !== null) {
       throw new NotFoundError("Conversation introuvable");
