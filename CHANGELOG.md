@@ -5,6 +5,13 @@ Toutes les évolutions notables de ce projet sont documentées dans ce fichier.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 versionnement suit [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [0.46.0](https://github.com/RINOHeinrich1/onir-cms/compare/v0.45.0...v0.46.0) (2026-12-02)
+
+
+### Features
+
+* **internal:** ship conversation history and internal assistants ([ac15e62](https://github.com/RINOHeinrich1/onir-cms/commit/ac15e62e7ea6363111d2714154c6ae7977dc4541))
+
 ## [0.45.0](https://github.com/RINOHeinrich1/onir-cms/compare/v0.44.0...v0.45.0) (2026-12-02)
 
 
