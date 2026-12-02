@@ -136,3 +136,4 @@ ADR qui remplace la précédente.
 | [0136](./0136-resume-contexte-conversationnel.md) | Résumé structuré du contexte conversationnel | Proposé |
 | [0137](./0137-propriete-ressources-ia-partagees.md) | Propriété des ressources IA partagées et administration en lecture seule | Proposé |
 | [0138](./0138-assistants-internes-identification-acces.md) | Identification et accès des assistants internes ONIR-CMS | Proposé |
+| [0139](./0139-historique-conversations-templates-sdk.md) | Historique des conversations dans les templates et le SDK | Proposé |
