@@ -5,6 +5,13 @@ Toutes les évolutions notables de ce projet sont documentées dans ce fichier.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 versionnement suit [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [0.45.0](https://github.com/RINOHeinrich1/onir-cms/compare/v0.44.0...v0.45.0) (2026-12-02)
+
+
+### Features
+
+* **agent-beta:** ship assisted template editing ([1563820](https://github.com/RINOHeinrich1/onir-cms/commit/156382019ce452551ede05897edc1f24a304c660))
+
 ## [0.44.0](https://github.com/RINOHeinrich1/onir-cms/compare/v0.43.1...v0.44.0) (2026-11-25)
 
 
