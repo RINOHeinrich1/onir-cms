@@ -27,7 +27,7 @@ function requestedSurface(value: string | string[] | undefined): ChatLinkSurface
 export default async function AgentPocPage({ params, searchParams }: PageProps) {
   const sessionContext = await getSessionContext();
   if (sessionContext === null) redirect("/login");
-  if (!actorCan(sessionContext.actor, "links:list")) redirect("/dashboard");
+  if (!actorCan(sessionContext.actor, "links:update")) redirect("/dashboard");
 
   const { id } = await params;
   const query = await searchParams;
