@@ -15,7 +15,7 @@
 - Lot 5 — fait : rôle, grants nominatifs, route backoffice, gardes APIs, sélection UI.
 - Lot 6 — fait : Mes assistants, Mes conversations, reprise, vue admin filtrée.
 - Lot 7 — fait : template appliqué à la route interne, Starter déclare `internal`.
-- Lot 8 — en cours : E2E interne, validation préprod, publication SDK et release à valider.
+- Lot 8 — fait hors publication : E2E interne, CI complète, SDK 0.3.0 préparé ; merge/prod/npm en attente d’accord.
 
 ## Lot 0 — Décisions
 
