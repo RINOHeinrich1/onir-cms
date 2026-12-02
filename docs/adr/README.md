@@ -135,3 +135,4 @@ ADR qui remplace la précédente.
 | [0135](./0135-rapport-echec-structure-et-reformulation-ia.md) | Rapport d’échec structuré et reformulation IA | Proposé |
 | [0136](./0136-resume-contexte-conversationnel.md) | Résumé structuré du contexte conversationnel | Proposé |
 | [0137](./0137-propriete-ressources-ia-partagees.md) | Propriété des ressources IA partagées et administration en lecture seule | Proposé |
+| [0138](./0138-assistants-internes-identification-acces.md) | Identification et accès des assistants internes ONIR-CMS | Proposé |
