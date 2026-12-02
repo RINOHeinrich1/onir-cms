@@ -236,5 +236,13 @@ export async function resolveLinkChannels(
     existing?.widget,
     legacySurface,
   );
+  if (page.identificationMode === "internal") {
+    if (input.type !== "standard") {
+      throw new ValidationError("Un assistant interne doit être un lien standard");
+    }
+    if (widget.enabled) {
+      throw new ValidationError("Un assistant interne ne peut pas être diffusé en widget");
+    }
+  }
   return { page, widget };
 }

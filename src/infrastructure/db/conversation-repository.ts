@@ -48,11 +48,13 @@ type ConversationRow = {
   config_id: string | null;
   active_fiche_instance_id: string | null;
   outcome: string | null;
+  access_mode: string;
+  internal_user_id: string | null;
   created_at: Date;
 };
 
 const CONVERSATION_COLUMNS =
-  "id, organization_id, link_id, visitor_nom, visitor_email, visitor_contacts, prospect_id, statut, last_message_at, consentement_at, confidentialite_id, channel, intervention_mode, assigned_user_id, last_operator_user_id, human_takeover_at, last_visitor_message_at, last_operator_message_at, archivee, config_id, active_fiche_instance_id, outcome, created_at";
+  "id, organization_id, link_id, visitor_nom, visitor_email, visitor_contacts, prospect_id, statut, last_message_at, consentement_at, confidentialite_id, channel, intervention_mode, assigned_user_id, last_operator_user_id, human_takeover_at, last_visitor_message_at, last_operator_message_at, archivee, config_id, active_fiche_instance_id, outcome, access_mode, internal_user_id, created_at";
 
 type MessageRow = {
   id: string;
@@ -125,6 +127,8 @@ function toConversation(
     configId: row.config_id,
     activeFicheInstanceId: row.active_fiche_instance_id,
     outcome: row.outcome,
+    accessMode: row.access_mode === "internal" ? "internal" : "public",
+    internalUserId: row.internal_user_id,
     createdAt: row.created_at.toISOString(),
   };
 }
@@ -401,6 +405,39 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
       return toConversation(row, names);
     },
 
+    async findOpenByLinkAndInternalUser(
+      organizationId,
+      linkId,
+      userId,
+    ): Promise<Conversation | null> {
+      const { rows } = await pool.query<ConversationRow>(
+        `SELECT ${CONVERSATION_COLUMNS} FROM conversations
+          WHERE organization_id = $1
+            AND link_id = $2
+            AND internal_user_id = $3
+            AND access_mode = 'internal'
+            AND channel = 'page'
+            AND statut = 'en_cours'
+          ORDER BY created_at DESC LIMIT 1`,
+        [organizationId, linkId, userId],
+      );
+      const row = rows[0];
+      return row ? toConversation(row) : null;
+    },
+
+    async findByIdForInternalUser(organizationId, userId, id): Promise<Conversation | null> {
+      const { rows } = await pool.query<ConversationRow>(
+        `SELECT ${CONVERSATION_COLUMNS} FROM conversations
+          WHERE organization_id = $1
+            AND id = $2
+            AND access_mode = 'internal'
+            AND internal_user_id = $3`,
+        [organizationId, id, userId],
+      );
+      const row = rows[0];
+      return row ? toConversation(row) : null;
+    },
+
     async listWithDetails(
       organizationId,
       filter,
@@ -531,8 +568,8 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
 
     async create(organizationId, input: CreateConversationInput): Promise<Conversation> {
       const { rows } = await pool.query<ConversationRow>(
-        `INSERT INTO conversations (organization_id, link_id, visitor_nom, visitor_email, visitor_contacts, prospect_id, consentement_at, confidentialite_id, channel, config_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        `INSERT INTO conversations (organization_id, link_id, visitor_nom, visitor_email, visitor_contacts, prospect_id, consentement_at, confidentialite_id, channel, config_id, access_mode, internal_user_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          RETURNING ${CONVERSATION_COLUMNS}`,
         [
           organizationId,
@@ -545,6 +582,8 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
           input.confidentialiteId,
           input.channel ?? "page",
           input.configId ?? null,
+          input.accessMode ?? "public",
+          input.internalUserId ?? null,
         ],
       );
       const row = rows[0];

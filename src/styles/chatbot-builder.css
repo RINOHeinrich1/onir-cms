@@ -1102,3 +1102,109 @@
     animation: none;
   }
 }
+
+/* Accès nominatif des assistants internes (ADR-0138). */
+.internal-access-field {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.internal-access-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(140px, 220px);
+  gap: 0.6rem;
+}
+
+.internal-access-toolbar input,
+.internal-access-toolbar select {
+  width: 100%;
+}
+
+.internal-access-selected {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.internal-access-chip {
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: inherit;
+  cursor: pointer;
+}
+
+.internal-access-list {
+  display: grid;
+  gap: 0.3rem;
+  max-height: 320px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.internal-access-list label {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.55rem;
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+.internal-access-list label:hover {
+  background: var(--surface-raised);
+}
+
+.internal-access-list label.is-inactive {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.internal-access-avatar {
+  display: grid;
+  flex: none;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 50%;
+  background: var(--surface-raised);
+  font-size: 0.65rem;
+  place-items: center;
+}
+
+.internal-access-identity {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 0.1rem;
+}
+
+.internal-access-identity strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.internal-access-identity span {
+  color: var(--muted);
+  font-size: 0.76rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.internal-access-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}

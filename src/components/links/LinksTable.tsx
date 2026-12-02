@@ -739,7 +739,9 @@ export function LinksTable({
         {pagination.pageItems.map((link) => {
           const displaySettingsHref = displaySettingsHrefFor(link);
           const previewUrl = templatePreviewUrl(link);
-          const widgetEnabled = channelsForLink(link).widget.enabled;
+          const channels = channelsForLink(link);
+          const widgetEnabled = channels.widget.enabled;
+          const internal = channels.page.identificationMode === "internal";
           const status = linkStatus(link, nowIso);
           const label = link.label === "" ? "Assistant IA sans nom" : link.label;
           return (
@@ -806,7 +808,9 @@ export function LinksTable({
                     <a href={previewHrefFor(link)} target="_blank" rel="noopener noreferrer">
                       Aperçu
                     </a>
-                    {link.url === null ? (
+                    {internal ? (
+                      <a href={`/assistants/${link.id}`}>Ouvrir l’assistant interne</a>
+                    ) : link.url === null ? (
                       <button
                         type="button"
                         disabled={generatingId === link.id}

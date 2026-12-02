@@ -303,6 +303,8 @@ function makeDeps(input: {
     findOpenByLinkAndProspect: async () => null,
     listHistoryForVerifiedVisitor: async () => ({ conversations: [], nextCursor: null }),
     findByIdForVerifiedVisitor: async () => null,
+    findOpenByLinkAndInternalUser: async () => null,
+    findByIdForInternalUser: async () => null,
     listWithDetails: async () => [],
     countByStatut: async () => ({ enCours: 0, finalisees: 0 }),
     markFinalisee: async () => {

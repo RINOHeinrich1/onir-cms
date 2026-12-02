@@ -151,7 +151,12 @@ export function legacyChannelFields(
 export const CHAT_LINK_IDENTIFICATION_MODES = ["contact", "anonymous", "otp", "internal"] as const;
 
 /** Modes réellement ouverts à la configuration. */
-export const ACTIVE_LINK_IDENTIFICATION_MODES = ["contact", "anonymous", "otp"] as const;
+export const ACTIVE_LINK_IDENTIFICATION_MODES = [
+  "contact",
+  "anonymous",
+  "otp",
+  "internal",
+] as const;
 
 export type ChatLinkIdentificationMode = (typeof CHAT_LINK_IDENTIFICATION_MODES)[number];
 export type ActiveLinkIdentificationMode = (typeof ACTIVE_LINK_IDENTIFICATION_MODES)[number];
@@ -408,6 +413,10 @@ export type Conversation = {
   activeFicheInstanceId?: string | null;
   /** Résultat de la clôture (ADR-0049). */
   outcome?: string | null;
+  /** Contexte d'accès (ADR-0138) ; absent = public pour compatibilité. */
+  accessMode?: "public" | "internal";
+  /** Utilisateur propriétaire d'une conversation interne. */
+  internalUserId?: string | null;
   createdAt: string;
 };
 

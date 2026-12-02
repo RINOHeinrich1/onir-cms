@@ -3,8 +3,8 @@ import { NotFoundError } from "@/application/errors";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgConversationFicheInstanceRepository } from "@/infrastructure/db/conversation-fiche-instance-repository";
-import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
 import { getPool } from "@/infrastructure/db/pool";
+import { requireConversationAccess } from "../../_lib/conversation-access";
 import { errorResponse } from "../../_lib/errors";
 import { readJsonObject, stringField } from "../../_lib/http";
 
@@ -19,8 +19,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       return NextResponse.json({ error: "Conversation manquante" }, { status: 400 });
     }
     const pool = getPool();
-    const conversation = await pgConversationRepository(pool).findByIdPublic(conversationId);
-    if (conversation === null) throw new NotFoundError("Conversation introuvable");
+    const conversation = await requireConversationAccess(conversationId);
     const link = await pgChatLinkRepository(pool).findById(
       conversation.organizationId,
       conversation.linkId,

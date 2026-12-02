@@ -1774,3 +1774,35 @@ body:has(.widget-page) {
   color: var(--muted);
   text-align: center;
 }
+
+/* Assistant interne — espace backoffice. */
+.assistant-internal-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.assistant-internal-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.assistant-internal-header h1 {
+  margin: 0.15rem 0 0;
+  font-size: 1.1rem;
+}
+
+.assistant-internal-chat {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}

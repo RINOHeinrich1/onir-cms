@@ -26,6 +26,9 @@ export type CreateConversationInput = {
   channel?: "page" | "widget";
   /** Configuration chatbot utilisée (ADR-0049). */
   configId?: string | null;
+  /** Contexte d'accès (ADR-0138). */
+  accessMode?: "public" | "internal";
+  internalUserId?: string | null;
 };
 
 /** Compteurs de conversations actives (non archivées), par statut. */
@@ -100,6 +103,20 @@ export interface ConversationRepository {
     organizationId: string,
     linkId: string,
     email: string,
+    id: string,
+  ): Promise<Conversation | null>;
+
+  /** Conversation interne ouverte pour (lien, utilisateur) — reprise. */
+  findOpenByLinkAndInternalUser(
+    organizationId: string,
+    linkId: string,
+    userId: string,
+  ): Promise<Conversation | null>;
+
+  /** Ouvre une conversation interne uniquement pour son propriétaire. */
+  findByIdForInternalUser(
+    organizationId: string,
+    userId: string,
     id: string,
   ): Promise<Conversation | null>;
 

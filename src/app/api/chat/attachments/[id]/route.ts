@@ -4,6 +4,7 @@ import { pgAttachmentRepository } from "@/infrastructure/db/attachment-repositor
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { attachmentStorage } from "@/infrastructure/storage/attachments";
+import { requireConversationAccess } from "../../../_lib/conversation-access";
 import { errorResponse } from "../../../_lib/errors";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +19,7 @@ export async function DELETE(request: Request, context: RouteContext): Promise<N
     if (conversationId === null || conversationId.trim() === "") {
       return NextResponse.json({ error: "Conversation manquante" }, { status: 400 });
     }
+    await requireConversationAccess(conversationId.trim());
     const pool = getPool();
     await deletePendingAttachment(
       {
