@@ -1,5 +1,10 @@
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
-import { ConflictError, NotFoundError, ValidationError } from "@/application/errors";
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from "@/application/errors";
 import type { AiProviderModelRepository } from "@/application/ports/ai-model-repository";
 import type { AiProviderRepository } from "@/application/ports/ai-provider-repository";
 import type { AiUsageRepository } from "@/application/ports/ai-usage-repository";
@@ -124,8 +129,12 @@ export async function updateAiCluster(
   input: unknown,
 ) {
   assertCan(actor, "ai:manage");
+  const organizationId = organizationOf(actor);
+  const target = await deps.usage.findCluster(organizationId, id);
+  if (target === null) throw new NotFoundError("Cluster introuvable");
+  assertOwnedCluster(target, organizationId);
   const cluster = await parseCluster(deps, actor, input);
-  const existing = await deps.usage.listClusters(organizationOf(actor), true);
+  const existing = await deps.usage.listClusters(organizationId, true);
   if (
     existing.some(
       (entry) => entry.id !== id && entry.label.toLowerCase() === cluster.label.toLowerCase(),
@@ -133,7 +142,7 @@ export async function updateAiCluster(
   ) {
     throw new ConflictError("Un cluster porte déjà ce nom");
   }
-  const updated = await deps.usage.updateCluster(organizationOf(actor), id, cluster);
+  const updated = await deps.usage.updateCluster(organizationId, id, cluster);
   if (updated === null) throw new NotFoundError("Cluster introuvable");
   return updated;
 }
@@ -144,13 +153,15 @@ export async function deleteAiCluster(
   id: string,
 ): Promise<void> {
   assertCan(actor, "ai:manage");
-  const cluster = await deps.usage.findCluster(organizationOf(actor), id);
+  const organizationId = organizationOf(actor);
+  const cluster = await deps.usage.findCluster(organizationId, id);
   if (cluster === null) throw new NotFoundError("Cluster introuvable");
-  const defaults = await deps.usage.listDefaults(organizationOf(actor));
+  assertOwnedCluster(cluster, organizationId);
+  const defaults = await deps.usage.listDefaults(organizationId);
   if (defaults.some((entry) => entry.target.kind === "cluster" && entry.target.clusterId === id)) {
     throw new ConflictError("Cluster utilisé par un défaut IA");
   }
-  const deleted = await deps.usage.deleteCluster(organizationOf(actor), id);
+  const deleted = await deps.usage.deleteCluster(organizationId, id);
   if (!deleted) throw new NotFoundError("Cluster introuvable");
 }
 
@@ -220,4 +231,12 @@ async function parseCluster(deps: AiUsageDependencies, actor: Actor, input: unkn
     members.push({ providerId, model, enabled: row.enabled !== false });
   }
   return { label, description, actif, members };
+}
+
+function assertOwnedCluster(cluster: { organizationId: string }, organizationId: string): void {
+  if (cluster.organizationId !== organizationId) {
+    throw new ForbiddenError(
+      "Ressource IA partagée : seule l’organisation propriétaire peut la modifier",
+    );
+  }
 }

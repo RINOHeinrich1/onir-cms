@@ -22,10 +22,12 @@ export function AiProvidersPanel({
   initialProviders,
   canManage,
   legacyAvailable,
+  activeOrganizationId,
 }: {
   initialProviders: AiProviderDto[];
   canManage: boolean;
   legacyAvailable: boolean;
+  activeOrganizationId: string | null;
 }) {
   const [providers, setProviders] = useState(initialProviders);
   const [formMode, setFormMode] = useState<"create" | "edit" | null>(null);
@@ -139,7 +141,11 @@ export function AiProvidersPanel({
       ) : null}
 
       {tab === "clusters" ? (
-        <AiClustersPanel providers={activeProviders} canManage={canManage} />
+        <AiClustersPanel
+          providers={activeProviders}
+          canManage={canManage}
+          activeOrganizationId={activeOrganizationId}
+        />
       ) : null}
 
       {tab === "providers" ? (
@@ -197,10 +203,17 @@ export function AiProvidersPanel({
             <tbody>
               {providers.map((provider) => {
                 const archived = provider.archivedAt !== null;
+                const shared =
+                  activeOrganizationId !== null && provider.organizationId !== activeOrganizationId;
                 return (
                   <tr key={provider.id}>
                     <td data-label="Fournisseur">
                       <strong>{provider.label}</strong>
+                      {shared ? (
+                        <span className="badge muted" style={{ marginLeft: "0.5rem" }}>
+                          partagé
+                        </span>
+                      ) : null}
                       {archived ? (
                         <span className="badge orange" style={{ marginLeft: "0.5rem" }}>
                           archivé
@@ -230,30 +243,34 @@ export function AiProvidersPanel({
                           >
                             Tester
                           </button>
-                          <button
-                            type="button"
-                            className="btn ghost small"
-                            onClick={() => setManagingModels(provider)}
-                          >
-                            Modèles
-                          </button>
-                          <button
-                            type="button"
-                            className="btn ghost small"
-                            onClick={() => {
-                              setEditing(provider);
-                              setFormMode("edit");
-                            }}
-                          >
-                            Modifier
-                          </button>
-                          <button
-                            type="button"
-                            className="btn danger ghost small"
-                            onClick={() => void archive(provider)}
-                          >
-                            Archiver
-                          </button>
+                          {shared ? null : (
+                            <>
+                              <button
+                                type="button"
+                                className="btn ghost small"
+                                onClick={() => setManagingModels(provider)}
+                              >
+                                Modèles
+                              </button>
+                              <button
+                                type="button"
+                                className="btn ghost small"
+                                onClick={() => {
+                                  setEditing(provider);
+                                  setFormMode("edit");
+                                }}
+                              >
+                                Modifier
+                              </button>
+                              <button
+                                type="button"
+                                className="btn danger ghost small"
+                                onClick={() => void archive(provider)}
+                              >
+                                Archiver
+                              </button>
+                            </>
+                          )}
                         </div>
                       ) : null}
                     </td>
