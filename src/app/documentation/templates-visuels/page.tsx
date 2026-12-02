@@ -34,6 +34,10 @@ const CAPABILITY_DESCRIPTIONS: Record<TemplateCapability, { text: string; field:
     text: "Ressources de données déclarées par contrat (ADR-0026)",
     field: "ctx.data.load(contract)",
   },
+  history: {
+    text: "Liste et reprise des conversations autorisées (ADR-0139)",
+    field: "actions.loadConversations() / openConversation()",
+  },
 };
 
 /** Description de chaque type de paramètre (généré depuis le domaine). */

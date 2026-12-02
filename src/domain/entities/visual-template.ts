@@ -57,6 +57,8 @@ export const TEMPLATE_CAPABILITIES = [
   // Contrats de données déclarés (ADR-0026) : ressources structurées servies
   // par un fournisseur (SQL en v1), validées contre le schéma du template.
   "data",
+  // Historique de conversations médié par l'hôte (ADR-0139).
+  "history",
 ] as const;
 export type TemplateCapability = (typeof TEMPLATE_CAPABILITIES)[number];
 

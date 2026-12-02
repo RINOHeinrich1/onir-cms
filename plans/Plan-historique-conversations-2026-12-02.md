@@ -10,7 +10,9 @@
 - Lot 0 — à valider : ADR-0138 et ADR-0139.
 - Lot 1 — fait : socle serveur historique + session OTP.
 - Lot 2 — fait pour l’UI publique OTP par défaut ; template au lot 4.
-- Lots 3 à 8 — à faire.
+- Lot 3 — fait : capacité `history`, types et actions SDK.
+- Lot 4 — en cours : actions d’historique dans `TemplateHost` ; fallback et aperçu à faire.
+- Lots 5 à 8 — à faire.
 
 ## Lot 0 — Décisions
 

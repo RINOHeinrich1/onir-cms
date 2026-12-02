@@ -55,6 +55,7 @@ const MOCK_CAPABILITIES: TemplateCapability[] = [
   "knowledge",
   "attachments",
   "fallback",
+  "history",
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -149,6 +150,9 @@ function defaultActions(): TemplateActions {
     openCollectionForm: () => undefined,
     submitCollection: async () => undefined,
     request: () => Promise.resolve(undefined),
+    loadConversations: async () => ({ conversations: [], nextCursor: null }),
+    openConversation: async () => undefined,
+    startConversation: async () => undefined,
     openMedia: () => undefined,
     resize: () => undefined,
     openWidget: () => undefined,

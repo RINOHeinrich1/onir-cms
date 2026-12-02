@@ -122,6 +122,33 @@ const fileFields = (ctx.resources.modelForm ?? []).filter((f) => f.type === "fil
 L’hôte valide le format réel, la taille et le nombre, stocke le fichier et le
 rattache au message. Aucun OCR ni aucune analyse IA n’est effectué en v1.
 
+## Historique des conversations (ADR-0139)
+
+Déclarez la capacité `history` si le template sait rendre une liste de
+conversations et en ouvrir une. L’hôte filtre toujours les conversations
+autorisées ; le template ne contacte jamais directement la base.
+
+```jsx
+const { capabilities, actions } = useTemplate();
+
+if (capabilities.includes("history")) {
+  const page = await actions.loadConversations({ limit: 20 });
+  // page.conversations : résumés sans messages.
+  // page.nextCursor : curseur de la page suivante.
+
+  await actions.openConversation(page.conversations[0].id);
+  // L’hôte vérifie l’accès puis pousse messages et statut dans le contexte.
+
+  await actions.startConversation();
+  // La reprise ou la création dépend du mode d’identification du lien.
+}
+```
+
+`loadConversations`, `openConversation` et `startConversation` sont disponibles
+uniquement si la capacité `history` est déclarée. L’historique serveur n’est
+disponible que pour les identités vérifiées : assistant interne ou session OTP.
+Les modes contact simple, anonyme et lien spécifique seul sont exclus.
+
 ## Configuration Vite
 
 ```ts
