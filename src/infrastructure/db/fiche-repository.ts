@@ -162,7 +162,12 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
         const inserted = await client.query<{ id: string }>(
           `INSERT INTO fiches
              (organization_id, conversation_id, prospect_id, created_by, definition, data, config_id, fiche_key, fiche_collecte_id, fiche_instance_key, conversation_fiche_instance_id, qualification_status_key, qualification_status_updated_at, qualification_status_updated_by, scope_mode)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CASE WHEN $12::text IS NULL THEN NULL ELSE now() END, CASE WHEN $12::text IS NULL THEN NULL ELSE $4::uuid END, $13)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+                   COALESCE($9::uuid, (
+                     SELECT m.id FROM fiche_collectes m
+                      WHERE m.organization_id = $1 AND m.key = $8
+                   )),
+                   $10, $11, $12, CASE WHEN $12::text IS NULL THEN NULL ELSE now() END, CASE WHEN $12::text IS NULL THEN NULL ELSE $4::uuid END, $13)
            RETURNING id`,
           [
             organizationId,
