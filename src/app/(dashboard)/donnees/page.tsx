@@ -4,7 +4,6 @@ import { actorCan } from "@/application/actor";
 import { listFiches } from "@/application/use-cases/fiche/manage-fiches";
 import { DataModelCard } from "@/components/fiches/DataModelCard";
 import { NewBadge } from "@/components/ui/NewBadge";
-import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { getPool } from "@/infrastructure/db/pool";
@@ -12,10 +11,6 @@ import { getSessionContext } from "@/infrastructure/session/current-user";
 
 export const metadata: Metadata = { title: "Données" };
 export const dynamic = "force-dynamic";
-
-function isCollecteModel(model: FicheCollecte): boolean {
-  return /collecte|lead|prospect|besoin|demande/i.test(`${model.key} ${model.label}`);
-}
 
 export default async function DataPage() {
   const context = await getSessionContext();
@@ -35,8 +30,6 @@ export default async function DataPage() {
   }
   const standards = models.filter((model) => model.isDefault);
   const others = models.filter((model) => !model.isDefault);
-  const collecte = others.filter(isCollecteModel);
-  const custom = others.filter((model) => !isCollecteModel(model));
   const sections = [
     {
       title: "Modèles standards",
@@ -44,14 +37,9 @@ export default async function DataPage() {
       models: standards,
     },
     {
-      title: "Modèles de collecte",
-      description: "Les modèles utilisés pour recueillir des données.",
-      models: collecte,
-    },
-    {
-      title: "Modèles personnalisés",
-      description: "Les modèles créés pour vos besoins.",
-      models: custom,
+      title: "Autres modèles",
+      description: "Tous les autres modèles de fiches.",
+      models: others,
     },
   ].filter((section) => section.models.length > 0);
 

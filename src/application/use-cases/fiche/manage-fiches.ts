@@ -44,6 +44,10 @@ export async function createFiche(
   if (!validated.ok) {
     throw new ValidationError(validated.errors.join(" ; "));
   }
+  const ficheCollecteId =
+    typeof source.ficheCollecteId === "string" && source.ficheCollecteId.trim() !== ""
+      ? source.ficheCollecteId.trim()
+      : null;
   const chatLinkIds = stringIds(source.chatLinkIds);
   const categoryIds = stringIds(source.categoryIds);
   const scopeMode = parseScopeMode(source.scopeMode) ?? "inherit";
@@ -56,6 +60,7 @@ export async function createFiche(
     prospectId: typeof source.prospectId === "string" ? source.prospectId : null,
     createdBy: actor.id,
     definition,
+    ficheCollecteId,
     ficheKey: definition.key === MANUAL_FICHE_KEY ? MANUAL_FICHE_KEY : definition.key,
     chatLinkIds,
     categoryIds,

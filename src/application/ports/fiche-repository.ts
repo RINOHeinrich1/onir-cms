@@ -5,6 +5,8 @@ export type CreateFicheInput = {
   conversationId: string | null;
   prospectId: string | null;
   createdBy: string | null;
+  /** Modèle de fiche source (ADR-0140). */
+  ficheCollecteId?: string | null;
   /** Snapshot de définition de la fiche. */
   definition?: TemplateDefinition | null;
   /** Chatbots associés (0..N). */

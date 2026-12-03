@@ -161,8 +161,8 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
         await client.query("BEGIN");
         const inserted = await client.query<{ id: string }>(
           `INSERT INTO fiches
-             (organization_id, conversation_id, prospect_id, created_by, definition, data, config_id, fiche_key, fiche_instance_key, conversation_fiche_instance_id, qualification_status_key, qualification_status_updated_at, qualification_status_updated_by, scope_mode)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CASE WHEN $11::text IS NULL THEN NULL ELSE now() END, CASE WHEN $11::text IS NULL THEN NULL ELSE $4::uuid END, $12)
+             (organization_id, conversation_id, prospect_id, created_by, definition, data, config_id, fiche_key, fiche_collecte_id, fiche_instance_key, conversation_fiche_instance_id, qualification_status_key, qualification_status_updated_at, qualification_status_updated_by, scope_mode)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CASE WHEN $12::text IS NULL THEN NULL ELSE now() END, CASE WHEN $12::text IS NULL THEN NULL ELSE $4::uuid END, $13)
            RETURNING id`,
           [
             organizationId,
@@ -175,6 +175,7 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
             JSON.stringify(input.data),
             input.configId ?? null,
             input.ficheKey ?? null,
+            input.ficheCollecteId ?? null,
             input.ficheInstanceKey ?? null,
             input.conversationFicheInstanceId ?? null,
             input.qualificationStatusKey ?? null,

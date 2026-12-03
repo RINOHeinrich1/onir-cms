@@ -109,6 +109,7 @@ describe("fiche manuelle sans modèle de raisonnement", () => {
       "org-1",
       expect.objectContaining({
         ficheKey: "hotel",
+        ficheCollecteId: "fc-1",
         definition: expect.objectContaining({
           key: "hotel",
           label: "Hôtel",
