@@ -8,10 +8,8 @@ import {
   loadTemplateSpec,
   toContractMessages,
 } from "@/application/use-cases/visual-templates/link-template";
-import { ChatWindow } from "@/components/chat/ChatWindow";
+import { InternalAssistantConversation } from "@/components/chat/InternalAssistantConversation";
 import { InternalAssistantFrame } from "@/components/chat/InternalAssistantFrame";
-import { TemplateHost } from "@/components/templates/TemplateHost";
-import { TemplateLoader } from "@/components/templates/TemplateLoader";
 import { channelsForLink } from "@/domain/entities/chat";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
@@ -121,26 +119,15 @@ export default async function InternalAssistantPage({ params, searchParams }: Pa
         activeConversationId={conversation.id}
         showOwner={isAdmin}
       >
-        {spec !== null && templateBaseContext !== null ? (
-          <>
-            <TemplateLoader />
-            <TemplateHost
-              token=""
-              template={spec}
-              baseContext={templateBaseContext}
-              conversationId={conversation.id}
-              initialMessages={contract}
-            />
-          </>
-        ) : (
-          <ChatWindow
-            conversationId={conversation.id}
-            initialMessages={messages.map((message) =>
-              toPublicChatMessage(message, conversation.organizationId),
-            )}
-            readOnly={conversation.statut === "finalisee"}
-          />
-        )}
+        <InternalAssistantConversation
+          conversationId={conversation.id}
+          initialMessages={messages.map((message) =>
+            toPublicChatMessage(message, conversation.organizationId),
+          )}
+          template={spec}
+          templateContext={templateBaseContext}
+          readOnly={conversation.statut === "finalisee"}
+        />
       </InternalAssistantFrame>
     );
   } catch {
