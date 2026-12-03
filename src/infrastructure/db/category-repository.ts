@@ -189,13 +189,17 @@ export function pgCategoryRepository(pool: Pool): CategoryRepository {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
-        const content = await client.query(
-          `SELECT 1 FROM ${config.table}
-            WHERE organization_id = $1
-              AND ${config.legacy ? "(id::text = $2 OR legacy_id::text = $2)" : "id::text = $2"}`,
+        const content = await client.query<{ id: string; legacy_id: string | null }>(
+          config.legacy
+            ? `SELECT id::text AS id, legacy_id::text AS legacy_id FROM fiches
+                WHERE organization_id = $1
+                  AND (id::text = $2 OR legacy_id::text = $2)`
+            : `SELECT id::text AS id, NULL::text AS legacy_id FROM ${config.table}
+                WHERE organization_id = $1 AND id::text = $2`,
           [organizationId, contentId],
         );
-        if ((content.rowCount ?? 0) === 0) throw new NotFoundError("Contenu introuvable");
+        const target = content.rows[0];
+        if (target === undefined) throw new NotFoundError("Contenu introuvable");
 
         if (ids.length > 0) {
           const found = await client.query<{ id: string }>(
@@ -208,23 +212,17 @@ export function pgCategoryRepository(pool: Pool): CategoryRepository {
           }
         }
 
-        await client.query(`DELETE FROM ${config.assoc} WHERE ${config.column} = $1`, [contentId]);
+        await client.query(`DELETE FROM ${config.assoc} WHERE ${config.column} = $1`, [target.id]);
         if (ids.length > 0) {
           await client.query(
             `INSERT INTO ${config.assoc} (${config.column}, category_id)
              SELECT $1, unnest($2::uuid[])`,
-            [contentId, ids],
+            [target.id, ids],
           );
         }
         if (config.legacy && config.legacyAssoc !== null && config.legacyColumn !== null) {
-          const legacy = await client.query<{ legacy_id: string }>(
-            `SELECT legacy_id::text AS legacy_id FROM fiches
-              WHERE organization_id = $1 AND (id::text = $2 OR legacy_id::text = $2)
-                AND legacy_id IS NOT NULL`,
-            [organizationId, contentId],
-          );
-          const legacyId = legacy.rows[0]?.legacy_id;
-          if (legacyId !== undefined) {
+          const legacyId = target.legacy_id;
+          if (legacyId !== null) {
             await client.query(
               `DELETE FROM ${config.legacyAssoc} WHERE ${config.legacyColumn} = $1`,
               [legacyId],

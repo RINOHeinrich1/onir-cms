@@ -30,8 +30,12 @@ const COLUMNS = `
   f.archivee,
   f.scope_mode,
   COALESCE((
-    SELECT array_agg(l.chat_link_id ORDER BY l.created_at)
-      FROM fiche_chat_links l WHERE l.fiche_id = f.id
+    SELECT array_agg(DISTINCT scoped.id)
+      FROM (
+        SELECT unnest(f.chat_link_ids) AS id
+        UNION
+        SELECT l.chat_link_id AS id FROM fiche_chat_links l WHERE l.fiche_id = f.id
+      ) scoped
   ), '{}'::uuid[]) AS chat_link_ids
 `;
 
@@ -66,16 +70,12 @@ async function insertLinks(
   const ids = [...new Set(chatLinkIds)];
   await client.query(`DELETE FROM fiche_chat_links WHERE fiche_id = $1`, [ficheId]);
   if (ids.length === 0) return;
-  const links = await client.query<{ id: string }>(
-    `SELECT id FROM chat_links WHERE organization_id = $1 AND id = ANY($2::uuid[])`,
-    [organizationId, ids],
-  );
-  if (links.rowCount !== ids.length) {
-    throw new Error("Un chatbot associé est introuvable dans cette organisation");
-  }
+  await client.query(`UPDATE fiches SET chat_link_ids = $2::uuid[] WHERE id = $1`, [ficheId, ids]);
   await client.query(
     `INSERT INTO fiche_chat_links (fiche_id, chat_link_id, organization_id)
-     SELECT $1, unnest($2::uuid[]), $3
+     SELECT $1, l.id, $3
+       FROM chat_links l
+      WHERE l.organization_id = $3 AND l.id = ANY($2::uuid[])
      ON CONFLICT (fiche_id, chat_link_id) DO NOTHING`,
     [ficheId, ids, organizationId],
   );
@@ -120,9 +120,12 @@ export function pgConnaissanceRepository(pool: Pool): ConnaissanceRepository {
             f.scope_mode = 'global'
             OR (
               f.scope_mode = 'restricted'
-              AND EXISTS (
-                SELECT 1 FROM fiche_chat_links l
-                 WHERE l.fiche_id = f.id AND l.chat_link_id = $2
+              AND (
+                f.chat_link_ids @> ARRAY[$2]::uuid[]
+                OR EXISTS (
+                  SELECT 1 FROM fiche_chat_links l
+                   WHERE l.fiche_id = f.id AND l.chat_link_id = $2
+                )
               )
             )
           )
@@ -147,9 +150,12 @@ export function pgConnaissanceRepository(pool: Pool): ConnaissanceRepository {
             )
             OR (
               f.scope_mode = 'restricted'
-              AND EXISTS (
-                SELECT 1 FROM fiche_chat_links l
-                 WHERE l.fiche_id = f.id AND l.chat_link_id = $2
+              AND (
+                f.chat_link_ids @> ARRAY[$2]::uuid[]
+                OR EXISTS (
+                  SELECT 1 FROM fiche_chat_links l
+                   WHERE l.fiche_id = f.id AND l.chat_link_id = $2
+                )
               )
             )
           )
