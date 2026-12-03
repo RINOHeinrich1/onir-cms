@@ -50,7 +50,7 @@ import {
 import { FICHE_TOOL_DEFINITIONS, runToolLoop } from "@/application/use-cases/chat/tool-loop";
 import {
   buildContexteInterne,
-  selectConnaissancesUtiles,
+  selectConnaissancesByIndex,
 } from "@/application/use-cases/connaissances/select-connaissances";
 import { buildFicheRuntimeContext } from "@/application/use-cases/fiches/build-fiche-runtime-context";
 import {
@@ -461,10 +461,14 @@ ${attachmentContext}`;
   let connaissances: ConnaissanceRef[] = [];
   if (link.sources.connaissances) {
     const actives = await listRuntimeConnaissances(deps, organizationId, link, config);
-    const utiles = await selectConnaissancesUtiles(
+    const utiles = await selectConnaissancesByIndex(
       { ai: withAiUsage(ai, recordUsage, "knowledge_selection") },
       actives,
       content,
+      {
+        maxCandidates: config?.informationSources?.connaissances.maxEntries ?? 40,
+        maxResults: config?.informationSources?.connaissances.maxEntries ?? 40,
+      },
     );
     if (utiles.length > 0) {
       systemEnrichi = `${systemEnrichi}\n\n${buildContexteInterne(utiles)}`;

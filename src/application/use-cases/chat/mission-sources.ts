@@ -10,7 +10,7 @@ import { type RecordAiUsage, withAiUsage } from "@/application/use-cases/ai/with
 import { toModelItems, toTemplateBlocks } from "@/application/use-cases/chat/tool-loop";
 import {
   buildContexteInterne,
-  selectConnaissancesUtiles,
+  selectConnaissancesByIndex,
 } from "@/application/use-cases/connaissances/select-connaissances";
 import { planFicheSearch } from "@/application/use-cases/fiches/plan-fiche-search";
 import {
@@ -175,10 +175,11 @@ async function executeConnaissancesSource(input: {
     input.link,
     config,
   );
-  const utiles = await selectConnaissancesUtiles(
+  const utiles = await selectConnaissancesByIndex(
     { ai: withAiUsage(input.ai, input.recordUsage, "knowledge_selection") },
     actives,
     requestedQuery(input.plan, input.content),
+    { maxCandidates: source.maxEntries, maxResults: source.maxEntries },
   );
   return {
     key: "connaissances",

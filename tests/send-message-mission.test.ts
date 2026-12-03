@@ -79,8 +79,7 @@ describe("sendMessage — mission inform", () => {
     const aiClient = {
       capabilities: { supportsToolCalling: false },
       complete: vi.fn(async ({ system }: { system: string }) => {
-        if (system.includes("sélectionnes"))
-          return JSON.stringify({ titres: ["Contact MandamPro"] });
+        if (system.includes("sélectionnes")) return JSON.stringify({ ficheIds: ["k1"] });
         expect(system).toContain("Mission : informer");
         expect(system).not.toContain("Informations à collecter");
         return "Le contact est disponible dans la base.";
