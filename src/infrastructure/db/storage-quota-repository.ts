@@ -17,7 +17,13 @@ export function pgStorageQuotaRepository(pool: Pool): StorageQuotaRepository {
                                  AND (f.data->>'sizeBytes') ~ '^[0-9]+$'), 0)
                   + COALESCE((SELECT sum(m.size_bytes) FROM medias m
                                WHERE m.organization_id = o.id
-                                 AND m.size_bytes IS NOT NULL), 0)
+                                 AND m.size_bytes IS NOT NULL
+                                 AND NOT EXISTS (
+                                   SELECT 1 FROM fiches f
+                                    WHERE f.organization_id = m.organization_id
+                                      AND f.legacy_id = m.id
+                                      AND f.legacy_kind IN ('media_photo','media_lien')
+                                 )), 0)
                 )::text AS used_bytes
            FROM organizations o
           WHERE o.id = $1`,

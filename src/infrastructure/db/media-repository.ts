@@ -78,8 +78,8 @@ async function replaceLinks(
 ): Promise<void> {
   const ids = [...new Set(chatLinkIds)];
   await client.query(`DELETE FROM fiche_chat_links WHERE fiche_id = $1`, [ficheId]);
-  if (ids.length === 0) return;
   await client.query(`UPDATE fiches SET chat_link_ids = $2::uuid[] WHERE id = $1`, [ficheId, ids]);
+  if (ids.length === 0) return;
   await client.query(
     `INSERT INTO fiche_chat_links (fiche_id, chat_link_id, organization_id)
      SELECT $1, l.id, $3
