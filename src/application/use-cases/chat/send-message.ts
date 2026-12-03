@@ -53,6 +53,7 @@ import {
   selectConnaissancesByIndex,
 } from "@/application/use-cases/connaissances/select-connaissances";
 import { buildFicheRuntimeContext } from "@/application/use-cases/fiches/build-fiche-runtime-context";
+import { loadModelRetrieval } from "@/application/use-cases/fiches/retrieval/model-retrieval";
 import {
   executeFicheTool,
   type FicheToolContext,
@@ -461,13 +462,15 @@ ${attachmentContext}`;
   let connaissances: ConnaissanceRef[] = [];
   if (link.sources.connaissances) {
     const actives = await listRuntimeConnaissances(deps, organizationId, link, config);
+    const retrieval = await loadModelRetrieval(deps, organizationId, "connaissances");
     const utiles = await selectConnaissancesByIndex(
       { ai: withAiUsage(ai, recordUsage, "knowledge_selection") },
       actives,
       content,
       {
-        maxCandidates: config?.informationSources?.connaissances.maxEntries ?? 40,
-        maxResults: config?.informationSources?.connaissances.maxEntries ?? 40,
+        fields: retrieval.indexFields,
+        maxCandidates: retrieval.maxCandidates ?? 40,
+        maxResults: retrieval.maxResults ?? 5,
       },
     );
     if (utiles.length > 0) {

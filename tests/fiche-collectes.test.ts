@@ -102,6 +102,14 @@ function memoryRepository(): FicheCollecteRepository {
       versions.delete(id);
       return true;
     },
+    async setRetrieval(_org, id, retrieval) {
+      const index = items.findIndex((entry) => entry.id === id);
+      if (index === -1) return null;
+      const current = items[index] as FicheCollecte;
+      const next: FicheCollecte = { ...current, retrieval };
+      items[index] = next;
+      return next;
+    },
   };
 }
 

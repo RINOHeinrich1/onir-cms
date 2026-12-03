@@ -10,6 +10,7 @@ import { withAiUsage } from "@/application/use-cases/ai/with-ai-usage";
 import { fallbackAiClient } from "@/application/use-cases/ai/with-fallback";
 import { resolveCurrentConfig } from "@/application/use-cases/chat/chatbot-config-runtime";
 import { listRuntimeMedias } from "@/application/use-cases/chat/chatbot-data-runtime";
+import { loadModelRetrieval } from "@/application/use-cases/fiches/retrieval/model-retrieval";
 import { selectFicheIdsByIndex } from "@/application/use-cases/fiches/retrieval/select-fiches-by-index";
 import { type ChatMessageMedia, chatLinkBlockReason } from "@/domain/entities/chat";
 import type { Media } from "@/domain/entities/media";
@@ -28,6 +29,7 @@ export type SelectChatMediaDependencies = {
   ai: AiClientFactory;
   /** Configuration chatbot autonome (ADR-0049) : active le scope chat_link_ids. */
   configs?: ChatbotConfigRepository;
+  ficheCollectes?: import("@/application/ports/fiche-collecte-repository").FicheCollecteRepository;
 };
 
 export type SelectChatMediaResult = {
@@ -141,6 +143,7 @@ export async function selectChatMedia(
 
   const photosCatalogue = photos.slice(0, MAX_MEDIA_CATALOGUE);
   const liensCatalogue = liens.slice(0, MAX_MEDIA_CATALOGUE);
+  const retrieval = await loadModelRetrieval(deps, organizationId, "photos");
   const selectedIds = await selectFicheIdsByIndex(
     { ai: trackedAi },
     {
@@ -152,12 +155,9 @@ export async function selectChatMedia(
           type: [entry.type === "photo" ? "Photo" : "Lien"],
         },
       })),
-      fields: [
-        { name: "libelle", label: "Libellé" },
-        { name: "type", label: "Type" },
-      ],
-      maxCandidates: MAX_MEDIA_CATALOGUE,
-      maxResults: MAX_MEDIA_CATALOGUE,
+      fields: retrieval.indexFields,
+      maxCandidates: retrieval.maxCandidates ?? 40,
+      maxResults: retrieval.maxResults ?? 5,
     },
   );
   const selected = new Set(selectedIds);

@@ -40,7 +40,7 @@ export type FicheCollecte = {
   /** Modèle par défaut verrouillé : duplication uniquement. */
   locked?: boolean;
   /** Stratégie de récupération du modèle (ADR-0141). */
-  retrieval?: unknown;
+  retrieval?: import("@/domain/fiche-retrieval").FicheRetrievalConfig;
   scopeMode?: "global" | "restricted";
   chatLinkIds?: string[];
   createdBy: string | null;

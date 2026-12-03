@@ -81,7 +81,11 @@ export async function selectConnaissancesByIndex(
   deps: { ai: AiClient },
   entrees: Connaissance[],
   question: string,
-  options: { maxCandidates?: number; maxResults?: number } = {},
+  options: {
+    maxCandidates?: number;
+    maxResults?: number;
+    fields?: FicheIndexField[];
+  } = {},
 ): Promise<Connaissance[]> {
   const byId = new Map(entrees.map((entry) => [entry.id, entry]));
   const ids = await selectFicheIdsByIndex(deps, {
@@ -90,7 +94,7 @@ export async function selectConnaissancesByIndex(
       id: entry.id,
       values: { titre: [entry.titre] },
     })),
-    fields: CONNAISSANCE_INDEX_FIELDS,
+    fields: options.fields ?? CONNAISSANCE_INDEX_FIELDS,
     ...(options.maxCandidates === undefined ? {} : { maxCandidates: options.maxCandidates }),
     ...(options.maxResults === undefined ? {} : { maxResults: options.maxResults }),
   });

@@ -71,7 +71,9 @@ function toEntity(row: Row): FicheCollecte {
     version: row.version,
     isDefault: row.is_default,
     locked: row.locked,
-    retrieval: row.retrieval,
+    ...(row.retrieval === null
+      ? {}
+      : { retrieval: row.retrieval as NonNullable<FicheCollecte["retrieval"]> }),
     scopeMode: row.scope_mode === "restricted" ? "restricted" : "global",
     chatLinkIds: row.chat_link_ids ?? [],
     createdBy: row.created_by,
@@ -239,6 +241,18 @@ export function pgFicheCollecteRepository(pool: Pool): FicheCollecteRepository {
       } finally {
         client.release();
       }
+    },
+
+    async setRetrieval(organizationId, id, retrieval) {
+      const { rows } = await pool.query<Row>(
+        `UPDATE fiche_collectes
+            SET retrieval = $3::jsonb, updated_at = now()
+          WHERE organization_id = $1 AND id = $2
+          RETURNING ${COLUMNS}`,
+        [organizationId, id, JSON.stringify(retrieval)],
+      );
+      const row = rows[0];
+      return row ? toEntity(row) : null;
     },
 
     async listVersions(organizationId, id) {

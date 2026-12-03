@@ -13,6 +13,7 @@ import {
   selectConnaissancesByIndex,
 } from "@/application/use-cases/connaissances/select-connaissances";
 import { planFicheSearch } from "@/application/use-cases/fiches/plan-fiche-search";
+import { loadModelRetrieval } from "@/application/use-cases/fiches/retrieval/model-retrieval";
 import { selectFicheIdsByIndex } from "@/application/use-cases/fiches/retrieval/select-fiches-by-index";
 import {
   executeFicheTool,
@@ -169,11 +170,16 @@ async function executeConnaissancesSource(input: {
     input.link,
     config,
   );
+  const retrieval = await loadModelRetrieval(input.deps, input.organizationId, "connaissances");
   const utiles = await selectConnaissancesByIndex(
     { ai: withAiUsage(input.ai, input.recordUsage, "knowledge_selection") },
     actives,
     requestedQuery(input.plan, input.content),
-    { maxCandidates: source.maxEntries, maxResults: source.maxEntries },
+    {
+      fields: retrieval.indexFields,
+      maxCandidates: retrieval.maxCandidates ?? source.maxEntries,
+      maxResults: retrieval.maxResults ?? source.maxEntries,
+    },
   );
   return {
     key: "connaissances",
@@ -219,6 +225,11 @@ async function executeMediasSource(input: {
       ),
     )
   ).flat();
+  const retrieval = await loadModelRetrieval(
+    input.deps,
+    input.organizationId,
+    types[0] === "photo" ? "photos" : "liens",
+  );
   const selectedIds = await selectFicheIdsByIndex(
     { ai: withAiUsage(input.ai, input.recordUsage, "media_selection") },
     {
@@ -230,12 +241,9 @@ async function executeMediasSource(input: {
           type: [media.type === "photo" ? "Photo" : "Lien"],
         },
       })),
-      fields: [
-        { name: "libelle", label: "Libellé" },
-        { name: "type", label: "Type" },
-      ],
-      maxCandidates: 40,
-      maxResults: source.maxResults,
+      fields: retrieval.indexFields,
+      maxCandidates: retrieval.maxCandidates ?? 40,
+      maxResults: retrieval.maxResults ?? 5,
     },
   );
   const selected = new Set(selectedIds);
