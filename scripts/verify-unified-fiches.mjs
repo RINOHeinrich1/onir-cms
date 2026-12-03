@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 /** Vérification de cohérence legacy ↔ fiches avant nettoyage (lot 6). */
 import pg from "pg";
+
 const { Pool } = pg;
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 4 });
-async function rows(sql) { return (await pool.query(sql)).rows; }
+async function rows(sql) {
+  return (await pool.query(sql)).rows;
+}
 function table(headers, data) {
   if (data.length === 0) return "_Aucune donnée._";
   return [
@@ -60,30 +63,32 @@ try {
            (SELECT count(*) FROM fiche_categories fc JOIN fiches f ON f.id=fc.fiche_id WHERE f.legacy_kind IN ('media_photo','media_lien'))::int
       FROM media_categories
   `);
-  console.log(`# Vérification unification fiches — ${new Date().toISOString().slice(0,10)}
+  console.log(`# Vérification unification fiches — ${new Date().toISOString().slice(0, 10)}
 
 ## Modèles par défaut
 
-${table(["organization_id","modeles","connaissances","photos","liens"], models)}
+${table(["organization_id", "modeles", "connaissances", "photos", "liens"], models)}
 
 ## Legacy ↔ fiches
 
-${table(["kind","legacy","fiches","fiches_sans_source"], legacyVsFiches)}
+${table(["kind", "legacy", "fiches", "fiches_sans_source"], legacyVsFiches)}
 
 ## Legacy sans fiche
 
-${table(["kind","legacy_sans_fiche"], missing)}
+${table(["kind", "legacy_sans_fiche"], missing)}
 
 ## Portées orphelines
 
-${table(["kind","orphelins"], orphanScopes)}
+${table(["kind", "orphelins"], orphanScopes)}
 
 ## Catégories
 
-${table(["kind","legacy","fiches"], categories)}
+${table(["kind", "legacy", "fiches"], categories)}
 
 ## Verdict
 
 ${missing.every((row) => Number(row.legacy_sans_fiche) === 0) && orphanScopes.every((row) => Number(row.orphelins) === 0) ? "**Aligné : la suppression des tables legacy peut être planifiée après validation fonctionnelle.**" : "**Non aligné : ne pas supprimer les tables legacy.**"}
 `);
-} finally { await pool.end(); }
+} finally {
+  await pool.end();
+}

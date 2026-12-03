@@ -286,8 +286,11 @@ describe("migration 0082 — nettoyage legacy destructif", () => {
       qualification_status_key: string | null;
     }>(
       `SELECT data, qualification_status_key FROM fiches
-        WHERE qualification_status_key IS NULL
-           OR qualification_status_key = 'qualifie'
+        WHERE (definition->>'key' = 'legacy' OR definition IS NULL)
+          AND (
+            qualification_status_key IS NULL
+            OR qualification_status_key = 'qualifie'
+          )
         ORDER BY qualification_status_key NULLS FIRST`,
     );
     const backfilled = rows[0];
