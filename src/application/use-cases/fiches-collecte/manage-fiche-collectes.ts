@@ -1,5 +1,10 @@
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
-import { ConflictError, NotFoundError, ValidationError } from "@/application/errors";
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from "@/application/errors";
 import type {
   FicheCollecteRepository,
   FicheCollecteVersion,
@@ -184,6 +189,9 @@ export async function updateFicheCollecte(
   const organizationId = organizationOf(actor);
   const current = await deps.fiches.findById(organizationId, id);
   if (current === null) throw new NotFoundError("Fiche de collecte introuvable");
+  if (current.locked === true || current.isDefault === true) {
+    throw new ForbiddenError("Modèle de fiches système non modifiable");
+  }
   const source =
     input !== null && typeof input === "object" && !Array.isArray(input)
       ? (input as Record<string, unknown>)
@@ -220,6 +228,9 @@ export async function deleteFicheCollecte(
   const organizationId = organizationOf(actor);
   const target = await deps.fiches.findById(organizationId, id);
   if (target === null) throw new NotFoundError("Fiche de collecte introuvable");
+  if (target.locked === true || target.isDefault === true) {
+    throw new ForbiddenError("Modèle de fiches système non supprimable");
+  }
   const fiches = await deps.fiches.list(organizationId);
   const usedBy = fiches.find(
     (fiche) =>

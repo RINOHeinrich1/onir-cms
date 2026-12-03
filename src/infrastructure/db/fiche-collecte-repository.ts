@@ -22,6 +22,11 @@ type Row = {
   created_by: string | null;
   created_at: Date;
   updated_at: Date;
+  is_default: boolean;
+  locked: boolean;
+  retrieval: unknown;
+  scope_mode: string;
+  chat_link_ids: string[] | null;
 };
 
 type VersionRow = {
@@ -41,7 +46,7 @@ type VersionRow = {
 };
 
 const COLUMNS =
-  "id, organization_id, key, label, description, intent, fields, statuses, render_template, instructions, version, created_by, created_at, updated_at";
+  "id, organization_id, key, label, description, intent, fields, statuses, render_template, instructions, version, created_by, created_at, updated_at, is_default, locked, retrieval, scope_mode, chat_link_ids";
 function parseFields(value: unknown): TemplateField[] {
   return Array.isArray(value) ? (value as TemplateField[]) : [];
 }
@@ -64,6 +69,11 @@ function toEntity(row: Row): FicheCollecte {
     renderTemplate: row.render_template,
     instructions: row.instructions,
     version: row.version,
+    isDefault: row.is_default,
+    locked: row.locked,
+    retrieval: row.retrieval,
+    scopeMode: row.scope_mode === "restricted" ? "restricted" : "global",
+    chatLinkIds: row.chat_link_ids ?? [],
     createdBy: row.created_by,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),

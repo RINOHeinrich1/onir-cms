@@ -35,6 +35,14 @@ export type FicheCollecte = {
   renderTemplate: string;
   instructions: string;
   version: number;
+  /** Modèle système par défaut (ADR-0140). */
+  isDefault?: boolean;
+  /** Modèle par défaut verrouillé : duplication uniquement. */
+  locked?: boolean;
+  /** Stratégie de récupération du modèle (ADR-0141). */
+  retrieval?: unknown;
+  scopeMode?: "global" | "restricted";
+  chatLinkIds?: string[];
   createdBy: string | null;
   createdAt: string;
   updatedAt: string;

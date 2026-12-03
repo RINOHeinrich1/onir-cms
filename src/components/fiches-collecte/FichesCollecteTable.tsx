@@ -72,6 +72,11 @@ export function FichesCollecteTable({
                   <Link href={`/fiches-collecte/${fiche.id}`}>
                     <strong>{fiche.label}</strong>
                   </Link>
+                  {fiche.locked === true || fiche.isDefault === true ? (
+                    <span className="badge muted" style={{ marginLeft: "0.4rem" }}>
+                      système
+                    </span>
+                  ) : null}
                   {fiche.description === "" ? null : (
                     <div className="muted-text">{fiche.description}</div>
                   )}
@@ -85,16 +90,24 @@ export function FichesCollecteTable({
                 {canWrite ? (
                   <td data-label="Actions" className="cell-actions">
                     <div className="tools">
-                      <Link href={`/fiches-collecte/${fiche.id}`} className="btn ghost small">
-                        Modifier
-                      </Link>
-                      <button
-                        type="button"
-                        className="btn danger ghost small"
-                        onClick={() => void remove(fiche)}
-                      >
-                        Supprimer
-                      </button>
+                      {fiche.locked === true || fiche.isDefault === true ? (
+                        <Link href={`/fiches-collecte/${fiche.id}`} className="btn ghost small">
+                          Consulter
+                        </Link>
+                      ) : (
+                        <>
+                          <Link href={`/fiches-collecte/${fiche.id}`} className="btn ghost small">
+                            Modifier
+                          </Link>
+                          <button
+                            type="button"
+                            className="btn danger ghost small"
+                            onClick={() => void remove(fiche)}
+                          >
+                            Supprimer
+                          </button>
+                        </>
+                      )}
                     </div>
                   </td>
                 ) : null}

@@ -36,7 +36,23 @@ export default async function EditFicheCollectePage({ params }: PageProps) {
           <h1 className="text-title">{fiche.label}</h1>
         </div>
       </div>
-      <FicheCollecteForm fiche={fiche} />
+      {fiche.locked === true || fiche.isDefault === true ? (
+        <section className="card">
+          <p className="hint">
+            Modèle système non modifiable. Dupliquez-le pour créer une version personnalisée.
+          </p>
+          <p>{fiche.description}</p>
+          <ul>
+            {fiche.fields.map((field) => (
+              <li key={field.name}>
+                <strong>{field.label}</strong> — {field.type}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : (
+        <FicheCollecteForm fiche={fiche} />
+      )}
     </section>
   );
 }
