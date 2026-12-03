@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { actorCan } from "@/application/actor";
@@ -9,6 +10,7 @@ import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-re
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { getSessionContext } from "@/infrastructure/session/current-user";
+import { ficheImageSource } from "@/lib/fiche-image";
 
 export const dynamic = "force-dynamic";
 
@@ -89,34 +91,50 @@ export default async function DataModelPage({ params }: PageProps) {
         </div>
       ) : (
         <ul className="data-fiche-list">
-          {records.map((fiche) => (
-            <li className="data-fiche-card" key={fiche.id}>
-              <div className="data-fiche-card-body">
-                <div className="data-fiche-card-head">
-                  <h3 title={recordTitle(fiche.data)}>{recordTitle(fiche.data)}</h3>
-                  <div className="data-fiche-badges">
-                    <span className="badge muted">{model.label}</span>
-                    <span className="badge muted">{scopeLabel(fiche.scopeMode)}</span>
-                    {fiche.legacyId !== null && fiche.legacyId !== undefined ? (
-                      <span className="badge muted">legacy</span>
-                    ) : null}
+          {records.map((fiche) => {
+            const thumbnail = ficheImageSource(model.fields, fiche.data);
+            return (
+              <li className="data-fiche-card" key={fiche.id}>
+                <div className="data-fiche-main">
+                  <div className="data-fiche-card-body">
+                    <div className="data-fiche-card-head">
+                      <h3 title={recordTitle(fiche.data)}>{recordTitle(fiche.data)}</h3>
+                      <div className="data-fiche-badges">
+                        <span className="badge muted">{model.label}</span>
+                        <span className="badge muted">{scopeLabel(fiche.scopeMode)}</span>
+                        {fiche.legacyId !== null && fiche.legacyId !== undefined ? (
+                          <span className="badge muted">legacy</span>
+                        ) : null}
+                      </div>
+                    </div>
+                    <p className="data-fiche-excerpt" title={excerpt(fiche.data)}>
+                      {excerpt(fiche.data)}
+                    </p>
+                    <p className="data-fiche-meta">
+                      Créée le {new Date(fiche.createdAt).toLocaleDateString("fr-FR")}
+                    </p>
                   </div>
+                  {thumbnail === null ? null : (
+                    <div className="data-fiche-thumb">
+                      <Image
+                        src={thumbnail}
+                        alt={`Illustration de ${recordTitle(fiche.data)}`}
+                        width={120}
+                        height={96}
+                        unoptimized
+                      />
+                    </div>
+                  )}
                 </div>
-                <p className="data-fiche-excerpt" title={excerpt(fiche.data)}>
-                  {excerpt(fiche.data)}
-                </p>
-                <p className="data-fiche-meta">
-                  Créée le {new Date(fiche.createdAt).toLocaleDateString("fr-FR")}
-                </p>
-              </div>
-              <div className="data-fiche-actions">
-                <Link className="btn ghost small" href={`/donnees/${model.key}/${fiche.id}`}>
-                  Détail
-                </Link>
-                {canWrite ? <DataRecordDialog model={model} fiche={fiche} /> : null}
-              </div>
-            </li>
-          ))}
+                <div className="data-fiche-actions">
+                  <Link className="btn ghost small" href={`/donnees/${model.key}/${fiche.id}`}>
+                    Détail
+                  </Link>
+                  {canWrite ? <DataRecordDialog model={model} fiche={fiche} /> : null}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>

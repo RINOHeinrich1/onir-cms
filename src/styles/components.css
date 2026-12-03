@@ -12190,3 +12190,138 @@ a.subtab {
 .data-record-form .field textarea {
   max-width: 100%;
 }
+
+.data-fiche-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.9rem;
+  min-width: 0;
+}
+
+.data-fiche-thumb {
+  flex: none;
+  width: 5rem;
+  height: 4rem;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 0.55rem;
+  background: var(--surface);
+}
+
+.data-fiche-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+@media (max-width: 520px) {
+  .data-fiche-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .data-fiche-thumb {
+    width: 100%;
+    height: 10rem;
+  }
+}
+
+/* Vue Données — détail d'une fiche. */
+.data-detail-page {
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+.data-detail-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.data-detail-badges .badge {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.data-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.data-detail-image {
+  overflow: hidden;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+  box-shadow: var(--sh-card);
+}
+
+.data-detail-image img {
+  display: block;
+  width: 100%;
+  max-height: 32rem;
+  object-fit: contain;
+  background: var(--surface);
+}
+
+.data-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.data-detail-field {
+  display: grid;
+  align-content: start;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+}
+
+.data-detail-field h2 {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.data-detail-value {
+  min-width: 0;
+  color: var(--fg);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.data-detail-text {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.data-detail-value .link {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .data-detail-actions {
+    justify-content: flex-start;
+  }
+
+  .data-detail-image img {
+    max-height: 22rem;
+  }
+}
