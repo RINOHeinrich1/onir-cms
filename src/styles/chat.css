@@ -2086,3 +2086,29 @@ body:has(.widget-page) {
     right: 0.5rem;
   }
 }
+
+.assistant-conversations-icon {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+}
+
+@media (max-width: 720px) {
+  .assistant-conversations-trigger {
+    width: 2.4rem;
+    height: 2.4rem;
+    padding: 0;
+    border-radius: 999px;
+    justify-content: center;
+  }
+
+  .assistant-conversations-label,
+  .assistant-conversations-count {
+    display: none;
+  }
+
+  .assistant-conversations-icon {
+    width: 1.1rem;
+    height: 1.1rem;
+  }
+}

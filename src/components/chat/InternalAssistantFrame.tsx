@@ -46,12 +46,27 @@ export function InternalAssistantFrame({
       <button
         type="button"
         className="assistant-conversations-trigger btn ghost small"
+        aria-label="Ouvrir les conversations"
+        title="Conversations"
         aria-expanded={open}
         aria-controls="internal-conversations-panel"
         onClick={() => setOpen(true)}
       >
-        Conversations
-        <span className="badge muted" aria-hidden="true">
+        <svg
+          className="assistant-conversations-icon"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.9"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M4 6.5A3.5 3.5 0 0 1 7.5 3h9A3.5 3.5 0 0 1 20 6.5v6a3.5 3.5 0 0 1-3.5 3.5H10l-4.5 3v-3.2A3.5 3.5 0 0 1 4 12.5Z" />
+          <path d="M8 8.5h8M8 11.5h5" />
+        </svg>
+        <span className="assistant-conversations-label">Conversations</span>
+        <span className="badge muted assistant-conversations-count" aria-hidden="true">
           {conversations.length}
         </span>
       </button>
