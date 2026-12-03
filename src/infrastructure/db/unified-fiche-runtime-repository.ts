@@ -67,56 +67,7 @@ async function listModelFiches(
     [organizationId, chatLinkId, modelKey, selectedIds],
   );
 
-  // Double lecture : les écritures legacy postérieures au backfill restent
-  // visibles jusqu'à la bascule complète de l'alimentation (ADR-0143).
-  if (modelKey === "connaissances") {
-    const legacy = await pool.query<ModelRow>(
-      `SELECT b.id, b.id AS legacy_id, b.organization_id, b.created_by, b.created_at,
-              jsonb_build_object('titre', b.titre, 'contenu', b.contenu) AS data,
-              'connaissances' AS model_key
-         FROM base_connaissances b
-        WHERE b.organization_id = $1
-          AND b.actif = true
-          AND (cardinality(b.chat_link_ids) = 0 OR $2 = ANY(b.chat_link_ids))
-          AND ($3::uuid[] IS NULL OR b.id = ANY($3::uuid[]))
-          AND NOT EXISTS (
-            SELECT 1 FROM fiches f
-             WHERE f.organization_id = b.organization_id
-               AND f.legacy_kind = 'connaissance'
-               AND f.legacy_id = b.id
-          )
-        ORDER BY b.created_at, b.id`,
-      [organizationId, chatLinkId, selectedIds],
-    );
-    return [...rows, ...legacy.rows].sort(
-      (a, b) => a.created_at.getTime() - b.created_at.getTime(),
-    );
-  }
-
-  const mediaType = modelKey === "photos" ? "photo" : "lien";
-  const legacy = await pool.query<ModelRow>(
-    `SELECT m.id, m.id AS legacy_id, m.organization_id, m.created_by, m.created_at,
-            CASE WHEN m.type = 'photo'
-              THEN jsonb_build_object('libelle', m.libelle, 'description', m.description, 'fichier', m.fichier)
-              ELSE jsonb_build_object('libelle', m.libelle, 'description', m.description, 'url', m.url)
-            END AS data,
-            $4::text AS model_key
-       FROM medias m
-      WHERE m.organization_id = $1
-        AND m.type = $5
-        AND m.actif = true
-        AND (cardinality(m.chat_link_ids) = 0 OR $2 = ANY(m.chat_link_ids))
-        AND ($3::uuid[] IS NULL OR m.id = ANY($3::uuid[]))
-        AND NOT EXISTS (
-          SELECT 1 FROM fiches f
-           WHERE f.organization_id = m.organization_id
-             AND f.legacy_kind IN ('media_photo', 'media_lien')
-             AND f.legacy_id = m.id
-        )
-      ORDER BY m.created_at, m.id`,
-    [organizationId, chatLinkId, selectedIds, modelKey, mediaType],
-  );
-  return [...rows, ...legacy.rows].sort((a, b) => a.created_at.getTime() - b.created_at.getTime());
+  return rows;
 }
 
 function toConnaissance(row: ModelRow): Connaissance {
