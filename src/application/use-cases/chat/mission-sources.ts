@@ -8,13 +8,11 @@ import type { FicheToolRepository } from "@/application/ports/fiche-tool-reposit
 import type { MediaRepository } from "@/application/ports/media-repository";
 import { type RecordAiUsage, withAiUsage } from "@/application/use-cases/ai/with-ai-usage";
 import { toModelItems, toTemplateBlocks } from "@/application/use-cases/chat/tool-loop";
-import {
-  buildContexteInterne,
-  selectConnaissancesByIndex,
-} from "@/application/use-cases/connaissances/select-connaissances";
+import { buildContexteInterne } from "@/application/use-cases/connaissances/select-connaissances";
 import { planFicheSearch } from "@/application/use-cases/fiches/plan-fiche-search";
 import { loadModelRetrieval } from "@/application/use-cases/fiches/retrieval/model-retrieval";
-import { selectFicheIdsByIndex } from "@/application/use-cases/fiches/retrieval/select-fiches-by-index";
+import { retrieveFicheIds } from "@/application/use-cases/fiches/retrieval/retrieve-fiches";
+import { searchFicheIdsByIndex } from "@/application/use-cases/fiches/retrieval/search-fiches-by-index";
 import {
   executeFicheTool,
   type FicheToolContext,
@@ -171,16 +169,32 @@ async function executeConnaissancesSource(input: {
     config,
   );
   const retrieval = await loadModelRetrieval(input.deps, input.organizationId, "connaissances");
-  const utiles = await selectConnaissancesByIndex(
-    { ai: withAiUsage(input.ai, input.recordUsage, "knowledge_selection") },
-    actives,
-    requestedQuery(input.plan, input.content),
-    {
+  const candidates = actives.map((entry) => ({
+    id: entry.id,
+    values: { titre: [entry.titre], contenu: [entry.contenu] },
+  }));
+  const question = requestedQuery(input.plan, input.content);
+  const result = await retrieveFicheIds({
+    mode: retrieval.mode,
+    search: async () =>
+      searchFicheIdsByIndex({
+        question,
+        candidates,
+        fields: retrieval.indexFields,
+        maxCandidates: retrieval.maxCandidates ?? source.maxEntries,
+        maxResults: retrieval.maxResults ?? source.maxEntries,
+      }),
+    index: {
+      ai: withAiUsage(input.ai, input.recordUsage, "knowledge_selection"),
+      question,
+      candidates,
       fields: retrieval.indexFields,
       maxCandidates: retrieval.maxCandidates ?? source.maxEntries,
       maxResults: retrieval.maxResults ?? source.maxEntries,
     },
-  );
+  });
+  const ids = new Set(result.ids);
+  const utiles = actives.filter((entry) => ids.has(entry.id));
   return {
     key: "connaissances",
     label: "Connaissances",
@@ -218,36 +232,53 @@ async function executeMediasSource(input: {
     dataSelection: selection(source.selection, "medias"),
   };
   const types = source.types.length > 0 ? source.types : (["photo", "lien"] as const);
-  const all = (
-    await Promise.all(
-      types.map((type) =>
-        listRuntimeMedias(input.deps, input.organizationId, input.link, type, config),
-      ),
-    )
-  ).flat();
-  const retrieval = await loadModelRetrieval(
-    input.deps,
-    input.organizationId,
-    types[0] === "photo" ? "photos" : "liens",
-  );
-  const selectedIds = await selectFicheIdsByIndex(
-    { ai: withAiUsage(input.ai, input.recordUsage, "media_selection") },
-    {
-      question: requestedQuery(input.plan, input.content),
-      candidates: all.map((media) => ({
+  const groups = await Promise.all(
+    types.map(async (type) => {
+      const all = await listRuntimeMedias(
+        input.deps,
+        input.organizationId,
+        input.link,
+        type,
+        config,
+      );
+      const retrieval = await loadModelRetrieval(
+        input.deps,
+        input.organizationId,
+        type === "photo" ? "photos" : "liens",
+      );
+      const question = requestedQuery(input.plan, input.content);
+      const candidates = all.map((media) => ({
         id: media.id,
         values: {
           libelle: [media.libelle],
+          description: [media.description],
           type: [media.type === "photo" ? "Photo" : "Lien"],
         },
-      })),
-      fields: retrieval.indexFields,
-      maxCandidates: retrieval.maxCandidates ?? 40,
-      maxResults: retrieval.maxResults ?? 5,
-    },
+      }));
+      const result = await retrieveFicheIds({
+        mode: retrieval.mode,
+        search: async () =>
+          searchFicheIdsByIndex({
+            question,
+            candidates,
+            fields: retrieval.indexFields,
+            maxCandidates: retrieval.maxCandidates ?? 40,
+            maxResults: retrieval.maxResults ?? 5,
+          }),
+        index: {
+          ai: withAiUsage(input.ai, input.recordUsage, "media_selection"),
+          question,
+          candidates,
+          fields: retrieval.indexFields,
+          maxCandidates: retrieval.maxCandidates ?? 40,
+          maxResults: retrieval.maxResults ?? 5,
+        },
+      });
+      const selected = new Set(result.ids);
+      return all.filter((media) => selected.has(media.id));
+    }),
   );
-  const selected = new Set(selectedIds);
-  const medias = all.filter((media) => selected.has(media.id)).slice(0, source.maxResults);
+  const medias = groups.flat().slice(0, source.maxResults);
   return {
     key: "medias",
     label: "Photos et liens",

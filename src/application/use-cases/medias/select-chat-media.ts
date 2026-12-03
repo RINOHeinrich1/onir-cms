@@ -11,7 +11,8 @@ import { fallbackAiClient } from "@/application/use-cases/ai/with-fallback";
 import { resolveCurrentConfig } from "@/application/use-cases/chat/chatbot-config-runtime";
 import { listRuntimeMedias } from "@/application/use-cases/chat/chatbot-data-runtime";
 import { loadModelRetrieval } from "@/application/use-cases/fiches/retrieval/model-retrieval";
-import { selectFicheIdsByIndex } from "@/application/use-cases/fiches/retrieval/select-fiches-by-index";
+import { retrieveFicheIds } from "@/application/use-cases/fiches/retrieval/retrieve-fiches";
+import { searchFicheIdsByIndex } from "@/application/use-cases/fiches/retrieval/search-fiches-by-index";
 import { type ChatMessageMedia, chatLinkBlockReason } from "@/domain/entities/chat";
 import type { Media } from "@/domain/entities/media";
 import { signedMediaUrl } from "@/lib/media-token";
@@ -143,26 +144,50 @@ export async function selectChatMedia(
 
   const photosCatalogue = photos.slice(0, MAX_MEDIA_CATALOGUE);
   const liensCatalogue = liens.slice(0, MAX_MEDIA_CATALOGUE);
-  const retrieval = await loadModelRetrieval(deps, organizationId, "photos");
-  const selectedIds = await selectFicheIdsByIndex(
-    { ai: trackedAi },
-    {
-      question: question.trim() === "" ? message.content : question,
-      candidates: [...photosCatalogue, ...liensCatalogue].map((entry) => ({
-        id: entry.id,
-        values: {
-          libelle: [entry.libelle],
-          type: [entry.type === "photo" ? "Photo" : "Lien"],
-        },
-      })),
-      fields: retrieval.indexFields,
-      maxCandidates: retrieval.maxCandidates ?? 40,
-      maxResults: retrieval.maxResults ?? 5,
-    },
-  );
-  const selected = new Set(selectedIds);
-  const chosenPhotos = photosCatalogue.filter((photo) => selected.has(photo.id));
-  const chosenLiens = liensCatalogue.filter((lien) => selected.has(lien.id));
+  const questionText = question.trim() === "" ? message.content : question;
+
+  async function selectForType(type: "photo" | "lien", entries: Media[]): Promise<Media[]> {
+    if (entries.length === 0) return [];
+    const retrieval = await loadModelRetrieval(
+      deps,
+      organizationId,
+      type === "photo" ? "photos" : "liens",
+    );
+    const candidates = entries.map((entry) => ({
+      id: entry.id,
+      values: {
+        libelle: [entry.libelle],
+        description: [entry.description],
+        type: [entry.type === "photo" ? "Photo" : "Lien"],
+      },
+    }));
+    const result = await retrieveFicheIds({
+      mode: retrieval.mode,
+      search: async () =>
+        searchFicheIdsByIndex({
+          question: questionText,
+          candidates,
+          fields: retrieval.indexFields,
+          maxCandidates: retrieval.maxCandidates ?? 40,
+          maxResults: retrieval.maxResults ?? 5,
+        }),
+      index: {
+        ai: trackedAi,
+        question: questionText,
+        candidates,
+        fields: retrieval.indexFields,
+        maxCandidates: retrieval.maxCandidates ?? 40,
+        maxResults: retrieval.maxResults ?? 5,
+      },
+    });
+    const selected = new Set(result.ids);
+    return entries.filter((entry) => selected.has(entry.id));
+  }
+
+  const [chosenPhotos, chosenLiens] = await Promise.all([
+    selectForType("photo", photosCatalogue),
+    selectForType("lien", liensCatalogue),
+  ]);
   const wantsVisuals =
     /\b(photo|photos|image|images|visuel|visuels|catalogue|produit|produits)\b/i.test(question);
   const fallbackPhotos = wantsVisuals ? photosCatalogue.slice(0, maxResults) : [];

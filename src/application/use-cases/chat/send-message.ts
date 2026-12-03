@@ -48,12 +48,11 @@ import {
   replyLengthGuardrail,
 } from "@/application/use-cases/chat/reply-length";
 import { FICHE_TOOL_DEFINITIONS, runToolLoop } from "@/application/use-cases/chat/tool-loop";
-import {
-  buildContexteInterne,
-  selectConnaissancesByIndex,
-} from "@/application/use-cases/connaissances/select-connaissances";
+import { buildContexteInterne } from "@/application/use-cases/connaissances/select-connaissances";
 import { buildFicheRuntimeContext } from "@/application/use-cases/fiches/build-fiche-runtime-context";
 import { loadModelRetrieval } from "@/application/use-cases/fiches/retrieval/model-retrieval";
+import { retrieveFicheIds } from "@/application/use-cases/fiches/retrieval/retrieve-fiches";
+import { searchFicheIdsByIndex } from "@/application/use-cases/fiches/retrieval/search-fiches-by-index";
 import {
   executeFicheTool,
   type FicheToolContext,
@@ -463,16 +462,31 @@ ${attachmentContext}`;
   if (link.sources.connaissances) {
     const actives = await listRuntimeConnaissances(deps, organizationId, link, config);
     const retrieval = await loadModelRetrieval(deps, organizationId, "connaissances");
-    const utiles = await selectConnaissancesByIndex(
-      { ai: withAiUsage(ai, recordUsage, "knowledge_selection") },
-      actives,
-      content,
-      {
+    const candidates = actives.map((entry) => ({
+      id: entry.id,
+      values: { titre: [entry.titre], contenu: [entry.contenu] },
+    }));
+    const result = await retrieveFicheIds({
+      mode: retrieval.mode,
+      search: async () =>
+        searchFicheIdsByIndex({
+          question: content,
+          candidates,
+          fields: retrieval.indexFields,
+          maxCandidates: retrieval.maxCandidates ?? 40,
+          maxResults: retrieval.maxResults ?? 5,
+        }),
+      index: {
+        ai: withAiUsage(ai, recordUsage, "knowledge_selection"),
+        question: content,
+        candidates,
         fields: retrieval.indexFields,
         maxCandidates: retrieval.maxCandidates ?? 40,
         maxResults: retrieval.maxResults ?? 5,
       },
-    );
+    });
+    const ids = new Set(result.ids);
+    const utiles = actives.filter((entry) => ids.has(entry.id));
     if (utiles.length > 0) {
       systemEnrichi = `${systemEnrichi}\n\n${buildContexteInterne(utiles)}`;
       connaissances = utiles.map(toConnaissanceRef);
