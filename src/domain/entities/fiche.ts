@@ -86,6 +86,10 @@ export type Fiche = {
   configId?: string | null;
   /** Fiche de collecte source (config-only). */
   ficheKey?: string | null;
+  ficheCollecteId?: string | null;
+  legacyId?: string | null;
+  legacyKind?: string | null;
+  scopeMode?: "inherit" | "global" | "restricted" | "none";
   ficheInstanceKey?: string | null;
   /** Instance de fiche source (ADR-0049). */
   conversationFicheInstanceId?: string | null;

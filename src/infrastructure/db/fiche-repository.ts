@@ -14,6 +14,10 @@ type FicheRow = {
   archivee: boolean;
   config_id: string | null;
   fiche_key: string | null;
+  fiche_collecte_id: string | null;
+  legacy_id: string | null;
+  legacy_kind: string | null;
+  scope_mode: string;
   fiche_instance_key: string | null;
   conversation_fiche_instance_id: string | null;
   qualification_status_key: string | null;
@@ -50,6 +54,10 @@ function toEntity(row: FicheRow): Fiche {
     archivee: row.archivee,
     configId: row.config_id,
     ficheKey: row.fiche_key,
+    ficheCollecteId: row.fiche_collecte_id,
+    legacyId: row.legacy_id,
+    legacyKind: row.legacy_kind,
+    scopeMode: row.scope_mode as NonNullable<Fiche["scopeMode"]>,
     ficheInstanceKey: row.fiche_instance_key,
     conversationFicheInstanceId: row.conversation_fiche_instance_id,
     qualificationStatusKey: row.qualification_status_key,

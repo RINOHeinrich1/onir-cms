@@ -42,6 +42,10 @@ export default async function EditFicheCollectePage({ params }: PageProps) {
             Modèle système non modifiable. Dupliquez-le pour créer une version personnalisée.
           </p>
           <p>{fiche.description}</p>
+          <p className="hint">
+            Récupération :{" "}
+            {fiche.retrieval === undefined ? "non configurée" : JSON.stringify(fiche.retrieval)}
+          </p>
           <ul>
             {fiche.fields.map((field) => (
               <li key={field.name}>
