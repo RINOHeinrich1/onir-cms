@@ -31,7 +31,7 @@ test("assistant interne — accès backoffice, reprise et vues admin", async ({ 
     await page.waitForURL((url) => url.pathname === "/dashboard");
 
     await page.goto(`/assistants/${fixture.linkId}`);
-    await expect(page.getByRole("heading", { name: fixture.label })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Conversations/ })).toBeVisible();
 
     await page.goto("/mes-assistants");
     await expect(page.getByText(fixture.label)).toBeVisible();

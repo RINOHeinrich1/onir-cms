@@ -2053,3 +2053,36 @@ body:has(.widget-page) {
     border-left: 0;
   }
 }
+
+/* Assistant interne embarqué : le template vit dans une iframe plein cadre. */
+.assistant-internal-page {
+  position: relative;
+  height: calc(100dvh - 4.25rem);
+  min-height: 0;
+}
+
+.assistant-embed-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--surface);
+}
+
+.assistant-conversations-trigger {
+  position: absolute;
+  z-index: 30;
+  top: 0.75rem;
+  right: 0.75rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  box-shadow: 0 8px 24px rgb(15 23 42 / 0.12);
+}
+
+@media (max-width: 720px) {
+  .assistant-conversations-trigger {
+    top: 0.5rem;
+    right: 0.5rem;
+  }
+}

@@ -1,27 +1,16 @@
 import { notFound, redirect } from "next/navigation";
 import { actorCan } from "@/application/actor";
-import { toPublicChatMessage } from "@/application/use-cases/attachments/attachment-dto";
 import { startInternalConversation } from "@/application/use-cases/chat/start-conversation";
-import {
-  buildLinkContext,
-  type LinkTemplateDependencies,
-  loadTemplateSpec,
-  toContractMessages,
-} from "@/application/use-cases/visual-templates/link-template";
-import { InternalAssistantConversation } from "@/components/chat/InternalAssistantConversation";
 import { InternalAssistantFrame } from "@/components/chat/InternalAssistantFrame";
-import { channelsForLink } from "@/domain/entities/chat";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgConversationFicheInstanceRepository } from "@/infrastructure/db/conversation-fiche-instance-repository";
 import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
 import { pgInternalChatAccessRepository } from "@/infrastructure/db/internal-chat-access-repository";
-import { pgMediaRepository } from "@/infrastructure/db/media-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { pgUserRepository } from "@/infrastructure/db/user-repository";
-import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
 import { getSessionContext } from "@/infrastructure/session/current-user";
 
 export const dynamic = "force-dynamic";
@@ -59,10 +48,6 @@ export default async function InternalAssistantPage({ params, searchParams }: Pa
       linkId,
       requestedConversationId,
     );
-    const messages = await pgConversationRepository(pool).listMessages(
-      conversation.organizationId,
-      conversation.id,
-    );
     const isAdmin = context.actor.isSuperAdmin || context.actor.role === "admin";
     const internalConversations = (
       await pgConversationRepository(pool).listInternalConversations(
@@ -78,57 +63,16 @@ export default async function InternalAssistantPage({ params, searchParams }: Pa
         createdAt: item.createdAt,
         ownerName: item.visitorNom || item.visitorEmail || "Utilisateur",
       }));
-    const channel = {
-      ...channelsForLink(link).page,
-      enabled: true,
-      identificationMode: "internal" as const,
-    };
-    const templateDeps: LinkTemplateDependencies = {
-      visualTemplates: pgVisualTemplateRepository(pool),
-      medias: pgMediaRepository(pool),
-      configs: pgChatbotConfigRepository(pool),
-    };
-    const spec = await loadTemplateSpec(templateDeps, link, "page", channel);
-    const contract = toContractMessages(messages, conversation.organizationId);
-    const templateContext =
-      spec === null
-        ? null
-        : await buildLinkContext(templateDeps, link, spec, {
-            phase: "chat",
-            messages: contract,
-            consent: null,
-            surface: "page",
-            channel,
-          });
-    const templateBaseContext =
-      templateContext === null
-        ? null
-        : {
-            ...templateContext,
-            state: {
-              ...templateContext.state,
-              status: conversation.statut,
-              activeConversationId: conversation.id,
-            },
-          };
+
     return (
       <InternalAssistantFrame
+        iframeSrc={`/embed/assistant/${linkId}?conversation=${conversation.id}`}
         linkId={linkId}
-        label={link.label || "Assistant interne"}
+        title={link.label || "Assistant interne"}
         conversations={internalConversations}
         activeConversationId={conversation.id}
         showOwner={isAdmin}
-      >
-        <InternalAssistantConversation
-          conversationId={conversation.id}
-          initialMessages={messages.map((message) =>
-            toPublicChatMessage(message, conversation.organizationId),
-          )}
-          template={spec}
-          templateContext={templateBaseContext}
-          readOnly={conversation.statut === "finalisee"}
-        />
-      </InternalAssistantFrame>
+      />
     );
   } catch {
     notFound();

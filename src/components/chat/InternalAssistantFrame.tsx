@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { NewBadge } from "@/components/ui/NewBadge";
 
 export type InternalConversationItem = {
@@ -21,51 +21,40 @@ function formatDate(value: string | null): string {
   }).format(date);
 }
 
-/** Coquille d'un assistant interne : en-tête, panneau conversations, chat. */
+/** Coquille d'un assistant interne : iframe template + sidebar conversations. */
 export function InternalAssistantFrame({
+  iframeSrc,
   linkId,
-  label,
+  title,
   conversations,
   activeConversationId,
   showOwner,
-  children,
 }: {
+  iframeSrc: string;
   linkId: string;
-  label: string;
+  title: string;
   conversations: InternalConversationItem[];
   activeConversationId: string;
   showOwner: boolean;
-  children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
 
   return (
     <div className="assistant-internal-page">
-      <header className="assistant-internal-header">
-        <div>
-          <span className="eyebrow">
-            Assistant interne <NewBadge />
-          </span>
-          <h1>{label}</h1>
-        </div>
-        <div className="assistant-internal-actions">
-          <span className="badge badge-soft">Accès organisation</span>
-          <button
-            type="button"
-            className="btn ghost small"
-            aria-expanded={open}
-            aria-controls="internal-conversations-panel"
-            onClick={() => setOpen(true)}
-          >
-            Conversations
-            <span className="badge muted" aria-hidden="true">
-              {conversations.length}
-            </span>
-          </button>
-        </div>
-      </header>
+      <iframe className="assistant-embed-frame" src={iframeSrc} title={title} />
 
-      <div className="assistant-internal-chat">{children}</div>
+      <button
+        type="button"
+        className="assistant-conversations-trigger btn ghost small"
+        aria-expanded={open}
+        aria-controls="internal-conversations-panel"
+        onClick={() => setOpen(true)}
+      >
+        Conversations
+        <span className="badge muted" aria-hidden="true">
+          {conversations.length}
+        </span>
+      </button>
 
       {open ? (
         <>
