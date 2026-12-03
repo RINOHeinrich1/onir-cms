@@ -12352,3 +12352,87 @@ a.subtab {
   white-space: normal;
   text-align: left;
 }
+
+.chatbot-unified-data {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  padding: 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+  min-width: 0;
+}
+
+.chatbot-unified-search {
+  width: 100%;
+  min-width: 0;
+}
+
+.chatbot-unified-models {
+  display: grid;
+  gap: 0.55rem;
+  max-height: 26rem;
+  overflow-y: auto;
+  padding-right: 0.2rem;
+}
+
+.chatbot-unified-model {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.chatbot-unified-model-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.chatbot-unified-mode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 1rem;
+  color: var(--fg-muted);
+  font-size: 0.82rem;
+}
+
+.chatbot-unified-mode label,
+.chatbot-unified-fiche {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.chatbot-unified-fiches {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.chatbot-unified-fiche-list {
+  display: grid;
+  gap: 0.35rem;
+  max-height: 12rem;
+  overflow-y: auto;
+}
+
+.chatbot-unified-fiche span {
+  overflow-wrap: anywhere;
+}
+
+.chatbot-unified-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  color: var(--fg-muted);
+  font-size: 0.78rem;
+}

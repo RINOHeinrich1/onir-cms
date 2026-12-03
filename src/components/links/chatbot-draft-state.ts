@@ -279,6 +279,7 @@ function configComparable(config: ChatbotConfigDraft): string {
     mediaAccess: config.mediaAccess,
     mediaMaxResults: config.mediaMaxResults,
     modelSources: config.modelSources ?? null,
+    dataSources: config.dataSources ?? null,
     fallback: config.fallback,
     searchTool: config.searchTool,
   });
@@ -333,7 +334,8 @@ export function isChatbotDraftStateMeaningful(state: ChatbotDraftState): boolean
     state.config.dataSelection.mediaIds.length > 0 ||
     state.config.mediaSelection.mode !== "all" ||
     state.config.mediaSelection.mediaIds.length > 0 ||
-    state.config.modelSources !== undefined
+    state.config.modelSources !== undefined ||
+    state.config.dataSources !== undefined
   ) {
     return true;
   }

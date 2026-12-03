@@ -69,3 +69,28 @@ describe("sources par modèle", () => {
     });
   });
 });
+
+describe("sources de données unifiées", () => {
+  it("normalise les modèles cochés et leurs fiches", () => {
+    const parsed = parseChatbotInformationSources({
+      dataSources: {
+        models: {
+          connaissances: { enabled: true, mode: "selected", ficheIds: ["f1", "f1"] },
+          photos: { enabled: false },
+        },
+      },
+    });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.value.dataSources?.models.connaissances).toEqual({
+      enabled: true,
+      mode: "selected",
+      ficheIds: ["f1"],
+    });
+    expect(parsed.value.dataSources?.models.photos).toEqual({
+      enabled: false,
+      mode: "all",
+      ficheIds: [],
+    });
+  });
+});

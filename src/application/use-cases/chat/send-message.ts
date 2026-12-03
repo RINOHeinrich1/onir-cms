@@ -17,6 +17,7 @@ import type { ConnaissanceRepository } from "@/application/ports/connaissance-re
 import type { ConversationFicheInstanceRepository } from "@/application/ports/conversation-fiche-instance-repository";
 import type { ConversationRepository } from "@/application/ports/conversation-repository";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
+import type { FicheRepository } from "@/application/ports/fiche-repository";
 import type { FicheToolRepository } from "@/application/ports/fiche-tool-repository";
 import type { MediaRepository } from "@/application/ports/media-repository";
 import type { OrganizationAiQuotaRepository } from "@/application/ports/organization-ai-quota-repository";
@@ -105,6 +106,7 @@ export type SendMessageDependencies = {
   searchSessions?: ChatSearchSessionRepository;
   /** Toutes les fiches de collecte de l'organisation (portée de recherche). */
   ficheCollectes?: FicheCollecteRepository;
+  fiches?: FicheRepository;
   ficheRuntimeContext?: import("@/application/ports/fiche-runtime-context-repository").FicheRuntimeContextRepository;
 };
 

@@ -56,6 +56,13 @@ export interface FicheRepository {
     key: string | null,
     updatedBy: string | null,
   ): Promise<Fiche | null>;
+  /** Fiches accessibles pour une source de données runtime. */
+  listForModelRuntime?(
+    organizationId: string,
+    chatLinkId: string,
+    modelKey: string,
+    ficheIds: string[] | null,
+  ): Promise<Fiche[]>;
   /** Indique qu'une instance a déjà produit sa fiche (unicité). */
   findByInstance?(
     organizationId: string,

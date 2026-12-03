@@ -5,11 +5,11 @@ import { Modal } from "@/components/ui/Modal";
 import type { ChatLinkSources } from "@/domain/entities/chat";
 import type { ChatbotDataSelection as ChatbotDataSelectionValue } from "@/domain/entities/chatbot-config";
 import type {
+  ChatbotDataSources,
   ChatbotMediaAccessMode,
   ChatbotModelSources as ChatbotModelSourcesValue,
 } from "@/domain/entities/chatbot-information";
-import { ChatbotDataSelection } from "./ChatbotDataSelection";
-import { ChatbotModelSources } from "./ChatbotModelSources";
+import { ChatbotUnifiedDataSources } from "./ChatbotUnifiedDataSources";
 import type { ChatbotSearchToolDraft, FicheDraft } from "./chatbot-config-draft";
 import type {
   ChatbotDataDraft,
@@ -40,24 +40,12 @@ export function ChatbotDataStep({
   onSelectionChange,
   mediaSelection,
   onMediaSelectionChange,
-  mediaAccess,
-  onMediaAccessChange,
-  mediaMaxResults,
-  onMediaMaxResultsChange,
-  onGlobalCountsChange,
-  chatLinkId,
   onUploadPhoto,
   onRemovePhoto,
-  searchTool,
-  onSearchToolChange,
-  fiches,
-  publicLink,
   sources,
   onSourcesChange,
-  modelSources,
-  onModelSourcesChange,
-  usageHint,
-  onUsageHintChange,
+  dataSources,
+  onDataSourcesChange,
 }: {
   value: ChatbotDataDraft;
   onChange: (next: ChatbotDataDraft) => void;
@@ -90,6 +78,8 @@ export function ChatbotDataStep({
   onSourcesChange: (next: ChatLinkSources) => void;
   modelSources: ChatbotModelSourcesValue | undefined;
   onModelSourcesChange: (next: ChatbotModelSourcesValue) => void;
+  dataSources: ChatbotDataSources | undefined;
+  onDataSourcesChange: (next: ChatbotDataSources) => void;
   usageHint: string;
   onUsageHintChange: (next: string) => void;
 }) {
@@ -198,9 +188,47 @@ export function ChatbotDataStep({
 
   const total = chatbotDataDraftCount(value);
 
+  const updateDataSources = (next: ChatbotDataSources): void => {
+    onDataSourcesChange(next);
+    const connaissances = next.models.connaissances;
+    const photos = next.models.photos;
+    const liens = next.models.liens;
+    onSourcesChange({
+      ...sources,
+      connaissances: connaissances?.enabled ?? false,
+      phototheque: photos?.enabled ?? false,
+      lien: liens?.enabled ?? false,
+    });
+    onSelectionChange({
+      mode: connaissances?.mode ?? "all",
+      connaissanceIds: connaissances?.mode === "selected" ? connaissances.ficheIds : [],
+      mediaIds: [],
+    });
+    const mediaModes = [photos, liens].filter((entry) => entry !== undefined);
+    const allMedia = mediaModes.length > 0 && mediaModes.every((entry) => entry?.mode === "all");
+    onMediaSelectionChange({
+      mode: allMedia ? "all" : "selected",
+      connaissanceIds: [],
+      mediaIds: allMedia
+        ? []
+        : [
+            ...new Set([
+              ...(photos?.mode === "selected" ? photos.ficheIds : []),
+              ...(liens?.mode === "selected" ? liens.ficheIds : []),
+            ]),
+          ],
+    });
+  };
+
   return (
     <section className="chatbot-card chatbot-data-step">
-      <ChatbotModelSources value={modelSources} onChange={onModelSourcesChange} />
+      <ChatbotUnifiedDataSources
+        value={dataSources}
+        onChange={updateDataSources}
+        sources={sources}
+        selection={selection}
+        mediaSelection={mediaSelection}
+      />
       <div className="chatbot-card-head">
         <div>
           <h2>Sources d’information</h2>
@@ -232,27 +260,6 @@ export function ChatbotDataStep({
           ) : null}
         </div>
       </div>
-
-      <ChatbotDataSelection
-        selection={selection}
-        onChange={onSelectionChange}
-        mediaSelection={mediaSelection}
-        onMediaSelectionChange={onMediaSelectionChange}
-        mediaAccess={mediaAccess}
-        onMediaAccessChange={onMediaAccessChange}
-        mediaMaxResults={mediaMaxResults}
-        onMediaMaxResultsChange={onMediaMaxResultsChange}
-        chatLinkId={chatLinkId}
-        onCountsChange={onGlobalCountsChange}
-        searchTool={searchTool}
-        onSearchToolChange={onSearchToolChange}
-        fiches={fiches}
-        publicLink={publicLink}
-        sources={sources}
-        onSourcesChange={onSourcesChange}
-        usageHint={usageHint}
-        onUsageHintChange={onUsageHintChange}
-      />
 
       {mode === "connaissance" || mode === "lien" || mode === "photo" ? (
         <Modal

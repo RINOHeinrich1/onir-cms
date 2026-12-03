@@ -24,6 +24,7 @@ import {
   parseChatbotReplyMaxTokens,
 } from "@/domain/entities/chatbot-config";
 import {
+  type ChatbotDataSources,
   type ChatbotInformationSources,
   type ChatbotMediaAccessMode,
   type ChatbotMission,
@@ -110,6 +111,7 @@ export type ChatbotConfigDraft = {
   mediaMaxResults: number;
   /** Restriction optionnelle des sources aux fiches de chaque modèle. */
   modelSources?: ChatbotModelSources;
+  dataSources?: ChatbotDataSources;
   fallback: ChatbotFallback;
   /** Configuration versionnée de l'outil de recherche de fiches (ADR-0067). */
   searchTool: ChatbotSearchToolDraft;
@@ -404,6 +406,7 @@ function informationSourcesFromDraft(
       },
     },
     ...(draft.modelSources === undefined ? {} : { modelSources: draft.modelSources }),
+    ...(draft.dataSources === undefined ? {} : { dataSources: draft.dataSources }),
     medias: {
       ...defaults.medias,
       enabled: draft.mission !== "collect" && (sources.phototheque || sources.lien),
@@ -672,6 +675,7 @@ export function draftFromConfig(input: unknown): ChatbotConfigDraft | null {
   const mediaAccess = informationSources.ok ? informationSources.value.medias.access : "on_demand";
   const mediaMaxResults = informationSources.ok ? informationSources.value.medias.maxResults : 3;
   const modelSources = informationSources.ok ? informationSources.value.modelSources : undefined;
+  const dataSources = informationSources.ok ? informationSources.value.dataSources : undefined;
   const mission: ChatbotMission = isChatbotMission(raw.mission)
     ? raw.mission
     : searchTool.ok && searchTool.value.enabled
@@ -702,6 +706,7 @@ export function draftFromConfig(input: unknown): ChatbotConfigDraft | null {
     mediaAccess,
     mediaMaxResults,
     ...(modelSources === undefined ? {} : { modelSources }),
+    ...(dataSources === undefined ? {} : { dataSources }),
     fallback: fallback.ok ? fallback.value : defaultChatbotFallback(),
     searchTool: searchTool.ok ? searchTool.value : defaultChatbotSearchToolDraft(),
     ficheUsageHint,

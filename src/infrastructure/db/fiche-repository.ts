@@ -318,6 +318,45 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
       }
     },
 
+    async listForModelRuntime(organizationId, chatLinkId, modelKey, ficheIds): Promise<Fiche[]> {
+      const { rows } = await pool.query<FicheRow>(
+        `SELECT ${COLUMNS}
+           FROM fiches
+           JOIN fiche_collectes m ON m.id = fiches.fiche_collecte_id
+          WHERE fiches.organization_id = $1
+            AND m.organization_id = fiches.organization_id
+            AND m.key = $3
+            AND fiches.archivee = false
+            AND (
+              fiches.scope_mode = 'global'
+              OR (
+                fiches.scope_mode = 'inherit'
+                AND (m.scope_mode = 'global' OR $2 = ANY(m.chat_link_ids))
+              )
+              OR (
+                fiches.scope_mode = 'restricted'
+                AND (
+                  fiches.chat_link_ids @> ARRAY[$2]::uuid[]
+                  OR EXISTS (
+                    SELECT 1 FROM fiche_chat_links scope
+                     WHERE scope.fiche_id = fiches.id
+                       AND scope.organization_id = fiches.organization_id
+                       AND scope.chat_link_id = $2
+                  )
+                )
+              )
+            )
+            AND (
+              $4::text[] IS NULL
+              OR fiches.id::text = ANY($4::text[])
+              OR fiches.legacy_id::text = ANY($4::text[])
+            )
+          ORDER BY fiches.created_at, fiches.id`,
+        [organizationId, chatLinkId, modelKey, ficheIds],
+      );
+      return rows.map(toEntity);
+    },
+
     async findByInstance(organizationId, conversationFicheInstanceId): Promise<Fiche | null> {
       const { rows } = await pool.query<FicheRow>(
         `SELECT ${COLUMNS} FROM fiches

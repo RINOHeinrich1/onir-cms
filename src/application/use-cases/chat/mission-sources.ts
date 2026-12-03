@@ -4,6 +4,7 @@ import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config
 import type { ConnaissanceRepository } from "@/application/ports/connaissance-repository";
 import type { ConversationRepository } from "@/application/ports/conversation-repository";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
+import type { FicheRepository } from "@/application/ports/fiche-repository";
 import type { FicheToolRepository } from "@/application/ports/fiche-tool-repository";
 import type { MediaRepository } from "@/application/ports/media-repository";
 import { type RecordAiUsage, withAiUsage } from "@/application/use-cases/ai/with-ai-usage";
@@ -30,6 +31,7 @@ import { signedMediaUrl } from "@/lib/media-token";
 import { listRuntimeConnaissances, listRuntimeMedias } from "./chatbot-data-runtime";
 import type { SourcePlan } from "./intent-analysis";
 import type { InformationSourceKey } from "./runtime-plan";
+import { executeUnifiedDataSources, hasUnifiedDataSources } from "./unified-data-sources";
 
 export type MissionSourceDependencies = {
   connaissances: ConnaissanceRepository;
@@ -39,6 +41,7 @@ export type MissionSourceDependencies = {
   ficheTools?: FicheToolRepository;
   searchSessions?: ChatSearchSessionRepository;
   ficheCollectes?: FicheCollecteRepository;
+  fiches?: FicheRepository;
 };
 
 export type MissionSourceResult = {
@@ -307,6 +310,30 @@ export async function executeMissionSource(input: {
   ai: AiClient;
   recordUsage: RecordAiUsage;
 }): Promise<MissionSourceResult> {
+  if (hasUnifiedDataSources(input.config)) {
+    const unified = await executeUnifiedDataSources({
+      deps: {
+        ...(input.deps.fiches === undefined ? {} : { fiches: input.deps.fiches }),
+        ...(input.deps.ficheCollectes === undefined
+          ? {}
+          : { ficheCollectes: input.deps.ficheCollectes }),
+      },
+      organizationId: input.organizationId,
+      link: input.link,
+      config: input.config,
+      question: requestedQuery(input.plan, input.content),
+      ai: input.ai,
+      recordUsage: input.recordUsage,
+    });
+    return {
+      key: "connaissances",
+      label: "Données",
+      context: unified.context,
+      blocks: unified.blocks,
+      connaissances: unified.connaissances,
+      medias: unified.medias,
+    };
+  }
   if (input.plan.source === "fiches") {
     return executeFichesSource(input);
   }

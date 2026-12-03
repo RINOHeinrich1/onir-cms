@@ -573,6 +573,10 @@ export function ChatbotEditForm({
                 publicLink={publicLink}
                 sources={sources}
                 onSourcesChange={setSources}
+                dataSources={config.dataSources}
+                onDataSourcesChange={(dataSources) =>
+                  setConfig((current) => (current === null ? current : { ...current, dataSources }))
+                }
                 modelSources={config.modelSources}
                 onModelSourcesChange={(modelSources) =>
                   setConfig((current) =>

@@ -32,6 +32,17 @@ export type ChatbotModelSources = {
   liens: ChatbotModelSource;
 };
 
+/** Source de données unifiée, par modèle de fiche. */
+export type ChatbotDataSource = {
+  enabled: boolean;
+  mode: "all" | "selected";
+  ficheIds: string[];
+};
+
+export type ChatbotDataSources = {
+  models: Record<string, ChatbotDataSource>;
+};
+
 export type ChatbotFichesSource = FicheSearchToolConfig & {
   label: string;
   usageHint: string;
@@ -58,6 +69,8 @@ export type ChatbotInformationSources = {
   medias: ChatbotMediasSource;
   /** Optionnel : restreint chaque source par modèle de fiche. */
   modelSources?: ChatbotModelSources;
+  /** Nouvelle source unifiée : tous les modèles de fiches. */
+  dataSources?: ChatbotDataSources;
 };
 
 const SOURCE_LABEL_PATTERN = /^.{1,120}$/u;
@@ -237,6 +250,31 @@ function parseModelSources(input: unknown, errors: string[]): ChatbotModelSource
   };
 }
 
+function parseDataSource(input: unknown, errors: string[], field: string): ChatbotDataSource {
+  const raw = record(input);
+  if (raw.mode !== undefined && raw.mode !== "all" && raw.mode !== "selected") {
+    errors.push(`${field} : mode de sélection invalide`);
+  }
+  return {
+    enabled: raw.enabled === true,
+    mode: raw.mode === "selected" ? "selected" : "all",
+    ficheIds: ids(raw.ficheIds),
+  };
+}
+
+function parseDataSources(input: unknown, errors: string[]): ChatbotDataSources | undefined {
+  if (input === undefined || input === null) return undefined;
+  const raw = record(input);
+  const models = record(raw.models);
+  const parsed: Record<string, ChatbotDataSource> = {};
+  for (const [key, value] of Object.entries(models)) {
+    const modelKey = key.trim();
+    if (modelKey === "") continue;
+    parsed[modelKey] = parseDataSource(value, errors, `Données ${modelKey}`);
+  }
+  return { models: parsed };
+}
+
 export function defaultChatbotInformationSources(): ChatbotInformationSources {
   return {
     fiches: {
@@ -269,11 +307,13 @@ export function parseChatbotInformationSources(
   const raw = record(input);
   const errors: string[] = [];
   const modelSources = parseModelSources(raw.modelSources, errors);
+  const dataSources = parseDataSources(raw.dataSources, errors);
   const value = {
     fiches: parseFichesSource(raw.fiches, errors),
     connaissances: parseConnaissancesSource(raw.connaissances, errors),
     medias: parseMediasSource(raw.medias, errors),
     ...(modelSources === undefined ? {} : { modelSources }),
+    ...(dataSources === undefined ? {} : { dataSources }),
   };
   return errors.length > 0 ? { ok: false, errors } : { ok: true, value };
 }
