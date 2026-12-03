@@ -144,7 +144,10 @@ export function validateTemplateData(
   for (const field of definition.fields) {
     const value = source[field.name];
     const attachmentCount = attachmentCounts[field.name] ?? 0;
-    const empty = field.type === "file" ? attachmentCount === 0 : isEmpty(field, value);
+    const empty =
+      field.type === "file"
+        ? attachmentCount === 0 && !(typeof value === "string" && value.trim() !== "")
+        : isEmpty(field, value);
     const required =
       field.required ||
       (field.requiredIf !== undefined &&
@@ -165,6 +168,9 @@ export function validateTemplateData(
       const maxFiles = field.file?.maxFiles ?? ATTACHMENT_MAX_FILES;
       if (attachmentCount > maxFiles) {
         errors.push(`« ${field.label} » : ${maxFiles} fichier(s) maximum`);
+      }
+      if (typeof value === "string" && value.trim() !== "") {
+        normalized[field.name] = value.trim();
       }
       continue;
     }

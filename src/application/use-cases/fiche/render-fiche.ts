@@ -124,8 +124,18 @@ function renderFicheFromFields(
 ): string {
   const lines = [`# ${definition.label}`, ""];
   for (const field of definition.fields) {
-    const value = displayValue(data[field.name]);
+    const raw = data[field.name];
+    const value = displayValue(raw);
     if (value === "") continue;
+    if (field.type === "file" && typeof raw === "string") {
+      lines.push(
+        `## ${field.label}`,
+        "",
+        `![${field.label}](/api/fiches/photo?key=${encodeURIComponent(raw)})`,
+        "",
+      );
+      continue;
+    }
     lines.push(`## ${field.label}`, "", value, "");
   }
   return lines.join("\n").trimEnd();

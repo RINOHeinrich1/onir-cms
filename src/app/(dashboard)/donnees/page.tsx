@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { actorCan } from "@/application/actor";
 import { listFiches } from "@/application/use-cases/fiche/manage-fiches";
+import { DataRecordDialog } from "@/components/fiches/DataRecordDialog";
 import { NewBadge } from "@/components/ui/NewBadge";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
@@ -34,6 +35,7 @@ export default async function DataPage({ searchParams }: PageProps) {
     listFiches({ fiches: pgFicheRepository(pool) }, context.actor, "toutes"),
   ]);
   const defaults = models.filter((model) => model.isDefault === true);
+  const canWrite = actorCan(context.actor, "project:write");
   const params = await searchParams;
   const activeKey = defaults.some((model) => model.key === params.modele)
     ? params.modele
@@ -52,6 +54,7 @@ export default async function DataPage({ searchParams }: PageProps) {
           <h1 className="text-title">Données</h1>
           <p className="muted-text">Connaissances, photos et liens unifiés en fiches.</p>
         </div>
+        {active !== null && canWrite ? <DataRecordDialog model={active} /> : null}
       </div>
 
       <nav className="subtabs" aria-label="Modèles de données">
@@ -94,6 +97,7 @@ export default async function DataPage({ searchParams }: PageProps) {
                 <Link className="btn ghost small" href={`/leads/${fiche.id}`}>
                   Consulter la fiche
                 </Link>
+                {canWrite ? <DataRecordDialog model={active} fiche={fiche} /> : null}
                 {fiche.legacyId !== null && fiche.legacyId !== undefined ? (
                   <span className="badge muted">legacy</span>
                 ) : null}

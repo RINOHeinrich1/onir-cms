@@ -1,5 +1,9 @@
 import type { Pool } from "pg";
-import type { CreateFicheInput, FicheRepository } from "@/application/ports/fiche-repository";
+import type {
+  CreateFicheInput,
+  FicheRepository,
+  UpdateFicheInput,
+} from "@/application/ports/fiche-repository";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
 import type { Fiche, FicheArchiveFilter } from "@/domain/entities/fiche";
 
@@ -24,11 +28,12 @@ type FicheRow = {
   qualification_status_updated_at: Date | null;
   qualification_status_updated_by: string | null;
   chat_link_ids: string[];
+  category_ids: string[];
   created_at: Date;
 };
 
 const COLUMNS =
-  "id, organization_id, conversation_id, prospect_id, created_by, definition, data, archivee, config_id, fiche_key, fiche_instance_key, conversation_fiche_instance_id, qualification_status_key, qualification_status_updated_at, qualification_status_updated_by, created_at, (SELECT COALESCE(array_agg(fcl.chat_link_id ORDER BY fcl.created_at), '{}'::uuid[]) FROM fiche_chat_links fcl WHERE fcl.fiche_id = fiches.id) AS chat_link_ids";
+  "id, organization_id, conversation_id, prospect_id, created_by, definition, data, archivee, config_id, fiche_key, fiche_collecte_id, legacy_id, legacy_kind, scope_mode, fiche_instance_key, conversation_fiche_instance_id, qualification_status_key, qualification_status_updated_at, qualification_status_updated_by, created_at, (SELECT COALESCE(array_agg(fcl.chat_link_id ORDER BY fcl.created_at), '{}'::uuid[]) FROM fiche_chat_links fcl WHERE fcl.fiche_id = fiches.id) AS chat_link_ids, (SELECT COALESCE(array_agg(fc.category_id ORDER BY fc.created_at), '{}'::uuid[]) FROM fiche_categories fc WHERE fc.fiche_id = fiches.id) AS category_ids";
 
 function toDefinition(value: unknown): TemplateDefinition | null {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
@@ -67,6 +72,7 @@ function toEntity(row: FicheRow): Fiche {
         : row.qualification_status_updated_at.toISOString(),
     qualificationStatusUpdatedBy: row.qualification_status_updated_by,
     chatLinkIds: row.chat_link_ids ?? [],
+    categoryIds: row.category_ids ?? [],
     createdAt: row.created_at.toISOString(),
   };
 }
@@ -155,8 +161,8 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
         await client.query("BEGIN");
         const inserted = await client.query<{ id: string }>(
           `INSERT INTO fiches
-             (organization_id, conversation_id, prospect_id, created_by, definition, data, config_id, fiche_key, fiche_instance_key, conversation_fiche_instance_id, qualification_status_key, qualification_status_updated_at, qualification_status_updated_by)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CASE WHEN $11::text IS NULL THEN NULL ELSE now() END, CASE WHEN $11::text IS NULL THEN NULL ELSE $4::uuid END)
+             (organization_id, conversation_id, prospect_id, created_by, definition, data, config_id, fiche_key, fiche_instance_key, conversation_fiche_instance_id, qualification_status_key, qualification_status_updated_at, qualification_status_updated_by, scope_mode)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CASE WHEN $11::text IS NULL THEN NULL ELSE now() END, CASE WHEN $11::text IS NULL THEN NULL ELSE $4::uuid END, $12)
            RETURNING id`,
           [
             organizationId,
@@ -172,6 +178,7 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
             input.ficheInstanceKey ?? null,
             input.conversationFicheInstanceId ?? null,
             input.qualificationStatusKey ?? null,
+            input.scopeMode ?? "inherit",
           ],
         );
         const id = inserted.rows[0]?.id;
@@ -192,6 +199,22 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
             [id, chatLinkIds, organizationId],
           );
         }
+        const categoryIds = [...new Set(input.categoryIds ?? [])];
+        if (categoryIds.length > 0) {
+          const categories = await client.query<{ id: string }>(
+            `SELECT id FROM categories WHERE organization_id = $1 AND id = ANY($2::uuid[])`,
+            [organizationId, categoryIds],
+          );
+          if (categories.rowCount !== categoryIds.length) {
+            throw new Error("Une catégorie est introuvable dans cette organisation");
+          }
+          await client.query(
+            `INSERT INTO fiche_categories (fiche_id, category_id)
+             SELECT $1, unnest($2::uuid[])
+             ON CONFLICT DO NOTHING`,
+            [id, categoryIds],
+          );
+        }
         const { rows } = await client.query<FicheRow>(
           `SELECT ${COLUMNS} FROM fiches WHERE organization_id = $1 AND id = $2`,
           [organizationId, id],
@@ -200,6 +223,87 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
         if (row === undefined) throw new Error("Fiche créée introuvable");
         await client.query("COMMIT");
         return toEntity(row);
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+
+    async update(organizationId, id, input: UpdateFicheInput): Promise<Fiche | null> {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const current = await client.query<{ id: string }>(
+          `SELECT id FROM fiches WHERE organization_id = $1 AND id = $2 FOR UPDATE`,
+          [organizationId, id],
+        );
+        if (current.rowCount === 0) {
+          await client.query("ROLLBACK");
+          return null;
+        }
+        if (input.data !== undefined) {
+          await client.query(
+            `UPDATE fiches SET data = $1::jsonb WHERE organization_id = $2 AND id = $3`,
+            [JSON.stringify(input.data), organizationId, id],
+          );
+        }
+        if (input.scopeMode !== undefined) {
+          await client.query(
+            `UPDATE fiches SET scope_mode = $1 WHERE organization_id = $2 AND id = $3`,
+            [input.scopeMode, organizationId, id],
+          );
+        }
+        if (input.chatLinkIds !== undefined) {
+          const chatLinkIds = [...new Set(input.chatLinkIds)];
+          if (chatLinkIds.length > 0) {
+            const links = await client.query<{ id: string }>(
+              `SELECT id FROM chat_links WHERE organization_id = $1 AND id = ANY($2::uuid[])`,
+              [organizationId, chatLinkIds],
+            );
+            if (links.rowCount !== chatLinkIds.length) {
+              throw new Error("Un chatbot associé est introuvable dans cette organisation");
+            }
+          }
+          await client.query(`DELETE FROM fiche_chat_links WHERE fiche_id = $1`, [id]);
+          if (chatLinkIds.length > 0) {
+            await client.query(
+              `INSERT INTO fiche_chat_links (fiche_id, chat_link_id, organization_id)
+               SELECT $1, unnest($2::uuid[]), $3
+               ON CONFLICT (fiche_id, chat_link_id) DO NOTHING`,
+              [id, chatLinkIds, organizationId],
+            );
+          }
+        }
+        if (input.categoryIds !== undefined) {
+          const categoryIds = [...new Set(input.categoryIds)];
+          if (categoryIds.length > 0) {
+            const categories = await client.query<{ id: string }>(
+              `SELECT id FROM categories WHERE organization_id = $1 AND id = ANY($2::uuid[])`,
+              [organizationId, categoryIds],
+            );
+            if (categories.rowCount !== categoryIds.length) {
+              throw new Error("Une catégorie est introuvable dans cette organisation");
+            }
+          }
+          await client.query(`DELETE FROM fiche_categories WHERE fiche_id = $1`, [id]);
+          if (categoryIds.length > 0) {
+            await client.query(
+              `INSERT INTO fiche_categories (fiche_id, category_id)
+               SELECT $1, unnest($2::uuid[])
+               ON CONFLICT DO NOTHING`,
+              [id, categoryIds],
+            );
+          }
+        }
+        const { rows } = await client.query<FicheRow>(
+          `SELECT ${COLUMNS} FROM fiches WHERE organization_id = $1 AND id = $2`,
+          [organizationId, id],
+        );
+        await client.query("COMMIT");
+        const row = rows[0];
+        return row ? toEntity(row) : null;
       } catch (error) {
         await client.query("ROLLBACK");
         throw error;

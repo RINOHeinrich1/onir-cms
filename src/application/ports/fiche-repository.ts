@@ -11,6 +11,10 @@ export type CreateFicheInput = {
   chatLinkIds?: string[];
   /** Valeurs génériques (clés = field.name du modèle). */
   data: Record<string, unknown>;
+  /** Portée de la fiche : héritée, globale, restreinte ou sans accès. */
+  scopeMode?: "inherit" | "global" | "restricted" | "none";
+  /** Catégories associées. */
+  categoryIds?: string[];
   /** Configuration chatbot source (ADR-0049). */
   configId?: string | null;
   /** Statut de qualification initial (métadonnée, ADR-0067). */
@@ -18,6 +22,13 @@ export type CreateFicheInput = {
   ficheKey?: string | null;
   ficheInstanceKey?: string | null;
   conversationFicheInstanceId?: string | null;
+};
+
+export type UpdateFicheInput = {
+  data?: Record<string, unknown>;
+  chatLinkIds?: string[];
+  scopeMode?: "inherit" | "global" | "restricted" | "none";
+  categoryIds?: string[];
 };
 
 export interface FicheRepository {
@@ -32,6 +43,8 @@ export interface FicheRepository {
     statusKeys?: string[] | null,
   ): Promise<Fiche[]>;
   create(organizationId: string, input: CreateFicheInput): Promise<Fiche>;
+  /** Met à jour les valeurs, la portée et les catégories d'une fiche. */
+  update(organizationId: string, id: string, input: UpdateFicheInput): Promise<Fiche | null>;
   /** Archive / désarchive une fiche ; null si introuvable. */
   setArchivee(organizationId: string, id: string, archivee: boolean): Promise<Fiche | null>;
   /** Met à jour le statut de qualification ; null si introuvable. */
