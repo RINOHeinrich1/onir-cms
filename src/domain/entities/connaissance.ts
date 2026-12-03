@@ -16,6 +16,10 @@ export type Connaissance = {
   /** Provenance : saisie manuelle ou création assistée. */
   origin?: "manual" | "ai";
   actif: boolean;
+  /** Modèle de fiche d'origine (runtime unifié, optionnel). */
+  modelKey?: string;
+  /** Identifiant de la fiche unifiée (distinct de l'ID legacy exposé). */
+  ficheId?: string;
   createdBy: string | null;
   createdAt: string;
   updatedAt: string;

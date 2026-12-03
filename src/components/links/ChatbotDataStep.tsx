@@ -4,8 +4,12 @@ import { useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import type { ChatLinkSources } from "@/domain/entities/chat";
 import type { ChatbotDataSelection as ChatbotDataSelectionValue } from "@/domain/entities/chatbot-config";
-import type { ChatbotMediaAccessMode } from "@/domain/entities/chatbot-information";
+import type {
+  ChatbotMediaAccessMode,
+  ChatbotModelSources as ChatbotModelSourcesValue,
+} from "@/domain/entities/chatbot-information";
 import { ChatbotDataSelection } from "./ChatbotDataSelection";
+import { ChatbotModelSources } from "./ChatbotModelSources";
 import type { ChatbotSearchToolDraft, FicheDraft } from "./chatbot-config-draft";
 import type {
   ChatbotDataDraft,
@@ -50,6 +54,8 @@ export function ChatbotDataStep({
   publicLink,
   sources,
   onSourcesChange,
+  modelSources,
+  onModelSourcesChange,
   usageHint,
   onUsageHintChange,
 }: {
@@ -82,6 +88,8 @@ export function ChatbotDataStep({
   publicLink: boolean;
   sources: ChatLinkSources;
   onSourcesChange: (next: ChatLinkSources) => void;
+  modelSources: ChatbotModelSourcesValue | undefined;
+  onModelSourcesChange: (next: ChatbotModelSourcesValue) => void;
   usageHint: string;
   onUsageHintChange: (next: string) => void;
 }) {
@@ -192,6 +200,7 @@ export function ChatbotDataStep({
 
   return (
     <section className="chatbot-card chatbot-data-step">
+      <ChatbotModelSources value={modelSources} onChange={onModelSourcesChange} />
       <div className="chatbot-card-head">
         <div>
           <h2>Sources d’information</h2>

@@ -11779,3 +11779,51 @@ a.subtab {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.chatbot-model-sources {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  padding: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+}
+
+.chatbot-model-source-list {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.chatbot-model-source-card {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+
+.chatbot-model-source-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.chatbot-model-fiches {
+  display: grid;
+  gap: 0.35rem;
+  max-height: 12rem;
+  overflow: auto;
+  padding-top: 0.35rem;
+  border-top: 1px dashed var(--border);
+}
+
+.chatbot-model-fiche {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.86rem;
+}

@@ -124,6 +124,8 @@ function toConnaissance(row: ModelRow): Connaissance {
   return {
     id: row.legacy_id ?? row.id,
     organizationId: row.organization_id,
+    modelKey: row.model_key,
+    ficheId: row.id,
     titre: text(data.titre),
     contenu: text(data.contenu),
     chatLinkIds: [],
@@ -139,6 +141,8 @@ function toMedia(row: ModelRow, type: TypeMedia): Media {
   return {
     id: row.legacy_id ?? row.id,
     organizationId: row.organization_id,
+    modelKey: row.model_key,
+    ficheId: row.id,
     type,
     libelle: text(data.libelle),
     description: text(data.description),

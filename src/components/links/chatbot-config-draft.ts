@@ -27,6 +27,7 @@ import {
   type ChatbotInformationSources,
   type ChatbotMediaAccessMode,
   type ChatbotMission,
+  type ChatbotModelSources,
   defaultChatbotInformationSources,
   isChatbotMission,
   parseChatbotInformationSources,
@@ -107,6 +108,8 @@ export type ChatbotConfigDraft = {
   mediaAccess: ChatbotMediaAccessMode;
   /** Nombre maximal de photos/liens attachés à une réponse. */
   mediaMaxResults: number;
+  /** Restriction optionnelle des sources aux fiches de chaque modèle. */
+  modelSources?: ChatbotModelSources;
   fallback: ChatbotFallback;
   /** Configuration versionnée de l'outil de recherche de fiches (ADR-0067). */
   searchTool: ChatbotSearchToolDraft;
@@ -400,6 +403,7 @@ function informationSourcesFromDraft(
         ids: draft.dataSelection.connaissanceIds,
       },
     },
+    ...(draft.modelSources === undefined ? {} : { modelSources: draft.modelSources }),
     medias: {
       ...defaults.medias,
       enabled: draft.mission !== "collect" && (sources.phototheque || sources.lien),
@@ -667,6 +671,7 @@ export function draftFromConfig(input: unknown): ChatbotConfigDraft | null {
     : defaultChatbotInformationSources().fiches.usageHint;
   const mediaAccess = informationSources.ok ? informationSources.value.medias.access : "on_demand";
   const mediaMaxResults = informationSources.ok ? informationSources.value.medias.maxResults : 3;
+  const modelSources = informationSources.ok ? informationSources.value.modelSources : undefined;
   const mission: ChatbotMission = isChatbotMission(raw.mission)
     ? raw.mission
     : searchTool.ok && searchTool.value.enabled
@@ -696,6 +701,7 @@ export function draftFromConfig(input: unknown): ChatbotConfigDraft | null {
     mediaSelection,
     mediaAccess,
     mediaMaxResults,
+    ...(modelSources === undefined ? {} : { modelSources }),
     fallback: fallback.ok ? fallback.value : defaultChatbotFallback(),
     searchTool: searchTool.ok ? searchTool.value : defaultChatbotSearchToolDraft(),
     ficheUsageHint,

@@ -278,6 +278,7 @@ function configComparable(config: ChatbotConfigDraft): string {
     mediaSelection: config.mediaSelection,
     mediaAccess: config.mediaAccess,
     mediaMaxResults: config.mediaMaxResults,
+    modelSources: config.modelSources ?? null,
     fallback: config.fallback,
     searchTool: config.searchTool,
   });
@@ -331,7 +332,8 @@ export function isChatbotDraftStateMeaningful(state: ChatbotDraftState): boolean
     state.config.dataSelection.connaissanceIds.length > 0 ||
     state.config.dataSelection.mediaIds.length > 0 ||
     state.config.mediaSelection.mode !== "all" ||
-    state.config.mediaSelection.mediaIds.length > 0
+    state.config.mediaSelection.mediaIds.length > 0 ||
+    state.config.modelSources !== undefined
   ) {
     return true;
   }

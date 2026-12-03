@@ -221,3 +221,29 @@ describe("brouillon de configuration chatbot", () => {
     expect(reloaded?.fiches[0]?.statuses).toEqual(statuses);
   });
 });
+
+describe("sources par modèle dans le brouillon", () => {
+  it("sérialise et recharge la restriction par modèle", () => {
+    const draft = defaultChatbotConfigDraft();
+    draft.modelSources = {
+      connaissances: { enabled: true, mode: "selected", ficheIds: ["f1"] },
+      photos: { enabled: false, mode: "all", ficheIds: [] },
+      liens: { enabled: true, mode: "all", ficheIds: [] },
+    };
+    const payload = chatbotConfigPayload(draft);
+    const info = payload.informationSources as {
+      modelSources?: {
+        connaissances: { mode: string; ficheIds: string[] };
+        photos: { enabled: boolean };
+      };
+    };
+    expect(info.modelSources?.connaissances).toEqual({
+      enabled: true,
+      mode: "selected",
+      ficheIds: ["f1"],
+    });
+    expect(info.modelSources?.photos.enabled).toBe(false);
+    const reloaded = draftFromConfig(payload);
+    expect(reloaded?.modelSources).toEqual(draft.modelSources);
+  });
+});

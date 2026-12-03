@@ -128,3 +128,79 @@ describe("runtime des données — médias", () => {
     expect(result.map((row) => row.id)).toEqual(["m1"]);
   });
 });
+
+describe("runtime des données — sources par modèle", () => {
+  function withModels(
+    base: ChatbotConfig,
+    modelSources: NonNullable<NonNullable<ChatbotConfig["informationSources"]>["modelSources"]>,
+  ): ChatbotConfig {
+    return {
+      ...base,
+      informationSources: { modelSources } as unknown as NonNullable<
+        ChatbotConfig["informationSources"]
+      >,
+    };
+  }
+
+  it("désactive une source dont le modèle est désactivé", async () => {
+    const deps = {
+      connaissances: {
+        listActivesForChatLink: vi.fn(async () => [connaissance("k1")]),
+      } as unknown as ConnaissanceRepository,
+    };
+    const result = await listRuntimeConnaissances(
+      deps,
+      "org-1",
+      LINK,
+      withModels(config("all", [], []), {
+        connaissances: { enabled: false, mode: "all", ficheIds: [] },
+        photos: { enabled: true, mode: "all", ficheIds: [] },
+        liens: { enabled: true, mode: "all", ficheIds: [] },
+      }),
+    );
+    expect(result).toEqual([]);
+  });
+
+  it("mode all : exclut les fiches d'un autre modèle", async () => {
+    const deps = {
+      connaissances: {
+        listActivesForChatLink: vi.fn(async () => [
+          { ...connaissance("k1"), modelKey: "connaissances", ficheId: "f1" },
+          { ...connaissance("p1"), modelKey: "photos", ficheId: "f2" },
+        ]),
+      } as unknown as ConnaissanceRepository,
+    };
+    const result = await listRuntimeConnaissances(
+      deps,
+      "org-1",
+      LINK,
+      withModels(config("all", [], []), {
+        connaissances: { enabled: true, mode: "all", ficheIds: [] },
+        photos: { enabled: true, mode: "all", ficheIds: [] },
+        liens: { enabled: true, mode: "all", ficheIds: [] },
+      }),
+    );
+    expect(result.map((row) => row.id)).toEqual(["k1"]);
+  });
+
+  it("mode selected : ne garde que les fiches sélectionnées", async () => {
+    const listActivesForChatLinkSelection = vi.fn(async () => [
+      { ...connaissance("k1"), modelKey: "connaissances", ficheId: "f1" },
+      { ...connaissance("k2"), modelKey: "connaissances", ficheId: "f2" },
+    ]);
+    const deps = {
+      connaissances: { listActivesForChatLinkSelection } as unknown as ConnaissanceRepository,
+    };
+    const result = await listRuntimeConnaissances(
+      deps,
+      "org-1",
+      LINK,
+      withModels(config("all", [], []), {
+        connaissances: { enabled: true, mode: "selected", ficheIds: ["f2"] },
+        photos: { enabled: true, mode: "all", ficheIds: [] },
+        liens: { enabled: true, mode: "all", ficheIds: [] },
+      }),
+    );
+    expect(result.map((row) => row.id)).toEqual(["k2"]);
+  });
+});

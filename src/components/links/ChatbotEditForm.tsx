@@ -562,6 +562,12 @@ export function ChatbotEditForm({
                 publicLink={publicLink}
                 sources={sources}
                 onSourcesChange={setSources}
+                modelSources={config.modelSources}
+                onModelSourcesChange={(modelSources) =>
+                  setConfig((current) =>
+                    current === null ? current : { ...current, modelSources },
+                  )
+                }
                 usageHint={config.ficheUsageHint}
                 onUsageHintChange={(ficheUsageHint) =>
                   setConfig((current) =>
