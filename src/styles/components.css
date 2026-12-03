@@ -11827,3 +11827,366 @@ a.subtab {
   gap: 0.5rem;
   font-size: 0.86rem;
 }
+
+/* Vue Données — catalogue de modèles et fiches. */
+.data-page {
+  display: grid;
+  gap: 1.35rem;
+  min-width: 0;
+}
+
+.breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.35rem;
+  color: var(--fg-muted);
+  font-size: 0.8rem;
+}
+
+.breadcrumb a {
+  color: var(--fg-muted);
+  text-decoration: none;
+}
+
+.breadcrumb a:hover {
+  color: var(--fg);
+  text-decoration: underline;
+}
+
+.data-models-section {
+  display: grid;
+  gap: 0.8rem;
+  min-width: 0;
+}
+
+.data-models-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.data-models-section-head h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.data-models-section-head .hint {
+  margin: 0.2rem 0 0;
+}
+
+.data-models-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.data-model-card {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+  box-shadow: var(--sh-card);
+  transition:
+    border-color var(--dur-fast) ease,
+    transform var(--dur-fast) ease;
+}
+
+.data-model-card:hover {
+  border-color: var(--orange);
+  transform: translateY(-1px);
+}
+
+.data-model-card-main {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.85rem;
+  min-width: 0;
+  padding: 0.95rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.data-model-icon {
+  display: grid;
+  place-items: center;
+  width: 2.65rem;
+  height: 2.65rem;
+  border-radius: 0.7rem;
+  background: var(--surface);
+  color: var(--fg-muted);
+}
+
+.data-model-icon.default {
+  background: color-mix(in srgb, var(--orange) 12%, var(--surface));
+  color: var(--orange);
+}
+
+.data-model-copy {
+  display: grid;
+  gap: 0.22rem;
+  min-width: 0;
+}
+
+.data-model-copy strong {
+  overflow: hidden;
+  font-size: 0.92rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.data-model-copy span {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: 0.76rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.data-model-count {
+  grid-column: 2;
+  color: var(--fg-muted);
+  font-size: 0.72rem;
+}
+
+.data-model-menu {
+  position: relative;
+  flex: none;
+  align-self: flex-start;
+  margin: 0.35rem 0.35rem 0 0;
+}
+
+.data-model-menu summary {
+  display: grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: var(--r-pill);
+  color: var(--fg-muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.data-model-menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.data-model-menu summary:hover,
+.data-model-menu[open] summary {
+  background: var(--surface);
+  color: var(--fg);
+}
+
+.data-model-menu-panel {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  width: 12rem;
+  max-width: min(12rem, calc(100vw - 2rem));
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+  box-shadow: var(--sh-lifted);
+}
+
+.data-model-menu-panel a {
+  padding: 0.5rem 0.6rem;
+  border-radius: 0.45rem;
+  color: var(--fg);
+  font-size: 0.8rem;
+  text-decoration: none;
+}
+
+.data-model-menu-panel a:hover {
+  background: var(--surface);
+}
+
+.data-fiche-list {
+  display: grid;
+  gap: 0.7rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.data-fiche-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.85rem 1rem;
+  min-width: 0;
+  padding: 1rem 1.05rem;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+  box-shadow: var(--sh-card);
+}
+
+.data-fiche-card-body {
+  display: grid;
+  gap: 0.38rem;
+  min-width: 0;
+}
+
+.data-fiche-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.35rem 0.75rem;
+  min-width: 0;
+}
+
+.data-fiche-card-head h3 {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.98rem;
+  line-height: 1.35;
+}
+
+.data-fiche-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.data-fiche-badges .badge {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.data-fiche-excerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 0.86rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.data-fiche-meta {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 0.74rem;
+  overflow-wrap: anywhere;
+}
+
+.data-fiche-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  min-width: max-content;
+}
+
+.data-fiche-actions .btn {
+  white-space: nowrap;
+}
+
+.data-record-form {
+  display: grid;
+  gap: 0.9rem;
+  min-width: 0;
+}
+
+.data-record-form .field,
+.data-record-form .field-row {
+  min-width: 0;
+}
+
+.data-record-form .field-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.75rem;
+}
+
+.data-record-form .actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 760px) {
+  .data-fiche-card {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.7rem;
+    padding: 0.85rem 0.9rem;
+  }
+
+  .data-fiche-actions {
+    justify-content: flex-start;
+    min-width: 0;
+    padding-top: 0.65rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .data-models-section-head {
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 520px) {
+  .data-fiche-card-head {
+    display: grid;
+  }
+
+  .data-fiche-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .data-fiche-actions .btn:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .data-model-card-main {
+    gap: 0.65rem;
+    padding: 0.8rem;
+  }
+
+  .data-model-icon {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+}
+
+.data-model-card-main {
+  flex: 1;
+}
+
+.data-fiche-actions {
+  min-width: 0;
+}
+
+.data-record-form .field input,
+.data-record-form .field select,
+.data-record-form .field textarea {
+  max-width: 100%;
+}

@@ -230,7 +230,7 @@ function DataRecordForm({
   }
 
   return (
-    <form className="form" onSubmit={(event) => void save(event)} noValidate>
+    <form className="form data-record-form" onSubmit={(event) => void save(event)} noValidate>
       {error !== null ? <p className="alert error">{error}</p> : null}
       {model.fields.map((field) => {
         if (field.type !== "file") {
