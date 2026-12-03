@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { actorCan } from "@/application/actor";
 import { listFiches } from "@/application/use-cases/fiche/manage-fiches";
@@ -30,6 +31,7 @@ export default async function DataPage() {
   }
   const standards = models.filter((model) => model.isDefault);
   const others = models.filter((model) => !model.isDefault);
+  const canCreate = actorCan(context.actor, "fiches_collecte:create");
   const sections = [
     {
       title: "Modèles standards",
@@ -55,6 +57,11 @@ export default async function DataPage() {
             Tous vos modèles de fiches et leurs données, au même endroit.
           </p>
         </div>
+        {canCreate ? (
+          <Link className="btn small" href="/fiches-collecte/nouveau">
+            + Nouveau modèle
+          </Link>
+        ) : null}
       </div>
 
       {sections.length === 0 ? (

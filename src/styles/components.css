@@ -12193,10 +12193,14 @@ a.subtab {
 
 .data-fiche-main {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
   gap: 0.9rem;
   min-width: 0;
+}
+
+.data-fiche-main > .data-fiche-card-body:first-child {
+  grid-column: 1 / -1;
 }
 
 .data-fiche-thumb {
@@ -12324,4 +12328,27 @@ a.subtab {
   .data-detail-image img {
     max-height: 22rem;
   }
+}
+
+.data-document-list {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.data-document-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.data-document-list .btn {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: left;
 }

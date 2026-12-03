@@ -5,12 +5,15 @@ import { notFound, redirect } from "next/navigation";
 import { actorCan } from "@/application/actor";
 import { getFiche } from "@/application/use-cases/fiche/manage-fiches";
 import { DataRecordDialog } from "@/components/fiches/DataRecordDialog";
+import type { FicheAttachment } from "@/domain/entities/attachment";
 import type { TemplateField } from "@/domain/entities/chat-template";
+import { pgAttachmentRepository } from "@/infrastructure/db/attachment-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { getSessionContext } from "@/infrastructure/session/current-user";
 import { ficheImageSource } from "@/lib/fiche-image";
+import { ficheTitle } from "@/lib/fiche-title";
 
 export const dynamic = "force-dynamic";
 
@@ -19,14 +22,6 @@ type PageProps = { params: Promise<{ key: string; id: string }> };
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { key } = await params;
   return { title: `Données — ${key}` };
-}
-
-function recordTitle(data: Record<string, unknown>): string {
-  for (const key of ["titre", "libelle", "description", "url"]) {
-    const value = data[key];
-    if (typeof value === "string" && value.trim() !== "") return value.trim();
-  }
-  return "Sans titre";
 }
 
 function isEmpty(value: unknown): boolean {
@@ -38,7 +33,27 @@ function isEmpty(value: unknown): boolean {
   );
 }
 
-function fieldValue(field: TemplateField, value: unknown) {
+function fieldValue(
+  field: TemplateField,
+  value: unknown,
+  attachments: readonly FicheAttachment[] = [],
+) {
+  if (field.type === "file" && attachments.length > 0) {
+    return (
+      <ul className="data-document-list">
+        {attachments.map((attachment) => (
+          <li key={attachment.id}>
+            <a className="btn ghost small" href={`/api/chat/attachments/${attachment.id}/file`}>
+              Télécharger {attachment.originalName}
+            </a>
+            <span className="muted-text">
+              ({Math.max(1, Math.round(attachment.sizeBytes / 1024))} Ko)
+            </span>
+          </li>
+        ))}
+      </ul>
+    );
+  }
   if (isEmpty(value)) return <span className="muted-text">—</span>;
   if (field.type === "file") {
     const raw = typeof value === "string" ? value : "";
@@ -47,11 +62,11 @@ function fieldValue(field: TemplateField, value: unknown) {
     ) : (
       <a
         className="link"
-        href={`/api/fiches/photo?key=${encodeURIComponent(raw)}`}
+        href={`/api/chat/attachments/${encodeURIComponent(raw)}/file`}
         target="_blank"
         rel="noreferrer"
       >
-        Ouvrir le fichier
+        Télécharger le document
       </a>
     );
   }
@@ -120,7 +135,22 @@ export default async function DataFicheDetailPage({ params }: PageProps) {
   const fields = model.fields.length > 0 ? model.fields : (fiche.definition?.fields ?? []);
   const image = ficheImageSource(fields, fiche.data);
   const canWrite = actorCan(context.actor, "project:write");
-  const title = recordTitle(fiche.data);
+  const title = ficheTitle(
+    fields,
+    fiche.data,
+    120,
+    `Fiche du ${new Date(fiche.createdAt).toLocaleDateString("fr-FR")}`,
+  );
+  const attachments = await pgAttachmentRepository(pool).listByFiche(
+    context.actor.organizationId,
+    fiche.id,
+  );
+  const attachmentsByField = new Map<string, FicheAttachment[]>();
+  for (const attachment of attachments) {
+    const current = attachmentsByField.get(attachment.fieldName) ?? [];
+    current.push(attachment);
+    attachmentsByField.set(attachment.fieldName, current);
+  }
 
   return (
     <section className="data-detail-page">
@@ -147,6 +177,12 @@ export default async function DataFicheDetailPage({ params }: PageProps) {
           </div>
         </div>
         <div className="data-detail-actions">
+          <a className="btn ghost small" href={`/api/fiche/${fiche.id}/download`}>
+            Markdown
+          </a>
+          <a className="btn small" href={`/api/fiche/${fiche.id}/download?format=pdf`}>
+            PDF
+          </a>
           {canWrite ? <DataRecordDialog model={model} fiche={fiche} /> : null}
         </div>
       </div>
@@ -164,12 +200,17 @@ export default async function DataFicheDetailPage({ params }: PageProps) {
       ) : (
         <div className="data-detail-grid">
           {fields.map((field) => {
-            if (field.type === "file" && image !== null) return null;
+            const fieldAttachments = attachmentsByField.get(field.name) ?? [];
+            if (field.type === "file" && image !== null && fieldAttachments.length === 0) {
+              return null;
+            }
             const value = fiche.data[field.name];
             return (
               <section className="data-detail-field" key={field.name}>
                 <h2>{field.label}</h2>
-                <div className="data-detail-value">{fieldValue(field, value)}</div>
+                <div className="data-detail-value">
+                  {fieldValue(field, value, fieldAttachments)}
+                </div>
               </section>
             );
           })}

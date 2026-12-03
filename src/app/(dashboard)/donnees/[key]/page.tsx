@@ -11,6 +11,7 @@ import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { getSessionContext } from "@/infrastructure/session/current-user";
 import { ficheImageSource } from "@/lib/fiche-image";
+import { ficheTitle } from "@/lib/fiche-title";
 
 export const dynamic = "force-dynamic";
 
@@ -21,12 +22,17 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   return { title: `Données — ${key}` };
 }
 
-function recordTitle(data: Record<string, unknown>): string {
-  for (const key of ["titre", "libelle", "description", "url"]) {
-    const value = data[key];
-    if (typeof value === "string" && value.trim() !== "") return value.trim();
-  }
-  return "Sans titre";
+function recordTitle(
+  data: Record<string, unknown>,
+  fields: Parameters<typeof ficheTitle>[0],
+  createdAt: string,
+): string {
+  return ficheTitle(
+    fields,
+    data,
+    80,
+    `Fiche du ${new Date(createdAt).toLocaleDateString("fr-FR")}`,
+  );
 }
 
 function excerpt(data: Record<string, unknown>): string {
@@ -96,9 +102,22 @@ export default async function DataModelPage({ params }: PageProps) {
             return (
               <li className="data-fiche-card" key={fiche.id}>
                 <div className="data-fiche-main">
+                  {thumbnail === null ? null : (
+                    <div className="data-fiche-thumb">
+                      <Image
+                        src={thumbnail}
+                        alt={`Illustration de ${recordTitle(fiche.data, model.fields, fiche.createdAt)}`}
+                        width={120}
+                        height={96}
+                        unoptimized
+                      />
+                    </div>
+                  )}
                   <div className="data-fiche-card-body">
                     <div className="data-fiche-card-head">
-                      <h3 title={recordTitle(fiche.data)}>{recordTitle(fiche.data)}</h3>
+                      <h3 title={recordTitle(fiche.data, model.fields, fiche.createdAt)}>
+                        {recordTitle(fiche.data, model.fields, fiche.createdAt)}
+                      </h3>
                       <div className="data-fiche-badges">
                         <span className="badge muted">{model.label}</span>
                         <span className="badge muted">{scopeLabel(fiche.scopeMode)}</span>
@@ -114,17 +133,6 @@ export default async function DataModelPage({ params }: PageProps) {
                       Créée le {new Date(fiche.createdAt).toLocaleDateString("fr-FR")}
                     </p>
                   </div>
-                  {thumbnail === null ? null : (
-                    <div className="data-fiche-thumb">
-                      <Image
-                        src={thumbnail}
-                        alt={`Illustration de ${recordTitle(fiche.data)}`}
-                        width={120}
-                        height={96}
-                        unoptimized
-                      />
-                    </div>
-                  )}
                 </div>
                 <div className="data-fiche-actions">
                   <Link className="btn ghost small" href={`/donnees/${model.key}/${fiche.id}`}>
