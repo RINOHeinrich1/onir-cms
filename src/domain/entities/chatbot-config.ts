@@ -96,6 +96,8 @@ export type ChatbotDataSelection = {
   connaissanceIds: string[];
   /** Identifiants des médias globaux (photos et liens) explicitement sélectionnés. */
   mediaIds: string[];
+  /** Sélection directe de fiches (nouveau runtime unifié). */
+  ficheIds?: string[];
 };
 
 export const MAX_DATA_SELECTION_IDS = 2000;
@@ -141,6 +143,7 @@ export function parseChatbotDataSelection(
       mode: mode === "selected" ? "selected" : "all",
       connaissanceIds: selectionIds(raw.connaissanceIds),
       mediaIds: selectionIds(raw.mediaIds),
+      ...(raw.ficheIds === undefined ? {} : { ficheIds: selectionIds(raw.ficheIds) }),
     },
   };
 }

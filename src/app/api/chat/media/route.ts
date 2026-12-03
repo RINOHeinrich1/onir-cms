@@ -4,9 +4,9 @@ import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
-import { pgMediaRepository } from "@/infrastructure/db/media-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
+import { pgUnifiedMediaRepository } from "@/infrastructure/db/unified-fiche-runtime-repository";
 import { chatMediaLimiter } from "@/lib/chat-limiters";
 import { requireConversationAccess } from "../../_lib/conversation-access";
 import { errorResponse } from "../../_lib/errors";
@@ -46,7 +46,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         organizations: pgOrganizationRepository(pool),
         links: pgChatLinkRepository(pool),
         conversations: pgConversationRepository(pool),
-        medias: pgMediaRepository(pool),
+        medias: pgUnifiedMediaRepository(pool),
         ai: pgAiClientFactory(pool),
         configs: pgChatbotConfigRepository(pool),
       },

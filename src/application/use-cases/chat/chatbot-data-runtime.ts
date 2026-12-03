@@ -46,14 +46,16 @@ export async function listRuntimeConnaissances(
   }
   if (selection.mode === "selected") {
     if (deps.connaissances.listActivesForChatLinkSelection !== undefined) {
-      return deps.connaissances.listActivesForChatLinkSelection(
-        organizationId,
-        link.id,
-        selection.connaissanceIds,
-      );
+      return deps.connaissances.listActivesForChatLinkSelection(organizationId, link.id, [
+        ...selection.connaissanceIds,
+        ...(selection.ficheIds ?? []),
+      ]);
     }
     const all = (await deps.connaissances.listActivesForChatLink?.(organizationId, link.id)) ?? [];
-    return selectedIncludes(all, link.id, selection.connaissanceIds);
+    return selectedIncludes(all, link.id, [
+      ...selection.connaissanceIds,
+      ...(selection.ficheIds ?? []),
+    ]);
   }
   return [];
 }
@@ -75,16 +77,14 @@ export async function listRuntimeMedias(
   }
   if (selection.mode === "selected") {
     if (deps.medias.listActivesByTypeForChatLinkSelection !== undefined) {
-      return deps.medias.listActivesByTypeForChatLinkSelection(
-        organizationId,
-        type,
-        link.id,
-        selection.mediaIds,
-      );
+      return deps.medias.listActivesByTypeForChatLinkSelection(organizationId, type, link.id, [
+        ...selection.mediaIds,
+        ...(selection.ficheIds ?? []),
+      ]);
     }
     const all =
       (await deps.medias.listActivesByTypeForChatLink?.(organizationId, type, link.id)) ?? [];
-    return selectedIncludes(all, link.id, selection.mediaIds);
+    return selectedIncludes(all, link.id, [...selection.mediaIds, ...(selection.ficheIds ?? [])]);
   }
   return [];
 }

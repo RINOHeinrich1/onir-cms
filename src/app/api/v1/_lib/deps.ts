@@ -24,6 +24,10 @@ import { getPool } from "@/infrastructure/db/pool";
 import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { pgPublicStatisticsRepository } from "@/infrastructure/db/public-statistics-repository";
 import { pgTemplateDataBindingRepository } from "@/infrastructure/db/template-data-binding-repository";
+import {
+  pgUnifiedConnaissanceRepository,
+  pgUnifiedMediaRepository,
+} from "@/infrastructure/db/unified-fiche-runtime-repository";
 import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
 import { pgWebhookDeliveryRepository } from "@/infrastructure/db/webhook-delivery-repository";
 import { pgWebhookEndpointRepository } from "@/infrastructure/db/webhook-endpoint-repository";
@@ -59,8 +63,8 @@ export function conversationChatDeps() {
     links: pgChatLinkRepository(pool),
     conversations: pgConversationRepository(pool),
     prospects: pgProspectRepository(pool),
-    connaissances: pgConnaissanceRepository(pool),
-    medias: pgMediaRepository(pool),
+    connaissances: pgUnifiedConnaissanceRepository(pool),
+    medias: pgUnifiedMediaRepository(pool),
     attachments: pgAttachmentRepository(pool),
     ai: pgAiClientFactory(pool),
     configs: pgChatbotConfigRepository(pool),
