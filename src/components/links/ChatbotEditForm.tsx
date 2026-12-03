@@ -23,6 +23,7 @@ import { ChatbotMissionField } from "./ChatbotMissionField";
 import {
   type ChatbotConfigDraft,
   chatbotConfigPayload,
+  defaultChatbotConfigDraft,
   draftFromConfig,
   searchToolDraftViolations,
 } from "./chatbot-config-draft";
@@ -120,7 +121,11 @@ export function ChatbotEditForm({
     aiModel: link.aiModel,
   });
   const [aiUsage, setAiUsage] = useState<Partial<Record<AiLinkUsage, AiLinkTarget>>>({});
-  const [config, setConfig] = useState<ChatbotConfigDraft | null>(null);
+  const [config, setConfig] = useState<ChatbotConfigDraft | null>(() =>
+    link.currentConfigId === null || link.currentConfigId === undefined
+      ? defaultChatbotConfigDraft()
+      : null,
+  );
   const [dataDraft, setDataDraft] = useState<ChatbotDataDraft>(EMPTY_CHATBOT_DATA_DRAFT);
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
@@ -193,11 +198,17 @@ export function ChatbotEditForm({
         response.ok ? ((await response.json()) as { config?: unknown }) : null,
       )
       .then((json) => {
-        if (cancelled || json === null) return;
+        if (cancelled) return;
+        if (json === null) {
+          setConfig(defaultChatbotConfigDraft());
+          return;
+        }
         const draft = draftFromConfig(json.config);
-        if (draft !== null) setConfig(draft);
+        setConfig(draft ?? defaultChatbotConfigDraft());
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!cancelled) setConfig(defaultChatbotConfigDraft());
+      });
     return () => {
       cancelled = true;
     };
