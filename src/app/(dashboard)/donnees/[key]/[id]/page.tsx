@@ -168,9 +168,6 @@ export default async function DataFicheDetailPage({ params }: PageProps) {
           <h1 className="text-title">{title}</h1>
           <div className="data-detail-badges">
             <span className="badge muted">{scopeLabel(fiche.scopeMode)}</span>
-            {fiche.legacyId !== null && fiche.legacyId !== undefined ? (
-              <span className="badge muted">legacy</span>
-            ) : null}
             <span className="muted-text">
               Créée le {new Date(fiche.createdAt).toLocaleDateString("fr-FR")}
             </span>

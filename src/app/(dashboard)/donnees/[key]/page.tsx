@@ -121,9 +121,6 @@ export default async function DataModelPage({ params }: PageProps) {
                       <div className="data-fiche-badges">
                         <span className="badge muted">{model.label}</span>
                         <span className="badge muted">{scopeLabel(fiche.scopeMode)}</span>
-                        {fiche.legacyId !== null && fiche.legacyId !== undefined ? (
-                          <span className="badge muted">legacy</span>
-                        ) : null}
                       </div>
                     </div>
                     <p className="data-fiche-excerpt" title={excerpt(fiche.data)}>
