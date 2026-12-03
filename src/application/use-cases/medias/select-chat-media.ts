@@ -10,6 +10,7 @@ import { withAiUsage } from "@/application/use-cases/ai/with-ai-usage";
 import { fallbackAiClient } from "@/application/use-cases/ai/with-fallback";
 import { resolveCurrentConfig } from "@/application/use-cases/chat/chatbot-config-runtime";
 import { listRuntimeMedias } from "@/application/use-cases/chat/chatbot-data-runtime";
+import { selectFicheIdsByIndex } from "@/application/use-cases/fiches/retrieval/select-fiches-by-index";
 import { type ChatMessageMedia, chatLinkBlockReason } from "@/domain/entities/chat";
 import type { Media } from "@/domain/entities/media";
 import { signedMediaUrl } from "@/lib/media-token";
@@ -43,16 +44,6 @@ function toMessageMedia(media: Media, organizationId: string): ChatMessageMedia 
     url: media.type === "photo" ? signedMediaUrl(media.id, organizationId) : (media.url ?? ""),
     mime: media.mime,
   };
-}
-
-function labelsFrom(raw: unknown): Set<string> {
-  if (!Array.isArray(raw)) return new Set();
-  return new Set(
-    raw
-      .filter((entry): entry is string => typeof entry === "string")
-      .map((entry) => entry.trim().toLowerCase())
-      .filter((entry) => entry !== ""),
-  );
 }
 
 /**
@@ -150,52 +141,28 @@ export async function selectChatMedia(
 
   const photosCatalogue = photos.slice(0, MAX_MEDIA_CATALOGUE);
   const liensCatalogue = liens.slice(0, MAX_MEDIA_CATALOGUE);
-  const catalogue = [
-    photosCatalogue.length > 0
-      ? `PHOTOS :\n${photosCatalogue.map((photo) => `- ${photo.libelle}`).join("\n")}`
-      : "",
-    liensCatalogue.length > 0
-      ? `LIENS :\n${liensCatalogue.map((lien) => `- ${lien.libelle}`).join("\n")}`
-      : "",
-  ]
-    .filter((block) => block !== "")
-    .join("\n\n");
-
-  let selection: { photos: Set<string>; liens: Set<string> };
-  try {
-    const raw = await trackedAi.complete({
-      system: [
-        "Tu sélectionnes, parmi des médias internes (photos et liens), ceux qui aident",
-        "concrètement à illustrer la réponse au visiteur.",
-        'Réponds UNIQUEMENT avec du JSON strict : {"photos": ["libellé exact"], "liens": ["libellé exact"]}.',
-        "Listes vides si aucun média n'aide. Aucun autre texte.",
-      ].join("\n"),
-      messages: [
-        {
-          role: "user",
-          content: `Médias disponibles :\n${catalogue}\n\nQuestion du visiteur : ${
-            question.trim() === "" ? "(non disponible)" : question.trim()
-          }\n\nRéponse donnée : ${message.content}`,
+  const selectedIds = await selectFicheIdsByIndex(
+    { ai: trackedAi },
+    {
+      question: question.trim() === "" ? message.content : question,
+      candidates: [...photosCatalogue, ...liensCatalogue].map((entry) => ({
+        id: entry.id,
+        values: {
+          libelle: [entry.libelle],
+          type: [entry.type === "photo" ? "Photo" : "Lien"],
         },
+      })),
+      fields: [
+        { name: "libelle", label: "Libellé" },
+        { name: "type", label: "Type" },
       ],
-      maxTokens: 150,
-    });
-    const parsed: unknown = JSON.parse(raw);
-    const record =
-      parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
-        ? (parsed as Record<string, unknown>)
-        : {};
-    selection = { photos: labelsFrom(record.photos), liens: labelsFrom(record.liens) };
-  } catch {
-    selection = { photos: new Set(), liens: new Set() };
-  }
-
-  const chosenPhotos = photosCatalogue.filter((photo) =>
-    selection.photos.has(photo.libelle.trim().toLowerCase()),
+      maxCandidates: MAX_MEDIA_CATALOGUE,
+      maxResults: MAX_MEDIA_CATALOGUE,
+    },
   );
-  const chosenLiens = liensCatalogue.filter((lien) =>
-    selection.liens.has(lien.libelle.trim().toLowerCase()),
-  );
+  const selected = new Set(selectedIds);
+  const chosenPhotos = photosCatalogue.filter((photo) => selected.has(photo.id));
+  const chosenLiens = liensCatalogue.filter((lien) => selected.has(lien.id));
   const wantsVisuals =
     /\b(photo|photos|image|images|visuel|visuels|catalogue|produit|produits)\b/i.test(question);
   const fallbackPhotos = wantsVisuals ? photosCatalogue.slice(0, maxResults) : [];

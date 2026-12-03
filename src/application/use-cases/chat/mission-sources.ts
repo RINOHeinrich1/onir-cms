@@ -13,6 +13,7 @@ import {
   selectConnaissancesByIndex,
 } from "@/application/use-cases/connaissances/select-connaissances";
 import { planFicheSearch } from "@/application/use-cases/fiches/plan-fiche-search";
+import { selectFicheIdsByIndex } from "@/application/use-cases/fiches/retrieval/select-fiches-by-index";
 import {
   executeFicheTool,
   type FicheToolContext,
@@ -60,13 +61,6 @@ function selection(
     connaissanceIds: kind === "connaissances" ? source.ids : [],
     mediaIds: kind === "medias" ? source.ids : [],
   };
-}
-
-function normalize(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase();
 }
 
 function requestedQuery(plan: SourcePlan, content: string): string {
@@ -199,6 +193,8 @@ async function executeMediasSource(input: {
   sources: ChatbotInformationSources;
   plan: SourcePlan;
   content: string;
+  ai: AiClient;
+  recordUsage: RecordAiUsage;
 }): Promise<MissionSourceResult> {
   const source: ChatbotMediasSource = input.sources.medias;
   if (source.access !== "on_demand") {
@@ -223,12 +219,27 @@ async function executeMediasSource(input: {
       ),
     )
   ).flat();
-  const query = normalize(requestedQuery(input.plan, input.content));
-  const filtered =
-    query === ""
-      ? all
-      : all.filter((media) => normalize(`${media.libelle} ${media.description}`).includes(query));
-  const medias = filtered.slice(0, source.maxResults);
+  const selectedIds = await selectFicheIdsByIndex(
+    { ai: withAiUsage(input.ai, input.recordUsage, "media_selection") },
+    {
+      question: requestedQuery(input.plan, input.content),
+      candidates: all.map((media) => ({
+        id: media.id,
+        values: {
+          libelle: [media.libelle],
+          type: [media.type === "photo" ? "Photo" : "Lien"],
+        },
+      })),
+      fields: [
+        { name: "libelle", label: "Libellé" },
+        { name: "type", label: "Type" },
+      ],
+      maxCandidates: 40,
+      maxResults: source.maxResults,
+    },
+  );
+  const selected = new Set(selectedIds);
+  const medias = all.filter((media) => selected.has(media.id)).slice(0, source.maxResults);
   return {
     key: "medias",
     label: "Photos et liens",
