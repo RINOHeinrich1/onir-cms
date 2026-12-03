@@ -139,3 +139,8 @@ ADR qui remplace la précédente.
 | [0139](./0139-historique-conversations-templates-sdk.md) | Historique des conversations dans les templates et le SDK | Proposé |
 | [0140](./0140-socle-unifie-modeles-fiches.md) | Socle unifié des modèles de fiches | Proposé |
 | [0141](./0141-strategies-recuperation-fiches.md) | Stratégies de récupération des fiches | Proposé |
+| [0142](./0142-portee-modeles-fiches.md) | Portée des modèles de fiches | Proposé |
+| [0143](./0143-migration-modeles-par-defaut.md) | Modèles par défaut et migration des données | Proposé |
+| [0144](./0144-adaptateurs-api-routes-templates.md) | Adaptateurs APIs, routes et templates | Proposé |
+| [0145](./0145-ia-creation-chatbot-import-connaissances.md) | IA de création de chatbot et import de connaissances | Proposé |
+| [0146](./0146-runtime-conversation-unifie.md) | Runtime conversation unifié | Proposé |
