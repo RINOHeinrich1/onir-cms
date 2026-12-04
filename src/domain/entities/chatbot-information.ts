@@ -19,6 +19,30 @@ export type ChatbotSourceSelection = {
   ids: string[];
 };
 
+/** Restriction optionnelle d'une source aux fiches d'un modèle donné. */
+export type ChatbotModelSource = {
+  enabled: boolean;
+  mode: "all" | "selected";
+  ficheIds: string[];
+};
+
+export type ChatbotModelSources = {
+  connaissances: ChatbotModelSource;
+  photos: ChatbotModelSource;
+  liens: ChatbotModelSource;
+};
+
+/** Source de données unifiée, par modèle de fiche. */
+export type ChatbotDataSource = {
+  enabled: boolean;
+  mode: "all" | "selected";
+  ficheIds: string[];
+};
+
+export type ChatbotDataSources = {
+  models: Record<string, ChatbotDataSource>;
+};
+
 export type ChatbotFichesSource = FicheSearchToolConfig & {
   label: string;
   usageHint: string;
@@ -43,6 +67,10 @@ export type ChatbotInformationSources = {
   fiches: ChatbotFichesSource;
   connaissances: ChatbotConnaissancesSource;
   medias: ChatbotMediasSource;
+  /** Optionnel : restreint chaque source par modèle de fiche. */
+  modelSources?: ChatbotModelSources;
+  /** Nouvelle source unifiée : tous les modèles de fiches. */
+  dataSources?: ChatbotDataSources;
 };
 
 const SOURCE_LABEL_PATTERN = /^.{1,120}$/u;
@@ -179,6 +207,74 @@ function parseMediasSource(input: unknown, errors: string[]): ChatbotMediasSourc
   };
 }
 
+function parseModelSource(
+  input: unknown,
+  fallback: ChatbotModelSource,
+  field: string,
+  errors: string[],
+): ChatbotModelSource {
+  if (input === undefined || input === null) return { ...fallback };
+  const raw = record(input);
+  if (raw.mode !== undefined && raw.mode !== "all" && raw.mode !== "selected") {
+    errors.push(`${field} : mode de sélection invalide`);
+  }
+  return {
+    enabled: typeof raw.enabled === "boolean" ? raw.enabled : fallback.enabled,
+    mode: raw.mode === "selected" ? "selected" : "all",
+    ficheIds: ids(raw.ficheIds),
+  };
+}
+
+function parseModelSources(input: unknown, errors: string[]): ChatbotModelSources | undefined {
+  if (input === undefined || input === null) return undefined;
+  const raw = record(input);
+  return {
+    connaissances: parseModelSource(
+      raw.connaissances,
+      { enabled: true, mode: "all", ficheIds: [] },
+      "Modèle connaissances",
+      errors,
+    ),
+    photos: parseModelSource(
+      raw.photos,
+      { enabled: true, mode: "all", ficheIds: [] },
+      "Modèle photos",
+      errors,
+    ),
+    liens: parseModelSource(
+      raw.liens,
+      { enabled: true, mode: "all", ficheIds: [] },
+      "Modèle liens",
+      errors,
+    ),
+  };
+}
+
+function parseDataSource(input: unknown, errors: string[], field: string): ChatbotDataSource {
+  const raw = record(input);
+  if (raw.mode !== undefined && raw.mode !== "all" && raw.mode !== "selected") {
+    errors.push(`${field} : mode de sélection invalide`);
+  }
+  return {
+    enabled: raw.enabled === true,
+    mode: raw.mode === "selected" ? "selected" : "all",
+    ficheIds: ids(raw.ficheIds),
+  };
+}
+
+function parseDataSources(input: unknown, errors: string[]): ChatbotDataSources | undefined {
+  if (input === undefined || input === null) return undefined;
+  const raw = record(input);
+  const models = record(raw.models);
+  const parsed: Record<string, ChatbotDataSource> = {};
+  for (const [key, value] of Object.entries(models)) {
+    const modelKey = key.trim();
+    if (modelKey === "") continue;
+    parsed[modelKey] = parseDataSource(value, errors, `Données ${modelKey}`);
+  }
+  return { models: parsed };
+}
+
 export function defaultChatbotInformationSources(): ChatbotInformationSources {
   return {
     fiches: {
@@ -210,10 +306,14 @@ export function parseChatbotInformationSources(
   }
   const raw = record(input);
   const errors: string[] = [];
+  const modelSources = parseModelSources(raw.modelSources, errors);
+  const dataSources = parseDataSources(raw.dataSources, errors);
   const value = {
     fiches: parseFichesSource(raw.fiches, errors),
     connaissances: parseConnaissancesSource(raw.connaissances, errors),
     medias: parseMediasSource(raw.medias, errors),
+    ...(modelSources === undefined ? {} : { modelSources }),
+    ...(dataSources === undefined ? {} : { dataSources }),
   };
   return errors.length > 0 ? { ok: false, errors } : { ok: true, value };
 }
@@ -224,11 +324,12 @@ export function validateChatbotMission(
   sources: ChatbotInformationSources,
 ): string[] {
   const errors: string[] = [];
-  const enabled = [
-    sources.fiches.enabled,
-    sources.connaissances.enabled,
-    sources.medias.enabled,
-  ].filter(Boolean).length;
+  const enabled =
+    sources.dataSources === undefined
+      ? [sources.fiches.enabled, sources.connaissances.enabled, sources.medias.enabled].filter(
+          Boolean,
+        ).length
+      : Object.values(sources.dataSources.models).filter((entry) => entry.enabled).length;
   if (mission === "collect") {
     if (fiches.length === 0) errors.push("Mission collect : une fiche de collecte est requise");
     if (enabled > 0) errors.push("Mission collect : aucune source d'information n'est autorisée");
@@ -241,7 +342,11 @@ export function validateChatbotMission(
     if (fiches.length === 0) errors.push("Mission hybrid : une fiche de collecte est requise");
     if (enabled === 0) errors.push("Mission hybrid : au moins une source est requise");
   }
-  if (sources.fiches.enabled && sources.fiches.ficheTypes.length === 0) {
+  if (
+    sources.dataSources === undefined &&
+    sources.fiches.enabled &&
+    sources.fiches.ficheTypes.length === 0
+  ) {
     errors.push("Source fiches : sélectionnez au moins une fiche de collecte");
   }
   return errors;

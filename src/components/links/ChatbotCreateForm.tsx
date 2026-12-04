@@ -887,6 +887,14 @@ export function ChatbotCreateForm({
                 publicLink={publicLink}
                 sources={sources}
                 onSourcesChange={setSources}
+                dataSources={config.dataSources}
+                onDataSourcesChange={(dataSources) =>
+                  setConfig((current) => ({ ...current, dataSources }))
+                }
+                modelSources={config.modelSources}
+                onModelSourcesChange={(modelSources) =>
+                  setConfig((current) => ({ ...current, modelSources }))
+                }
                 usageHint={config.ficheUsageHint}
                 onUsageHintChange={(ficheUsageHint) =>
                   setConfig((current) => ({ ...current, ficheUsageHint }))

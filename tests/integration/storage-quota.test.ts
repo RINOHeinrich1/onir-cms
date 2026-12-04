@@ -13,6 +13,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  await pool.query("DELETE FROM fiches WHERE organization_id = $1", [orgId]);
   await pool.query("DELETE FROM medias WHERE organization_id = $1", [orgId]);
   await pool.query("DELETE FROM conversation_attachments WHERE organization_id = $1", [orgId]);
   await pool.query("DELETE FROM template_param_assets WHERE organization_id = $1", [orgId]);

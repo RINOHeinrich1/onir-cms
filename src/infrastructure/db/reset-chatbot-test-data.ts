@@ -16,8 +16,6 @@ const TABLES = [
   "conversations",
   "prospects",
   "chat_links",
-  "base_connaissances",
-  "medias",
   "webhook_endpoints",
   "chatbot_drafts",
   "fiche_collectes",

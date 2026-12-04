@@ -155,6 +155,7 @@ function assertNamedConversation(link: ChatLink, conversation: Conversation): vo
 type FicheBuildMeta = {
   definition: TemplateDefinition;
   collectionMode?: "ai" | "semi_heuristic";
+  ficheCollecteId?: string;
   configId?: string | null;
   ficheKey?: string | null;
   ficheInstanceKey?: string | null;
@@ -293,6 +294,7 @@ async function buildFicheForDefinition(
     definition: meta.definition,
     chatLinkIds: [link.id],
     data: validated.value,
+    ...(meta.ficheCollecteId === undefined ? {} : { ficheCollecteId: meta.ficheCollecteId }),
     ...(meta.configId === undefined ? {} : { configId: meta.configId }),
     ...(meta.ficheKey === undefined ? {} : { ficheKey: meta.ficheKey }),
     qualificationStatusKey: defaultStatusKeyFor(definition),
@@ -562,6 +564,9 @@ async function finishConfigConversation(
           {
             definition,
             collectionMode: config.collectionMode,
+            ...(ficheDefinition.sourceFicheId === undefined
+              ? {}
+              : { ficheCollecteId: ficheDefinition.sourceFicheId }),
             configId: config.id,
             ficheKey: ficheDefinition.key,
             ficheInstanceKey: instance.instanceKey,

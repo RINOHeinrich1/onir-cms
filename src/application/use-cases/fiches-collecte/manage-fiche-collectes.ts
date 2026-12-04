@@ -1,15 +1,22 @@
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
-import { ConflictError, NotFoundError, ValidationError } from "@/application/errors";
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from "@/application/errors";
 import type {
   FicheCollecteRepository,
   FicheCollecteVersion,
 } from "@/application/ports/fiche-collecte-repository";
+import { parseRetrieval } from "@/application/use-cases/fiches/retrieval/model-retrieval";
 import type { FicheDefinition } from "@/domain/entities/chatbot-config";
 import {
   type FicheCollecte,
   type FicheCollecteInput,
   validateFicheCollecte,
 } from "@/domain/entities/fiche-collecte";
+import type { FicheRetrievalConfig } from "@/domain/fiche-retrieval";
 
 export type ManageFicheCollectesDependencies = {
   fiches: FicheCollecteRepository;
@@ -184,6 +191,9 @@ export async function updateFicheCollecte(
   const organizationId = organizationOf(actor);
   const current = await deps.fiches.findById(organizationId, id);
   if (current === null) throw new NotFoundError("Fiche de collecte introuvable");
+  if (current.locked === true || current.isDefault === true) {
+    throw new ForbiddenError("Modèle de fiches système non modifiable");
+  }
   const source =
     input !== null && typeof input === "object" && !Array.isArray(input)
       ? (input as Record<string, unknown>)
@@ -220,6 +230,9 @@ export async function deleteFicheCollecte(
   const organizationId = organizationOf(actor);
   const target = await deps.fiches.findById(organizationId, id);
   if (target === null) throw new NotFoundError("Fiche de collecte introuvable");
+  if (target.locked === true || target.isDefault === true) {
+    throw new ForbiddenError("Modèle de fiches système non supprimable");
+  }
   const fiches = await deps.fiches.list(organizationId);
   const usedBy = fiches.find(
     (fiche) =>
@@ -237,4 +250,31 @@ export async function deleteFicheCollecte(
   }
   const deleted = await deps.fiches.delete(organizationId, id);
   if (!deleted) throw new NotFoundError("Fiche de collecte introuvable");
+}
+
+/** Met à jour la stratégie de récupération d'un modèle, y compris verrouillé. */
+export async function updateFicheRetrieval(
+  deps: ManageFicheCollectesDependencies,
+  actor: Actor,
+  id: string,
+  input: unknown,
+): Promise<FicheCollecte> {
+  assertCan(actor, "fiches_collecte:update");
+  const organizationId = organizationOf(actor);
+  const current = await deps.fiches.findById(organizationId, id);
+  if (current === null) throw new NotFoundError("Modèle de fiches introuvable");
+  const parsed = parseRetrieval(input);
+  if (parsed === null) {
+    throw new ValidationError("Stratégie de récupération invalide");
+  }
+  if (parsed.mode === "search" && parsed.indexFields.length === 0) {
+    throw new ValidationError("Un champ d’index est requis pour le fallback");
+  }
+  const updated = await deps.fiches.setRetrieval(
+    organizationId,
+    id,
+    parsed as FicheRetrievalConfig,
+  );
+  if (updated === null) throw new NotFoundError("Modèle de fiches introuvable");
+  return updated;
 }

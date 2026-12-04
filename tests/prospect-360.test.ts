@@ -74,6 +74,7 @@ function deps() {
     listByConversation: async () => [],
     setArchivee: async () => null,
     setQualificationStatus: async () => null,
+    update: async () => null,
     create: async () => ({}) as Fiche,
     list: async () => [
       {

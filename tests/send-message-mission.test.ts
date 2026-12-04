@@ -5,6 +5,8 @@ import type { ChatLinkRepository } from "@/application/ports/chat-link-repositor
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
 import type { ConnaissanceRepository } from "@/application/ports/connaissance-repository";
 import type { ConversationRepository } from "@/application/ports/conversation-repository";
+import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
+import type { FicheRepository } from "@/application/ports/fiche-repository";
 import type { MediaRepository } from "@/application/ports/media-repository";
 import type { OrganizationRepository } from "@/application/ports/organization-repository";
 import type { ProspectRepository } from "@/application/ports/prospect-repository";
@@ -67,7 +69,51 @@ function message(role: "user" | "assistant", content: string): ChatMessage {
 }
 
 describe("sendMessage — mission inform", () => {
-  it("utilise la source connaissances sans injecter de collecte", async () => {
+  it.each([
+    "legacy",
+    "unified",
+    "unified-no-mission",
+    "unified-failed",
+    "unified-disabled",
+  ] as const)("utilise la bonne source (%s)", async (variant) => {
+    const unified = variant !== "legacy";
+    const chatbot = config();
+    if (unified && chatbot.informationSources !== undefined) {
+      chatbot.informationSources.connaissances.enabled = false;
+      chatbot.informationSources.dataSources = {
+        models: {
+          connaissances: {
+            enabled: variant !== "unified-disabled",
+            mode: "selected",
+            ficheIds: ["k1"],
+          },
+        },
+      };
+    }
+    if (variant === "unified-no-mission" || variant === "unified-disabled") delete chatbot.mission;
+    const listForModelRuntime = vi.fn(async () => [
+      {
+        id: "k1",
+        data: { titre: "Contact MandamPro", contenu: "contact@mandampro.mg" },
+      },
+    ]);
+    if (variant === "unified-failed")
+      listForModelRuntime.mockRejectedValueOnce(
+        Object.assign(new Error("secret SQL"), { code: "42702" }),
+      );
+    const legacyList = vi.fn(async () => [
+      {
+        id: "k1",
+        organizationId: "org-1",
+        titre: "Contact MandamPro",
+        contenu: "contact@mandampro.mg",
+        chatLinkIds: [],
+        actif: true,
+        createdBy: null,
+        createdAt: new Date(0).toISOString(),
+        updatedAt: new Date(0).toISOString(),
+      },
+    ]);
     const appendMessage = vi.fn(
       async (
         _organizationId: string,
@@ -79,10 +125,14 @@ describe("sendMessage — mission inform", () => {
     const aiClient = {
       capabilities: { supportsToolCalling: false },
       complete: vi.fn(async ({ system }: { system: string }) => {
-        if (system.includes("sélectionnes"))
-          return JSON.stringify({ titres: ["Contact MandamPro"] });
-        expect(system).toContain("Mission : informer");
+        if (system.includes("sélectionnes")) return JSON.stringify({ ficheIds: ["k1"] });
+        if (chatbot.mission === "inform") expect(system).toContain("Mission : informer");
         expect(system).not.toContain("Informations à collecter");
+        if (variant === "unified-failed") {
+          expect(system).toContain("temporairement indisponibles");
+          expect(system).not.toContain("secret SQL");
+        } else if (variant !== "unified-disabled") expect(system).toContain("contact@mandampro.mg");
+        else expect(system).not.toContain("contact@mandampro.mg");
         return "Le contact est disponible dans la base.";
       }),
     };
@@ -102,7 +152,11 @@ describe("sendMessage — mission inform", () => {
             actif: true,
             currentConfigId: "cfg-1",
             type: "standard",
-            sources: { connaissances: true, phototheque: false, lien: false },
+            sources: {
+              connaissances: !unified || variant === "unified-disabled",
+              phototheque: false,
+              lien: false,
+            },
             aiProviderId: null,
             aiModel: null,
             quotas: { maxFiches: null, maxTokens: null, fichesGenerated: 0, tokensUsed: 0 },
@@ -122,21 +176,21 @@ describe("sendMessage — mission inform", () => {
           appendMessage,
         } as unknown as ConversationRepository,
         prospects: {} as ProspectRepository,
-        connaissances: {
-          listActivesForChatLink: async () => [
-            {
-              id: "k1",
-              organizationId: "org-1",
-              titre: "Contact MandamPro",
-              contenu: "contact@mandampro.mg",
-              chatLinkIds: [],
-              actif: true,
-              createdBy: null,
-              createdAt: new Date(0).toISOString(),
-              updatedAt: new Date(0).toISOString(),
-            },
-          ],
-        } as unknown as ConnaissanceRepository,
+        connaissances: { listActivesForChatLink: legacyList } as unknown as ConnaissanceRepository,
+        ...(unified
+          ? {
+              fiches: { listForModelRuntime } as unknown as FicheRepository,
+              ficheCollectes: {
+                list: async () => [
+                  {
+                    key: "connaissances",
+                    fields: [],
+                    retrieval: { mode: "index", indexFields: [{ name: "titre" }] },
+                  },
+                ],
+              } as unknown as FicheCollecteRepository,
+            }
+          : {}),
         medias: {} as MediaRepository,
         attachments: {
           listByConversation: async () => [],
@@ -145,14 +199,21 @@ describe("sendMessage — mission inform", () => {
         } as unknown as AttachmentRepository,
         ai,
         configs: {
-          findById: async () => config(),
+          findById: async () => chatbot,
         } as unknown as ChatbotConfigRepository,
       },
       { conversationId: "conv-1", content: "Contact MandamPro ?" },
     );
 
     expect(result.message?.content).toContain("contact");
-    expect(result.connaissances).toEqual([{ ref: "k1", titre: "Contact MandamPro" }]);
+    expect(result.connaissances).toEqual(
+      variant === "unified-failed" || variant === "unified-disabled"
+        ? []
+        : [{ ref: "k1", titre: "Contact MandamPro" }],
+    );
+    if (unified) expect(legacyList).not.toHaveBeenCalled();
+    if (unified && variant !== "unified-disabled")
+      expect(listForModelRuntime).toHaveBeenCalledWith("org-1", "link-1", "connaissances", ["k1"]);
     expect(result.mediaPending).toBe(false);
     expect(appendMessage).toHaveBeenCalledTimes(2);
     expect(aiClient.complete).toHaveBeenCalled();

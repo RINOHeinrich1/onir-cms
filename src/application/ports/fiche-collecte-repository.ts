@@ -24,6 +24,18 @@ export interface FicheCollecteRepository {
     input: FicheCollecteInput,
     createdBy: string | null,
   ): Promise<FicheCollecte | null>;
+  /** Met à jour uniquement la stratégie de récupération (ADR-0141). */
+  setRetrieval(
+    organizationId: string,
+    id: string,
+    retrieval: NonNullable<FicheCollecte["retrieval"]>,
+  ): Promise<FicheCollecte | null>;
+  setDefaultScope(
+    organizationId: string,
+    id: string,
+    scopeMode: NonNullable<FicheCollecte["defaultScopeMode"]>,
+    chatLinkIds: string[],
+  ): Promise<FicheCollecte | null>;
   listVersions(organizationId: string, id: string): Promise<FicheCollecteVersion[]>;
   findVersion(
     organizationId: string,

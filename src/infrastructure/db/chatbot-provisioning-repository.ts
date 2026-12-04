@@ -148,9 +148,11 @@ async function insertKnowledge(
 ): Promise<ProvisionChatbotResult["knowledge"] & { ids: string[] }> {
   const titles = input.knowledge.map((item) => item.titre);
   const existing = await client.query<{ titre: string }>(
-    `SELECT lower(titre) AS titre
-       FROM base_connaissances
-      WHERE organization_id = $1 AND lower(titre) = ANY($2::text[])`,
+    `SELECT lower(f.data->>'titre') AS titre
+       FROM fiches f
+       JOIN fiche_collectes m ON m.id = f.fiche_collecte_id
+      WHERE f.organization_id = $1 AND m.key = 'connaissances'
+        AND lower(f.data->>'titre') = ANY($2::text[])`,
     [organizationId, titles.map((title) => title.toLocaleLowerCase("fr"))],
   );
   const skipped = new Set(existing.rows.map((row) => row.titre));
@@ -158,19 +160,31 @@ async function insertKnowledge(
   const ids: string[] = [];
   for (const item of input.knowledge) {
     const normalizedTitle = item.titre.toLocaleLowerCase("fr");
-    if (skipped.has(normalizedTitle)) {
-      skipped.add(normalizedTitle);
-      continue;
-    }
+    if (skipped.has(normalizedTitle)) continue;
     const inserted = await client.query<{ id: string }>(
-      `INSERT INTO base_connaissances
-         (organization_id, titre, contenu, chat_link_ids, created_by, origin)
-       VALUES ($1, $2, $3, ARRAY[$4]::uuid[], $5, 'ai')
+      `INSERT INTO fiches
+         (organization_id, created_by, definition, data, archivee, fiche_key,
+          fiche_collecte_id, scope_mode)
+       SELECT $1, $2,
+              jsonb_build_object('key', m.key, 'label', m.label, 'description', m.description,
+                'systemPrompt', '', 'fields', m.fields, 'statuses', m.statuses,
+                'renderTemplate', m.render_template),
+              jsonb_build_object('titre', $3::text, 'contenu', $4::text, 'origin', 'ai'),
+              false, m.key, m.id, 'restricted'
+         FROM fiche_collectes m
+        WHERE m.organization_id = $1 AND m.key = 'connaissances'
        RETURNING id`,
-      [organizationId, item.titre, item.contenu, linkId, input.createdBy],
+      [organizationId, input.createdBy, item.titre, item.contenu],
     );
     const insertedId = inserted.rows[0]?.id;
-    if (insertedId !== undefined) ids.push(insertedId);
+    if (insertedId !== undefined) {
+      await client.query(
+        `INSERT INTO fiche_chat_links (fiche_id, chat_link_id, organization_id)
+         VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+        [insertedId, linkId, organizationId],
+      );
+      ids.push(insertedId);
+    }
     skipped.add(normalizedTitle);
     created += 1;
   }

@@ -13,19 +13,22 @@ import { pgAttachmentRepository } from "@/infrastructure/db/attachment-repositor
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatSearchSessionRepository } from "@/infrastructure/db/chat-search-session-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
-import { pgConnaissanceRepository } from "@/infrastructure/db/connaissance-repository";
 import { pgConversationFicheInstanceRepository } from "@/infrastructure/db/conversation-fiche-instance-repository";
 import { pgConversationIncidentRepository } from "@/infrastructure/db/conversation-incident-repository";
 import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheEventRepository } from "@/infrastructure/db/fiche-event-repository";
+import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { pgFicheRuntimeContextRepository } from "@/infrastructure/db/fiche-runtime-context-repository";
 import { pgFicheToolRepository } from "@/infrastructure/db/fiche-tool-repository";
-import { pgMediaRepository } from "@/infrastructure/db/media-repository";
 import { pgOrganizationAiQuotaRepository } from "@/infrastructure/db/organization-ai-quota-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
+import {
+  pgUnifiedConnaissanceRepository,
+  pgUnifiedMediaRepository,
+} from "@/infrastructure/db/unified-fiche-runtime-repository";
 import { pgWebhookEndpointRepository } from "@/infrastructure/db/webhook-endpoint-repository";
 import { publishChatEvent } from "@/lib/chat-events";
 import { chatMessageLimiter } from "@/lib/chat-limiters";
@@ -73,8 +76,8 @@ export async function POST(request: Request): Promise<NextResponse> {
         links: pgChatLinkRepository(pool),
         conversations: pgConversationRepository(pool),
         prospects: pgProspectRepository(pool),
-        connaissances: pgConnaissanceRepository(pool),
-        medias: pgMediaRepository(pool),
+        connaissances: pgUnifiedConnaissanceRepository(pool),
+        medias: pgUnifiedMediaRepository(pool),
         attachments: pgAttachmentRepository(pool),
         ai: pgAiClientFactory(pool),
         configs: pgChatbotConfigRepository(pool),
@@ -87,6 +90,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         },
         ficheTools,
         ficheCollectes: pgFicheCollecteRepository(pool),
+        fiches: pgFicheRepository(pool),
         searchSessions: pgChatSearchSessionRepository(pool),
         ficheRuntimeContext: pgFicheRuntimeContextRepository(pool),
       },

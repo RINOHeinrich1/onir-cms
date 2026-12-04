@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { setFicheArchivee } from "@/application/use-cases/fiche/manage-fiches";
+import { setFicheArchivee, updateFiche } from "@/application/use-cases/fiche/manage-fiches";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { errorResponse } from "../../_lib/errors";
@@ -16,15 +16,19 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Ne
     const actor = await requireRole(request, "project:write");
     const { id } = await context.params;
     const body = await readJsonObject(request);
-    if (body === null || typeof body.archivee !== "boolean") {
-      return NextResponse.json({ error: "Champ 'archivee' (booléen) requis" }, { status: 400 });
+    if (body === null) {
+      return NextResponse.json({ error: "Requête invalide" }, { status: 400 });
     }
-    const fiche = await setFicheArchivee(
-      { fiches: pgFicheRepository(getPool()) },
-      actor,
-      id,
-      body.archivee,
-    );
+    if (typeof body.archivee === "boolean") {
+      const fiche = await setFicheArchivee(
+        { fiches: pgFicheRepository(getPool()) },
+        actor,
+        id,
+        body.archivee,
+      );
+      return NextResponse.json({ fiche });
+    }
+    const fiche = await updateFiche({ fiches: pgFicheRepository(getPool()) }, actor, id, body);
     return NextResponse.json({ fiche });
   } catch (error) {
     return errorResponse(error);

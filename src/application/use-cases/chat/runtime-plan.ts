@@ -20,6 +20,11 @@ export function enabledInformationSources(
   sources: ChatbotInformationSources,
 ): InformationSourceKey[] {
   const enabled: InformationSourceKey[] = [];
+  if (sources.dataSources !== undefined) {
+    return Object.values(sources.dataSources.models).some((entry) => entry.enabled)
+      ? ["connaissances"]
+      : [];
+  }
   if (sources.fiches.enabled && sources.fiches.ficheTypes.length > 0) enabled.push("fiches");
   if (sources.connaissances.enabled) enabled.push("connaissances");
   if (sources.medias.enabled) enabled.push("medias");

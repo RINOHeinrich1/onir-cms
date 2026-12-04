@@ -10,7 +10,20 @@ export function pgStorageQuotaRepository(pool: Pool): StorageQuotaRepository {
                 (
                   COALESCE((SELECT sum(a.size_bytes) FROM conversation_attachments a WHERE a.organization_id = o.id), 0)
                   + COALESCE((SELECT sum(t.size_bytes) FROM template_param_assets t WHERE t.organization_id = o.id), 0)
-                  + COALESCE((SELECT sum(m.size_bytes) FROM medias m WHERE m.organization_id = o.id AND m.size_bytes IS NOT NULL), 0)
+                  + COALESCE((SELECT sum((f.data->>'sizeBytes')::bigint)
+                                FROM fiches f
+                               WHERE f.organization_id = o.id
+                                 AND f.data ? 'sizeBytes'
+                                 AND (f.data->>'sizeBytes') ~ '^[0-9]+$'), 0)
+                  + COALESCE((SELECT sum(m.size_bytes) FROM medias m
+                               WHERE m.organization_id = o.id
+                                 AND m.size_bytes IS NOT NULL
+                                 AND NOT EXISTS (
+                                   SELECT 1 FROM fiches f
+                                    WHERE f.organization_id = m.organization_id
+                                      AND f.legacy_id = m.id
+                                      AND f.legacy_kind IN ('media_photo','media_lien')
+                                 )), 0)
                 )::text AS used_bytes
            FROM organizations o
           WHERE o.id = $1`,

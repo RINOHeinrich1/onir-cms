@@ -10,6 +10,10 @@ import { withAiUsage } from "@/application/use-cases/ai/with-ai-usage";
 import { fallbackAiClient } from "@/application/use-cases/ai/with-fallback";
 import { resolveCurrentConfig } from "@/application/use-cases/chat/chatbot-config-runtime";
 import { listRuntimeMedias } from "@/application/use-cases/chat/chatbot-data-runtime";
+import { hasUnifiedDataConfiguration } from "@/application/use-cases/chat/unified-data-sources";
+import { loadModelRetrieval } from "@/application/use-cases/fiches/retrieval/model-retrieval";
+import { retrieveFicheIds } from "@/application/use-cases/fiches/retrieval/retrieve-fiches";
+import { searchFicheIdsByIndex } from "@/application/use-cases/fiches/retrieval/search-fiches-by-index";
 import { type ChatMessageMedia, chatLinkBlockReason } from "@/domain/entities/chat";
 import type { Media } from "@/domain/entities/media";
 import { signedMediaUrl } from "@/lib/media-token";
@@ -27,6 +31,7 @@ export type SelectChatMediaDependencies = {
   ai: AiClientFactory;
   /** Configuration chatbot autonome (ADR-0049) : active le scope chat_link_ids. */
   configs?: ChatbotConfigRepository;
+  ficheCollectes?: import("@/application/ports/fiche-collecte-repository").FicheCollecteRepository;
 };
 
 export type SelectChatMediaResult = {
@@ -43,16 +48,6 @@ function toMessageMedia(media: Media, organizationId: string): ChatMessageMedia 
     url: media.type === "photo" ? signedMediaUrl(media.id, organizationId) : (media.url ?? ""),
     mime: media.mime,
   };
-}
-
-function labelsFrom(raw: unknown): Set<string> {
-  if (!Array.isArray(raw)) return new Set();
-  return new Set(
-    raw
-      .filter((entry): entry is string => typeof entry === "string")
-      .map((entry) => entry.trim().toLowerCase())
-      .filter((entry) => entry !== ""),
-  );
 }
 
 /**
@@ -98,6 +93,13 @@ export async function selectChatMedia(
     await deps.conversations.setMessageMedias(organizationId, message.id, []);
     return { computed: true, medias: [] };
   }
+  const config = await resolveCurrentConfig(deps.configs, organizationId, link);
+  // Les sources unifiées sont traitées par sendMessage. Un ancien client ne
+  // doit pas pouvoir réactiver des médias exclus via l'endpoint historique.
+  if (hasUnifiedDataConfiguration(config)) {
+    await deps.conversations.setMessageMedias(organizationId, message.id, []);
+    return { computed: true, medias: [] };
+  }
   const target = {
     organizationId,
     aiProviderId: link.aiProviderId,
@@ -127,7 +129,6 @@ export async function selectChatMedia(
   const trackedAi = withAiUsage(ai, recordUsage, "media_selection");
   const wantsPhotos = link.sources.phototheque;
   const wantsLiens = link.sources.lien;
-  const config = await resolveCurrentConfig(deps.configs, organizationId, link);
   const maxResults = Math.max(
     1,
     Math.min(MAX_MEDIA_RESULTS, config?.informationSources?.medias?.maxResults ?? 3),
@@ -150,52 +151,50 @@ export async function selectChatMedia(
 
   const photosCatalogue = photos.slice(0, MAX_MEDIA_CATALOGUE);
   const liensCatalogue = liens.slice(0, MAX_MEDIA_CATALOGUE);
-  const catalogue = [
-    photosCatalogue.length > 0
-      ? `PHOTOS :\n${photosCatalogue.map((photo) => `- ${photo.libelle}`).join("\n")}`
-      : "",
-    liensCatalogue.length > 0
-      ? `LIENS :\n${liensCatalogue.map((lien) => `- ${lien.libelle}`).join("\n")}`
-      : "",
-  ]
-    .filter((block) => block !== "")
-    .join("\n\n");
+  const questionText = question.trim() === "" ? message.content : question;
 
-  let selection: { photos: Set<string>; liens: Set<string> };
-  try {
-    const raw = await trackedAi.complete({
-      system: [
-        "Tu sélectionnes, parmi des médias internes (photos et liens), ceux qui aident",
-        "concrètement à illustrer la réponse au visiteur.",
-        'Réponds UNIQUEMENT avec du JSON strict : {"photos": ["libellé exact"], "liens": ["libellé exact"]}.',
-        "Listes vides si aucun média n'aide. Aucun autre texte.",
-      ].join("\n"),
-      messages: [
-        {
-          role: "user",
-          content: `Médias disponibles :\n${catalogue}\n\nQuestion du visiteur : ${
-            question.trim() === "" ? "(non disponible)" : question.trim()
-          }\n\nRéponse donnée : ${message.content}`,
-        },
-      ],
-      maxTokens: 150,
+  async function selectForType(type: "photo" | "lien", entries: Media[]): Promise<Media[]> {
+    if (entries.length === 0) return [];
+    const retrieval = await loadModelRetrieval(
+      deps,
+      organizationId,
+      type === "photo" ? "photos" : "liens",
+    );
+    const candidates = entries.map((entry) => ({
+      id: entry.id,
+      values: {
+        libelle: [entry.libelle],
+        description: [entry.description],
+        type: [entry.type === "photo" ? "Photo" : "Lien"],
+      },
+    }));
+    const result = await retrieveFicheIds({
+      mode: retrieval.mode,
+      search: async () =>
+        searchFicheIdsByIndex({
+          question: questionText,
+          candidates,
+          fields: retrieval.indexFields,
+          maxCandidates: retrieval.maxCandidates ?? 40,
+          maxResults: retrieval.maxResults ?? 5,
+        }),
+      index: {
+        ai: trackedAi,
+        question: questionText,
+        candidates,
+        fields: retrieval.indexFields,
+        maxCandidates: retrieval.maxCandidates ?? 40,
+        maxResults: retrieval.maxResults ?? 5,
+      },
     });
-    const parsed: unknown = JSON.parse(raw);
-    const record =
-      parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
-        ? (parsed as Record<string, unknown>)
-        : {};
-    selection = { photos: labelsFrom(record.photos), liens: labelsFrom(record.liens) };
-  } catch {
-    selection = { photos: new Set(), liens: new Set() };
+    const selected = new Set(result.ids);
+    return entries.filter((entry) => selected.has(entry.id));
   }
 
-  const chosenPhotos = photosCatalogue.filter((photo) =>
-    selection.photos.has(photo.libelle.trim().toLowerCase()),
-  );
-  const chosenLiens = liensCatalogue.filter((lien) =>
-    selection.liens.has(lien.libelle.trim().toLowerCase()),
-  );
+  const [chosenPhotos, chosenLiens] = await Promise.all([
+    selectForType("photo", photosCatalogue),
+    selectForType("lien", liensCatalogue),
+  ]);
   const wantsVisuals =
     /\b(photo|photos|image|images|visuel|visuels|catalogue|produit|produits)\b/i.test(question);
   const fallbackPhotos = wantsVisuals ? photosCatalogue.slice(0, maxResults) : [];

@@ -4,15 +4,16 @@ import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config
 import type { ConnaissanceRepository } from "@/application/ports/connaissance-repository";
 import type { ConversationRepository } from "@/application/ports/conversation-repository";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
+import type { FicheRepository } from "@/application/ports/fiche-repository";
 import type { FicheToolRepository } from "@/application/ports/fiche-tool-repository";
 import type { MediaRepository } from "@/application/ports/media-repository";
 import { type RecordAiUsage, withAiUsage } from "@/application/use-cases/ai/with-ai-usage";
 import { toModelItems, toTemplateBlocks } from "@/application/use-cases/chat/tool-loop";
-import {
-  buildContexteInterne,
-  selectConnaissancesUtiles,
-} from "@/application/use-cases/connaissances/select-connaissances";
+import { buildContexteInterne } from "@/application/use-cases/connaissances/select-connaissances";
 import { planFicheSearch } from "@/application/use-cases/fiches/plan-fiche-search";
+import { loadModelRetrieval } from "@/application/use-cases/fiches/retrieval/model-retrieval";
+import { retrieveFicheIds } from "@/application/use-cases/fiches/retrieval/retrieve-fiches";
+import { searchFicheIdsByIndex } from "@/application/use-cases/fiches/retrieval/search-fiches-by-index";
 import {
   executeFicheTool,
   type FicheToolContext,
@@ -30,6 +31,7 @@ import { signedMediaUrl } from "@/lib/media-token";
 import { listRuntimeConnaissances, listRuntimeMedias } from "./chatbot-data-runtime";
 import type { SourcePlan } from "./intent-analysis";
 import type { InformationSourceKey } from "./runtime-plan";
+import { hasUnifiedDataConfiguration, resolveUnifiedDataSources } from "./unified-data-sources";
 
 export type MissionSourceDependencies = {
   connaissances: ConnaissanceRepository;
@@ -39,6 +41,7 @@ export type MissionSourceDependencies = {
   ficheTools?: FicheToolRepository;
   searchSessions?: ChatSearchSessionRepository;
   ficheCollectes?: FicheCollecteRepository;
+  fiches?: FicheRepository;
 };
 
 export type MissionSourceResult = {
@@ -60,13 +63,6 @@ function selection(
     connaissanceIds: kind === "connaissances" ? source.ids : [],
     mediaIds: kind === "medias" ? source.ids : [],
   };
-}
-
-function normalize(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase();
 }
 
 function requestedQuery(plan: SourcePlan, content: string): string {
@@ -175,11 +171,33 @@ async function executeConnaissancesSource(input: {
     input.link,
     config,
   );
-  const utiles = await selectConnaissancesUtiles(
-    { ai: withAiUsage(input.ai, input.recordUsage, "knowledge_selection") },
-    actives,
-    requestedQuery(input.plan, input.content),
-  );
+  const retrieval = await loadModelRetrieval(input.deps, input.organizationId, "connaissances");
+  const candidates = actives.map((entry) => ({
+    id: entry.id,
+    values: { titre: [entry.titre], contenu: [entry.contenu] },
+  }));
+  const question = requestedQuery(input.plan, input.content);
+  const result = await retrieveFicheIds({
+    mode: retrieval.mode,
+    search: async () =>
+      searchFicheIdsByIndex({
+        question,
+        candidates,
+        fields: retrieval.indexFields,
+        maxCandidates: retrieval.maxCandidates ?? source.maxEntries,
+        maxResults: retrieval.maxResults ?? source.maxEntries,
+      }),
+    index: {
+      ai: withAiUsage(input.ai, input.recordUsage, "knowledge_selection"),
+      question,
+      candidates,
+      fields: retrieval.indexFields,
+      maxCandidates: retrieval.maxCandidates ?? source.maxEntries,
+      maxResults: retrieval.maxResults ?? source.maxEntries,
+    },
+  });
+  const ids = new Set(result.ids);
+  const utiles = actives.filter((entry) => ids.has(entry.id));
   return {
     key: "connaissances",
     label: "Connaissances",
@@ -198,6 +216,8 @@ async function executeMediasSource(input: {
   sources: ChatbotInformationSources;
   plan: SourcePlan;
   content: string;
+  ai: AiClient;
+  recordUsage: RecordAiUsage;
 }): Promise<MissionSourceResult> {
   const source: ChatbotMediasSource = input.sources.medias;
   if (source.access !== "on_demand") {
@@ -215,19 +235,53 @@ async function executeMediasSource(input: {
     dataSelection: selection(source.selection, "medias"),
   };
   const types = source.types.length > 0 ? source.types : (["photo", "lien"] as const);
-  const all = (
-    await Promise.all(
-      types.map((type) =>
-        listRuntimeMedias(input.deps, input.organizationId, input.link, type, config),
-      ),
-    )
-  ).flat();
-  const query = normalize(requestedQuery(input.plan, input.content));
-  const filtered =
-    query === ""
-      ? all
-      : all.filter((media) => normalize(`${media.libelle} ${media.description}`).includes(query));
-  const medias = filtered.slice(0, source.maxResults);
+  const groups = await Promise.all(
+    types.map(async (type) => {
+      const all = await listRuntimeMedias(
+        input.deps,
+        input.organizationId,
+        input.link,
+        type,
+        config,
+      );
+      const retrieval = await loadModelRetrieval(
+        input.deps,
+        input.organizationId,
+        type === "photo" ? "photos" : "liens",
+      );
+      const question = requestedQuery(input.plan, input.content);
+      const candidates = all.map((media) => ({
+        id: media.id,
+        values: {
+          libelle: [media.libelle],
+          description: [media.description],
+          type: [media.type === "photo" ? "Photo" : "Lien"],
+        },
+      }));
+      const result = await retrieveFicheIds({
+        mode: retrieval.mode,
+        search: async () =>
+          searchFicheIdsByIndex({
+            question,
+            candidates,
+            fields: retrieval.indexFields,
+            maxCandidates: retrieval.maxCandidates ?? 40,
+            maxResults: retrieval.maxResults ?? 5,
+          }),
+        index: {
+          ai: withAiUsage(input.ai, input.recordUsage, "media_selection"),
+          question,
+          candidates,
+          fields: retrieval.indexFields,
+          maxCandidates: retrieval.maxCandidates ?? 40,
+          maxResults: retrieval.maxResults ?? 5,
+        },
+      });
+      const selected = new Set(result.ids);
+      return all.filter((media) => selected.has(media.id));
+    }),
+  );
+  const medias = groups.flat().slice(0, source.maxResults);
   return {
     key: "medias",
     label: "Photos et liens",
@@ -256,6 +310,32 @@ export async function executeMissionSource(input: {
   ai: AiClient;
   recordUsage: RecordAiUsage;
 }): Promise<MissionSourceResult> {
+  if (hasUnifiedDataConfiguration(input.config)) {
+    const unified = await resolveUnifiedDataSources({
+      deps: {
+        ...(input.deps.fiches === undefined ? {} : { fiches: input.deps.fiches }),
+        ...(input.deps.ficheCollectes === undefined
+          ? {}
+          : { ficheCollectes: input.deps.ficheCollectes }),
+      },
+      organizationId: input.organizationId,
+      link: input.link,
+      config: input.config,
+      question: requestedQuery(input.plan, input.content),
+      conversationId: input.conversationId,
+      ai: input.ai,
+      recordUsage: input.recordUsage,
+    });
+    return {
+      key: "connaissances",
+      label: "Données",
+      context: unified.context,
+      blocks: unified.blocks,
+      connaissances: unified.connaissances,
+      medias: unified.medias,
+      ...(unified.degraded ? { error: "Sources de données temporairement indisponibles" } : {}),
+    };
+  }
   if (input.plan.source === "fiches") {
     return executeFichesSource(input);
   }

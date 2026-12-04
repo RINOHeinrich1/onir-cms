@@ -1,0 +1,114 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
+import type { FicheRetrievalConfig, FicheRetrievalMode } from "@/domain/fiche-retrieval";
+import type { FicheCollecteDto } from "./types";
+
+function initial(fiche: FicheCollecteDto): FicheRetrievalConfig {
+  return (
+    fiche.retrieval ?? {
+      mode: "index",
+      indexFields: [{ name: "titre", label: "Titre" }],
+      maxCandidates: 40,
+      maxResults: 5,
+    }
+  );
+}
+
+export function FicheRetrievalEditor({ fiche }: { fiche: FicheCollecteDto }) {
+  const router = useRouter();
+  const toast = useToast();
+  const [value, setValue] = useState(initial(fiche));
+  const [fields, setFields] = useState(
+    initial(fiche)
+      .indexFields.map((field) => field.name)
+      .join(", "),
+  );
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useToastOnMessage(error);
+
+  async function save(): Promise<void> {
+    setPending(true);
+    setError(null);
+    try {
+      const response = await fetch(`/api/fiches-collecte/${fiche.id}/retrieval`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...value,
+          indexFields: fields
+            .split(",")
+            .map((name) => name.trim())
+            .filter((name) => name !== "")
+            .map((name) => ({ name })),
+        }),
+      });
+      const json = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(json.error ?? "Enregistrement impossible");
+      toast.success("Stratégie de récupération enregistrée.");
+      router.refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Enregistrement impossible");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <section className="card" style={{ marginTop: "1rem" }}>
+      <h2>Récupération</h2>
+      <div className="field-row">
+        <label className="field">
+          Mode
+          <select
+            value={value.mode}
+            onChange={(event) =>
+              setValue({ ...value, mode: event.target.value as FicheRetrievalMode })
+            }
+          >
+            <option value="index">Index</option>
+            <option value="search">Recherche</option>
+            <option value="hybrid">Hybride</option>
+          </select>
+        </label>
+        <label className="field">
+          Champs d’index
+          <input
+            type="text"
+            value={fields}
+            placeholder="titre, categorie"
+            onChange={(event) => setFields(event.target.value)}
+          />
+        </label>
+      </div>
+      <div className="field-row">
+        <label className="field">
+          Candidats max
+          <input
+            type="number"
+            min={1}
+            max={40}
+            value={value.maxCandidates ?? 40}
+            onChange={(event) => setValue({ ...value, maxCandidates: Number(event.target.value) })}
+          />
+        </label>
+        <label className="field">
+          Résultats max
+          <input
+            type="number"
+            min={1}
+            max={50}
+            value={value.maxResults ?? 5}
+            onChange={(event) => setValue({ ...value, maxResults: Number(event.target.value) })}
+          />
+        </label>
+      </div>
+      <button type="button" className="btn small" disabled={pending} onClick={() => void save()}>
+        {pending ? "Enregistrement…" : "Enregistrer la récupération"}
+      </button>
+    </section>
+  );
+}

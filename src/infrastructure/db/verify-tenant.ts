@@ -15,8 +15,6 @@ const TENANT_TABLES = [
   "chat_links",
   "conversations",
   "fiches",
-  "base_connaissances",
-  "medias",
   "confidentialites",
 ] as const;
 

@@ -5,12 +5,18 @@ export type CreateFicheInput = {
   conversationId: string | null;
   prospectId: string | null;
   createdBy: string | null;
+  /** Modèle de fiche source (ADR-0140). */
+  ficheCollecteId?: string | null;
   /** Snapshot de définition de la fiche. */
   definition?: TemplateDefinition | null;
   /** Chatbots associés (0..N). */
   chatLinkIds?: string[];
   /** Valeurs génériques (clés = field.name du modèle). */
   data: Record<string, unknown>;
+  /** Portée de la fiche : héritée, globale, restreinte ou sans accès. */
+  scopeMode?: "inherit" | "global" | "restricted" | "none";
+  /** Catégories associées. */
+  categoryIds?: string[];
   /** Configuration chatbot source (ADR-0049). */
   configId?: string | null;
   /** Statut de qualification initial (métadonnée, ADR-0067). */
@@ -18,6 +24,20 @@ export type CreateFicheInput = {
   ficheKey?: string | null;
   ficheInstanceKey?: string | null;
   conversationFicheInstanceId?: string | null;
+};
+
+export type BulkUpdateFichesInput = {
+  scopeMode?: "global" | "restricted" | "none";
+  chatLinkIds?: string[];
+  addCategoryIds?: string[];
+  removeCategoryIds?: string[];
+};
+
+export type UpdateFicheInput = {
+  data?: Record<string, unknown>;
+  chatLinkIds?: string[];
+  scopeMode?: "inherit" | "global" | "restricted" | "none";
+  categoryIds?: string[];
 };
 
 export interface FicheRepository {
@@ -32,6 +52,8 @@ export interface FicheRepository {
     statusKeys?: string[] | null,
   ): Promise<Fiche[]>;
   create(organizationId: string, input: CreateFicheInput): Promise<Fiche>;
+  /** Met à jour les valeurs, la portée et les catégories d'une fiche. */
+  update(organizationId: string, id: string, input: UpdateFicheInput): Promise<Fiche | null>;
   /** Archive / désarchive une fiche ; null si introuvable. */
   setArchivee(organizationId: string, id: string, archivee: boolean): Promise<Fiche | null>;
   /** Met à jour le statut de qualification ; null si introuvable. */
@@ -41,6 +63,14 @@ export interface FicheRepository {
     key: string | null,
     updatedBy: string | null,
   ): Promise<Fiche | null>;
+  /** Fiches accessibles pour une source de données runtime. */
+  listForModelRuntime?(
+    organizationId: string,
+    chatLinkId: string,
+    modelKey: string,
+    ficheIds: string[] | null,
+  ): Promise<Fiche[]>;
+  bulkUpdate?(organizationId: string, ids: string[], input: BulkUpdateFichesInput): Promise<number>;
   /** Indique qu'une instance a déjà produit sa fiche (unicité). */
   findByInstance?(
     organizationId: string,

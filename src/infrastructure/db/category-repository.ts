@@ -25,13 +25,30 @@ const COLUMNS =
   "id, organization_id, label, slug, description, actif, position, created_by, created_at, updated_at";
 
 const CONTENT = {
-  media: { table: "medias", column: "media_id", assoc: "media_categories" },
-  connaissance: {
-    table: "base_connaissances",
-    column: "connaissance_id",
-    assoc: "connaissance_categories",
+  media: {
+    table: "fiches",
+    column: "fiche_id",
+    assoc: "fiche_categories",
+    legacy: true,
+    legacyAssoc: "media_categories",
+    legacyColumn: "media_id",
   },
-  link: { table: "chat_links", column: "link_id", assoc: "link_categories" },
+  connaissance: {
+    table: "fiches",
+    column: "fiche_id",
+    assoc: "fiche_categories",
+    legacy: true,
+    legacyAssoc: "connaissance_categories",
+    legacyColumn: "connaissance_id",
+  },
+  link: {
+    table: "chat_links",
+    column: "link_id",
+    assoc: "link_categories",
+    legacy: false,
+    legacyAssoc: null,
+    legacyColumn: null,
+  },
 } as const;
 
 function toEntity(row: CategoryRow): Category {
@@ -61,7 +78,12 @@ async function listForContentWith(
             c.position, c.created_by, c.created_at, c.updated_at
        FROM ${config.assoc} a
        JOIN categories c ON c.id = a.category_id
-      WHERE a.${config.column} = $1
+      WHERE a.${config.column} = ${
+        config.legacy
+          ? `(SELECT id FROM fiches
+               WHERE organization_id = $2 AND (id::text = $1 OR legacy_id::text = $1))`
+          : "$1"
+      }
         AND c.organization_id = $2
       ORDER BY c.actif DESC, c.position, lower(c.label)`,
     [contentId, organizationId],
@@ -167,11 +189,17 @@ export function pgCategoryRepository(pool: Pool): CategoryRepository {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
-        const content = await client.query(
-          `SELECT 1 FROM ${config.table} WHERE organization_id = $1 AND id = $2`,
+        const content = await client.query<{ id: string; legacy_id: string | null }>(
+          config.legacy
+            ? `SELECT id::text AS id, legacy_id::text AS legacy_id FROM fiches
+                WHERE organization_id = $1
+                  AND (id::text = $2 OR legacy_id::text = $2)`
+            : `SELECT id::text AS id, NULL::text AS legacy_id FROM ${config.table}
+                WHERE organization_id = $1 AND id::text = $2`,
           [organizationId, contentId],
         );
-        if ((content.rowCount ?? 0) === 0) throw new NotFoundError("Contenu introuvable");
+        const target = content.rows[0];
+        if (target === undefined) throw new NotFoundError("Contenu introuvable");
 
         if (ids.length > 0) {
           const found = await client.query<{ id: string }>(
@@ -184,13 +212,29 @@ export function pgCategoryRepository(pool: Pool): CategoryRepository {
           }
         }
 
-        await client.query(`DELETE FROM ${config.assoc} WHERE ${config.column} = $1`, [contentId]);
+        await client.query(`DELETE FROM ${config.assoc} WHERE ${config.column} = $1`, [target.id]);
         if (ids.length > 0) {
           await client.query(
             `INSERT INTO ${config.assoc} (${config.column}, category_id)
              SELECT $1, unnest($2::uuid[])`,
-            [contentId, ids],
+            [target.id, ids],
           );
+        }
+        if (config.legacy && config.legacyAssoc !== null && config.legacyColumn !== null) {
+          const legacyId = target.legacy_id;
+          if (legacyId !== null) {
+            await client.query(
+              `DELETE FROM ${config.legacyAssoc} WHERE ${config.legacyColumn} = $1`,
+              [legacyId],
+            );
+            if (ids.length > 0) {
+              await client.query(
+                `INSERT INTO ${config.legacyAssoc} (${config.legacyColumn}, category_id)
+                 SELECT $1, unnest($2::uuid[])`,
+                [legacyId, ids],
+              );
+            }
+          }
         }
         await client.query("COMMIT");
       } catch (error) {

@@ -338,6 +338,7 @@ function makeDeps(input: {
     listByConversation: async () => [],
     setArchivee: async () => null,
     setQualificationStatus: async () => null,
+    update: async () => null,
     list: async () => [],
     findByInstance: async (_org, instanceId) =>
       createdFiches.find((fiche) => fiche.conversationFicheInstanceId === instanceId) ?? null,

@@ -18,7 +18,7 @@ import { dashboardAttachmentUrl } from "@/lib/attachment-token";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Fiche de prospection",
+  title: "Fiche",
 };
 
 type PageProps = { params: Promise<{ id: string }> };
@@ -77,8 +77,8 @@ export default async function FicheLecturePage({ params }: PageProps) {
     <section>
       <div className="page-head">
         <div>
-          <span className="eyebrow">Prospection</span>
-          <h1 className="text-title">Fiche de prospection</h1>
+          <span className="eyebrow">Données</span>
+          <h1 className="text-title">Fiche</h1>
           <p className="muted-text">
             {titreProspect} · <strong>{fiche.definition?.label ?? "Fiche manuelle"}</strong> ·{" "}
             {new Date(fiche.createdAt).toLocaleDateString("fr-FR")}
@@ -96,8 +96,8 @@ export default async function FicheLecturePage({ params }: PageProps) {
           </div>
         </div>
         <div className="tools">
-          <a className="btn ghost small" href="/leads">
-            ← Toutes les fiches
+          <a className="btn ghost small" href="/donnees">
+            ← Données
           </a>
           <a className="btn small" href={`/api/fiche/${fiche.id}/download?format=pdf`}>
             PDF

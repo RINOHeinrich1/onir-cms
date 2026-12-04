@@ -86,11 +86,17 @@ export type Fiche = {
   configId?: string | null;
   /** Fiche de collecte source (config-only). */
   ficheKey?: string | null;
+  ficheCollecteId?: string | null;
+  legacyId?: string | null;
+  legacyKind?: string | null;
+  scopeMode?: "inherit" | "global" | "restricted" | "none";
   ficheInstanceKey?: string | null;
   /** Instance de fiche source (ADR-0049). */
   conversationFicheInstanceId?: string | null;
   /** Chatbots associés (0..N, ADR-0055). */
   chatLinkIds?: string[];
+  /** Catégories associées (0..N, ADR-0140). */
+  categoryIds?: string[];
   /** Clé du statut de qualification (métadonnée, ADR-0067). */
   qualificationStatusKey?: string | null;
   qualificationStatusUpdatedAt?: string | null;

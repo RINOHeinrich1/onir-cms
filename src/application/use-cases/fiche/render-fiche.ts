@@ -66,13 +66,16 @@ export async function renderFicheDocument(
     fileValues[attachment.fieldName] = names;
   }
 
-  const markdown = renderTemplateMarkdown({
-    definition,
-    data: fiche.data,
-    serverVars: buildServerVariables({ mode: "standard", prospect, conversation: null }),
-    date: fiche.createdAt.slice(0, 10),
-    fileValues,
-  });
+  const markdown =
+    definition.renderTemplate.trim() === ""
+      ? renderFicheFromFields(definition, fiche.data)
+      : renderTemplateMarkdown({
+          definition,
+          data: fiche.data,
+          serverVars: buildServerVariables({ mode: "standard", prospect, conversation: null }),
+          date: fiche.createdAt.slice(0, 10),
+          fileValues,
+        });
 
   return { fiche, attachments, markdown };
 }
@@ -106,4 +109,34 @@ export async function renderConversationFiche(
     throw new NotFoundError("Fiche introuvable");
   }
   return renderFicheDocument(deps, organizationId, fiche);
+}
+
+function displayValue(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (Array.isArray(value)) return value.map(String).filter(Boolean).join(", ");
+  return String(value);
+}
+
+/** Rendu minimal des modèles par défaut migrés sans renderTemplate. */
+function renderFicheFromFields(
+  definition: NonNullable<Fiche["definition"]>,
+  data: Record<string, unknown>,
+): string {
+  const lines = [`# ${definition.label}`, ""];
+  for (const field of definition.fields) {
+    const raw = data[field.name];
+    const value = displayValue(raw);
+    if (value === "") continue;
+    if (field.type === "file" && typeof raw === "string") {
+      lines.push(
+        `## ${field.label}`,
+        "",
+        `![${field.label}](/api/fiches/photo?key=${encodeURIComponent(raw)})`,
+        "",
+      );
+      continue;
+    }
+    lines.push(`## ${field.label}`, "", value, "");
+  }
+  return lines.join("\n").trimEnd();
 }

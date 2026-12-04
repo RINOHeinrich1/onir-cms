@@ -22,6 +22,13 @@ type Row = {
   created_by: string | null;
   created_at: Date;
   updated_at: Date;
+  is_default: boolean;
+  locked: boolean;
+  retrieval: unknown;
+  scope_mode: string;
+  chat_link_ids: string[] | null;
+  default_scope_mode: string;
+  default_chat_link_ids: string[] | null;
 };
 
 type VersionRow = {
@@ -41,7 +48,7 @@ type VersionRow = {
 };
 
 const COLUMNS =
-  "id, organization_id, key, label, description, intent, fields, statuses, render_template, instructions, version, created_by, created_at, updated_at";
+  "id, organization_id, key, label, description, intent, fields, statuses, render_template, instructions, version, created_by, created_at, updated_at, is_default, locked, retrieval, scope_mode, chat_link_ids, default_scope_mode, default_chat_link_ids";
 function parseFields(value: unknown): TemplateField[] {
   return Array.isArray(value) ? (value as TemplateField[]) : [];
 }
@@ -64,6 +71,18 @@ function toEntity(row: Row): FicheCollecte {
     renderTemplate: row.render_template,
     instructions: row.instructions,
     version: row.version,
+    isDefault: row.is_default,
+    locked: row.locked,
+    ...(row.retrieval === null
+      ? {}
+      : { retrieval: row.retrieval as NonNullable<FicheCollecte["retrieval"]> }),
+    scopeMode: row.scope_mode === "restricted" ? "restricted" : "global",
+    chatLinkIds: row.chat_link_ids ?? [],
+    defaultScopeMode:
+      row.default_scope_mode === "restricted" || row.default_scope_mode === "none"
+        ? row.default_scope_mode
+        : "global",
+    defaultChatLinkIds: row.default_chat_link_ids ?? [],
     createdBy: row.created_by,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
@@ -229,6 +248,31 @@ export function pgFicheCollecteRepository(pool: Pool): FicheCollecteRepository {
       } finally {
         client.release();
       }
+    },
+
+    async setRetrieval(organizationId, id, retrieval) {
+      const { rows } = await pool.query<Row>(
+        `UPDATE fiche_collectes
+            SET retrieval = $3::jsonb, updated_at = now()
+          WHERE organization_id = $1 AND id = $2
+          RETURNING ${COLUMNS}`,
+        [organizationId, id, JSON.stringify(retrieval)],
+      );
+      const row = rows[0];
+      return row ? toEntity(row) : null;
+    },
+
+    async setDefaultScope(organizationId, id, scopeMode, chatLinkIds) {
+      const { rows } = await pool.query<Row>(
+        `UPDATE fiche_collectes
+            SET default_scope_mode = $3, default_chat_link_ids = $4::uuid[],
+                updated_at = now()
+          WHERE organization_id = $1 AND id = $2
+          RETURNING ${COLUMNS}`,
+        [organizationId, id, scopeMode, chatLinkIds],
+      );
+      const row = rows[0];
+      return row ? toEntity(row) : null;
     },
 
     async listVersions(organizationId, id) {

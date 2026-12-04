@@ -40,6 +40,12 @@ function sourceCatalog(
         return `- fiches (${sources.fiches.label}) : ${sources.fiches.usageHint}`;
       }
       if (key === "connaissances") {
+        if (sources.dataSources !== undefined) {
+          const models = Object.entries(sources.dataSources.models)
+            .filter(([, source]) => source.enabled)
+            .map(([modelKey]) => modelKey);
+          return `- connaissances : données unifiées des modèles ${models.join(", ")}`;
+        }
         return "- connaissances : base de connaissances interne";
       }
       return "- medias : photos et liens internes";

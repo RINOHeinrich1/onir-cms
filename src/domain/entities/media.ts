@@ -45,6 +45,10 @@ export type Media = {
   /** Portée : vide = tous les chatbots (global), sinon identifiants de chatbots. */
   chatLinkIds: string[];
   actif: boolean;
+  /** Modèle de fiche d'origine (runtime unifié, optionnel). */
+  modelKey?: string;
+  /** Identifiant de la fiche unifiée (distinct de l'ID legacy exposé). */
+  ficheId?: string;
   /** Photo : clé de stockage du fichier (hors base) ; lien : null. */
   fichier: string | null;
   /** Taille du fichier en octets ; null pour les anciens médias. */

@@ -38,3 +38,13 @@ describe("validateTemplateData — champ fichier", () => {
     if (!result.ok) expect(result.errors.join(" ")).toMatch(/1 fichier/);
   });
 });
+
+describe("validateTemplateData — fichier direct de fiche de données", () => {
+  it("accepte une clé de stockage et la conserve dans data", () => {
+    const result = validateTemplateData(DEFINITION, { nom: "Jean", cin: "orgs/x/photo.png" });
+    expect(result).toEqual({
+      ok: true,
+      value: { nom: "Jean", cin: "orgs/x/photo.png" },
+    });
+  });
+});

@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
+import { actorCan } from "@/application/actor";
 import { AssistantWidget } from "@/components/assistant/AssistantWidget";
 import { ChatbotBuilderProvider } from "@/components/chatbot-builder/ChatbotBuilderProvider";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
@@ -23,6 +24,11 @@ export default async function FullscreenLayout({ children }: { children: ReactNo
   const list = context.actor.isSuperAdmin
     ? await organizations.listAll()
     : await organizations.listForUser(context.user.id);
+  const canUseAssistant =
+    actorCan(context.actor, "links:create") ||
+    actorCan(context.actor, "connaissances:create") ||
+    actorCan(context.actor, "links:update");
+
   return (
     <ChatbotBuilderProvider>
       <div className="dash chatbot-fullscreen-shell">
@@ -40,7 +46,7 @@ export default async function FullscreenLayout({ children }: { children: ReactNo
           billingEnabled={BILLING_ENABLED}
         />
         <main className="chatbot-fullscreen">{children}</main>
-        <AssistantWidget />
+        {canUseAssistant ? <AssistantWidget /> : null}
       </div>
     </ChatbotBuilderProvider>
   );

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
+import { actorCan } from "@/application/actor";
 import { AssistantWidget } from "@/components/assistant/AssistantWidget";
 import { DisplayAssistantProvider } from "@/components/assistant/DisplayAssistantProvider";
 import { ChatbotBuilderProvider } from "@/components/chatbot-builder/ChatbotBuilderProvider";
@@ -41,6 +42,11 @@ export default async function DashboardLayout({ children }: { children: ReactNod
     }
   }
 
+  const canUseAssistant =
+    actorCan(context.actor, "links:create") ||
+    actorCan(context.actor, "connaissances:create") ||
+    actorCan(context.actor, "links:update");
+
   return (
     <ChatbotBuilderProvider>
       <DisplayAssistantProvider>
@@ -61,7 +67,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
           <RuntimeBanners />
           <main className="wrap dashboard-main">{children}</main>
           <LegalFooter className="dashboard-legal" />
-          <AssistantWidget />
+          {canUseAssistant ? <AssistantWidget /> : null}
         </div>
       </DisplayAssistantProvider>
     </ChatbotBuilderProvider>

@@ -182,7 +182,7 @@ function build(options: {
   const ai: AiClient = {
     complete: async () => {
       if (options.aiThrows) throw new Error("panne");
-      return options.aiAnswer ?? JSON.stringify({ photos: ["Réalisation e-commerce"], liens: [] });
+      return options.aiAnswer ?? JSON.stringify({ ficheIds: [] });
     },
   };
   return {
@@ -202,11 +202,28 @@ function build(options: {
 }
 
 describe("selectChatMedia — mini-RAG médias asynchrone", () => {
-  it("résout les libellés retenus et construit les URLs", async () => {
+  it("ne réactive pas les médias historiques si dataSources est explicite", async () => {
+    const { deps, listActivesByTypeForChatLink } = build({ aiAnswer: '{"ficheIds":["p1"]}' });
+    const result = await selectChatMedia(
+      {
+        ...deps,
+        configs: {
+          findById: async () => ({
+            id: "cfg-1",
+            informationSources: { dataSources: { models: {} } },
+          }),
+        } as unknown as ChatbotConfigRepository,
+      },
+      { conversationId: "c1", messageId: "m2" },
+    );
+    expect(result.medias).toEqual([]);
+    expect(listActivesByTypeForChatLink).not.toHaveBeenCalled();
+  });
+
+  it("résout les identifiants retenus et construit les URLs", async () => {
     const { deps } = build({
       aiAnswer: JSON.stringify({
-        photos: ["Réalisation e-commerce"],
-        liens: ["Documentation technique"],
+        ficheIds: ["p1", "d1"],
       }),
     });
     const result = await selectChatMedia(deps, { conversationId: "c1", messageId: "m2" });
