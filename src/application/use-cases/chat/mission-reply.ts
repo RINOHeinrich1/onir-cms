@@ -86,6 +86,7 @@ function baseDefinition(config: ChatbotConfig): TemplateDefinition {
 }
 
 function _sourcePlanLabel(plan: SourcePlan, sources: ChatbotInformationSources): string {
+  if (plan.source === "data") return "Données";
   if (plan.source === "fiches") return sources.fiches.label;
   if (plan.source === "connaissances") return "Connaissances";
   return "Photos et liens";

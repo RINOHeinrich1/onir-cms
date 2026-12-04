@@ -20,7 +20,7 @@ export type IntentAnalysis = {
   fallback: boolean;
 };
 
-const SOURCE_KEYS: InformationSourceKey[] = ["fiches", "connaissances", "medias"];
+const SOURCE_KEYS: InformationSourceKey[] = ["fiches", "connaissances", "medias", "data"];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -39,15 +39,13 @@ function sourceCatalog(
       if (key === "fiches") {
         return `- fiches (${sources.fiches.label}) : ${sources.fiches.usageHint}`;
       }
-      if (key === "connaissances") {
-        if (sources.dataSources !== undefined) {
-          const models = Object.entries(sources.dataSources.models)
-            .filter(([, source]) => source.enabled)
-            .map(([modelKey]) => modelKey);
-          return `- connaissances : données unifiées des modèles ${models.join(", ")}`;
-        }
-        return "- connaissances : base de connaissances interne";
+      if (key === "data") {
+        const models = Object.entries(sources.dataSources?.models ?? {})
+          .filter(([, source]) => source.enabled)
+          .map(([modelKey]) => modelKey);
+        return `- data : données unifiées des modèles ${models.join(", ")}`;
       }
+      if (key === "connaissances") return "- connaissances : base de connaissances interne";
       return "- medias : photos et liens internes";
     })
     .join("\n");
@@ -60,7 +58,13 @@ function parseSources(value: unknown, allowed: InformationSourceKey[]): SourcePl
   for (const entry of value) {
     if (!isRecord(entry)) continue;
     const source = entry.source;
-    if (source !== "fiches" && source !== "connaissances" && source !== "medias") continue;
+    if (
+      source !== "fiches" &&
+      source !== "connaissances" &&
+      source !== "medias" &&
+      source !== "data"
+    )
+      continue;
     if (!allowed.includes(source) || seen.has(source)) continue;
     seen.add(source);
     const limit = typeof entry.limit === "number" ? Math.trunc(entry.limit) : undefined;
@@ -110,7 +114,7 @@ export async function analyzeChatbotIntent(input: {
     "Sources disponibles :",
     sourceCatalog(input.sources, allowed),
     "",
-    'Format : {"intent":"inform|collect|clarify","confidence":0..1,"needsSources":true|false,"sources":[{"source":"fiches|connaissances|medias","query":"...","limit":1..20}]}',
+    'Format : {"intent":"inform|collect|clarify","confidence":0..1,"needsSources":true|false,"sources":[{"source":"fiches|connaissances|medias|data","query":"...","limit":1..20}]}',
   ].join("\n");
   let raw: string;
   try {

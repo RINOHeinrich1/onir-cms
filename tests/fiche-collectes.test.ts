@@ -9,6 +9,7 @@ import {
   listFicheCollecteVersions,
   publishChatbotFiches,
   updateFicheCollecte,
+  updateFicheRetrieval,
 } from "@/application/use-cases/fiches-collecte/manage-fiche-collectes";
 import { parseChatbotConfig } from "@/domain/entities/chatbot-config";
 import {
@@ -311,4 +312,20 @@ describe("statuts de qualification dans les snapshots (ADR-0067)", () => {
     });
     expect(validated.ok).toBe(false);
   });
+});
+
+it("refuse les champs d’index inconnus ou non indexables dans la configuration", async () => {
+  const deps = { fiches: memoryRepository() };
+  const created = await createFicheCollecte(deps, ACTOR, input());
+  await expect(
+    updateFicheRetrieval(deps, ACTOR, created.id, {
+      mode: "index",
+      indexFields: [{ name: "absent" }],
+    }),
+  ).rejects.toThrow("non indexables");
+  const updated = await updateFicheRetrieval(deps, ACTOR, created.id, {
+    mode: "index",
+    indexFields: [{ name: "ville" }],
+  });
+  expect(updated.retrieval?.indexFields).toEqual([{ name: "ville" }]);
 });

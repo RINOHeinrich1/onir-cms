@@ -3,14 +3,20 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
-import type { FicheRetrievalConfig, FicheRetrievalMode } from "@/domain/fiche-retrieval";
+import {
+  type FicheRetrievalConfig,
+  type FicheRetrievalMode,
+  isIndexableFicheField,
+} from "@/domain/fiche-retrieval";
 import type { FicheCollecteDto } from "./types";
 
 function initial(fiche: FicheCollecteDto): FicheRetrievalConfig {
   return (
     fiche.retrieval ?? {
       mode: "index",
-      indexFields: [{ name: "titre", label: "Titre" }],
+      indexFields: fiche.fields
+        .filter((field) => isIndexableFicheField(field.type))
+        .map((field) => ({ name: field.name, label: field.label })),
       maxCandidates: 40,
       maxResults: 5,
     }
@@ -29,8 +35,18 @@ export function FicheRetrievalEditor({ fiche }: { fiche: FicheCollecteDto }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useToastOnMessage(error);
+  const names = fields
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean);
+  const invalid = names.filter(
+    (name) =>
+      !fiche.fields.some((field) => field.name === name && isIndexableFicheField(field.type)),
+  );
+  const canSave = names.length > 0 && invalid.length === 0;
 
   async function save(): Promise<void> {
+    if (!canSave) return;
     setPending(true);
     setError(null);
     try {
@@ -106,7 +122,16 @@ export function FicheRetrievalEditor({ fiche }: { fiche: FicheCollecteDto }) {
           />
         </label>
       </div>
-      <button type="button" className="btn small" disabled={pending} onClick={() => void save()}>
+      {invalid.length > 0 ? (
+        <p className="hint">Champs inconnus ou non indexables : {invalid.join(", ")}.</p>
+      ) : null}
+      {names.length === 0 ? <p className="hint">Au moins un champ indexable est requis.</p> : null}
+      <button
+        type="button"
+        className="btn small"
+        disabled={pending || !canSave}
+        onClick={() => void save()}
+      >
         {pending ? "Enregistrement…" : "Enregistrer la récupération"}
       </button>
     </section>

@@ -122,3 +122,30 @@ describe("sélection de fiches par index", () => {
     expect(seen[0]).not.toContain("[old-59]");
   });
 });
+
+it("n’expose ni ne sélectionne les candidats sans valeurs indexées", async () => {
+  const empty = { id: "vide", values: { titre: [" "] } };
+  const complete = vi.fn(async () => '{"ficheIds":["vide","utile"]}');
+  expect(buildFicheIndexCatalog([empty], fields)).toBe("");
+  expect(
+    await selectFicheIdsByIndex(
+      { ai: { complete } },
+      {
+        question: "Contact",
+        fields,
+        candidates: [empty],
+      },
+    ),
+  ).toEqual([]);
+  expect(complete).not.toHaveBeenCalled();
+  expect(
+    await selectFicheIdsByIndex(
+      { ai: { complete } },
+      {
+        question: "Contact",
+        fields,
+        candidates: [empty, candidate("utile", "Contact")],
+      },
+    ),
+  ).toEqual(["utile"]);
+});

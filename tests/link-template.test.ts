@@ -1,10 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { LinkTemplateDependencies } from "@/application/use-cases/visual-templates/link-template";
 import {
+  buildLinkContext,
   loadTemplateSpec,
   toContractMessages,
 } from "@/application/use-cases/visual-templates/link-template";
 import type { ChatLink, ChatMessage } from "@/domain/entities/chat";
+import type { ChatbotConfig } from "@/domain/entities/chatbot-config";
+import { defaultChatbotInformationSources } from "@/domain/entities/chatbot-information";
+import type { Media } from "@/domain/entities/media";
+import type { TemplateSpec } from "@/domain/template-contract";
 import type { MessageBlock } from "@/domain/tool-blocks";
 
 const LINK = {
@@ -112,4 +117,79 @@ describe("toContractMessages — blocs (ADR-0067 §5)", () => {
     const [contract] = toContractMessages([message]);
     expect(contract?.blocks).toBeUndefined();
   });
+});
+
+vi.mock("@/infrastructure/config/app-secrets", () => ({
+  sessionSecret: () => "legacy-gallery-test-secret",
+}));
+
+it("conserve la galerie legacy non migrée mais ne contourne aucune politique explicite", async () => {
+  const link = {
+    ...LINK,
+    organizationId: "org-1",
+    id: "link-1",
+    currentConfigId: "cfg",
+    surface: "page",
+    type: "standard",
+    label: "Test",
+    sources: { connaissances: false },
+    visualTemplateConfig: {},
+    visualTemplateParams: {},
+  } as ChatLink;
+  const spec: TemplateSpec = {
+    id: "template-1",
+    versionId: "v1",
+    version: "1.0.0",
+    mode: "web-component",
+    entryUrl: "/entry.js",
+    element: "onir-template",
+    capabilities: ["media"],
+    params: [],
+    dataContracts: [],
+  };
+  const informationSources = defaultChatbotInformationSources();
+  const config = { id: "cfg", informationSources } as ChatbotConfig;
+  const photo: Media = {
+    id: "photo-1",
+    organizationId: "org-1",
+    type: "photo",
+    libelle: "Photo",
+    description: "",
+    actif: true,
+    chatLinkIds: [],
+    fichier: "photo.png",
+    mime: "image/png",
+    url: null,
+    createdBy: null,
+    createdAt: new Date(0).toISOString(),
+    updatedAt: new Date(0).toISOString(),
+  };
+  const listActivesByTypeForChatLink = vi.fn(async (_org: string, type: "photo" | "lien") =>
+    type === "photo" ? [photo] : [],
+  );
+  const dependencies = deps(undefined);
+  dependencies.medias = { ...dependencies.medias, listActivesByTypeForChatLink };
+  dependencies.configs = {
+    findById: async () => config,
+    currentForLink: async () => config,
+    listVersions: async () => [config],
+    createVersion: async () => config,
+  };
+  const context = () =>
+    buildLinkContext(dependencies, link, spec, { phase: "chat", messages: [], consent: null });
+  informationSources.dataSources = {
+    models: { photos: { enabled: true, mode: "all", ficheIds: [] } },
+  };
+  expect((await context()).resources.media.photos).toHaveLength(1);
+  for (const fieldUsage of [
+    { fichier: "excluded" as const },
+    { fichier: "context_and_source" as const },
+  ]) {
+    informationSources.dataSources = {
+      models: { photos: { enabled: true, mode: "all", ficheIds: [], fieldUsage } },
+    };
+    listActivesByTypeForChatLink.mockClear();
+    expect((await context()).resources.media.photos).toEqual([]);
+    expect(listActivesByTypeForChatLink).not.toHaveBeenCalledWith("org-1", "photo", "link-1");
+  }
 });

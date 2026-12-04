@@ -35,7 +35,14 @@ const CONTACT: Fiche = {
 function fixture(mode: "index" | "search" | "hybrid" = "index") {
   const sources = defaultChatbotInformationSources();
   sources.dataSources = {
-    models: { connaissances: { enabled: true, mode: "selected", ficheIds: [CONTACT.id] } },
+    models: {
+      connaissances: {
+        enabled: true,
+        mode: "selected",
+        ficheIds: [CONTACT.id],
+        publicFields: ["titre", "email"],
+      },
+    },
   };
   const config = { id: "cfg", informationSources: sources } as ChatbotConfig;
   const model: FicheCollecte = {
@@ -55,6 +62,7 @@ function fixture(mode: "index" | "search" | "hybrid" = "index") {
     fields: [
       { name: "titre", label: "Titre", type: "text", required: true },
       { name: "email", label: "Email", type: "text", required: false },
+      { name: "contenu", label: "Contenu", type: "textarea", required: false },
     ],
     retrieval: { mode, indexFields: [{ name: "titre" }], maxCandidates: 40, maxResults: 5 },
   };
@@ -91,11 +99,24 @@ describe("runtime unifié — régression contact", () => {
         "contact",
       ]);
       expect(result.context).toContain("contact@onir-cms.tech");
-      expect(result.connaissances).toEqual([{ ref: "contact", titre: "Contacts ONIR-CMS" }]);
+      expect(result.sources).toEqual([
+        expect.objectContaining({ id: "contact", modelKey: "connaissances" }),
+      ]);
+      expect(result.sources[0]?.fields.map((field) => field.key)).toEqual(["titre", "email"]);
       expect(result.degraded).toBe(false);
       expect(f.complete).toHaveBeenCalledTimes(mode === "index" ? 1 : 0);
     },
   );
+
+  it("ne publie pas de champs sans sélection explicite", async () => {
+    const f = fixture();
+    f.sources.dataSources = {
+      models: { connaissances: { enabled: true, mode: "selected", ficheIds: [CONTACT.id] } },
+    };
+    const result = await executeUnifiedDataSources(f.input);
+    expect(result.context).toContain("contact@onir-cms.tech");
+    expect(result.sources).toEqual([]);
+  });
 
   it("ne relâche pas la sélection explicite vide", async () => {
     const f = fixture();
@@ -203,9 +224,167 @@ describe("runtime unifié — régression contact", () => {
     const f = fixture();
     expect(validateChatbotMission("inform", [], f.sources)).toEqual([]);
     expect(validateChatbotMission("collect", [{ key: "prospect" }], f.sources)).not.toEqual([]);
-    expect(enabledInformationSources(f.sources)).toEqual(["connaissances"]);
+    expect(enabledInformationSources(f.sources)).toEqual(["data"]);
     f.sources.connaissances.enabled = true;
     f.sources.dataSources = { models: {} };
     expect(enabledInformationSources(f.sources)).toEqual([]);
+  });
+});
+
+describe("politiques d'exploitation dans le runtime", () => {
+  it.each(["index", "search", "hybrid"] as const)(
+    "filtre les champs avant la sélection et le contexte : %s",
+    async (mode) => {
+      const f = fixture(mode);
+      f.sources.dataSources = {
+        models: {
+          connaissances: {
+            enabled: true,
+            mode: "all",
+            ficheIds: [],
+            publicFields: ["email"],
+            fieldUsage: { titre: "context_and_source", contenu: "context", email: "excluded" },
+          },
+        },
+      };
+      f.model.fields.push({ name: "nouveau", label: "Nouveau", type: "text", required: false });
+      f.model.retrieval = {
+        mode,
+        indexFields: [{ name: "titre" }, { name: "email" }, { name: "nouveau" }],
+      };
+      f.listForModelRuntime.mockResolvedValueOnce([
+        { ...CONTACT, data: { ...CONTACT.data, email: "SECRET-EXCLU", nouveau: "SECRET-NOUVEAU" } },
+      ]);
+      const result = await executeUnifiedDataSources(f.input);
+      expect(result.context).toContain("contact@onir-cms.tech");
+      expect(result.context).not.toContain("SECRET-EXCLU");
+      expect(result.context).not.toContain("SECRET-NOUVEAU");
+      expect(JSON.stringify(f.complete.mock.calls)).not.toContain("SECRET-EXCLU");
+      expect(result.sources[0]?.fields.map((field) => field.key)).toEqual(["titre"]);
+    },
+  );
+
+  it("ne recherche pas un champ exclu, même s'il est indexé", async () => {
+    const f = fixture("search");
+    f.input.question = "SECRET-EXCLU";
+    f.model.retrieval = { mode: "search", indexFields: [{ name: "titre" }, { name: "email" }] };
+    f.sources.dataSources = {
+      models: {
+        connaissances: {
+          enabled: true,
+          mode: "all",
+          ficheIds: [],
+          fieldUsage: { titre: "context", email: "excluded" },
+        },
+      },
+    };
+    f.listForModelRuntime.mockResolvedValueOnce([
+      { ...CONTACT, data: { ...CONTACT.data, email: "SECRET-EXCLU" } },
+    ]);
+    const result = await executeUnifiedDataSources(f.input);
+    expect(result.context).toBe("");
+    expect(result.sources).toEqual([]);
+  });
+
+  it("n'interroge pas un modèle dont la liste explicite est vide", async () => {
+    const f = fixture();
+    f.sources.dataSources = {
+      models: {
+        connaissances: { enabled: true, mode: "all", ficheIds: [], fieldUsage: {} },
+      },
+    };
+    const result = await executeUnifiedDataSources(f.input);
+    expect(result.context).toBe("");
+    expect(f.listForModelRuntime).not.toHaveBeenCalled();
+    expect(f.complete).not.toHaveBeenCalled();
+  });
+
+  it("ne réactive pas un index exclu par une stratégie de secours", async () => {
+    const f = fixture("hybrid");
+    f.sources.dataSources = {
+      models: {
+        connaissances: {
+          enabled: true,
+          mode: "all",
+          ficheIds: [],
+          fieldUsage: { titre: "excluded", email: "context_and_source" },
+        },
+      },
+    };
+    const result = await executeUnifiedDataSources(f.input);
+    expect(result.context).toBe("");
+    expect(f.complete).not.toHaveBeenCalled();
+  });
+});
+
+describe("capacités d’indexation et valeurs exploitables", () => {
+  it.each(["index", "search", "hybrid"] as const)("ignore un index image : %s", async (mode) => {
+    const f = fixture(mode);
+    f.model.fields.push({ name: "photo", label: "Photo", type: "image", required: false });
+    f.model.retrieval = { mode, indexFields: [{ name: "photo" }] };
+    f.sources.dataSources = {
+      models: {
+        connaissances: {
+          enabled: true,
+          mode: "all",
+          ficheIds: [],
+          fieldUsage: { photo: "context_and_source" },
+        },
+      },
+    };
+    f.listForModelRuntime.mockResolvedValueOnce([
+      { ...CONTACT, data: { photo: "https://example.com/a.png" } },
+    ]);
+    vi.stubEnv("ONIR_DATA_SOURCE_TRACE", "1");
+    const log = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    try {
+      const result = await executeUnifiedDataSources(f.input);
+      expect(result.context).toBe("");
+      expect(result.sources).toEqual([]);
+      expect(f.complete).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith(
+        "[dataSources]",
+        expect.objectContaining({ code: "no_indexable_index_fields" }),
+      );
+    } finally {
+      log.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+  it("n’envoie pas de catalogue sans valeurs exploitables", async () => {
+    const f = fixture();
+    f.listForModelRuntime.mockResolvedValueOnce([
+      { ...CONTACT, data: { titre: "  ", email: "autre" } },
+    ]);
+    vi.stubEnv("ONIR_DATA_SOURCE_TRACE", "1");
+    const log = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    try {
+      expect((await executeUnifiedDataSources(f.input)).context).toBe("");
+      expect(f.complete).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith(
+        "[dataSources]",
+        expect.objectContaining({ code: "no_indexable_candidate_values" }),
+      );
+    } finally {
+      log.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+  it("conserve les candidats indexables dans une configuration mixte non migrée", async () => {
+    const f = fixture();
+    f.model.fields.push({ name: "photo", label: "Photo", type: "image", required: false });
+    f.model.retrieval = {
+      mode: "index",
+      indexFields: [{ name: "photo" }, { name: "titre" }, { name: "inconnu" }],
+    };
+    f.listForModelRuntime.mockResolvedValueOnce([
+      { ...CONTACT, id: "vide", data: { titre: " ", photo: "https://example.com/a.png" } },
+      { ...CONTACT, data: { ...CONTACT.data, photo: "https://example.com/b.png" } },
+    ]);
+    f.complete.mockResolvedValueOnce('{"ficheIds":["vide","contact"]}');
+    const result = await executeUnifiedDataSources(f.input);
+    expect(result.sources.map((source) => source.id)).toEqual(["contact"]);
+    expect(JSON.stringify(f.complete.mock.calls)).not.toContain("[vide]");
+    expect(JSON.stringify(f.complete.mock.calls)).not.toContain("https://example.com/b.png");
   });
 });

@@ -86,6 +86,7 @@ describe("sendMessage — mission inform", () => {
             enabled: variant !== "unified-disabled",
             mode: "selected",
             ficheIds: ["k1"],
+            publicFields: ["titre"],
           },
         },
       };
@@ -94,6 +95,7 @@ describe("sendMessage — mission inform", () => {
     const listForModelRuntime = vi.fn(async () => [
       {
         id: "k1",
+        organizationId: "org-1",
         data: { titre: "Contact MandamPro", contenu: "contact@mandampro.mg" },
       },
     ]);
@@ -120,7 +122,10 @@ describe("sendMessage — mission inform", () => {
         _conversationId: string,
         role: "user" | "assistant",
         content: string,
-      ) => message(role, content),
+        _attachmentIds?: string[],
+        _authorUserId?: string | null,
+        blocks: ChatMessage["blocks"] = [],
+      ) => ({ ...message(role, content), blocks }),
     );
     const aiClient = {
       capabilities: { supportsToolCalling: false },
@@ -184,7 +189,11 @@ describe("sendMessage — mission inform", () => {
                 list: async () => [
                   {
                     key: "connaissances",
-                    fields: [],
+                    label: "Connaissances",
+                    fields: [
+                      { name: "titre", label: "Titre", type: "text", required: true },
+                      { name: "contenu", label: "Contenu", type: "textarea", required: true },
+                    ],
                     retrieval: { mode: "index", indexFields: [{ name: "titre" }] },
                   },
                 ],
@@ -214,6 +223,11 @@ describe("sendMessage — mission inform", () => {
     if (unified) expect(legacyList).not.toHaveBeenCalled();
     if (unified && variant !== "unified-disabled")
       expect(listForModelRuntime).toHaveBeenCalledWith("org-1", "link-1", "connaissances", ["k1"]);
+    if (variant === "unified" || variant === "unified-no-mission") {
+      expect(result.message?.blocks).toContainEqual(
+        expect.objectContaining({ type: "conversation_sources" }),
+      );
+    }
     expect(result.mediaPending).toBe(false);
     expect(appendMessage).toHaveBeenCalledTimes(2);
     expect(aiClient.complete).toHaveBeenCalled();

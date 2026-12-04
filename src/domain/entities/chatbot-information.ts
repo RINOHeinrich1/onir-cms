@@ -32,12 +32,51 @@ export type ChatbotModelSources = {
   liens: ChatbotModelSource;
 };
 
+export const FIELD_USAGES = ["excluded", "context", "context_and_source"] as const;
+export type FieldUsage = (typeof FIELD_USAGES)[number];
+
+export function isFieldUsage(value: unknown): value is FieldUsage {
+  return value === "excluded" || value === "context" || value === "context_and_source";
+}
+
 /** Source de données unifiée, par modèle de fiche. */
 export type ChatbotDataSource = {
   enabled: boolean;
   mode: "all" | "selected";
   ficheIds: string[];
+  /** Ancien réglage : champs publiables. Conservé pour les configurations non migrées. */
+  publicFields?: string[];
+  /** Politique explicite : tout champ non déclaré est exclu, y compris un nouveau champ. */
+  fieldUsage?: Record<string, FieldUsage>;
 };
+
+/** Une politique explicite prime sur publicFields, même si elle est vide. */
+export function resolveFieldUsage(source: ChatbotDataSource, field: string): FieldUsage {
+  if (source.fieldUsage !== undefined) {
+    const usage = Object.hasOwn(source.fieldUsage, field) ? source.fieldUsage[field] : undefined;
+    return isFieldUsage(usage) ? usage : "excluded";
+  }
+  return source.publicFields?.includes(field) === true ? "context_and_source" : "context";
+}
+
+/** Activation volontaire : ne conserve que les champs déjà publics, sans élargir les droits.
+ * Les champs de contexte historique ne sont pas des champs confidentiels.
+ */
+export function initialExplicitFieldUsage(
+  source: ChatbotDataSource,
+  fieldNames: readonly string[],
+): Record<string, FieldUsage> {
+  return Object.fromEntries(
+    fieldNames.map((name): [string, FieldUsage] => [
+      name,
+      source.fieldUsage !== undefined
+        ? resolveFieldUsage(source, name)
+        : source.publicFields?.includes(name) === true
+          ? "context_and_source"
+          : "excluded",
+    ]),
+  );
+}
 
 export type ChatbotDataSources = {
   models: Record<string, ChatbotDataSource>;
@@ -255,10 +294,38 @@ function parseDataSource(input: unknown, errors: string[], field: string): Chatb
   if (raw.mode !== undefined && raw.mode !== "all" && raw.mode !== "selected") {
     errors.push(`${field} : mode de sélection invalide`);
   }
+  if (
+    raw.publicFields !== undefined &&
+    (!Array.isArray(raw.publicFields) ||
+      raw.publicFields.some((field) => typeof field !== "string"))
+  ) {
+    errors.push(`${field} : champs restituables invalides`);
+  }
+  let fieldUsage: Record<string, FieldUsage> | undefined;
+  if (raw.fieldUsage !== undefined) {
+    const entries = Object.entries(record(raw.fieldUsage));
+    if (
+      raw.fieldUsage === null ||
+      typeof raw.fieldUsage !== "object" ||
+      Array.isArray(raw.fieldUsage) ||
+      entries.length > MAX_SELECTION_IDS ||
+      entries.some(([key, usage]) => key.trim() === "" || key.length > 120 || !isFieldUsage(usage))
+    ) {
+      errors.push(`${field} : politique d'exploitation des champs invalide`);
+    } else {
+      const policies: [string, FieldUsage][] = [];
+      for (const [key, usage] of entries) {
+        if (isFieldUsage(usage)) policies.push([key, usage]);
+      }
+      fieldUsage = Object.fromEntries(policies);
+    }
+  }
   return {
     enabled: raw.enabled === true,
     mode: raw.mode === "selected" ? "selected" : "all",
     ficheIds: ids(raw.ficheIds),
+    ...(raw.publicFields === undefined ? {} : { publicFields: ids(raw.publicFields).slice(0, 40) }),
+    ...(fieldUsage === undefined ? {} : { fieldUsage }),
   };
 }
 

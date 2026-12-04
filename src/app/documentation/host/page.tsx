@@ -50,6 +50,11 @@ export default function HostDocsPage() {
           <h1 className="text-title">Template ↔ hôte : données, actions et mode mock</h1>
         </div>
       </div>
+      <p>
+        Le runtime unifié expose aussi des{" "}
+        <a href="/documentation/conversation-sources">sources conversationnelles typées</a>. Les
+        contrats médias historiques restent distincts.
+      </p>
 
       <h2 id="principe">1. Le principe</h2>
       <p>

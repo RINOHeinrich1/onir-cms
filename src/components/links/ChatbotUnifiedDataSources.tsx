@@ -5,7 +5,14 @@ import type { FicheDto } from "@/components/fiches/types";
 import type { FicheCollecteDto } from "@/components/fiches-collecte/types";
 import type { ChatLinkSources } from "@/domain/entities/chat";
 import type { ChatbotDataSelection } from "@/domain/entities/chatbot-config";
-import type { ChatbotDataSource, ChatbotDataSources } from "@/domain/entities/chatbot-information";
+import {
+  type ChatbotDataSource,
+  type ChatbotDataSources,
+  initialExplicitFieldUsage,
+  isFieldUsage,
+  resolveFieldUsage,
+} from "@/domain/entities/chatbot-information";
+import { isIndexableFicheField } from "@/domain/fiche-retrieval";
 
 const PAGE_SIZE = 6;
 
@@ -53,8 +60,6 @@ function initialSources(
         mode: mediaSelection.mode,
         ficheIds: mediaSelection.mediaIds,
       };
-    } else {
-      result[model.key] = { enabled: false, mode: "all", ficheIds: [] };
     }
   }
   return { models: result };
@@ -155,7 +160,7 @@ export function ChatbotUnifiedDataSources({
           />
           <div className="chatbot-unified-models">
             {filteredModels.map((model) => {
-              const source = current.models[model.key] ?? {
+              const source: ChatbotDataSource = current.models[model.key] ?? {
                 enabled: false,
                 mode: "all",
                 ficheIds: [],
@@ -184,12 +189,24 @@ export function ChatbotUnifiedDataSources({
                         type="checkbox"
                         className="chatbot-tool-toggle-input"
                         checked={source.enabled}
-                        onChange={(event) =>
+                        onChange={(event) => {
+                          const enabled = event.target.checked;
+                          const newPolicy =
+                            enabled && current.models[model.key] === undefined && !source.enabled;
                           update(model.key, {
-                            enabled: event.target.checked,
-                            ...(event.target.checked ? { mode: source.mode } : {}),
-                          })
-                        }
+                            enabled,
+                            ...(enabled ? { mode: source.mode } : {}),
+                            ...(newPolicy
+                              ? {
+                                  fieldUsage: initialExplicitFieldUsage(
+                                    source,
+                                    model.fields.map((field) => field.name),
+                                  ),
+                                }
+                              : {}),
+                          });
+                          if (enabled) setExpanded(model.key);
+                        }}
                       />
                       <span className="chatbot-tool-toggle-track" aria-hidden="true" />
                       <span className="chatbot-tool-toggle-text">
@@ -225,6 +242,130 @@ export function ChatbotUnifiedDataSources({
                         Fiches spécifiques
                       </label>
                     </div>
+                  ) : null}
+                  {source.enabled && isOpen ? (
+                    <fieldset className="chatbot-unified-fiches">
+                      <legend>Exploitation des champs</legend>
+                      <p className="hint">
+                        Exclu : ni recherche ni contexte IA ni restitution. Information : l’IA peut
+                        reformuler la valeur dans sa réponse. Information et restitution : la valeur
+                        peut aussi être transmise au template.
+                      </p>
+                      {source.fieldUsage === undefined ? (
+                        <div>
+                          <p className="hint">
+                            Configuration historique : aucun changement tant que vous ne modifiez
+                            pas ces réglages. L’activation ou la première modification exclut tous
+                            les champs non publics, y compris ceux utilisés auparavant par l’IA.
+                            Réactivez les champs utiles individuellement. Information n’est pas
+                            confidentiel : l’IA peut reformuler sa valeur. La galerie historique de
+                            ce modèle sera désactivée, même si tous ses champs sont autorisés. Les
+                            médias et citations joints aux réponses nécessitent une autorisation
+                            explicite.
+                          </p>
+                          <button
+                            type="button"
+                            className="btn ghost small"
+                            onClick={() =>
+                              update(model.key, {
+                                fieldUsage: initialExplicitFieldUsage(
+                                  source,
+                                  model.fields.map((field) => field.name),
+                                ),
+                              })
+                            }
+                          >
+                            Activer la politique explicite
+                          </button>
+                        </div>
+                      ) : null}
+                      {source.fieldUsage !== undefined ? (
+                        <p className="hint">
+                          Les nouveaux champs sont exclus par défaut. La galerie historique
+                          indépendante est désactivée pour ce modèle. Les données déjà communiquées
+                          ne sont pas effacées.
+                        </p>
+                      ) : null}
+                      {model.retrieval?.indexFields.some(
+                        (indexField) =>
+                          !model.fields.some(
+                            (field) =>
+                              field.name === indexField.name && isIndexableFicheField(field.type),
+                          ),
+                      ) ? (
+                        <p className="hint">
+                          Certains champs d’index sont inconnus ou non indexables. Ils seront
+                          ignorés. Modifiez la stratégie de récupération du modèle.
+                        </p>
+                      ) : null}
+                      {source.fieldUsage !== undefined &&
+                      !model.fields.some(
+                        (field) =>
+                          isIndexableFicheField(field.type) &&
+                          resolveFieldUsage(source, field.name) !== "excluded" &&
+                          (model.retrieval === undefined ||
+                            model.retrieval.indexFields.some(
+                              (indexField) => indexField.name === field.name,
+                            )),
+                      ) ? (
+                        <p className="hint">
+                          Aucun champ d’index exploitable : ce modèle ne sera pas recherché.
+                        </p>
+                      ) : null}
+                      {model.fields.some(
+                        (field) =>
+                          field.type === "file" || field.type === "image" || field.type === "url",
+                      ) ? (
+                        <p className="hint">
+                          Restitution des ressources : les fichiers internes sont limités aux images
+                          compatibles. Les URL HTTP(S) externes restent accessibles hors du contrôle
+                          d’ONIR-CMS et ne sont pas révocables par cette politique.
+                        </p>
+                      ) : null}
+                      {model.fields.map((field) => (
+                        <label className="chatbot-unified-fiche" key={field.name}>
+                          <span>
+                            {field.label} ({field.type})
+                          </span>
+                          <select
+                            aria-label={`Exploitation : ${field.label}`}
+                            value={resolveFieldUsage(source, field.name)}
+                            onChange={(event) => {
+                              const usage = event.target.value;
+                              if (!isFieldUsage(usage)) return;
+                              const fieldUsage =
+                                source.fieldUsage ??
+                                initialExplicitFieldUsage(
+                                  source,
+                                  model.fields.map((field) => field.name),
+                                );
+                              update(model.key, {
+                                fieldUsage: { ...fieldUsage, [field.name]: usage },
+                              });
+                            }}
+                          >
+                            <option value="excluded">Exclu</option>
+                            <option value="context">Information</option>
+                            <option value="context_and_source">Information et restitution</option>
+                          </select>
+                        </label>
+                      ))}
+                      {source.fieldUsage !== undefined &&
+                      !model.fields.some(
+                        (field) => resolveFieldUsage(source, field.name) === "context_and_source",
+                      ) ? (
+                        <p className="hint">
+                          Aucune source structurée ne sera restituée pour ce modèle.
+                        </p>
+                      ) : null}
+                      {model.fields.some(
+                        (field) => field.type === "fiche" || field.type === "tableau_de_fiches",
+                      ) ? (
+                        <p className="hint">
+                          Les champs imbriqués ne sont pas encore projetés par le contrat v1.
+                        </p>
+                      ) : null}
+                    </fieldset>
                   ) : null}
                   {source.enabled && isOpen && source.mode === "selected" ? (
                     <div className="chatbot-unified-fiches">

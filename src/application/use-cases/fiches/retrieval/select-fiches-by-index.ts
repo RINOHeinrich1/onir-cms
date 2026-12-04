@@ -1,5 +1,10 @@
 import type { AiClient } from "@/application/ports/ai-client";
-import type { FicheIndexCandidate, FicheIndexField } from "@/domain/fiche-retrieval";
+import {
+  type FicheIndexCandidate,
+  type FicheIndexField,
+  hasIndexableCandidateValues,
+  indexedCandidateValues,
+} from "@/domain/fiche-retrieval";
 import { rankFicheIndexCandidates } from "./search-fiches-by-index";
 
 export const MAX_INDEX_CANDIDATES = 40;
@@ -25,14 +30,14 @@ export function buildFicheIndexCatalog(
   fields: readonly FicheIndexField[],
 ): string {
   return candidates
-    .map((candidate) => {
+    .flatMap((candidate) => {
       const values = fields.flatMap((field) => {
-        const raw = candidate.values[field.name] ?? [];
+        const raw = indexedCandidateValues(candidate, field.name);
         const shown = raw.map(clean).filter((value) => value !== "");
         if (shown.length === 0) return [];
         return [`${field.label ?? field.name}: ${shown.join(", ")}`];
       });
-      return values.length === 0 ? `[${candidate.id}]` : `[${candidate.id}] ${values.join(" | ")}`;
+      return values.length === 0 ? [] : [`[${candidate.id}] ${values.join(" | ")}`];
     })
     .join("\n");
 }
@@ -57,7 +62,9 @@ export async function selectFicheIdsByIndex(
     MAX_INDEX_CANDIDATES,
   );
   const maxResults = positiveInt(input.maxResults, DEFAULT_INDEX_MAX_RESULTS, 50);
-  const candidates = rankFicheIndexCandidates(input).slice(0, maxCandidates);
+  const candidates = rankFicheIndexCandidates(input)
+    .filter((candidate) => hasIndexableCandidateValues(candidate, input.fields))
+    .slice(0, maxCandidates);
   if (question === "" || candidates.length === 0 || input.fields.length === 0) return [];
 
   const catalog = buildFicheIndexCatalog(candidates, input.fields);

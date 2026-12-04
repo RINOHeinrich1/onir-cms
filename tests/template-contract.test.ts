@@ -5,7 +5,7 @@ import {
   parseTemplateAction,
   type TemplateMessage,
 } from "@/domain/template-contract";
-import type { MessageBlock } from "@/domain/tool-blocks";
+import type { TemplateMessageBlock } from "@/domain/tool-blocks";
 
 function input(overrides: Partial<BuildTemplateContextInput> = {}): BuildTemplateContextInput {
   return {
@@ -206,7 +206,7 @@ describe("parseTemplateAction — validation côté hôte", () => {
 });
 
 describe("buildTemplateContext — blocs (ADR-0067 §5)", () => {
-  const blocks: MessageBlock[] = [
+  const blocks: TemplateMessageBlock[] = [
     { type: "text", text: "Bonjour" },
     {
       type: "tool_search_result",

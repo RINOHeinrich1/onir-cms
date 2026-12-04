@@ -385,3 +385,14 @@ if (fallback) {
 - `actions.submitCollection(values)` enregistre les champs du formulaire dans la fiche de collecte.
 - Sans la capacité `fallback`, l’hôte conserve son menu générique.
 
+
+## Sources conversationnelles (contrat v1 du dépôt)
+
+`TemplateMessage.sources?` contient des `ConversationSource` avec des `SourceField`
+(identité, modèle, champs typés, valeur, unité et MIME éventuels). La capacité
+`messages` suffit. Le template choisit le rendu par type, sans branchement sur
+le modèle. Les champs publics sont explicitement sélectionnés côté chatbot.
+Les URL sont fournies par le Host ; ne pas reconstruire de chemin de stockage.
+Le contrat est synchrone dans cette version et ne projette pas encore les fiches
+imbriquées ni les fichiers internes non-images. Les champs inconnus ont besoin
+d'un rendu de repli. Voir `/documentation/conversation-sources`.

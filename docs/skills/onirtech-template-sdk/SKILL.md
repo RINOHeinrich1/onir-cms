@@ -113,13 +113,13 @@ type TemplateContext = {
 ```
 
 `TemplateMessage` : `{ id, role: "user" | "assistant", content, medias, at,
-userState?, knowledge? }`.
+userState?, knowledge?, blocks?, sources? }`.
 
 Capacités et données :
 
 | Capacité | Donnée | Si absente |
 | --- | --- | --- |
-| `messages` | `state.messages` | liste vide |
+| `messages` | `state.messages`, dont `message.sources` si disponibles | liste vide |
 | `media` | `resources.media` | `{ photos: [], liens: [] }` |
 | `modelForm` | `resources.modelForm` | `null` |
 | `theme` | `theme` | objet vide |
@@ -145,7 +145,7 @@ rendre :
   actions du host ;
 - le fallback host ne change jamais le mode effectif du lien.
 
-## Médias et photothèque
+## Médias et photothèque (contrat historique)
 
 - `media` expose **uniquement les photos/liens actifs rattachés au chatbot** :
   `chat_link_ids` vide = média global ; sinon l'id du lien doit être présent.
@@ -154,9 +154,9 @@ rendre :
   `actions.openMedia(url)`.
 - `message.medias` sert aux images jointes à une réponse. L'hôte peut les
   récupérer après coup quand `mediaPending === true` (`POST /api/chat/media`).
-- Mode `illustration` : le runtime peut illustrer automatiquement les réponses
+- Pour les configurations historiques, mode `illustration` : le runtime peut illustrer automatiquement les réponses
   (jusqu'à **5 photos**, plafond `maxResults` 1..5).
-- Mode `on_demand` : pas d'attachement automatique ; les photos restent dans
+- Pour les configurations historiques, mode `on_demand` : pas d'attachement automatique ; les photos restent dans
   `resources.media` pour la galerie ou `actions.request("media")`.
 - Les URL sont signées/proxifiées (`/api/medias/:id/file`) : ne jamais
   reconstruire un chemin ni coder une URL directe.
@@ -164,7 +164,58 @@ rendre :
   rattachement au chatbot ou avec la source Médias désactivée, n'arrive jamais
   dans le contexte.
 
-## API du SDK (0.1.3)
+## Sources conversationnelles génériques (contrat v1 du dépôt)
+
+Avec le runtime `dataSources`, `message.sources?` expose les fiches sélectionnées
+et leurs champs explicitement restituables. La capacité `messages` suffit.
+Les champs utilisés pour la génération IA ne sont pas tous restitués. Le chatbot
+peut définir une politique `fieldUsage` par modèle : `excluded` (ni récupération
+ni contexte ni restitution), `context` (information reformulable par l'IA),
+`context_and_source` (information et restitution structurée). Les champs absents
+d'une politique explicite sont exclus ; `publicFields` reste le réglage historique
+lorsque la politique est absente. L’activation explicite exclut les champs non publics
+précédents. Un champ autorisé peut rester non indexable ou non restituable pour des
+raisons techniques. Le template ne reçoit que les champs projetés
+et ne peut pas déduire les champs manquants. Une donnée de contexte peut toujours
+être reformulée dans le texte. Pour un modèle média ayant une politique explicite,
+la galerie legacy `resources.media` indépendante n'est plus alimentée ; lire les
+ressources associées aux messages, sans essayer de reconstituer cette galerie.
+
+```ts
+// Types exportés par le SDK de cette branche
+import type { ConversationSource, SourceField } from "@onirtech/template-sdk";
+// source : { id, modelKey, label, fields: SourceField[] }
+// field : { key, label, type, value, unit?, mime? }
+```
+
+- Rendre les champs selon leur `type` et leur `value`, jamais selon `modelKey`.
+- Une valeur peut être une chaîne, un nombre, un booléen, null ou une liste de chaînes.
+- Préserver les groupes de champs par source ; ne pas séparer un prix ou une image de sa fiche.
+- `image` : URL d'image ; `file` : URL de ressource, éventuellement `mime` ; `url` : lien.
+- Les URL de ressources internes sont résolues et signées par le Host. Ne jamais reconstruire une clé de stockage ni une URL privée.
+- N'autoriser que les URL HTTP(S) et les chemins de ressources autorisés du Host. Pour les liens externes, utiliser `rel="noopener noreferrer"`.
+- Un type inconnu doit avoir un repli textuel sûr ; ne jamais interpréter sa valeur comme HTML.
+- Les champs imbriqués et les fichiers internes non-images ne sont pas encore projetés par ce contrat.
+- Les configurations historiques peuvent encore fournir `medias`, `knowledge`, `blocks` ; ne pas afficher deux fois une même ressource. Ne pas déduire une liste complète de médias de `sources`.
+- Le contrat générique est actuellement synchrone ; l'illustration générique différée n'est pas implémentée. Ne pas supposer une mise à jour différée de `sources`.
+- Prendre en charge `sources` dans le widget et la pleine page. Tester aussi les messages sans sources et la réouverture d'une conversation.
+
+Exemple de rendu conceptuel :
+
+```js
+for (const source of message.sources ?? []) {
+  for (const field of source.fields) {
+    // Renderer du template, pas une action SDK.
+    renderTypedField(field.type, field.value, field.label, field.mime);
+  }
+}
+```
+
+Voir `/documentation/conversation-sources` pour les exemples et limites.
+Les changements du SDK de cette branche doivent être publiés avant de dépendre
+ de ces nouveaux types dans un projet externe.
+
+## API du SDK (contrat du dépôt)
 
 Racine :
 
@@ -520,8 +571,8 @@ Contrôles de cohérence :
 | `params[N].default : défaut attendu : vide ou URL http(s)` | `type: "image"` sans `default`, avec `default: null` ou un chemin relatif | mettre `default: ""` ou une URL `http(s)` absolue |
 | `params[N].default : défaut attendu : ...` | `default` absent ou du mauvais type | fournir un `default` valide pour le type déclaré |
 | `params.x` undefined | paramètre non déclaré | déclarer + `default`, garder un repli |
-| `resources.media` vide | capacité absente, média non rattaché au chatbot ou source Médias désactivée | déclarer `media`, rattacher les médias, activer la source |
-| Photos visibles en photothèque mais pas dans le chat | mode `on_demand` ou `mediaPending` faux | passer en `illustration` pour illustrer les réponses, ou rendre `resources.media` pour la galerie |
+| `resources.media` vide | capacité absente, média non rattaché, source désactivée ou politique explicite du modèle | vérifier la configuration ; pour les modèles migrés, exploiter `message.sources` plutôt que la galerie indépendante |
+| Photos visibles en photothèque mais pas dans le chat | configuration historique (`on_demand`, `mediaPending`) ou champ non restituable / fiche non sélectionnée en mode unifié | vérifier le chemin actif ; en mode unifié, configurer les champs et exploiter les sources du message. Le mode illustration différée générique reste hors périmètre |
 | `ctx.params.x` est une chaîne JSON au lieu d'un objet | type `string`/`text` au lieu de `object`/`array` | déclarer le type structuré + `properties`/`items`, puis retirer `JSON.parse` |
 | `params[N].properties[...].key : clé en minuscules...` | clé `camelCase`/`kebab-case` recopiée du JSON, à n'importe quelle profondeur | renommer en `snake_case` (`startPage` → `start_page`) ; garder les identifiants comme valeurs |
 | `Invalid hook call` | deux copies de React | supprimer `node_modules`, réinstaller |

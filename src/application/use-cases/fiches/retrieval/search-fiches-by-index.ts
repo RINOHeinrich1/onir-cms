@@ -1,4 +1,8 @@
-import type { FicheIndexCandidate, FicheIndexField } from "@/domain/fiche-retrieval";
+import {
+  type FicheIndexCandidate,
+  type FicheIndexField,
+  indexedCandidateValues,
+} from "@/domain/fiche-retrieval";
 
 function normalize(value: string): string {
   return value
@@ -24,7 +28,7 @@ function scoreCandidates(input: RankingInput) {
   return input.candidates
     .map((candidate) => {
       const haystack = normalize(
-        input.fields.flatMap((field) => candidate.values[field.name] ?? []).join(" "),
+        input.fields.flatMap((field) => indexedCandidateValues(candidate, field.name)).join(" "),
       );
       const score = tokens.reduce((total, token) => total + (haystack.includes(token) ? 1 : 0), 0);
       return { candidate, score };

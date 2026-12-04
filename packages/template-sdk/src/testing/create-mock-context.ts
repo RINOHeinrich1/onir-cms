@@ -118,6 +118,10 @@ function completeMessage(input: unknown, index: number): TemplateMessage {
       ? { authorName: source.authorName }
       : {}),
   };
+  if (Array.isArray(source.sources))
+    message.sources = source.sources as NonNullable<TemplateMessage["sources"]>;
+  if (Array.isArray(source.blocks))
+    message.blocks = source.blocks as NonNullable<TemplateMessage["blocks"]>;
   const userState = source.userState;
   if (isRecord(userState)) {
     message.userState = {

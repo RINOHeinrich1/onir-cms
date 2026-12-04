@@ -1,6 +1,7 @@
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
 import type { MediaRepository } from "@/application/ports/media-repository";
 import type { VisualTemplateRepository } from "@/application/ports/visual-template-repository";
+import { conversationSourcePayload } from "@/application/use-cases/chat/conversation-source-dto";
 import {
   type ChatLink,
   type ChatLinkChannel,
@@ -76,35 +77,39 @@ export function toContractMessages(
   messages: ChatMessage[],
   organizationId?: string,
 ): TemplateMessage[] {
-  return messages.map((message) => ({
-    id: message.id,
-    role: message.role === "user" ? "user" : "assistant",
-    content: message.content,
-    ...(message.blocks.length > 0 ? { blocks: message.blocks } : {}),
-    ...(message.role === "operator" ? { authorName: "Conseiller" } : {}),
-    medias: message.medias.map((media) => ({
-      type: media.type,
-      libelle: media.libelle,
-      url: media.url,
-    })),
-    ...(message.attachments.length === 0
-      ? {}
-      : {
-          attachments: message.attachments.map((attachment) => ({
-            id: attachment.id,
-            fieldName: attachment.fieldName,
-            fieldLabel: attachment.fieldLabel,
-            originalName: attachment.originalName,
-            mime: attachment.mime,
-            sizeBytes: attachment.sizeBytes,
-            createdAt: attachment.createdAt,
-            url: organizationId
-              ? signedAttachmentUrl(attachment.id, organizationId)
-              : `/api/chat/attachments/${attachment.id}/file`,
-          })),
-        }),
-    at: message.createdAt,
-  }));
+  return messages.map((message) => {
+    const { blocks, sources } = conversationSourcePayload(message.blocks, organizationId);
+    return {
+      id: message.id,
+      role: message.role === "user" ? "user" : "assistant",
+      content: message.content,
+      ...(blocks.length > 0 ? { blocks } : {}),
+      ...(sources === undefined ? {} : { sources }),
+      ...(message.role === "operator" ? { authorName: "Conseiller" } : {}),
+      medias: message.medias.map((media) => ({
+        type: media.type,
+        libelle: media.libelle,
+        url: media.url,
+      })),
+      ...(message.attachments.length === 0
+        ? {}
+        : {
+            attachments: message.attachments.map((attachment) => ({
+              id: attachment.id,
+              fieldName: attachment.fieldName,
+              fieldLabel: attachment.fieldLabel,
+              originalName: attachment.originalName,
+              mime: attachment.mime,
+              sizeBytes: attachment.sizeBytes,
+              createdAt: attachment.createdAt,
+              url: organizationId
+                ? signedAttachmentUrl(attachment.id, organizationId)
+                : `/api/chat/attachments/${attachment.id}/file`,
+            })),
+          }),
+      at: message.createdAt,
+    };
+  });
 }
 
 /**
@@ -130,9 +135,26 @@ export async function buildLinkContext(
   const caps = spec.capabilities;
   let media: TemplateContextPayload["resources"]["media"] = { photos: [], liens: [] };
   if (caps.includes("media")) {
-    const listFor = (type: "photo" | "lien") =>
-      deps.medias.listActivesByTypeForChatLink?.(link.organizationId, type, link.id) ??
-      Promise.resolve([]);
+    const config =
+      deps.configs !== undefined && typeof link.currentConfigId === "string"
+        ? await deps.configs.findById(link.organizationId, link.currentConfigId)
+        : null;
+    const listFor = (type: "photo" | "lien") => {
+      const modelKey = type === "photo" ? "photos" : "liens";
+      const source = config?.informationSources?.dataSources?.models[modelKey];
+      // Cette galerie legacy ne respecte pas les politiques par champ ni la sélection unifiée.
+      // Une politique explicite désactive ce chemin indépendant pour le modèle concerné.
+      if (
+        (typeof link.currentConfigId === "string" && config === null) ||
+        source?.fieldUsage !== undefined
+      ) {
+        return Promise.resolve([]);
+      }
+      return (
+        deps.medias.listActivesByTypeForChatLink?.(link.organizationId, type, link.id) ??
+        Promise.resolve([])
+      );
+    };
     const [photos, liens] = await Promise.all([listFor("photo"), listFor("lien")]);
     media = {
       photos: photos.map((m) => ({

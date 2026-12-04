@@ -16,7 +16,7 @@ import {
   type FicheCollecteInput,
   validateFicheCollecte,
 } from "@/domain/entities/fiche-collecte";
-import type { FicheRetrievalConfig } from "@/domain/fiche-retrieval";
+import { type FicheRetrievalConfig, isIndexableFicheField } from "@/domain/fiche-retrieval";
 
 export type ManageFicheCollectesDependencies = {
   fiches: FicheCollecteRepository;
@@ -267,8 +267,14 @@ export async function updateFicheRetrieval(
   if (parsed === null) {
     throw new ValidationError("Stratégie de récupération invalide");
   }
-  if (parsed.mode === "search" && parsed.indexFields.length === 0) {
-    throw new ValidationError("Un champ d’index est requis pour le fallback");
+  const indexable = new Set(
+    current.fields.filter((field) => isIndexableFicheField(field.type)).map((field) => field.name),
+  );
+  const unsupported = parsed.indexFields.filter((field) => !indexable.has(field.name));
+  if (unsupported.length > 0) {
+    throw new ValidationError(
+      `Champs d’index inconnus ou non indexables : ${unsupported.map((field) => field.name).join(", ")}`,
+    );
   }
   const updated = await deps.fiches.setRetrieval(
     organizationId,

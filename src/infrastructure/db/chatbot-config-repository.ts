@@ -108,7 +108,10 @@ function toConfig(row: Row): ChatbotConfig {
   };
 }
 
-export function pgChatbotConfigRepository(pool: Pool): ChatbotConfigRepository {
+export function pgChatbotConfigRepository(
+  pool: Pool,
+  options: { bypassCache?: boolean } = {},
+): ChatbotConfigRepository {
   const base: ChatbotConfigRepository = {
     async currentForLink(organizationId, chatLinkId) {
       const { rows } = await pool.query<Row>(
@@ -195,7 +198,7 @@ export function pgChatbotConfigRepository(pool: Pool): ChatbotConfigRepository {
       }
     },
   };
-  const cache = getRuntimeCache();
+  const cache = options.bypassCache === true ? null : getRuntimeCache();
   return cache === null ? base : cachedChatbotConfigRepository(base, cache);
 }
 

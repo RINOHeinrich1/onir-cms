@@ -25,11 +25,12 @@ import type {
   ChatbotMediasSource,
 } from "@/domain/entities/chatbot-information";
 import type { ConnaissanceRef } from "@/domain/entities/connaissance";
-import type { Media } from "@/domain/entities/media";
 import type { MessageBlock } from "@/domain/tool-blocks";
+import { signedSourceResourceUrl } from "@/lib/conversation-source-token";
 import { signedMediaUrl } from "@/lib/media-token";
 import { listRuntimeConnaissances, listRuntimeMedias } from "./chatbot-data-runtime";
 import type { SourcePlan } from "./intent-analysis";
+import type { LegacyMedia } from "./legacy-source-projection";
 import type { InformationSourceKey } from "./runtime-plan";
 import { hasUnifiedDataConfiguration, resolveUnifiedDataSources } from "./unified-data-sources";
 
@@ -50,7 +51,7 @@ export type MissionSourceResult = {
   context: string;
   blocks: MessageBlock[];
   connaissances: ConnaissanceRef[];
-  medias: Media[];
+  medias: LegacyMedia[];
   error?: string;
 };
 
@@ -327,7 +328,7 @@ export async function executeMissionSource(input: {
       recordUsage: input.recordUsage,
     });
     return {
-      key: "connaissances",
+      key: "data",
       label: "Données",
       context: unified.context,
       blocks: unified.blocks,
@@ -346,14 +347,19 @@ export async function executeMissionSource(input: {
 }
 
 export function toMissionMedia(
-  media: Media,
+  media: LegacyMedia,
   organizationId: string,
 ): { id: string; type: "photo" | "lien"; libelle: string; url: string; mime: string | null } {
   return {
     id: media.id,
     type: media.type,
     libelle: media.libelle,
-    url: media.type === "photo" ? signedMediaUrl(media.id, organizationId) : (media.url ?? ""),
+    url:
+      media.type === "photo"
+        ? media.sourceAccess === undefined
+          ? signedMediaUrl(media.id, organizationId)
+          : signedSourceResourceUrl(media.sourceAccess)
+        : (media.url ?? ""),
     mime: media.mime,
   };
 }

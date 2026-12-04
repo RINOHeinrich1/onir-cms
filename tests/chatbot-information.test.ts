@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   defaultChatbotInformationSources,
+  initialExplicitFieldUsage,
   missionSourceLabels,
   parseChatbotInformationSources,
+  resolveFieldUsage,
 } from "@/domain/entities/chatbot-information";
 
 describe("sources d'information du chatbot", () => {
@@ -92,5 +94,72 @@ describe("sources de données unifiées", () => {
       mode: "all",
       ficheIds: [],
     });
+  });
+});
+
+describe("politiques explicites des champs", () => {
+  it("préserve les deux états historiques et donne priorité à fieldUsage", () => {
+    const raw = {
+      dataSources: {
+        models: {
+          legacy: { enabled: true },
+          empty: { enabled: true, publicFields: [] },
+          explicit: {
+            enabled: true,
+            publicFields: ["secret"],
+            fieldUsage: { nom: "context_and_source", note: "context", secret: "excluded" },
+          },
+          denied: { enabled: true, fieldUsage: {} },
+        },
+      },
+    };
+    const parsed = parseChatbotInformationSources(raw);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const models = parsed.value.dataSources?.models;
+    expect(models?.legacy?.publicFields).toBeUndefined();
+    expect(models?.empty?.publicFields).toEqual([]);
+    expect(models?.explicit?.fieldUsage).toEqual(raw.dataSources.models.explicit.fieldUsage);
+    expect(models?.denied?.fieldUsage).toEqual({});
+    const source = models?.explicit;
+    if (source === undefined) throw new Error("Source absente");
+    expect(resolveFieldUsage(source, "nom")).toBe("context_and_source");
+    expect(resolveFieldUsage(source, "note")).toBe("context");
+    expect(resolveFieldUsage(source, "secret")).toBe("excluded");
+    expect(resolveFieldUsage(source, "nouveau")).toBe("excluded");
+    expect(resolveFieldUsage(source, "constructor")).toBe("excluded");
+  });
+
+  it.each(
+    [null, [], "context", { secret: "public" }, { "": "context" }].map((fieldUsage) => ({
+      fieldUsage,
+    })),
+  )("refuse une politique invalide : $fieldUsage", ({ fieldUsage }) => {
+    const result = parseChatbotInformationSources({
+      dataSources: { models: { produits: { enabled: true, fieldUsage } } },
+    });
+    expect(result.ok).toBe(false);
+  });
+});
+
+describe("activation sécurisée de fieldUsage", () => {
+  it("conserve uniquement les champs déjà publics lors de la migration explicite", () => {
+    const source = { enabled: true, mode: "all" as const, ficheIds: [], publicFields: ["nom"] };
+    expect(initialExplicitFieldUsage(source, ["nom", "secret", "description"])).toEqual({
+      nom: "context_and_source",
+      secret: "excluded",
+      description: "excluded",
+    });
+    expect(resolveFieldUsage(source, "secret")).toBe("context");
+  });
+  it("exclut tous les champs sans publicFields et préserve une politique existante", () => {
+    const source = { enabled: true, mode: "all" as const, ficheIds: [] };
+    expect(initialExplicitFieldUsage(source, ["nom"])).toEqual({ nom: "excluded" });
+    expect(initialExplicitFieldUsage({ ...source, publicFields: [] }, ["nom"])).toEqual({
+      nom: "excluded",
+    });
+    expect(
+      initialExplicitFieldUsage({ ...source, fieldUsage: { nom: "context" } }, ["nom", "nouveau"]),
+    ).toEqual({ nom: "context", nouveau: "excluded" });
   });
 });

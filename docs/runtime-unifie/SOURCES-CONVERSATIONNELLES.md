@@ -1,0 +1,53 @@
+# Challenge — contrat conversationnel générique
+
+Base : archive `onir-cms-challenge-unified-data-runtime(1).zip`.
+
+## Périmètre de ce patch
+
+- Projection indépendante des clés métier ; métadonnées des ressources dans le contexte IA.
+- Contrat `sources` dans l'API publique, le Host et le SDK ; bloc de persistance interne.
+- Adaptateur historique sans deuxième récupération.
+- Sélection explicite des champs restituables dans la configuration des sources.
+- Résolution des images internes de fiches par URL signée et revalidation de la portée.
+- Documentation, skill et tests de contrat.
+
+## Configuration
+
+Dans la modification du chatbot, activer un modèle de fiches puis définir les usages
+par champ. L'ADR 0149 introduit une politique explicite `fieldUsage` : exclu,
+information ou information et restitution. Les configurations historiques restent
+compatibles tant qu'elles ne sont pas migrées. L’activation explicite exclut les champs
+non publics précédents ; un champ autorisé ne devient pas nécessairement indexable. Les données de contexte peuvent être
+reformulées dans le texte. Voir [Politiques des champs](POLITIQUES-CHAMPS.md)
+pour la migration et les limites des canaux historiques.
+
+## Validation avant fusion
+
+1. Appliquer le patch sur la base exacte : `git apply --check ...`, puis `git apply ...`.
+2. `npm ci`, `npm run typecheck`, `npm run lint`, tests unitaires et d'intégration, build.
+3. Tester le même modèle personnalisé avec deux images et un champ privé, la réouverture
+   de conversation, le widget et la pleine page du template compatible.
+4. Tester les URL expirées, la révocation de portée, le retrait d'un champ public,
+   la suppression de la fiche et l'isolation entre organisations en PostgreSQL réel.
+5. Vérifier les missions de collecte et hybrides ainsi que les anciennes configurations.
+
+## Hors périmètre / limites
+
+Pas de migration SQL : réutilisation du stockage des blocs. Les sources textuelles
+restent des instantanés historiques ; les images internes sont revalidées à l'accès.
+Seules les images internes du stockage organisationnel sont résolues par la nouvelle
+route ; un fichier externe HTTP(S) peut être référencé mais pas révoqué par ONIR.
+Les champs imbriqués, l'illustration différée générique, la migration des templates
+externes, les générateurs de templates et la publication du SDK restent à finaliser.
+Ce lot n'est pas une validation de déploiement en production.
+
+## Vérifications locales du patch
+
+- Application sur copie intacte : `git apply --check`, `git apply`, `git diff --check` OK.
+- Six scénarios exécutés avec un lanceur local et des dépendances simulées :
+  projection typée, métadonnées, persistance/DTO, signature, validation des valeurs,
+  sélection de champs publics (dont absence de sélection).
+- Analyse syntaxique TypeScript des fichiers modifiés : aucune erreur.
+- Vitest, Biome, build et validation PostgreSQL non exécutés : dépendances npm
+  indisponibles dans l'environnement de préparation. Les résultats locaux ne
+  constituent pas une validation de la CI.

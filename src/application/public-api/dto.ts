@@ -1,4 +1,5 @@
 import type { ConversationSummary } from "@/application/ports/conversation-repository";
+import { conversationSourcePayload } from "@/application/use-cases/chat/conversation-source-dto";
 import { buildWidgetSnippet, widgetEmbedUrl } from "@/application/use-cases/links/widget-code";
 import {
   toWebhookDeliveryDto,
@@ -127,7 +128,7 @@ export function messageDto(message: ChatMessage) {
     role: message.role,
     content: message.content,
     medias: message.medias,
-    blocks: message.blocks,
+    ...conversationSourcePayload(message.blocks),
     attachments: message.attachments,
     createdAt: message.createdAt,
   };

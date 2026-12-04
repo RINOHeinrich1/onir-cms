@@ -325,6 +325,11 @@ export default function TemplateDocsPage() {
           <h1 className="text-title">Créer un template visuel</h1>
         </div>
       </div>
+      <p>
+        Le runtime unifié expose aussi des{" "}
+        <a href="/documentation/conversation-sources">sources conversationnelles typées</a>. Les
+        contrats médias historiques restent distincts.
+      </p>
 
       <div className="doc-callout">
         <strong>SDK JavaScript des templates — v0.1.3 publié sur npm.</strong>

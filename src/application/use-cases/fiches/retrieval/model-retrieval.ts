@@ -3,6 +3,7 @@ import {
   FICHE_RETRIEVAL_MODES,
   type FicheIndexField,
   type FicheRetrievalConfig,
+  isIndexableFicheField,
 } from "@/domain/fiche-retrieval";
 
 export const FALLBACK_RETRIEVAL: FicheRetrievalConfig = {
@@ -58,9 +59,29 @@ export async function loadModelRetrieval(
   organizationId: string,
   key: "connaissances" | "photos" | "liens",
 ): Promise<FicheRetrievalConfig> {
-  if (deps.ficheCollectes === undefined) return FALLBACK_RETRIEVAL;
+  if (deps.ficheCollectes === undefined) {
+    return {
+      ...FALLBACK_RETRIEVAL,
+      indexFields:
+        key === "connaissances"
+          ? [{ name: "titre", label: "Titre" }]
+          : [{ name: "libelle", label: "Libellé" }],
+    };
+  }
   const models = await deps.ficheCollectes.list(organizationId);
   const model = models.find((entry) => entry.key === key);
   const parsed = parseRetrieval(model?.retrieval);
-  return parsed ?? { ...FALLBACK_RETRIEVAL, indexFields: [{ name: "titre", label: "Titre" }] };
+  if (parsed !== null) return parsed;
+  const fields = (model?.fields ?? [])
+    .filter((field) => isIndexableFicheField(field.type))
+    .map((field) => ({ name: field.name, label: field.label }));
+  return {
+    ...FALLBACK_RETRIEVAL,
+    indexFields:
+      fields.length > 0
+        ? fields
+        : key === "connaissances"
+          ? [{ name: "titre", label: "Titre" }]
+          : [{ name: "libelle", label: "Libellé" }],
+  };
 }
