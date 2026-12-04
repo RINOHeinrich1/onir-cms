@@ -44,6 +44,7 @@ export function OtpTemplatePortal({
         content: message.content,
         medias: message.medias,
         ...(message.blocks === undefined ? {} : { blocks: message.blocks }),
+        ...(message.sources === undefined ? {} : { sources: message.sources }),
         at: message.createdAt,
         ...(message.authorName === null ? {} : { authorName: message.authorName }),
       }))}

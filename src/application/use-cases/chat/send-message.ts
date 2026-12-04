@@ -481,6 +481,7 @@ ${attachmentContext}`;
     }
   }
   let connaissances: ConnaissanceRef[] = [];
+  let unifiedBlocks: MessageBlock[] = [];
   let unifiedMedias: import("@/domain/entities/chat").ChatMessageMedia[] = [];
   const unifiedConfigured = hasUnifiedDataConfiguration(config);
   if (unifiedConfigured) {
@@ -497,6 +498,7 @@ ${attachmentContext}`;
     if (unified.context !== "") systemEnrichi = `${systemEnrichi}\n\n${unified.context}`;
     if (unified.degraded) systemEnrichi = `${systemEnrichi}\n\n${DEGRADED_DATA_SOURCE_CONTEXT}`;
     connaissances = unified.connaissances;
+    unifiedBlocks = unified.blocks;
     unifiedMedias = unified.medias.map((media) => toMissionMedia(media, organizationId));
     const refreshed = await deps.links.findById(organizationId, link.id);
     if (refreshed !== null) assertChatLinkAvailable(refreshed);
@@ -569,7 +571,7 @@ ${attachmentContext}`;
 
   let finishReason: string | null = null;
   let answer: string;
-  let blocks: MessageBlock[] = [];
+  let blocks: MessageBlock[] = unifiedBlocks;
 
   if (toolsEnabled && searchToolConfig !== undefined && ficheToolRepository !== undefined) {
     const collectes =

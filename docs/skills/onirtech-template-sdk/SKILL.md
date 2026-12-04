@@ -113,13 +113,13 @@ type TemplateContext = {
 ```
 
 `TemplateMessage` : `{ id, role: "user" | "assistant", content, medias, at,
-userState?, knowledge? }`.
+userState?, knowledge?, blocks?, sources? }`.
 
 Capacités et données :
 
 | Capacité | Donnée | Si absente |
 | --- | --- | --- |
-| `messages` | `state.messages` | liste vide |
+| `messages` | `state.messages`, dont `message.sources` si disponibles | liste vide |
 | `media` | `resources.media` | `{ photos: [], liens: [] }` |
 | `modelForm` | `resources.modelForm` | `null` |
 | `theme` | `theme` | objet vide |
@@ -145,7 +145,7 @@ rendre :
   actions du host ;
 - le fallback host ne change jamais le mode effectif du lien.
 
-## Médias et photothèque
+## Médias et photothèque (contrat historique)
 
 - `media` expose **uniquement les photos/liens actifs rattachés au chatbot** :
   `chat_link_ids` vide = média global ; sinon l'id du lien doit être présent.
@@ -154,9 +154,9 @@ rendre :
   `actions.openMedia(url)`.
 - `message.medias` sert aux images jointes à une réponse. L'hôte peut les
   récupérer après coup quand `mediaPending === true` (`POST /api/chat/media`).
-- Mode `illustration` : le runtime peut illustrer automatiquement les réponses
+- Pour les configurations historiques, mode `illustration` : le runtime peut illustrer automatiquement les réponses
   (jusqu'à **5 photos**, plafond `maxResults` 1..5).
-- Mode `on_demand` : pas d'attachement automatique ; les photos restent dans
+- Pour les configurations historiques, mode `on_demand` : pas d'attachement automatique ; les photos restent dans
   `resources.media` pour la galerie ou `actions.request("media")`.
 - Les URL sont signées/proxifiées (`/api/medias/:id/file`) : ne jamais
   reconstruire un chemin ni coder une URL directe.
@@ -164,7 +164,50 @@ rendre :
   rattachement au chatbot ou avec la source Médias désactivée, n'arrive jamais
   dans le contexte.
 
-## API du SDK (0.1.3)
+## Sources conversationnelles génériques (contrat v1 du dépôt)
+
+Avec le runtime `dataSources`, `message.sources?` expose les fiches sélectionnées
+et leurs champs explicitement restituables. La capacité `messages` suffit.
+Les champs utilisés pour la génération IA ne sont pas tous publics : le chatbot
+configure les champs restituables pour chaque modèle (`publicFields`).
+Sans cette sélection, aucune source générique n'est publiée. Ce filtrage porte
+sur le payload structuré, pas sur toutes les formulations possibles de l'IA.
+
+```ts
+// Types exportés par le SDK de cette branche
+import type { ConversationSource, SourceField } from "@onirtech/template-sdk";
+// source : { id, modelKey, label, fields: SourceField[] }
+// field : { key, label, type, value, unit?, mime? }
+```
+
+- Rendre les champs selon leur `type` et leur `value`, jamais selon `modelKey`.
+- Une valeur peut être une chaîne, un nombre, un booléen, null ou une liste de chaînes.
+- Préserver les groupes de champs par source ; ne pas séparer un prix ou une image de sa fiche.
+- `image` : URL d'image ; `file` : URL de ressource, éventuellement `mime` ; `url` : lien.
+- Les URL de ressources internes sont résolues et signées par le Host. Ne jamais reconstruire une clé de stockage ni une URL privée.
+- N'autoriser que les URL HTTP(S) et les chemins de ressources autorisés du Host. Pour les liens externes, utiliser `rel="noopener noreferrer"`.
+- Un type inconnu doit avoir un repli textuel sûr ; ne jamais interpréter sa valeur comme HTML.
+- Les champs imbriqués et les fichiers internes non-images ne sont pas encore projetés par ce contrat.
+- Les configurations historiques peuvent encore fournir `medias`, `knowledge`, `blocks` ; ne pas afficher deux fois une même ressource. Ne pas déduire une liste complète de médias de `sources`.
+- Le contrat générique est actuellement synchrone ; l'illustration générique différée n'est pas implémentée. Ne pas supposer une mise à jour différée de `sources`.
+- Prendre en charge `sources` dans le widget et la pleine page. Tester aussi les messages sans sources et la réouverture d'une conversation.
+
+Exemple de rendu conceptuel :
+
+```js
+for (const source of message.sources ?? []) {
+  for (const field of source.fields) {
+    // Renderer du template, pas une action SDK.
+    renderTypedField(field.type, field.value, field.label, field.mime);
+  }
+}
+```
+
+Voir `/documentation/conversation-sources` pour les exemples et limites.
+Les changements du SDK de cette branche doivent être publiés avant de dépendre
+ de ces nouveaux types dans un projet externe.
+
+## API du SDK (contrat du dépôt)
 
 Racine :
 

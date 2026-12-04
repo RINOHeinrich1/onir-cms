@@ -352,6 +352,11 @@ export default function SdkDocsPage() {
           </h1>
         </div>
       </div>
+      <p>
+        Le runtime unifié expose aussi des{" "}
+        <a href="/documentation/conversation-sources">sources conversationnelles typées</a>. Les
+        contrats médias historiques restent distincts.
+      </p>
 
       <div className="doc-callout">
         <strong>SDK 0.1.3 et générateur publiés sur npm.</strong>

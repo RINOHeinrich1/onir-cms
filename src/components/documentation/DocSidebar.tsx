@@ -18,6 +18,7 @@ const SECTIONS = [
       { href: "/documentation/sdk", label: "SDK JavaScript" },
       { href: "/documentation/actions", label: "Actions" },
       { href: "/documentation/host", label: "Données & hôte" },
+      { href: "/documentation/conversation-sources", label: "Sources conversationnelles" },
       { href: "/documentation/templates-visuels", label: "Contrat des templates" },
       { href: "/documentation/api", label: "API fiches" },
     ],

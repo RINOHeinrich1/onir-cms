@@ -1,3 +1,9 @@
+import {
+  CONVERSATION_SOURCE_VERSION,
+  type ConversationSourcesBlock,
+  parseConversationSources,
+} from "@/domain/conversation-sources";
+
 /**
  * Contrat de rendu générique des outils (ADR-0067 §5).
  * Le cœur transmet des champs typés, jamais une structure de carte propre à
@@ -62,7 +68,8 @@ export type ToolSearchResultBlock = {
   };
 };
 
-export type MessageBlock = TextMessageBlock | ImageMessageBlock | ToolSearchResultBlock;
+export type TemplateMessageBlock = TextMessageBlock | ImageMessageBlock | ToolSearchResultBlock;
+export type MessageBlock = TemplateMessageBlock | ConversationSourcesBlock;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -108,6 +115,19 @@ export function parseMessageBlocks(value: unknown): MessageBlock[] {
   const blocks: MessageBlock[] = [];
   for (const entry of value) {
     if (!isRecord(entry)) continue;
+    if (
+      entry.type === "conversation_sources" &&
+      entry.contractVersion === CONVERSATION_SOURCE_VERSION
+    ) {
+      const sources = parseConversationSources(entry.sources);
+      if (sources.length > 0)
+        blocks.push({
+          type: "conversation_sources",
+          contractVersion: CONVERSATION_SOURCE_VERSION,
+          sources,
+        });
+      continue;
+    }
     if (entry.type === "text" && typeof entry.text === "string") {
       blocks.push({ type: "text", text: entry.text });
       continue;

@@ -1,6 +1,7 @@
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
 import type { MediaRepository } from "@/application/ports/media-repository";
 import type { VisualTemplateRepository } from "@/application/ports/visual-template-repository";
+import { conversationSourcePayload } from "@/application/use-cases/chat/conversation-source-dto";
 import {
   type ChatLink,
   type ChatLinkChannel,
@@ -76,35 +77,39 @@ export function toContractMessages(
   messages: ChatMessage[],
   organizationId?: string,
 ): TemplateMessage[] {
-  return messages.map((message) => ({
-    id: message.id,
-    role: message.role === "user" ? "user" : "assistant",
-    content: message.content,
-    ...(message.blocks.length > 0 ? { blocks: message.blocks } : {}),
-    ...(message.role === "operator" ? { authorName: "Conseiller" } : {}),
-    medias: message.medias.map((media) => ({
-      type: media.type,
-      libelle: media.libelle,
-      url: media.url,
-    })),
-    ...(message.attachments.length === 0
-      ? {}
-      : {
-          attachments: message.attachments.map((attachment) => ({
-            id: attachment.id,
-            fieldName: attachment.fieldName,
-            fieldLabel: attachment.fieldLabel,
-            originalName: attachment.originalName,
-            mime: attachment.mime,
-            sizeBytes: attachment.sizeBytes,
-            createdAt: attachment.createdAt,
-            url: organizationId
-              ? signedAttachmentUrl(attachment.id, organizationId)
-              : `/api/chat/attachments/${attachment.id}/file`,
-          })),
-        }),
-    at: message.createdAt,
-  }));
+  return messages.map((message) => {
+    const { blocks, sources } = conversationSourcePayload(message.blocks, organizationId);
+    return {
+      id: message.id,
+      role: message.role === "user" ? "user" : "assistant",
+      content: message.content,
+      ...(blocks.length > 0 ? { blocks } : {}),
+      ...(sources === undefined ? {} : { sources }),
+      ...(message.role === "operator" ? { authorName: "Conseiller" } : {}),
+      medias: message.medias.map((media) => ({
+        type: media.type,
+        libelle: media.libelle,
+        url: media.url,
+      })),
+      ...(message.attachments.length === 0
+        ? {}
+        : {
+            attachments: message.attachments.map((attachment) => ({
+              id: attachment.id,
+              fieldName: attachment.fieldName,
+              fieldLabel: attachment.fieldLabel,
+              originalName: attachment.originalName,
+              mime: attachment.mime,
+              sizeBytes: attachment.sizeBytes,
+              createdAt: attachment.createdAt,
+              url: organizationId
+                ? signedAttachmentUrl(attachment.id, organizationId)
+                : `/api/chat/attachments/${attachment.id}/file`,
+            })),
+          }),
+      at: message.createdAt,
+    };
+  });
 }
 
 /**

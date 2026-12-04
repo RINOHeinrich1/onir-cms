@@ -4,7 +4,7 @@ import type {
   ChatbotMission,
 } from "@/domain/entities/chatbot-information";
 
-export type InformationSourceKey = "fiches" | "connaissances" | "medias";
+export type InformationSourceKey = "fiches" | "connaissances" | "medias" | "data";
 
 export type MissionRuntimePlan =
   | { kind: "collect" }
@@ -21,9 +21,7 @@ export function enabledInformationSources(
 ): InformationSourceKey[] {
   const enabled: InformationSourceKey[] = [];
   if (sources.dataSources !== undefined) {
-    return Object.values(sources.dataSources.models).some((entry) => entry.enabled)
-      ? ["connaissances"]
-      : [];
+    return Object.values(sources.dataSources.models).some((entry) => entry.enabled) ? ["data"] : [];
   }
   if (sources.fiches.enabled && sources.fiches.ficheTypes.length > 0) enabled.push("fiches");
   if (sources.connaissances.enabled) enabled.push("connaissances");

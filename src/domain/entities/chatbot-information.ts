@@ -37,6 +37,8 @@ export type ChatbotDataSource = {
   enabled: boolean;
   mode: "all" | "selected";
   ficheIds: string[];
+  /** Champs explicitement publiables. Absence = contexte IA seulement. */
+  publicFields?: string[];
 };
 
 export type ChatbotDataSources = {
@@ -255,10 +257,18 @@ function parseDataSource(input: unknown, errors: string[], field: string): Chatb
   if (raw.mode !== undefined && raw.mode !== "all" && raw.mode !== "selected") {
     errors.push(`${field} : mode de sélection invalide`);
   }
+  if (
+    raw.publicFields !== undefined &&
+    (!Array.isArray(raw.publicFields) ||
+      raw.publicFields.some((field) => typeof field !== "string"))
+  ) {
+    errors.push(`${field} : champs restituables invalides`);
+  }
   return {
     enabled: raw.enabled === true,
     mode: raw.mode === "selected" ? "selected" : "all",
     ficheIds: ids(raw.ficheIds),
+    ...(raw.publicFields === undefined ? {} : { publicFields: ids(raw.publicFields).slice(0, 40) }),
   };
 }
 

@@ -35,7 +35,14 @@ const CONTACT: Fiche = {
 function fixture(mode: "index" | "search" | "hybrid" = "index") {
   const sources = defaultChatbotInformationSources();
   sources.dataSources = {
-    models: { connaissances: { enabled: true, mode: "selected", ficheIds: [CONTACT.id] } },
+    models: {
+      connaissances: {
+        enabled: true,
+        mode: "selected",
+        ficheIds: [CONTACT.id],
+        publicFields: ["titre", "email"],
+      },
+    },
   };
   const config = { id: "cfg", informationSources: sources } as ChatbotConfig;
   const model: FicheCollecte = {
@@ -55,6 +62,7 @@ function fixture(mode: "index" | "search" | "hybrid" = "index") {
     fields: [
       { name: "titre", label: "Titre", type: "text", required: true },
       { name: "email", label: "Email", type: "text", required: false },
+      { name: "contenu", label: "Contenu", type: "textarea", required: false },
     ],
     retrieval: { mode, indexFields: [{ name: "titre" }], maxCandidates: 40, maxResults: 5 },
   };
@@ -91,11 +99,24 @@ describe("runtime unifié — régression contact", () => {
         "contact",
       ]);
       expect(result.context).toContain("contact@onir-cms.tech");
-      expect(result.connaissances).toEqual([{ ref: "contact", titre: "Contacts ONIR-CMS" }]);
+      expect(result.sources).toEqual([
+        expect.objectContaining({ id: "contact", modelKey: "connaissances" }),
+      ]);
+      expect(result.sources[0]?.fields.map((field) => field.key)).toEqual(["titre", "email"]);
       expect(result.degraded).toBe(false);
       expect(f.complete).toHaveBeenCalledTimes(mode === "index" ? 1 : 0);
     },
   );
+
+  it("ne publie pas de champs sans sélection explicite", async () => {
+    const f = fixture();
+    f.sources.dataSources = {
+      models: { connaissances: { enabled: true, mode: "selected", ficheIds: [CONTACT.id] } },
+    };
+    const result = await executeUnifiedDataSources(f.input);
+    expect(result.context).toContain("contact@onir-cms.tech");
+    expect(result.sources).toEqual([]);
+  });
 
   it("ne relâche pas la sélection explicite vide", async () => {
     const f = fixture();
@@ -203,7 +224,7 @@ describe("runtime unifié — régression contact", () => {
     const f = fixture();
     expect(validateChatbotMission("inform", [], f.sources)).toEqual([]);
     expect(validateChatbotMission("collect", [{ key: "prospect" }], f.sources)).not.toEqual([]);
-    expect(enabledInformationSources(f.sources)).toEqual(["connaissances"]);
+    expect(enabledInformationSources(f.sources)).toEqual(["data"]);
     f.sources.connaissances.enabled = true;
     f.sources.dataSources = { models: {} };
     expect(enabledInformationSources(f.sources)).toEqual([]);

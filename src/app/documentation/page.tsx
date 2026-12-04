@@ -83,6 +83,11 @@ export default function DocumentationIndexPage() {
           </p>
           <span>Voir l&apos;intégration →</span>
         </a>
+        <a className="doc-card" href="/documentation/conversation-sources">
+          <strong>Sources conversationnelles</strong>
+          <p>Champs typés, ressources autorisées et rendu indépendant des modèles métier.</p>
+          <span>Découvrir le contrat →</span>
+        </a>
         <a className="doc-card" href="/documentation/templates-visuels">
           <strong>Contrat des templates</strong>
           <p>Manifeste, capacités, paramètres, contexte : la référence normative du protocole.</p>

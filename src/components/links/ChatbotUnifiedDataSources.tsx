@@ -155,7 +155,7 @@ export function ChatbotUnifiedDataSources({
           />
           <div className="chatbot-unified-models">
             {filteredModels.map((model) => {
-              const source = current.models[model.key] ?? {
+              const source: ChatbotDataSource = current.models[model.key] ?? {
                 enabled: false,
                 mode: "all",
                 ficheIds: [],
@@ -225,6 +225,39 @@ export function ChatbotUnifiedDataSources({
                         Fiches spécifiques
                       </label>
                     </div>
+                  ) : null}
+                  {source.enabled && isOpen ? (
+                    <fieldset className="chatbot-unified-fiches">
+                      <legend>Champs restituables au visiteur</legend>
+                      <p className="hint">
+                        Les champs non cochés ne sont pas restitués comme données structurées. Ils
+                        peuvent néanmoins servir à la réponse IA. Ne sélectionnez pas de fiche
+                        confidentielle comme source de réponse.
+                      </p>
+                      {model.fields
+                        .filter(
+                          (field) => field.type !== "fiche" && field.type !== "tableau_de_fiches",
+                        )
+                        .map((field) => (
+                          <label className="chatbot-unified-fiche" key={field.name}>
+                            <input
+                              type="checkbox"
+                              checked={source.publicFields?.includes(field.name) ?? false}
+                              onChange={(event) => {
+                                const fields = source.publicFields ?? [];
+                                update(model.key, {
+                                  publicFields: event.target.checked
+                                    ? [...fields, field.name]
+                                    : fields.filter((name) => name !== field.name),
+                                });
+                              }}
+                            />
+                            <span>
+                              {field.label} ({field.type})
+                            </span>
+                          </label>
+                        ))}
+                    </fieldset>
                   ) : null}
                   {source.enabled && isOpen && source.mode === "selected" ? (
                     <div className="chatbot-unified-fiches">

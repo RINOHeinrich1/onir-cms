@@ -144,3 +144,5 @@ ADR qui remplace la précédente.
 | [0144](./0144-adaptateurs-api-routes-templates.md) | Adaptateurs APIs, routes et templates | Proposé |
 | [0145](./0145-ia-creation-chatbot-import-connaissances.md) | IA de création de chatbot et import de connaissances | Proposé |
 | [0146](./0146-runtime-conversation-unifie.md) | Runtime conversation unifié | Proposé |
+| [0147](./0147-ui-donnees-permissions-fiches.md) | UI données et permissions fiches | Proposé |
+| [0148](./0148-contrat-sources-conversationnelles.md) | Contrat de sources conversationnelles génériques | Proposé |

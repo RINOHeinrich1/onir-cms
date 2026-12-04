@@ -192,3 +192,9 @@ votre instance avant une mise en production.
 
 Voir [README-CHALLENGE.md](README-CHALLENGE.md) pour les correctifs de récupération,
 les décisions techniques et les validations restant à exécuter (ADR 0140–0146).
+
+### Contrat de sources conversationnelles
+
+Voir [le guide du lot de challenge](docs/runtime-unifie/SOURCES-CONVERSATIONNELLES.md)
+et [l'ADR 0148](docs/adr/0148-contrat-sources-conversationnelles.md) pour le contrat
+générique, sa configuration et ses limites avant validation.

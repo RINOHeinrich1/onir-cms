@@ -1,3 +1,4 @@
+import type { ConversationSource } from "@/domain/conversation-sources";
 import type { TemplateDataContract } from "@/domain/data-contracts";
 import type { ConnaissanceRef } from "@/domain/entities/connaissance";
 import type { UserState } from "@/domain/entities/user-state";
@@ -8,7 +9,7 @@ import {
 } from "@/domain/entities/visual-template";
 import type { TemplateEditorManifest } from "@/domain/template-editor";
 import type { TemplateParamSchema, TemplateParamValues } from "@/domain/template-params";
-import type { MessageBlock } from "@/domain/tool-blocks";
+import type { TemplateMessageBlock } from "@/domain/tool-blocks";
 
 /**
  * Contrat hôte des templates visuels (version logique, transport-agnostique).
@@ -97,7 +98,9 @@ export type TemplateMessage = {
   role: "user" | "assistant";
   content: string;
   /** Représentation riche ordonnée (ADR-0067 §5) ; `content` reste le secours. */
-  blocks?: MessageBlock[];
+  blocks?: TemplateMessageBlock[];
+  /** Sources typées restituables (contrat v1, capacité messages). */
+  sources?: ConversationSource[];
   medias: TemplateMessageMedia[];
   /** Pièces jointes du message (capacité `attachments`, ADR-0034). */
   attachments?: TemplateAttachment[];
@@ -549,6 +552,7 @@ function sanitizeMessage(
     role: message.role,
     content: message.content,
     ...(message.blocks !== undefined ? { blocks: message.blocks } : {}),
+    ...(message.sources !== undefined ? { sources: message.sources } : {}),
     medias: message.medias,
     at: message.at,
     ...(allowUserState && message.userState !== undefined ? { userState: message.userState } : {}),

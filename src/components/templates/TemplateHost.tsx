@@ -67,6 +67,8 @@ type ApiChatMessage = {
   role: "user" | "assistant" | "operator";
   content: string;
   medias: TemplateMessage["medias"];
+  blocks?: NonNullable<TemplateMessage["blocks"]>;
+  sources?: NonNullable<TemplateMessage["sources"]>;
   attachments?: TemplateAttachment[];
   createdAt: string;
   authorName?: string | null;
@@ -182,6 +184,8 @@ function fromApiMessage(message: ApiChatMessage, allowAttachments: boolean): Tem
       role: message.role === "user" ? "user" : "assistant",
       content: message.content,
       medias: message.medias,
+      ...(message.blocks === undefined ? {} : { blocks: message.blocks }),
+      ...(message.sources === undefined ? {} : { sources: message.sources }),
       at: message.createdAt,
       ...(operator ? { authorName: message.authorName ?? "Conseiller" } : {}),
       ...(message.attachments === undefined ? {} : { attachments: message.attachments }),

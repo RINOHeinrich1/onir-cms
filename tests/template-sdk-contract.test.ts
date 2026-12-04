@@ -34,7 +34,7 @@ import {
   TEMPLATE_PARAM_TYPES,
 } from "@/domain/template-params";
 import type {
-  MessageBlock as HostMessageBlock,
+  TemplateMessageBlock as HostMessageBlock,
   ToolField as HostToolField,
   ToolFieldType as HostToolFieldType,
 } from "@/domain/tool-blocks";

@@ -327,7 +327,7 @@ export async function executeMissionSource(input: {
       recordUsage: input.recordUsage,
     });
     return {
-      key: "connaissances",
+      key: "data",
       label: "Données",
       context: unified.context,
       blocks: unified.blocks,
