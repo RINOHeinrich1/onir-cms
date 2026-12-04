@@ -1,17 +1,12 @@
-import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
+import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
 import {
+  DEFAULT_RETRIEVAL_MAX_CANDIDATES,
+  DEFAULT_RETRIEVAL_MAX_RESULTS,
+  defaultModelRetrieval,
   FICHE_RETRIEVAL_MODES,
   type FicheIndexField,
   type FicheRetrievalConfig,
-  isIndexableFicheField,
 } from "@/domain/fiche-retrieval";
-
-export const FALLBACK_RETRIEVAL: FicheRetrievalConfig = {
-  mode: "index",
-  indexFields: [{ name: "titre", label: "Titre" }],
-  maxCandidates: 40,
-  maxResults: 5,
-};
 
 function positive(value: unknown, fallback: number, max: number): number {
   return typeof value === "number" && Number.isFinite(value)
@@ -45,43 +40,19 @@ export function parseRetrieval(value: unknown): FicheRetrievalConfig | null {
   return {
     mode: record.mode as FicheRetrievalConfig["mode"],
     indexFields: fields,
-    maxCandidates: positive(record.maxCandidates, FALLBACK_RETRIEVAL.maxCandidates ?? 40, 40),
-    maxResults: positive(record.maxResults, FALLBACK_RETRIEVAL.maxResults ?? 5, 50),
+    maxCandidates: positive(record.maxCandidates, DEFAULT_RETRIEVAL_MAX_CANDIDATES, 40),
+    maxResults: positive(record.maxResults, DEFAULT_RETRIEVAL_MAX_RESULTS, 50),
     ...(record.fallback === "index" || record.fallback === "title"
       ? { fallback: record.fallback }
       : {}),
   };
 }
 
-/** Retrieval du modèle par défaut, ou fallback safe. */
-export async function loadModelRetrieval(
-  deps: { ficheCollectes?: FicheCollecteRepository },
-  organizationId: string,
-  key: "connaissances" | "photos" | "liens",
-): Promise<FicheRetrievalConfig> {
-  if (deps.ficheCollectes === undefined) {
-    return {
-      ...FALLBACK_RETRIEVAL,
-      indexFields:
-        key === "connaissances"
-          ? [{ name: "titre", label: "Titre" }]
-          : [{ name: "libelle", label: "Libellé" }],
-    };
-  }
-  const models = await deps.ficheCollectes.list(organizationId);
-  const model = models.find((entry) => entry.key === key);
-  const parsed = parseRetrieval(model?.retrieval);
-  if (parsed !== null) return parsed;
-  const fields = (model?.fields ?? [])
-    .filter((field) => isIndexableFicheField(field.type))
-    .map((field) => ({ name: field.name, label: field.label }));
-  return {
-    ...FALLBACK_RETRIEVAL,
-    indexFields:
-      fields.length > 0
-        ? fields
-        : key === "connaissances"
-          ? [{ name: "titre", label: "Titre" }]
-          : [{ name: "libelle", label: "Libellé" }],
-  };
+/** Le modèle déclare sa stratégie ; à défaut, seules ses capacités d'indexation comptent.
+ * Le filtrage des champs configurés et des politiques reste à la charge du runtime.
+ */
+export function resolveModelRetrieval(
+  model: Pick<FicheCollecte, "fields" | "retrieval">,
+): FicheRetrievalConfig {
+  return parseRetrieval(model.retrieval) ?? defaultModelRetrieval(model.fields);
 }

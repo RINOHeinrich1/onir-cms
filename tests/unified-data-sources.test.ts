@@ -388,3 +388,73 @@ describe("capacités d’indexation et valeurs exploitables", () => {
     expect(JSON.stringify(f.complete.mock.calls)).not.toContain("https://example.com/b.png");
   });
 });
+
+describe("résolution générique des index par défaut", () => {
+  it.each(["photos", "liens", "catalogue"])(
+    "récupère %s à partir de ses champs déclarés, sans titre implicite",
+    async (key) => {
+      const f = fixture();
+      delete f.model.retrieval;
+      f.model.key = key;
+      f.model.fields = [
+        { name: "designation", label: "Désignation", type: "text", required: true },
+        { name: "visuel", label: "Visuel", type: "image", required: false },
+      ];
+      f.sources.dataSources = {
+        models: {
+          [key]: {
+            enabled: true,
+            mode: "all",
+            ficheIds: [],
+            fieldUsage: { designation: "context_and_source", visuel: "context" },
+          },
+        },
+      };
+      f.listForModelRuntime.mockResolvedValueOnce([
+        {
+          ...CONTACT,
+          data: { designation: "Ressource-test", visuel: "https://example.com/visuel.png" },
+        },
+      ]);
+      const result = await executeUnifiedDataSources(f.input);
+      expect(result.sources[0]?.fields.map((field) => field.key)).toEqual(["designation"]);
+      expect(JSON.stringify(f.complete.mock.calls)).toContain("Ressource-test");
+      expect(JSON.stringify(f.complete.mock.calls)).not.toContain("visuel.png");
+      expect(f.complete).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("diagnostique un modèle sans indexable et sans configuration, sans appel IA", async () => {
+    const f = fixture();
+    delete f.model.retrieval;
+    f.model.fields = [{ name: "visuel", label: "Visuel", type: "image", required: false }];
+    f.sources.dataSources = {
+      models: {
+        connaissances: {
+          enabled: true,
+          mode: "all",
+          ficheIds: [],
+          fieldUsage: { visuel: "context_and_source" },
+        },
+      },
+    };
+    f.listForModelRuntime.mockResolvedValueOnce([
+      { ...CONTACT, data: { visuel: "https://example.com/visuel.png", titre: "Ancien titre" } },
+    ]);
+    vi.stubEnv("ONIR_DATA_SOURCE_TRACE", "1");
+    const log = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    try {
+      const result = await executeUnifiedDataSources(f.input);
+      expect(result.sources).toEqual([]);
+      expect(result.context).toBe("");
+      expect(f.complete).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith(
+        "[dataSources]",
+        expect.objectContaining({ code: "no_indexable_index_fields" }),
+      );
+    } finally {
+      log.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+});

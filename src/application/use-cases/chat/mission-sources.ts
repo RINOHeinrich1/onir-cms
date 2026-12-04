@@ -11,7 +11,7 @@ import { type RecordAiUsage, withAiUsage } from "@/application/use-cases/ai/with
 import { toModelItems, toTemplateBlocks } from "@/application/use-cases/chat/tool-loop";
 import { buildContexteInterne } from "@/application/use-cases/connaissances/select-connaissances";
 import { planFicheSearch } from "@/application/use-cases/fiches/plan-fiche-search";
-import { loadModelRetrieval } from "@/application/use-cases/fiches/retrieval/model-retrieval";
+import { loadLegacyModelRetrieval } from "@/application/use-cases/fiches/retrieval/legacy-model-retrieval";
 import { retrieveFicheIds } from "@/application/use-cases/fiches/retrieval/retrieve-fiches";
 import { searchFicheIdsByIndex } from "@/application/use-cases/fiches/retrieval/search-fiches-by-index";
 import {
@@ -172,7 +172,11 @@ async function executeConnaissancesSource(input: {
     input.link,
     config,
   );
-  const retrieval = await loadModelRetrieval(input.deps, input.organizationId, "connaissances");
+  const retrieval = await loadLegacyModelRetrieval(
+    input.deps,
+    input.organizationId,
+    "connaissances",
+  );
   const candidates = actives.map((entry) => ({
     id: entry.id,
     values: { titre: [entry.titre], contenu: [entry.contenu] },
@@ -245,7 +249,7 @@ async function executeMediasSource(input: {
         type,
         config,
       );
-      const retrieval = await loadModelRetrieval(
+      const retrieval = await loadLegacyModelRetrieval(
         input.deps,
         input.organizationId,
         type === "photo" ? "photos" : "liens",

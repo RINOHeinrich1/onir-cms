@@ -87,3 +87,27 @@ et stockage simulés. Ce ne sont pas des tests Vitest ni PostgreSQL exécutés.
 La route de ressources et ses tests d'intégration utilisent une configuration
 non cachée pour vérifier les autorisations courantes. Une vérification HTTP via
 un serveur Next.js réel, ainsi que les tests PostgreSQL de la suite, restent requis.
+
+
+## Lot 02.A — Résolveur de récupération commun
+
+Base : `onir-cms-challenge-field-usage-complete.zip` (commit annoncé `c323b01`).
+Le correctif de fallback de la revue est conservé pour les anciens chemins sans
+modèle et isolé dans `legacy-model-retrieval.ts`. Pour tout modèle présent,
+`resolveModelRetrieval` conserve la configuration normalisée ou déduit l'index
+à partir des champs déclarés et indexables. Un modèle sans indexable ne reçoit
+pas de champ fictif. La résolution précède le filtrage des politiques ; aucun
+fallback n'est déclenché par l'exclusion d'un index explicite.
+
+Voir le complément 02.A de l'ADR 0149 et les tests `model-retrieval.test.ts`,
+`unified-data-sources.test.ts`. Contrôler les contacts, photos/liens, un modèle
+personnalisé sans configuration, un modèle sans indexable, et les trois
+stratégies configurées. Aucune modification des templates ou du contrat SDK.
+
+Validation locale de 02.A (avant revue indépendante) : 25 scénarios du lot
+01-bis rejoués et 31 scénarios ciblés (résolveur, stratégies index/search/hybrid,
+modèles système/personnalisés, index vide, sélection legacy sans modèle), via
+assertions Node.js et transpilation TypeScript avec repositories/IA simulés.
+Les 11 cas du nouveau fichier de tests du résolveur ont été exécutés par un
+harnais d'assertions, non par Vitest. La suite complète, Biome, le typecheck
+complet, PostgreSQL et le build restent à valider dans l'environnement du projet.

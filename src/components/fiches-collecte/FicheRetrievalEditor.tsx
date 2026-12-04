@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
 import {
+  defaultModelRetrieval,
   type FicheRetrievalConfig,
   type FicheRetrievalMode,
   isIndexableFicheField,
@@ -11,16 +12,7 @@ import {
 import type { FicheCollecteDto } from "./types";
 
 function initial(fiche: FicheCollecteDto): FicheRetrievalConfig {
-  return (
-    fiche.retrieval ?? {
-      mode: "index",
-      indexFields: fiche.fields
-        .filter((field) => isIndexableFicheField(field.type))
-        .map((field) => ({ name: field.name, label: field.label })),
-      maxCandidates: 40,
-      maxResults: 5,
-    }
-  );
+  return fiche.retrieval ?? defaultModelRetrieval(fiche.fields);
 }
 
 export function FicheRetrievalEditor({ fiche }: { fiche: FicheCollecteDto }) {

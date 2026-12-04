@@ -56,6 +56,12 @@ export default function ConversationSourcesPage() {
         Les URL signées des images internes expirent et sont revalidées lors de leur accès. Les URL
         externes ne sont pas protégées par cette révocation.
       </p>
+      <p>
+        La récupération utilise la stratégie déclarée par le modèle. À défaut de configuration
+        exploitable, elle utilise ses champs réellement indexables, sans supposer un nom de champ
+        particulier. Si aucun index autorisé et exploitable ne subsiste, aucune sélection n’est
+        effectuée. Le template ne doit pas essayer de compenser cette absence de résultat.
+      </p>
       <h2>Rendu et compatibilité</h2>
       <p>
         Le template rend chaque champ selon son type. Préserver les groupes par fiche, accepter les

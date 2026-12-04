@@ -176,7 +176,12 @@ d'une politique explicite sont exclus ; `publicFields` reste le réglage histori
 lorsque la politique est absente. L’activation explicite exclut les champs non publics
 précédents. Un champ autorisé peut rester non indexable ou non restituable pour des
 raisons techniques. Le template ne reçoit que les champs projetés
-et ne peut pas déduire les champs manquants. Une donnée de contexte peut toujours
+et ne peut pas déduire les champs manquants. La récupération utilise la stratégie
+du modèle ou, à défaut de configuration exploitable, ses champs indexables ;
+aucun champ `titre` ou `libelle` implicite n’est requis dans le runtime unifié.
+Un index sans champ autorisé et exploitable ne produit pas de sélection. Ne pas
+compenser un résultat vide par une récupération directe depuis le template.
+Une donnée de contexte peut toujours
 être reformulée dans le texte. Pour un modèle média ayant une politique explicite,
 la galerie legacy `resources.media` indépendante n'est plus alimentée ; lire les
 ressources associées aux messages, sans essayer de reconstituer cette galerie.

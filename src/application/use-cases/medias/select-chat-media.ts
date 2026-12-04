@@ -11,7 +11,7 @@ import { fallbackAiClient } from "@/application/use-cases/ai/with-fallback";
 import { resolveCurrentConfig } from "@/application/use-cases/chat/chatbot-config-runtime";
 import { listRuntimeMedias } from "@/application/use-cases/chat/chatbot-data-runtime";
 import { hasUnifiedDataConfiguration } from "@/application/use-cases/chat/unified-data-sources";
-import { loadModelRetrieval } from "@/application/use-cases/fiches/retrieval/model-retrieval";
+import { loadLegacyModelRetrieval } from "@/application/use-cases/fiches/retrieval/legacy-model-retrieval";
 import { retrieveFicheIds } from "@/application/use-cases/fiches/retrieval/retrieve-fiches";
 import { searchFicheIdsByIndex } from "@/application/use-cases/fiches/retrieval/search-fiches-by-index";
 import { type ChatMessageMedia, chatLinkBlockReason } from "@/domain/entities/chat";
@@ -155,7 +155,7 @@ export async function selectChatMedia(
 
   async function selectForType(type: "photo" | "lien", entries: Media[]): Promise<Media[]> {
     if (entries.length === 0) return [];
-    const retrieval = await loadModelRetrieval(
+    const retrieval = await loadLegacyModelRetrieval(
       deps,
       organizationId,
       type === "photo" ? "photos" : "liens",

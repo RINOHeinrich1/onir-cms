@@ -80,7 +80,9 @@ La stratégie est portée par le modèle. Elle pourra être surchargée par le
 chatbot dans une décision ultérieure.
 
 Le runtime choisit la stratégie à partir du modèle, jamais à partir du type
-historique de la source.
+historique de la source. Le complément 02.A de l’ADR 0149 précise la
+résolution déclarative par défaut et la frontière de compatibilité des anciens
+repositories.
 
 ## Conséquences
 

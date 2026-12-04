@@ -60,7 +60,7 @@ import {
 } from "@/application/use-cases/chat/unified-data-sources";
 import { buildContexteInterne } from "@/application/use-cases/connaissances/select-connaissances";
 import { buildFicheRuntimeContext } from "@/application/use-cases/fiches/build-fiche-runtime-context";
-import { loadModelRetrieval } from "@/application/use-cases/fiches/retrieval/model-retrieval";
+import { loadLegacyModelRetrieval } from "@/application/use-cases/fiches/retrieval/legacy-model-retrieval";
 import { retrieveFicheIds } from "@/application/use-cases/fiches/retrieval/retrieve-fiches";
 import { searchFicheIdsByIndex } from "@/application/use-cases/fiches/retrieval/search-fiches-by-index";
 import {
@@ -504,7 +504,7 @@ ${attachmentContext}`;
     if (refreshed !== null) assertChatLinkAvailable(refreshed);
   } else if (link.sources.connaissances) {
     const actives = await listRuntimeConnaissances(deps, organizationId, link, config);
-    const retrieval = await loadModelRetrieval(deps, organizationId, "connaissances");
+    const retrieval = await loadLegacyModelRetrieval(deps, organizationId, "connaissances");
     const candidates = actives.map((entry) => ({
       id: entry.id,
       values: { titre: [entry.titre], contenu: [entry.contenu] },

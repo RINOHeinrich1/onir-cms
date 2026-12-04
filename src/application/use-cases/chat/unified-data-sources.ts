@@ -3,7 +3,7 @@ import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte
 import type { FicheRepository } from "@/application/ports/fiche-repository";
 import type { RecordAiUsage } from "@/application/use-cases/ai/with-ai-usage";
 import { withAiUsage } from "@/application/use-cases/ai/with-ai-usage";
-import { parseRetrieval } from "@/application/use-cases/fiches/retrieval/model-retrieval";
+import { resolveModelRetrieval } from "@/application/use-cases/fiches/retrieval/model-retrieval";
 import { retrieveFicheIds } from "@/application/use-cases/fiches/retrieval/retrieve-fiches";
 import { searchFicheIdsByIndex } from "@/application/use-cases/fiches/retrieval/search-fiches-by-index";
 import {
@@ -253,19 +253,15 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
       count: fiches.length,
     });
     if (fiches.length === 0) continue;
-    const retrieval = parseRetrieval(model.retrieval) ?? {
-      mode: "index" as const,
-      indexFields:
-        model.fields.length === 0
-          ? [{ name: "titre", label: "Titre" }]
-          : model.fields.map((field) => ({ name: field.name, label: field.label })),
-      maxCandidates: 40,
-      maxResults: 5,
-    };
+    const retrieval = resolveModelRetrieval(model);
     const allowedIndexFields = retrieval.indexFields.filter((field) =>
       allowedNames.has(field.name),
     );
-    if (source.fieldUsage !== undefined && allowedIndexFields.length === 0) {
+    if (
+      source.fieldUsage !== undefined &&
+      retrieval.indexFields.length > 0 &&
+      allowedIndexFields.length === 0
+    ) {
       traceDataSource({
         ...modelTrace,
         stage: "retrieval",
