@@ -10,6 +10,7 @@ import { withAiUsage } from "@/application/use-cases/ai/with-ai-usage";
 import { fallbackAiClient } from "@/application/use-cases/ai/with-fallback";
 import { resolveCurrentConfig } from "@/application/use-cases/chat/chatbot-config-runtime";
 import { listRuntimeMedias } from "@/application/use-cases/chat/chatbot-data-runtime";
+import { hasUnifiedDataConfiguration } from "@/application/use-cases/chat/unified-data-sources";
 import { loadModelRetrieval } from "@/application/use-cases/fiches/retrieval/model-retrieval";
 import { retrieveFicheIds } from "@/application/use-cases/fiches/retrieval/retrieve-fiches";
 import { searchFicheIdsByIndex } from "@/application/use-cases/fiches/retrieval/search-fiches-by-index";
@@ -92,6 +93,13 @@ export async function selectChatMedia(
     await deps.conversations.setMessageMedias(organizationId, message.id, []);
     return { computed: true, medias: [] };
   }
+  const config = await resolveCurrentConfig(deps.configs, organizationId, link);
+  // Les sources unifiées sont traitées par sendMessage. Un ancien client ne
+  // doit pas pouvoir réactiver des médias exclus via l'endpoint historique.
+  if (hasUnifiedDataConfiguration(config)) {
+    await deps.conversations.setMessageMedias(organizationId, message.id, []);
+    return { computed: true, medias: [] };
+  }
   const target = {
     organizationId,
     aiProviderId: link.aiProviderId,
@@ -121,7 +129,6 @@ export async function selectChatMedia(
   const trackedAi = withAiUsage(ai, recordUsage, "media_selection");
   const wantsPhotos = link.sources.phototheque;
   const wantsLiens = link.sources.lien;
-  const config = await resolveCurrentConfig(deps.configs, organizationId, link);
   const maxResults = Math.max(
     1,
     Math.min(MAX_MEDIA_RESULTS, config?.informationSources?.medias?.maxResults ?? 3),

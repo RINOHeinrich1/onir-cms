@@ -324,11 +324,12 @@ export function validateChatbotMission(
   sources: ChatbotInformationSources,
 ): string[] {
   const errors: string[] = [];
-  const enabled = [
-    sources.fiches.enabled,
-    sources.connaissances.enabled,
-    sources.medias.enabled,
-  ].filter(Boolean).length;
+  const enabled =
+    sources.dataSources === undefined
+      ? [sources.fiches.enabled, sources.connaissances.enabled, sources.medias.enabled].filter(
+          Boolean,
+        ).length
+      : Object.values(sources.dataSources.models).filter((entry) => entry.enabled).length;
   if (mission === "collect") {
     if (fiches.length === 0) errors.push("Mission collect : une fiche de collecte est requise");
     if (enabled > 0) errors.push("Mission collect : aucune source d'information n'est autorisée");
@@ -341,7 +342,11 @@ export function validateChatbotMission(
     if (fiches.length === 0) errors.push("Mission hybrid : une fiche de collecte est requise");
     if (enabled === 0) errors.push("Mission hybrid : au moins une source est requise");
   }
-  if (sources.fiches.enabled && sources.fiches.ficheTypes.length === 0) {
+  if (
+    sources.dataSources === undefined &&
+    sources.fiches.enabled &&
+    sources.fiches.ficheTypes.length === 0
+  ) {
     errors.push("Source fiches : sélectionnez au moins une fiche de collecte");
   }
   return errors;

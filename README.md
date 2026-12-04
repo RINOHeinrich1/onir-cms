@@ -187,3 +187,8 @@ La licence MIT ne concède aucun droit sur les marques, noms commerciaux ou logo
 
 Les contenus de démonstration et les prompts fournis sont des exemples : adaptez-les à
 votre instance avant une mise en production.
+
+## Branche de challenge — données unifiées
+
+Voir [README-CHALLENGE.md](README-CHALLENGE.md) pour les correctifs de récupération,
+les décisions techniques et les validations restant à exécuter (ADR 0140–0146).

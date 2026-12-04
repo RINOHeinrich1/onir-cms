@@ -36,4 +36,18 @@ describe("searchFicheIdsByIndex", () => {
       }),
     ).toEqual([]);
   });
+  it("classe les fiches récentes avant de tronquer les candidats", () => {
+    const old = Array.from({ length: 60 }, (_, index) => ({
+      id: `old-${index}`,
+      values: { titre: ["Tarifs"] },
+    }));
+    expect(
+      searchFicheIdsByIndex({
+        question: "Contacts ONIR-CMS ?",
+        fields: [{ name: "titre" }],
+        maxCandidates: 40,
+        candidates: [...old, { id: "contact", values: { titre: ["Contacts ONIR-CMS"] } }],
+      }),
+    ).toEqual(["contact"]);
+  });
 });

@@ -32,8 +32,15 @@ type FicheRow = {
   created_at: Date;
 };
 
-const COLUMNS =
-  "id, organization_id, conversation_id, prospect_id, created_by, definition, data, archivee, config_id, fiche_key, fiche_collecte_id, legacy_id, legacy_kind, scope_mode, fiche_instance_key, conversation_fiche_instance_id, qualification_status_key, qualification_status_updated_at, qualification_status_updated_by, created_at, (SELECT COALESCE(array_agg(fcl.chat_link_id ORDER BY fcl.created_at), '{}'::uuid[]) FROM fiche_chat_links fcl WHERE fcl.fiche_id = fiches.id) AS chat_link_ids, (SELECT COALESCE(array_agg(fc.category_id ORDER BY fc.created_at), '{}'::uuid[]) FROM fiche_categories fc WHERE fc.fiche_id = fiches.id) AS category_ids";
+const FICHE_COLUMNS =
+  "id, organization_id, conversation_id, prospect_id, created_by, definition, data, archivee, config_id, fiche_key, fiche_collecte_id, legacy_id, legacy_kind, scope_mode, fiche_instance_key, conversation_fiche_instance_id, qualification_status_key, qualification_status_updated_at, qualification_status_updated_by, created_at";
+const RELATION_COLUMNS =
+  "(SELECT COALESCE(array_agg(fcl.chat_link_id ORDER BY fcl.created_at), '{}'::uuid[]) FROM fiche_chat_links fcl WHERE fcl.fiche_id = fiches.id) AS chat_link_ids, (SELECT COALESCE(array_agg(fc.category_id ORDER BY fc.created_at), '{}'::uuid[]) FROM fiche_categories fc WHERE fc.fiche_id = fiches.id) AS category_ids";
+const COLUMNS = `${FICHE_COLUMNS}, ${RELATION_COLUMNS}`;
+// Projection dédiée aux jointures : les noms du résultat restent identiques.
+const RUNTIME_COLUMNS = `${FICHE_COLUMNS.split(", ")
+  .map((column) => `fiches.${column}`)
+  .join(", ")}, ${RELATION_COLUMNS}`;
 
 function toDefinition(value: unknown): TemplateDefinition | null {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
@@ -320,7 +327,7 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
 
     async listForModelRuntime(organizationId, chatLinkId, modelKey, ficheIds): Promise<Fiche[]> {
       const { rows } = await pool.query<FicheRow>(
-        `SELECT ${COLUMNS}
+        `SELECT ${RUNTIME_COLUMNS}
            FROM fiches
            JOIN fiche_collectes m ON m.id = fiches.fiche_collecte_id
           WHERE fiches.organization_id = $1
@@ -335,14 +342,11 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
               )
               OR (
                 fiches.scope_mode = 'restricted'
-                AND (
-                  fiches.chat_link_ids @> ARRAY[$2]::uuid[]
-                  OR EXISTS (
-                    SELECT 1 FROM fiche_chat_links scope
-                     WHERE scope.fiche_id = fiches.id
-                       AND scope.organization_id = fiches.organization_id
-                       AND scope.chat_link_id = $2
-                  )
+                AND EXISTS (
+                  SELECT 1 FROM fiche_chat_links scope
+                   WHERE scope.fiche_id = fiches.id
+                     AND scope.organization_id = fiches.organization_id
+                     AND scope.chat_link_id = $2
                 )
               )
             )

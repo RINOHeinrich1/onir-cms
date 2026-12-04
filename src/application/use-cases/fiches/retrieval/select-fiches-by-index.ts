@@ -1,5 +1,6 @@
 import type { AiClient } from "@/application/ports/ai-client";
 import type { FicheIndexCandidate, FicheIndexField } from "@/domain/fiche-retrieval";
+import { rankFicheIndexCandidates } from "./search-fiches-by-index";
 
 export const MAX_INDEX_CANDIDATES = 40;
 export const DEFAULT_INDEX_MAX_RESULTS = 5;
@@ -11,6 +12,7 @@ export type SelectFichesByIndexInput = {
   fields: readonly FicheIndexField[];
   maxCandidates?: number;
   maxResults?: number;
+  onFailure?: (code: "ai_failed" | "invalid_response") => void;
 };
 
 function clean(value: string): string {
@@ -55,7 +57,7 @@ export async function selectFicheIdsByIndex(
     MAX_INDEX_CANDIDATES,
   );
   const maxResults = positiveInt(input.maxResults, DEFAULT_INDEX_MAX_RESULTS, 50);
-  const candidates = input.candidates.slice(0, maxCandidates);
+  const candidates = rankFicheIndexCandidates(input).slice(0, maxCandidates);
   if (question === "" || candidates.length === 0 || input.fields.length === 0) return [];
 
   const catalog = buildFicheIndexCatalog(candidates, input.fields);
@@ -77,6 +79,7 @@ export async function selectFicheIdsByIndex(
       maxTokens: 180,
     });
   } catch {
+    input.onFailure?.("ai_failed");
     return [];
   }
 
@@ -86,11 +89,15 @@ export async function selectFicheIdsByIndex(
     ids =
       parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
         ? (parsed as Record<string, unknown>).ficheIds
-        : [];
+        : undefined;
   } catch {
+    input.onFailure?.("invalid_response");
     return [];
   }
-  if (!Array.isArray(ids)) return [];
+  if (!Array.isArray(ids)) {
+    input.onFailure?.("invalid_response");
+    return [];
+  }
 
   const known = new Set(candidates.map((candidate) => candidate.id));
   const selected: string[] = [];

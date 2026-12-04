@@ -39,6 +39,11 @@ import { languageReminder } from "@/domain/template-settings";
 import { buildServerVariables } from "@/domain/template-variables";
 import type { MessageBlock } from "@/domain/tool-blocks";
 import { buildSystemPromptFromTemplate } from "@/infrastructure/ai/system-prompt";
+import {
+  DEGRADED_DATA_SOURCE_CONTEXT,
+  safeSourceErrorCode,
+  traceDataSource,
+} from "./data-source-diagnostics";
 
 export type MissionReplyDependencies = MissionSourceDependencies & {
   organizations: OrganizationRepository;
@@ -91,15 +96,21 @@ function sourcePrompt(
   intent: "inform" | "clarify",
   needsSources: boolean,
 ): string {
-  const labels = [
-    sources.fiches.enabled
-      ? `- fiches : ${sources.fiches.label} — ${sources.fiches.usageHint}`
-      : "",
-    sources.connaissances.enabled ? "- connaissances : base de connaissances interne" : "",
-    sources.medias.enabled ? "- médias : photos et liens internes" : "",
-  ]
-    .filter((entry) => entry !== "")
-    .join("\n");
+  const labels =
+    sources.dataSources !== undefined
+      ? Object.entries(sources.dataSources.models)
+          .filter(([, source]) => source.enabled)
+          .map(([key]) => `- ${key}`)
+          .join("\n")
+      : [
+          sources.fiches.enabled
+            ? `- fiches : ${sources.fiches.label} — ${sources.fiches.usageHint}`
+            : "",
+          sources.connaissances.enabled ? "- connaissances : base de connaissances interne" : "",
+          sources.medias.enabled ? "- médias : photos et liens internes" : "",
+        ]
+          .filter((entry) => entry !== "")
+          .join("\n");
   return [
     intent === "clarify"
       ? "Mission : demander une clarification courte et précise, sans inventer d'information."
@@ -111,7 +122,9 @@ function sourcePrompt(
     needsSources
       ? "Réponds uniquement à partir des résultats de sources fournis ci-dessous. Si une information manque, dis-le sans l'inventer."
       : "Aucune source n'est nécessaire pour ce message. Réponds de façon conversationnelle, sans inventer de fait métier.",
-    "Priorité : fiches structurées > connaissances > médias.",
+    sources.dataSources === undefined
+      ? "Priorité : fiches structurées > connaissances > médias."
+      : "Exploite les données structurées effectivement récupérées dans les modèles activés.",
     "Tu ne vois pas le contenu binaire d'une image : n'invente jamais ce qu'elle montre.",
     "Ne cite pas les sources internes comme des documents secrets.",
   ]
@@ -245,6 +258,24 @@ async function runInform(
           ),
         );
   const results = successfulResults(settled);
+  for (const entry of settled) {
+    if (entry.status === "rejected")
+      traceDataSource({
+        organizationId: input.organizationId,
+        linkId: input.link.id,
+        configId: input.config.id,
+        conversationId: input.conversation.id,
+        stage: "mission_source",
+        status: "failed",
+        code: safeSourceErrorCode(entry.reason),
+      });
+  }
+  if (
+    settled.some((entry) => entry.status === "rejected") ||
+    results.some((result) => result.error !== undefined)
+  ) {
+    system = `${system}\n\n${DEGRADED_DATA_SOURCE_CONTEXT}`;
+  }
   const context = sourceContext(results);
   if (context !== "") system = `${system}\n\nRésultats des sources :\n${context}`;
   if (definition.simple !== undefined) {
@@ -283,7 +314,10 @@ async function runInform(
     medias: results.flatMap((result) =>
       result.medias.map((media) => toMissionMedia(media, input.organizationId)),
     ),
-    mediaPending: sources.medias.enabled && sources.medias.access === "illustration",
+    mediaPending:
+      sources.dataSources === undefined &&
+      sources.medias.enabled &&
+      sources.medias.access === "illustration",
     intent,
   };
 }
@@ -306,6 +340,17 @@ export async function runMissionReply(
   const plan = buildMissionRuntimePlan(input.config);
   if (plan === null) return null;
   if (plan.kind === "collect") {
+    if (input.config.informationSources?.dataSources !== undefined) {
+      traceDataSource({
+        organizationId: input.organizationId,
+        linkId: input.link.id,
+        configId: input.config.id,
+        conversationId: input.conversation.id,
+        stage: "mission_route",
+        status: "skipped",
+        code: "collect",
+      });
+    }
     return runCollect(input, null);
   }
   const sources = input.config.informationSources;
@@ -330,6 +375,18 @@ export async function runMissionReply(
     collectionActive: input.activeInstance !== null,
   });
 
+  if (sources.dataSources !== undefined) {
+    traceDataSource({
+      organizationId: input.organizationId,
+      linkId: input.link.id,
+      configId: input.config.id,
+      conversationId: input.conversation.id,
+      stage: "mission_route",
+      status: analysis.intent === "inform" && analysis.sources.length > 0 ? "ok" : "skipped",
+      code: analysis.intent,
+      count: analysis.sources.length,
+    });
+  }
   if (analysis.intent === "collect") {
     if (input.config.mission === "hybrid") return runCollect(input, null);
     return runInform(input, [], "clarify", false);

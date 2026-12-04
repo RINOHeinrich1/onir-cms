@@ -202,6 +202,24 @@ function build(options: {
 }
 
 describe("selectChatMedia — mini-RAG médias asynchrone", () => {
+  it("ne réactive pas les médias historiques si dataSources est explicite", async () => {
+    const { deps, listActivesByTypeForChatLink } = build({ aiAnswer: '{"ficheIds":["p1"]}' });
+    const result = await selectChatMedia(
+      {
+        ...deps,
+        configs: {
+          findById: async () => ({
+            id: "cfg-1",
+            informationSources: { dataSources: { models: {} } },
+          }),
+        } as unknown as ChatbotConfigRepository,
+      },
+      { conversationId: "c1", messageId: "m2" },
+    );
+    expect(result.medias).toEqual([]);
+    expect(listActivesByTypeForChatLink).not.toHaveBeenCalled();
+  });
+
   it("résout les identifiants retenus et construit les URLs", async () => {
     const { deps } = build({
       aiAnswer: JSON.stringify({

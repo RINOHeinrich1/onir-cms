@@ -99,4 +99,26 @@ describe("sélection de fiches par index", () => {
       ),
     ).toBe("[f1] Titre: Contact");
   });
+  it("présente une fiche pertinente située après les 40 premières", async () => {
+    const seen: string[] = [];
+    const ai: AiClient = {
+      complete: async (input) => {
+        seen.push(input.messages[0]?.content ?? "");
+        return '{"ficheIds":["contact"]}';
+      },
+    };
+    const many = Array.from({ length: 60 }, (_, index) => candidate(`old-${index}`, "Tarifs"));
+    expect(
+      await selectFicheIdsByIndex(
+        { ai },
+        {
+          question: "Contacts ONIR-CMS ?",
+          fields,
+          candidates: [...many, candidate("contact", "Contacts ONIR-CMS")],
+        },
+      ),
+    ).toEqual(["contact"]);
+    expect(seen[0]).toContain("[contact]");
+    expect(seen[0]).not.toContain("[old-59]");
+  });
 });

@@ -31,7 +31,7 @@ import { signedMediaUrl } from "@/lib/media-token";
 import { listRuntimeConnaissances, listRuntimeMedias } from "./chatbot-data-runtime";
 import type { SourcePlan } from "./intent-analysis";
 import type { InformationSourceKey } from "./runtime-plan";
-import { executeUnifiedDataSources, hasUnifiedDataSources } from "./unified-data-sources";
+import { hasUnifiedDataConfiguration, resolveUnifiedDataSources } from "./unified-data-sources";
 
 export type MissionSourceDependencies = {
   connaissances: ConnaissanceRepository;
@@ -310,8 +310,8 @@ export async function executeMissionSource(input: {
   ai: AiClient;
   recordUsage: RecordAiUsage;
 }): Promise<MissionSourceResult> {
-  if (hasUnifiedDataSources(input.config)) {
-    const unified = await executeUnifiedDataSources({
+  if (hasUnifiedDataConfiguration(input.config)) {
+    const unified = await resolveUnifiedDataSources({
       deps: {
         ...(input.deps.fiches === undefined ? {} : { fiches: input.deps.fiches }),
         ...(input.deps.ficheCollectes === undefined
@@ -322,6 +322,7 @@ export async function executeMissionSource(input: {
       link: input.link,
       config: input.config,
       question: requestedQuery(input.plan, input.content),
+      conversationId: input.conversationId,
       ai: input.ai,
       recordUsage: input.recordUsage,
     });
@@ -332,6 +333,7 @@ export async function executeMissionSource(input: {
       blocks: unified.blocks,
       connaissances: unified.connaissances,
       medias: unified.medias,
+      ...(unified.degraded ? { error: "Sources de données temporairement indisponibles" } : {}),
     };
   }
   if (input.plan.source === "fiches") {

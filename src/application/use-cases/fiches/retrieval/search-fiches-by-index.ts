@@ -7,36 +7,47 @@ function normalize(value: string): string {
     .toLowerCase();
 }
 
-/**
- * Recherche lexicale locale sur les champs d'index.
- * Aucun appel IA : utile pour le mode `search` et le premier étage de `hybrid`.
- */
-export function searchFicheIdsByIndex(input: {
+type RankingInput = {
   question: string;
   candidates: readonly FicheIndexCandidate[];
   fields: readonly FicheIndexField[];
-  maxCandidates?: number;
-  maxResults?: number;
-}): string[] {
-  const question = normalize(input.question).trim();
-  if (question === "") return [];
-  const tokens = [...new Set(question.split(/\s+/).filter((token) => token.length > 1))];
-  if (tokens.length === 0) return [];
+};
+
+function scoreCandidates(input: RankingInput) {
+  const tokens = [
+    ...new Set(
+      normalize(input.question)
+        .split(/[^\p{L}\p{N}]+/u)
+        .filter((token) => token.length > 1),
+    ),
+  ];
+  return input.candidates
+    .map((candidate) => {
+      const haystack = normalize(
+        input.fields.flatMap((field) => candidate.values[field.name] ?? []).join(" "),
+      );
+      const score = tokens.reduce((total, token) => total + (haystack.includes(token) ? 1 : 0), 0);
+      return { candidate, score };
+    })
+    .sort((left, right) => right.score - left.score);
+}
+
+/** Classement lexical préalable ; ordre initial conservé pour les égalités. */
+export function rankFicheIndexCandidates(input: RankingInput): FicheIndexCandidate[] {
+  return scoreCandidates(input).map((entry) => entry.candidate);
+}
+
+/** Recherche sur tous les candidats autorisés avant application des plafonds. */
+export function searchFicheIdsByIndex(
+  input: RankingInput & {
+    maxCandidates?: number;
+    maxResults?: number;
+  },
+): string[] {
   const maxCandidates = Math.max(1, Math.min(input.maxCandidates ?? 40, 40));
   const maxResults = Math.max(1, Math.min(input.maxResults ?? 5, 50));
-
-  const scored = input.candidates.slice(0, maxCandidates).flatMap((candidate) => {
-    const haystack = normalize(
-      input.fields.flatMap((field) => candidate.values[field.name] ?? []).join(" "),
-    );
-    const score = tokens.reduce(
-      (total, token) => (haystack.includes(token) ? total + 1 : total),
-      0,
-    );
-    return score > 0 ? [{ id: candidate.id, score }] : [];
-  });
-  return scored
-    .sort((left, right) => right.score - left.score)
-    .slice(0, maxResults)
-    .map((entry) => entry.id);
+  return scoreCandidates(input)
+    .filter((entry) => entry.score > 0)
+    .slice(0, Math.min(maxCandidates, maxResults))
+    .map((entry) => entry.candidate.id);
 }

@@ -19,6 +19,9 @@ export type RetrieveFicheIdsInput = {
   mode: FicheRetrievalMode;
   search: () => Promise<string[]>;
   index?: IndexRetrievalInput;
+  onFailure?: (
+    code: "search_failed" | "index_unavailable" | "ai_failed" | "invalid_response",
+  ) => void;
 };
 
 export type RetrieveFicheIdsResult = {
@@ -27,22 +30,28 @@ export type RetrieveFicheIdsResult = {
   fallbackUsed: boolean;
 };
 
-async function runSearch(search: () => Promise<string[]>): Promise<string[]> {
+async function runSearch(input: RetrieveFicheIdsInput): Promise<string[]> {
   try {
-    return await search();
+    return await input.search();
   } catch {
+    input.onFailure?.("search_failed");
     return [];
   }
 }
 
-async function runIndex(input: IndexRetrievalInput | undefined): Promise<string[]> {
-  if (input === undefined) return [];
+async function runIndex(request: RetrieveFicheIdsInput): Promise<string[]> {
+  const input = request.index;
+  if (input === undefined) {
+    request.onFailure?.("index_unavailable");
+    return [];
+  }
   return selectFicheIdsByIndex(
     { ai: input.ai },
     {
       question: input.question,
       candidates: input.candidates,
       fields: input.fields,
+      ...(request.onFailure === undefined ? {} : { onFailure: request.onFailure }),
       ...(input.maxCandidates === undefined ? {} : { maxCandidates: input.maxCandidates }),
       ...(input.maxResults === undefined ? {} : { maxResults: input.maxResults }),
     },
@@ -57,17 +66,17 @@ export async function retrieveFicheIds(
   input: RetrieveFicheIdsInput,
 ): Promise<RetrieveFicheIdsResult> {
   if (input.mode === "index") {
-    return { ids: await runIndex(input.index), strategy: "index", fallbackUsed: false };
+    return { ids: await runIndex(input), strategy: "index", fallbackUsed: false };
   }
   if (input.mode === "search") {
-    return { ids: await runSearch(input.search), strategy: "search", fallbackUsed: false };
+    return { ids: await runSearch(input), strategy: "search", fallbackUsed: false };
   }
 
-  const searched = await runSearch(input.search);
+  const searched = await runSearch(input);
   if (searched.length > 0) {
     return { ids: searched, strategy: "hybrid", fallbackUsed: false };
   }
-  const indexed = await runIndex(input.index);
+  const indexed = await runIndex(input);
   return {
     ids: indexed,
     strategy: "hybrid",

@@ -80,4 +80,16 @@ describe("retrieveFicheIds — orchestration des stratégies", () => {
     });
     expect(result.ids).toEqual([]);
   });
+  it("remonte une panne de recherche sans changer le contrat historique", async () => {
+    const onFailure = vi.fn();
+    const result = await retrieveFicheIds({
+      mode: "search",
+      search: async () => {
+        throw new Error("panne");
+      },
+      onFailure,
+    });
+    expect(result.ids).toEqual([]);
+    expect(onFailure).toHaveBeenCalledWith("search_failed");
+  });
 });

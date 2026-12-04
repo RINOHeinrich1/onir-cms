@@ -39,16 +39,25 @@ import {
 } from "@/application/use-cases/chat/chatbot-data-runtime";
 import { buildCollecteState } from "@/application/use-cases/chat/collecte-state";
 import {
+  DEGRADED_DATA_SOURCE_CONTEXT,
+  traceDataSource,
+} from "@/application/use-cases/chat/data-source-diagnostics";
+import {
   ensureMonoFicheInstance,
   instanceForFiche,
   syncFicheInstances,
 } from "@/application/use-cases/chat/fiche-instances";
 import { runMissionReply } from "@/application/use-cases/chat/mission-reply";
+import { toMissionMedia } from "@/application/use-cases/chat/mission-sources";
 import {
   interruptedAnswerMarker,
   replyLengthGuardrail,
 } from "@/application/use-cases/chat/reply-length";
 import { FICHE_TOOL_DEFINITIONS, runToolLoop } from "@/application/use-cases/chat/tool-loop";
+import {
+  hasUnifiedDataConfiguration,
+  resolveUnifiedDataSources,
+} from "@/application/use-cases/chat/unified-data-sources";
 import { buildContexteInterne } from "@/application/use-cases/connaissances/select-connaissances";
 import { buildFicheRuntimeContext } from "@/application/use-cases/fiches/build-fiche-runtime-context";
 import { loadModelRetrieval } from "@/application/use-cases/fiches/retrieval/model-retrieval";
@@ -379,6 +388,17 @@ export async function sendMessage(
     organizationId,
     conversation.id,
   );
+  if (hasUnifiedDataConfiguration(config)) {
+    traceDataSource({
+      organizationId,
+      linkId: link.id,
+      configId: config.id,
+      conversationId: conversation.id,
+      stage: "reply_route",
+      status: "ok",
+      code: config.mission === undefined ? "legacy_reply_unified_data" : config.mission,
+    });
+  }
   if (config.mission !== undefined && config.informationSources !== undefined) {
     const missionResult = await runMissionReply({
       deps,
@@ -461,7 +481,26 @@ ${attachmentContext}`;
     }
   }
   let connaissances: ConnaissanceRef[] = [];
-  if (link.sources.connaissances) {
+  let unifiedMedias: import("@/domain/entities/chat").ChatMessageMedia[] = [];
+  const unifiedConfigured = hasUnifiedDataConfiguration(config);
+  if (unifiedConfigured) {
+    const unified = await resolveUnifiedDataSources({
+      deps,
+      organizationId,
+      link,
+      config,
+      question: content,
+      ai,
+      recordUsage,
+      conversationId: conversation.id,
+    });
+    if (unified.context !== "") systemEnrichi = `${systemEnrichi}\n\n${unified.context}`;
+    if (unified.degraded) systemEnrichi = `${systemEnrichi}\n\n${DEGRADED_DATA_SOURCE_CONTEXT}`;
+    connaissances = unified.connaissances;
+    unifiedMedias = unified.medias.map((media) => toMissionMedia(media, organizationId));
+    const refreshed = await deps.links.findById(organizationId, link.id);
+    if (refreshed !== null) assertChatLinkAvailable(refreshed);
+  } else if (link.sources.connaissances) {
     const actives = await listRuntimeConnaissances(deps, organizationId, link, config);
     const retrieval = await loadModelRetrieval(deps, organizationId, "connaissances");
     const candidates = actives.map((entry) => ({
@@ -520,6 +559,7 @@ ${attachmentContext}`;
   const ficheToolRepository = deps.ficheTools;
   const searchSessions = deps.searchSessions;
   const toolsEnabled =
+    !unifiedConfigured &&
     config !== null &&
     searchToolConfig !== undefined &&
     searchToolConfig.enabled === true &&
@@ -647,11 +687,17 @@ ${attachmentContext}`;
     undefined,
     blocks,
   );
-  const mediaPending = await hasEligibleMedia(deps, organizationId, link, config);
+  const withMedias =
+    unifiedMedias.length === 0
+      ? message
+      : ((await deps.conversations.setMessageMedias(organizationId, message.id, unifiedMedias)) ??
+        message);
+  const mediaPending =
+    !unifiedConfigured && (await hasEligibleMedia(deps, organizationId, link, config));
   return {
     organizationId,
     userMessage,
-    message,
+    message: withMedias,
     mediaPending,
     connaissances,
     mode: latest.interventionMode,
