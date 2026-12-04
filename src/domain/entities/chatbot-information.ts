@@ -48,6 +48,8 @@ export type ChatbotDataSource = {
   publicFields?: string[];
   /** Politique explicite par champ ou chemin de composition (ex. variantes.couleur). Tout champ non déclaré est exclu. */
   fieldUsage?: Record<string, FieldUsage>;
+  /** Autorise une publication différée des sources complémentaires, jamais du contexte IA. */
+  restitutionTiming?: "immediate" | "deferred";
 };
 
 /** Une politique explicite prime sur publicFields, même si elle est vide. */
@@ -301,6 +303,13 @@ function parseDataSource(input: unknown, errors: string[], field: string): Chatb
   ) {
     errors.push(`${field} : champs restituables invalides`);
   }
+  if (
+    raw.restitutionTiming !== undefined &&
+    raw.restitutionTiming !== "immediate" &&
+    raw.restitutionTiming !== "deferred"
+  ) {
+    errors.push(`${field} : moment de restitution invalide`);
+  }
   let fieldUsage: Record<string, FieldUsage> | undefined;
   if (raw.fieldUsage !== undefined) {
     const entries = Object.entries(record(raw.fieldUsage));
@@ -326,6 +335,9 @@ function parseDataSource(input: unknown, errors: string[], field: string): Chatb
     ficheIds: ids(raw.ficheIds),
     ...(raw.publicFields === undefined ? {} : { publicFields: ids(raw.publicFields).slice(0, 40) }),
     ...(fieldUsage === undefined ? {} : { fieldUsage }),
+    ...(raw.restitutionTiming === "immediate" || raw.restitutionTiming === "deferred"
+      ? { restitutionTiming: raw.restitutionTiming }
+      : {}),
   };
 }
 

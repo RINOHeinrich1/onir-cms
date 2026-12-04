@@ -1,8 +1,13 @@
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ChatMessage } from "@/domain/entities/chat";
+import { defaultChatbotDataSelection } from "@/domain/entities/chatbot-config";
+import { defaultChatbotInformationSources } from "@/domain/entities/chatbot-information";
+import type { PendingSourceEnrichment } from "@/domain/source-enrichment";
 import type { MessageBlock } from "@/domain/tool-blocks";
+import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
+import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { makeOrganization, setupDb } from "./helpers/db";
 
 const BLOCKS: MessageBlock[] = [
@@ -89,5 +94,213 @@ describe("chat_messages.blocks (migration 0081)", () => {
         [conversationId],
       ),
     ).rejects.toThrow();
+  });
+});
+
+describe("publication différée : compare-and-swap", () => {
+  it("consomme atomiquement un marqueur exact sans toucher aux autres blocs", async () => {
+    const repo = pgConversationRepository(pool);
+    if (repo.completeSourceEnrichment === undefined) throw new Error("Port manquant");
+    const pending: PendingSourceEnrichment = {
+      type: "source_enrichment",
+      contractVersion: 1,
+      status: "pending",
+      configId: "cfg",
+      refs: [{ id: "source", modelKey: "model", digest: "a".repeat(64) }],
+    };
+    const saved = await repo.appendMessage(
+      organizationId,
+      conversationId,
+      "assistant",
+      "Texte",
+      [],
+      null,
+      [...BLOCKS, pending],
+    );
+    const blocks: MessageBlock[] = [
+      { type: "source_enrichment", contractVersion: 1, status: "empty" },
+    ];
+    const guards = { sources: [], models: [] };
+    expect(
+      await repo.completeSourceEnrichment(
+        organizationId,
+        conversationId,
+        saved.id,
+        { ...pending, configId: "wrong" },
+        blocks,
+        guards,
+      ),
+    ).toBeNull();
+    const results = await Promise.all([
+      repo.completeSourceEnrichment(
+        organizationId,
+        conversationId,
+        saved.id,
+        pending,
+        blocks,
+        guards,
+      ),
+      repo.completeSourceEnrichment(
+        organizationId,
+        conversationId,
+        saved.id,
+        pending,
+        blocks,
+        guards,
+      ),
+    ]);
+    expect(results.filter((result) => result !== null)).toHaveLength(1);
+    expect((await repo.findMessage(organizationId, saved.id))?.blocks).toEqual([
+      ...BLOCKS,
+      ...blocks,
+    ]);
+    expect((await repo.findMessage(organizationId, saved.id))?.content).toBe("Texte");
+  });
+});
+
+describe("publication différée : gardes SQL de restitution", () => {
+  it("refuse une portée révoquée après projection puis autorise un instantané courant", async () => {
+    const repo = pgConversationRepository(pool);
+    if (repo.completeSourceEnrichment === undefined) throw new Error("Port manquant");
+    const model = await pool.query<{ id: string }>(
+      "INSERT INTO fiche_collectes (organization_id, key, label, fields) VALUES ($1, 'deferred-test', 'Test', $2) RETURNING id",
+      [
+        organizationId,
+        JSON.stringify([{ name: "nom", label: "Nom", type: "text", required: false }]),
+      ],
+    );
+    const modelId = model.rows[0]?.id;
+    if (modelId === undefined) throw new Error("Modèle manquant");
+    const data = { nom: "Produit A" };
+    const fiche = await pgFicheRepository(pool).create(organizationId, {
+      conversationId: null,
+      prospectId: null,
+      createdBy: null,
+      ficheCollecteId: modelId,
+      ficheKey: "deferred-test",
+      scopeMode: "global",
+      data,
+    });
+    const informationSources = defaultChatbotInformationSources();
+    informationSources.dataSources = {
+      models: {
+        "deferred-test": {
+          enabled: true,
+          mode: "all",
+          ficheIds: [],
+          fieldUsage: { nom: "context_and_source" },
+          restitutionTiming: "deferred",
+        },
+      },
+    };
+    const config = await pgChatbotConfigRepository(pool, { bypassCache: true }).createVersion(
+      organizationId,
+      linkId,
+      {
+        behaviorMode: "guided",
+        mission: "inform",
+        informationSources,
+        systemPrompt: "Test",
+        simple: {
+          role: "",
+          objective: "",
+          language: { mode: "auto" },
+          tone: "",
+          guardrails: [],
+          extraInstructions: "",
+        },
+        fiches: [],
+        dataSelection: defaultChatbotDataSelection(),
+      },
+      null,
+    );
+    const pending: PendingSourceEnrichment = {
+      type: "source_enrichment",
+      contractVersion: 1,
+      status: "pending",
+      configId: config.id,
+      refs: [{ id: fiche.id, modelKey: "deferred-test", digest: "a".repeat(64) }],
+    };
+    const saved = await repo.appendMessage(
+      organizationId,
+      conversationId,
+      "assistant",
+      "Texte",
+      [],
+      null,
+      [...BLOCKS, pending],
+    );
+    const blocks: MessageBlock[] = [
+      {
+        type: "conversation_sources",
+        contractVersion: 1,
+        sources: [
+          {
+            id: fiche.id,
+            modelKey: "deferred-test",
+            label: "Test",
+            fields: [{ key: "nom", label: "Nom", type: "text", value: "Produit A" }],
+          },
+        ],
+      },
+      { type: "source_enrichment", contractVersion: 1, status: "completed" },
+    ];
+    const guards = {
+      sources: [{ id: fiche.id, modelId, data }],
+      models: [{ id: modelId, version: 1 }],
+    };
+    await pool.query("UPDATE fiches SET scope_mode = 'none' WHERE id = $1", [fiche.id]);
+    expect(
+      await repo.completeSourceEnrichment(
+        organizationId,
+        conversationId,
+        saved.id,
+        pending,
+        blocks,
+        guards,
+      ),
+    ).toBeNull();
+    await pool.query("UPDATE fiches SET scope_mode = 'global', data = $2::jsonb WHERE id = $1", [
+      fiche.id,
+      JSON.stringify({ nom: "Autre" }),
+    ]);
+    expect(
+      await repo.completeSourceEnrichment(
+        organizationId,
+        conversationId,
+        saved.id,
+        pending,
+        blocks,
+        guards,
+      ),
+    ).toBeNull();
+    await pool.query("UPDATE fiches SET data = $2::jsonb WHERE id = $1", [
+      fiche.id,
+      JSON.stringify(data),
+    ]);
+    await pool.query("UPDATE fiche_collectes SET version = 2 WHERE id = $1", [modelId]);
+    expect(
+      await repo.completeSourceEnrichment(
+        organizationId,
+        conversationId,
+        saved.id,
+        pending,
+        blocks,
+        guards,
+      ),
+    ).toBeNull();
+    await pool.query("UPDATE fiche_collectes SET version = 1 WHERE id = $1", [modelId]);
+    expect(
+      (
+        await repo.completeSourceEnrichment(
+          organizationId,
+          conversationId,
+          saved.id,
+          pending,
+          blocks,
+          guards,
+        )
+      )?.blocks,
+    ).toEqual([...BLOCKS, ...blocks]);
   });
 });

@@ -121,3 +121,19 @@ validation Vitest/CI complète, Biome, S3 réel, migration exécutée ou build.
 Appliquer sur la branche exacte, reformater avec Biome et exécuter la validation
 complète avant toute fusion. En préprod, appliquer la migration 0118 avant de
 servir le nouveau code ; vérifier également les limites d'upload du proxy.
+
+## Lot 05.A — publication différée
+
+Voir ADR 0153. Le réglage optionnel `restitutionTiming: "deferred"` autorise
+les compléments structurés d’un modèle ayant une politique explicite. Le Host
+signale `deferSources: true` à POST `/api/chat`. L’IA sélectionne les références
+facultatives dans la même complétion. Le message est persisté avec un plan
+interne (identifiants, empreintes, version de configuration) ; le DTO ne
+transmet que `sourceEnrichment: "pending"`. POST `/api/chat/sources` revalide
+les références et publie un complément sur le même message, par compare-and-swap.
+`completed` ou `empty` sont terminaux ; un échec transitoire laisse `pending`.
+Les clients non opt-in et les médias legacy restent synchrones dans le chemin
+unifié. Le Host reprend les plans lors de l'ouverture et de la restauration.
+Aucune migration SQL, aucun appel IA supplémentaire à la publication. La recherche
+sémantique après la réponse (lot 05.B), le traitement serveur autonome, les
+politiques de déclenchement et la migration des templates externes restent à traiter.

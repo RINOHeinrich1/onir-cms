@@ -66,6 +66,12 @@ export type ConversationSummary = {
   incidentKinds: ConversationIncidentKind[];
 };
 
+/** Instantanés de contrôle en mémoire seulement, jamais stockés dans le plan. */
+export type SourceEnrichmentGuards = {
+  sources: { id: string; modelId: string; data: Record<string, unknown> }[];
+  models: { id: string; version: number }[];
+};
+
 export interface ConversationRepository {
   findById(
     organizationId: string,
@@ -180,6 +186,15 @@ export interface ConversationRepository {
     organizationId: string,
     messageId: string,
     medias: ChatMessageMedia[],
+  ): Promise<ChatMessage | null>;
+  /** Compare-and-swap du bloc en attente ; ne remplace jamais les autres blocs. */
+  completeSourceEnrichment?(
+    organizationId: string,
+    conversationId: string,
+    messageId: string,
+    pending: import("@/domain/source-enrichment").PendingSourceEnrichment,
+    blocks: MessageBlock[],
+    guards: SourceEnrichmentGuards,
   ): Promise<ChatMessage | null>;
   listByLink(organizationId: string, linkId: string): Promise<Conversation[]>;
   /** Fixe la configuration courante de la conversation (ADR-0049). */

@@ -246,6 +246,28 @@ export function ChatbotUnifiedDataSources({
                   {source.enabled && isOpen ? (
                     <fieldset className="chatbot-unified-fiches">
                       <legend>Exploitation des champs</legend>
+                      <label>
+                        Restitution des sources complémentaires
+                        <select
+                          disabled={source.fieldUsage === undefined}
+                          value={source.restitutionTiming ?? "immediate"}
+                          onChange={(event) =>
+                            update(model.key, {
+                              restitutionTiming:
+                                event.target.value === "deferred" ? "deferred" : "immediate",
+                            })
+                          }
+                        >
+                          <option value="immediate">Immédiate (par défaut)</option>
+                          <option value="deferred">Publication différée si facultative</option>
+                        </select>
+                      </label>
+                      <p className="hint">
+                        La publication différée s’applique aux sources structurées avec politique
+                        explicite, si l’IA les sélectionne comme complément non utilisé pour
+                        répondre. Les anciens médias et clients restent synchrones. La recherche
+                        reste effectuée avant la réponse.
+                      </p>
                       <p className="hint">
                         Exclu : ni recherche ni contexte IA ni restitution. Information : l’IA peut
                         reformuler la valeur dans sa réponse. Information et restitution : la valeur

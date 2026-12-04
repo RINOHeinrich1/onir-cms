@@ -12,6 +12,7 @@ export type ChatMessageDto = Pick<
   attachments: ChatAttachmentDto[];
   blocks: ReturnType<typeof conversationSourcePayload>["blocks"];
   sources?: NonNullable<ReturnType<typeof conversationSourcePayload>["sources"]>;
+  sourceEnrichment?: NonNullable<ReturnType<typeof conversationSourcePayload>["sourceEnrichment"]>;
 };
 
 /** Message public : URL signée (le visiteur n'a pas de session). */

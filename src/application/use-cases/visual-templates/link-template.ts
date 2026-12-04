@@ -78,13 +78,17 @@ export function toContractMessages(
   organizationId?: string,
 ): TemplateMessage[] {
   return messages.map((message) => {
-    const { blocks, sources } = conversationSourcePayload(message.blocks, organizationId);
+    const { blocks, sources, sourceEnrichment } = conversationSourcePayload(
+      message.blocks,
+      organizationId,
+    );
     return {
       id: message.id,
       role: message.role === "user" ? "user" : "assistant",
       content: message.content,
       ...(blocks.length > 0 ? { blocks } : {}),
       ...(sources === undefined ? {} : { sources }),
+      ...(sourceEnrichment === undefined ? {} : { sourceEnrichment }),
       ...(message.role === "operator" ? { authorName: "Conseiller" } : {}),
       medias: message.medias.map((media) => ({
         type: media.type,

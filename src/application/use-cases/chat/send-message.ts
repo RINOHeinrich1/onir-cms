@@ -237,7 +237,12 @@ async function validateAttachments(
  */
 export async function sendMessage(
   deps: SendMessageDependencies,
-  input: { conversationId: string; content: unknown; attachmentIds?: unknown },
+  input: {
+    conversationId: string;
+    content: unknown;
+    attachmentIds?: unknown;
+    deferSources?: boolean;
+  },
 ): Promise<SendMessageResult> {
   const content = typeof input.content === "string" ? input.content.trim() : "";
   const attachmentIds = parseAttachmentIds(input.attachmentIds);
@@ -417,6 +422,7 @@ export async function sendMessage(
       recordUsage,
       activeInstance,
       runtimeContext,
+      deferSources: input.deferSources === true,
     });
     if (missionResult !== null) {
       const refreshed = await deps.links.findById(organizationId, link.id);
@@ -584,6 +590,7 @@ ${attachmentContext}`;
         messages,
         maxTokens: replyMaxTokens,
         candidates: unifiedCandidates,
+        allowDeferred: input.deferSources === true,
         trace: {
           organizationId,
           linkId: link.id,
@@ -592,7 +599,10 @@ ${attachmentContext}`;
         },
       });
       answer = selected.answer;
-      const projection = projectFinalSourceSelection(selected);
+      const projection = projectFinalSourceSelection(
+        selected,
+        input.deferSources === true ? config.id : undefined,
+      );
       blocks = projection.blocks;
       connaissances = projection.connaissances;
       unifiedMedias = projection.medias.map((media) => toMissionMedia(media, organizationId));

@@ -69,6 +69,7 @@ type ApiChatMessage = {
   medias: TemplateMessage["medias"];
   blocks?: NonNullable<TemplateMessage["blocks"]>;
   sources?: NonNullable<TemplateMessage["sources"]>;
+  sourceEnrichment?: NonNullable<TemplateMessage["sourceEnrichment"]>;
   attachments?: TemplateAttachment[];
   createdAt: string;
   authorName?: string | null;
@@ -186,6 +187,9 @@ function fromApiMessage(message: ApiChatMessage, allowAttachments: boolean): Tem
       medias: message.medias,
       ...(message.blocks === undefined ? {} : { blocks: message.blocks }),
       ...(message.sources === undefined ? {} : { sources: message.sources }),
+      ...(message.sourceEnrichment === undefined
+        ? {}
+        : { sourceEnrichment: message.sourceEnrichment }),
       at: message.createdAt,
       ...(operator ? { authorName: message.authorName ?? "Conseiller" } : {}),
       ...(message.attachments === undefined ? {} : { attachments: message.attachments }),
@@ -199,7 +203,23 @@ function mergeTemplateMessages(
   incoming: TemplateMessage[],
 ): TemplateMessage[] {
   const byId = new Map(current.map((message) => [message.id, message]));
-  for (const message of incoming) byId.set(message.id, message);
+  for (const message of incoming) {
+    const previous = byId.get(message.id);
+    // Un événement initial retardé ne doit pas rétablir un état pending.
+    if (
+      message.sourceEnrichment === "pending" &&
+      (previous?.sourceEnrichment === "completed" || previous?.sourceEnrichment === "empty")
+    )
+      continue;
+    byId.set(message.id, {
+      ...message,
+      ...(message.sourceEnrichment !== undefined &&
+      previous?.knowledge !== undefined &&
+      message.knowledge === undefined
+        ? { knowledge: previous.knowledge }
+        : {}),
+    });
+  }
   return [...byId.values()].sort((a, b) =>
     a.at === b.at ? a.id.localeCompare(b.id) : a.at.localeCompare(b.at),
   );
@@ -351,6 +371,69 @@ export function TemplateHost({
       lastAtRef.current = latest.at;
     }
   }, []);
+
+  // Publication complémentaire : reprise des pending issus de la réponse,
+  // de la restauration ou du SSE. Le serveur garantit l'idempotence.
+  const pendingSourceIds = JSON.stringify(
+    messages
+      .filter((message) => message.sourceEnrichment === "pending")
+      .map((message) => message.id),
+  );
+  useEffect(() => {
+    if (preview || conversationId === null || phase !== "chat") return;
+    const ids = JSON.parse(pendingSourceIds) as string[];
+    if (ids.length === 0) return;
+    const controller = new AbortController();
+    const run = async (): Promise<void> => {
+      for (const id of ids) {
+        // Trois tentatives bornées par ouverture/ensemble de messages.
+        for (let attempt = 0; attempt < 3 && !controller.signal.aborted; attempt += 1) {
+          try {
+            const response = await fetch(`${platform}/sources`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              signal: controller.signal,
+              body: JSON.stringify({ conversationId, messageId: id }),
+            });
+            if (response.ok) {
+              const json = (await response.json()) as { message?: ApiChatMessage };
+              if (
+                !controller.signal.aborted &&
+                json.message !== undefined &&
+                json.message.sourceEnrichment !== "pending"
+              ) {
+                receiveMessages([fromApiMessage(json.message, allowAttachments)]);
+                break;
+              }
+            } else if (
+              response.status === 404 ||
+              response.status === 403 ||
+              response.status === 400
+            )
+              break;
+          } catch {
+            /* La réponse initiale reste utilisable. */
+          }
+          if (!controller.signal.aborted && attempt < 2)
+            await new Promise<void>((resolve) => window.setTimeout(resolve, 1000 * (attempt + 1)));
+        }
+      }
+    };
+    // Laisser le navigateur peindre le texte avant la requête complémentaire.
+    const timer = window.setTimeout(() => void run(), 0);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    allowAttachments,
+    conversationId,
+    pendingSourceIds,
+    phase,
+    platform,
+    preview,
+    receiveMessages,
+  ]);
 
   // Temps réel (ADR-0043) : SSE nominal, polling 4 s en secours.
   useEffect(() => {
@@ -779,6 +862,7 @@ export function TemplateHost({
                 conversationId: activeConversationId,
                 content: text,
                 attachmentIds: attachments.map((attachment) => attachment.id),
+                deferSources: true,
               }),
             });
             const json = (await response.json()) as {

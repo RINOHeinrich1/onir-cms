@@ -989,6 +989,12 @@ export function openapiDocument(): JsonSchema {
             id: { type: "string", format: "uuid" },
             role: { type: "string", enum: ["user", "assistant"] },
             content: { type: "string" },
+            sourceEnrichment: {
+              type: "string",
+              enum: ["pending", "completed", "empty"],
+              description:
+                "État de publication complémentaire éventuelle initiée par le Host. Les envois API v1 restent synchrones.",
+            },
             medias: { type: "array", items: { type: "object", additionalProperties: true } },
             attachments: { type: "array", items: { type: "object", additionalProperties: true } },
             createdAt: { type: "string", format: "date-time" },

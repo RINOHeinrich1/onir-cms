@@ -94,7 +94,12 @@ export async function POST(request: Request): Promise<NextResponse> {
         searchSessions: pgChatSearchSessionRepository(pool),
         ficheRuntimeContext: pgFicheRuntimeContextRepository(pool),
       },
-      { conversationId, content: body.content, attachmentIds: body.attachmentIds },
+      {
+        conversationId,
+        content: body.content,
+        attachmentIds: body.attachmentIds,
+        deferSources: body.deferSources === true,
+      },
     );
     publishChatEvent(conversationId, { type: "message", message: result.userMessage });
     if (result.message !== null) {

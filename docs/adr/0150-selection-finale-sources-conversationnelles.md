@@ -118,3 +118,5 @@ Structures imbriquées, généralisation des fichiers internes, enrichissement d
 observabilité globale des opérations IA, traçabilité durable des sources utilisées,
 migration des templates et publication SDK. Aucun changement SQL, de SDK public,
 de capacité de template ou de stratégie de récupération dans ce lot.
+
+**Complément 05.A :** l’ADR 0153 ajoute une liste interne facultative `deferredSourceIds` à la sélection, sans ajouter d’appel IA nominal. La sélection et la publication différée restent deux responsabilités distinctes.

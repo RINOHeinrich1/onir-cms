@@ -68,6 +68,7 @@ export type MissionReplyInput = {
   recordUsage: RecordAiUsage;
   activeInstance: ConversationFicheInstance | null;
   runtimeContext?: string;
+  deferSources?: boolean;
 };
 
 export type MissionReplyResult = {
@@ -303,6 +304,7 @@ async function runInform(
         messages,
         maxTokens: input.config.replyMaxTokens ?? 400,
         candidates,
+        allowDeferred: input.deferSources === true,
         trace: {
           organizationId: input.organizationId,
           linkId: input.link.id,
@@ -311,7 +313,10 @@ async function runInform(
         },
       });
       answer = selected.answer;
-      finalSelection = projectFinalSourceSelection(selected);
+      finalSelection = projectFinalSourceSelection(
+        selected,
+        input.deferSources === true ? input.config.id : undefined,
+      );
     } else {
       answer = await replyAi.complete({
         system,

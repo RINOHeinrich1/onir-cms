@@ -101,6 +101,8 @@ export type TemplateMessage = {
   blocks?: TemplateMessageBlock[];
   /** Sources typées restituables (v1/v2, capacité messages). */
   sources?: ConversationSource[];
+  /** État de publication complémentaire ; absent pour les messages synchrones. */
+  sourceEnrichment?: "pending" | "completed" | "empty";
   medias: TemplateMessageMedia[];
   /** Pièces jointes du message (capacité `attachments`, ADR-0034). */
   attachments?: TemplateAttachment[];
@@ -553,6 +555,9 @@ function sanitizeMessage(
     content: message.content,
     ...(message.blocks !== undefined ? { blocks: message.blocks } : {}),
     ...(message.sources !== undefined ? { sources: message.sources } : {}),
+    ...(message.sourceEnrichment !== undefined
+      ? { sourceEnrichment: message.sourceEnrichment }
+      : {}),
     medias: message.medias,
     at: message.at,
     ...(allowUserState && message.userState !== undefined ? { userState: message.userState } : {}),

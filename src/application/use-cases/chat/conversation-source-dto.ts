@@ -6,6 +6,7 @@ import {
   parseStoredSourceResource,
   type SourceField,
 } from "@/domain/conversation-sources";
+import type { SourceEnrichmentStatus } from "@/domain/source-enrichment";
 import { resourcePolicyPath } from "@/domain/source-resource-locator";
 import type { MessageBlock, TemplateMessageBlock } from "@/domain/tool-blocks";
 import { signedSourceResourceUrl } from "@/lib/conversation-source-token";
@@ -17,10 +18,16 @@ export function conversationSourcePayload(
 ): {
   blocks: TemplateMessageBlock[];
   sources?: ConversationSource[];
+  sourceEnrichment?: SourceEnrichmentStatus;
 } {
   const visibleBlocks: TemplateMessageBlock[] = [];
   const sources: ConversationSource[] = [];
+  let sourceEnrichment: SourceEnrichmentStatus | undefined;
   for (const block of blocks) {
+    if (block.type === "source_enrichment") {
+      sourceEnrichment = block.status;
+      continue;
+    }
     if (block.type !== "conversation_sources") {
       visibleBlocks.push(block);
       continue;
@@ -73,5 +80,9 @@ export function conversationSourcePayload(
       if (fields.length > 0) sources.push({ ...source, fields });
     }
   }
-  return { blocks: visibleBlocks, ...(sources.length > 0 ? { sources } : {}) };
+  return {
+    blocks: visibleBlocks,
+    ...(sources.length > 0 ? { sources } : {}),
+    ...(sourceEnrichment === undefined ? {} : { sourceEnrichment }),
+  };
 }

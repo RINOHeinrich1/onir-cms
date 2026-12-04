@@ -325,6 +325,8 @@ export type TemplateMessage = {
   blocks?: MessageBlock[];
   /** Sources conversationnelles v1/v2, indépendantes du rendu. */
   sources?: ConversationSource[];
+  /** État de publication complémentaire ; absent pour les messages synchrones. */
+  sourceEnrichment?: "pending" | "completed" | "empty";
   medias: TemplateMessageMedia[];
   /** Présent si la capacité `attachments` (ADR-0034). */
   attachments?: TemplateAttachment[];

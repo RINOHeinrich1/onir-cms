@@ -124,10 +124,29 @@ export default function ConversationSourcesPage() {
         <code>resources.media</code> n’est plus alimentée ; utiliser les ressources associées au
         message.
       </p>
+      <h2>Publication complémentaire différée</h2>
+      <p>
+        Pour un modèle disposant d’une politique explicite, le réglage{" "}
+        <code>restitutionTiming</code>
+        peut autoriser une publication différée. Le Host affiche le texte et les sources immédiates,
+        puis complète le même message. La propriété optionnelle{" "}
+        <code>message.sourceEnrichment</code>
+        vaut <code>pending</code>, <code>completed</code> ou <code>empty</code>. Son absence
+        signifie qu’aucun traitement complémentaire n’est planifié. Une source nécessaire à la
+        réponse reste immédiate ; le complément facultatif est choisi lors de la génération.
+      </p>
+      <p>
+        Le Host prend en charge la requête et la reprise de l’état. Le template rend l’état courant
+        de chaque message et peut indiquer une recherche complémentaire en attente. Il ne doit pas
+        déclencher une nouvelle récupération ni créer un deuxième message. Une mise à jour peut
+        ajouter des sources, ou se terminer sans résultat. Le texte initial reste disponible.
+      </p>
       <h2>Limites de cette version</h2>
       <p>
-        Le contrat générique est synchrone. L’illustration différée générique et le streaming de
-        gros fichiers ne sont pas encore pris en charge. Les ressources externes restent hors du
+        La récupération et la sélection IA restent synchrones. Seule la publication des compléments
+        déjà sélectionnés est différée, sans nouvel appel IA. Les médias legacy et les clients sans
+        opt-in restent synchrones sur le nouveau chemin. La recherche après réponse et le streaming
+        de gros fichiers ne sont pas encore pris en charge. Les ressources externes restent hors du
         contrôle du backend. Les anciens templates doivent être adaptés pour exploiter sources. Les
         types SDK de cette branche nécessitent une publication avant utilisation externe.
       </p>

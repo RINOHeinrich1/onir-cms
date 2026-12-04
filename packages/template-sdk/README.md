@@ -398,7 +398,12 @@ pour `tableau_de_fiches` un tableau de ces objets ; rendre récursivement les
 champs en conservant les lignes. Les objets enfants n'ont pas d'ID autonome.
 Les politiques d'exploitation peuvent cibler des chemins de composition. Les
 anciens messages v1 restent lisibles ; le SDK étend l'union des valeurs.
-Le contrat est synchrone. Les ressources internes autorisées peuvent être
+Le Host peut publier des sources complémentaires sur le même message. Le champ
+optionnel `sourceEnrichment` indique `pending`, `completed` ou `empty`. Rendre le
+texte sans attendre, remplacer les données du même message à chaque contexte,
+et ne pas effectuer d’appel de récupération depuis le template. La sélection IA
+reste synchrone ; seuls les compléments déjà sélectionnés peuvent être différés.
+Les ressources internes autorisées peuvent être
 racine ou imbriquées ; leurs URL sont signées et revalidées. `mime` est indicatif,
 notamment absent pour une liste hétérogène. Les images, PDF (téléchargement),
 audio et vidéo compatibles sont supportés (nouveaux imports 10 Mio maximum).

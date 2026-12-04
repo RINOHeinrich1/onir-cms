@@ -91,6 +91,7 @@ type RetrievedSource = {
   model: FicheCollecte;
   publicFields?: string[];
   explicitPolicy?: boolean;
+  allowDeferred?: boolean;
 };
 type RetrievedData = UnifiedDataSourcesResult & { retrieved: RetrievedSource[] };
 
@@ -114,6 +115,7 @@ function compatibleResult(
       entry.ref,
       entry.publicSource,
       projectLegacySources([entry], [], organizationId, linkId),
+      entry.allowDeferred === true,
     ),
   );
   // Disponibilité candidate, et non promesse d'une pièce effectivement jointe.
@@ -372,6 +374,9 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
         publicSource,
         fiche,
         model: contextModel,
+        ...(source.restitutionTiming === "deferred" && source.fieldUsage !== undefined
+          ? { allowDeferred: true }
+          : {}),
         ...(source.fieldUsage === undefined && source.publicFields === undefined
           ? {}
           : { publicFields }),
