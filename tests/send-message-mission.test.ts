@@ -73,6 +73,9 @@ describe("sendMessage — mission inform", () => {
     "legacy",
     "unified",
     "unified-no-mission",
+    "unified-no-presentation",
+    "unified-no-mission-no-presentation",
+    "unified-hybrid",
     "unified-failed",
     "unified-disabled",
   ] as const)("utilise la bonne source (%s)", async (variant) => {
@@ -85,18 +88,27 @@ describe("sendMessage — mission inform", () => {
           connaissances: {
             enabled: variant !== "unified-disabled",
             mode: "selected",
-            ficheIds: ["k1"],
+            ficheIds: ["k1", "k2"],
             publicFields: ["titre"],
           },
         },
       };
     }
-    if (variant === "unified-no-mission" || variant === "unified-disabled") delete chatbot.mission;
+    if (variant.startsWith("unified-no-mission") || variant === "unified-disabled")
+      delete chatbot.mission;
+    if (variant === "unified-hybrid") chatbot.mission = "hybrid";
+    const hasCandidates = unified && variant !== "unified-failed" && variant !== "unified-disabled";
+    const present = hasCandidates && !variant.endsWith("no-presentation");
     const listForModelRuntime = vi.fn(async () => [
       {
         id: "k1",
         organizationId: "org-1",
         data: { titre: "Contact MandamPro", contenu: "contact@mandampro.mg" },
+      },
+      {
+        id: "k2",
+        organizationId: "org-1",
+        data: { titre: "Autre contact", contenu: "autre@example.com" },
       },
     ]);
     if (variant === "unified-failed")
@@ -130,7 +142,16 @@ describe("sendMessage — mission inform", () => {
     const aiClient = {
       capabilities: { supportsToolCalling: false },
       complete: vi.fn(async ({ system }: { system: string }) => {
-        if (system.includes("sélectionnes")) return JSON.stringify({ ficheIds: ["k1"] });
+        if (system.includes("routeur d'intention")) {
+          return JSON.stringify({
+            intent: "inform",
+            confidence: 1,
+            needsSources: true,
+            sources: [{ source: "data", query: "Contact MandamPro ?" }],
+          });
+        }
+        if (system.startsWith("Tu sélectionnes des fiches"))
+          return JSON.stringify({ ficheIds: unified ? ["k1", "k2"] : ["k1"] });
         if (chatbot.mission === "inform") expect(system).toContain("Mission : informer");
         expect(system).not.toContain("Informations à collecter");
         if (variant === "unified-failed") {
@@ -138,6 +159,16 @@ describe("sendMessage — mission inform", () => {
           expect(system).not.toContain("secret SQL");
         } else if (variant !== "unified-disabled") expect(system).toContain("contact@mandampro.mg");
         else expect(system).not.toContain("contact@mandampro.mg");
+        if (hasCandidates) {
+          expect(system).toContain("Référence locale : s1");
+          expect(system).toContain("Référence locale : s2");
+          expect(system).toContain("autre@example.com");
+          return JSON.stringify({
+            content: "Le contact est disponible dans la base.",
+            usedSourceIds: ["s1"],
+            sourceIds: present ? ["s1", "s1", "foreign-id"] : [],
+          });
+        }
         return "Le contact est disponible dans la base.";
       }),
     };
@@ -222,12 +253,29 @@ describe("sendMessage — mission inform", () => {
     );
     if (unified) expect(legacyList).not.toHaveBeenCalled();
     if (unified && variant !== "unified-disabled")
-      expect(listForModelRuntime).toHaveBeenCalledWith("org-1", "link-1", "connaissances", ["k1"]);
-    if (variant === "unified" || variant === "unified-no-mission") {
+      expect(listForModelRuntime).toHaveBeenCalledWith("org-1", "link-1", "connaissances", [
+        "k1",
+        "k2",
+      ]);
+    if (present) {
       expect(result.message?.blocks).toContainEqual(
-        expect.objectContaining({ type: "conversation_sources" }),
+        expect.objectContaining({
+          type: "conversation_sources",
+          sources: [expect.objectContaining({ id: "k1" })],
+        }),
+      );
+    } else {
+      expect(result.message?.blocks.some((block) => block.type === "conversation_sources")).toBe(
+        false,
       );
     }
+    expect(result.message?.content).not.toContain("sourceIds");
+    expect(listForModelRuntime).toHaveBeenCalledTimes(
+      hasCandidates || variant === "unified-failed" ? 1 : 0,
+    );
+    expect(aiClient.complete).toHaveBeenCalledTimes(
+      variant === "unified-hybrid" ? 3 : hasCandidates || !unified ? 2 : 1,
+    );
     expect(result.mediaPending).toBe(false);
     expect(appendMessage).toHaveBeenCalledTimes(2);
     expect(aiClient.complete).toHaveBeenCalled();

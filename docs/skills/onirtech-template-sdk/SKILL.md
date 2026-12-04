@@ -168,8 +168,12 @@ rendre :
 
 Avec le runtime `dataSources`, `message.sources?` expose les fiches sélectionnées
 et leurs champs explicitement restituables. La capacité `messages` suffit.
-Les champs utilisés pour la génération IA ne sont pas tous restitués. Le chatbot
-peut définir une politique `fieldUsage` par modèle : `excluded` (ni récupération
+Les champs utilisés pour la génération IA ne sont pas tous restitués.
+Le moteur peut récupérer plusieurs fiches mais ne présenter que celles retenues
+par la sélection finale, voire aucune. `message.sources ?? []` est donc une liste
+de données à rendre, pas la liste exhaustive des informations utilisées par l’IA.
+Ne jamais tenter de compléter cette sélection par une récupération indépendante.
+Le chatbot peut définir une politique `fieldUsage` par modèle : `excluded` (ni récupération
 ni contexte ni restitution), `context` (information reformulable par l'IA),
 `context_and_source` (information et restitution structurée). Les champs absents
 d'une politique explicite sont exclus ; `publicFields` reste le réglage historique

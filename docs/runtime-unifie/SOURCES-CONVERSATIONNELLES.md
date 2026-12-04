@@ -51,3 +51,25 @@ Ce lot n'est pas une validation de déploiement en production.
 - Vitest, Biome, build et validation PostgreSQL non exécutés : dépendances npm
   indisponibles dans l'environnement de préparation. Les résultats locaux ne
   constituent pas une validation de la CI.
+
+## Lot 02.B — sélection finale
+
+La récupération produit des candidats ; la réponse IA choisit les références
+utilisées et celles à restituer dans la même complétion. Le backend valide les
+références et conserve les valeurs originales. Une sélection vide est normale ;
+une sortie invalide ne déclenche jamais la restitution automatique de toutes les
+fiches. Un seul retry de réparation est autorisé. Seules les sources présentées
+sont persistées dans le bloc `conversation_sources` v1. Le contrat public reste
+inchangé. Voir [ADR 0150](../adr/0150-selection-finale-sources-conversationnelles.md)
+pour les non-régressions, limites et cas d'erreur.
+
+### Vérifications locales 02.B
+
+Base : archive `onir-cms-challenge-field-usage-complete(1).zip`.
+58 scénarios des fichiers de test ciblés exécutés via transpilation TypeScript
+et un lanceur Node avec assertions et mocks minimaux (pas Vitest).
+31 scénarios de résolution déclarative 02.A rejoués avec le lanceur précédent.
+Analyse syntaxique et diagnostics directs des fichiers applicatifs modifiés :
+aucune erreur détectée ; la vérification de typage partielle ne couvre pas
+l'ensemble des dépendances. Pas de dépendances npm ni de PostgreSQL de test
+disponibles dans l'environnement : CI complète et préproduction à valider.

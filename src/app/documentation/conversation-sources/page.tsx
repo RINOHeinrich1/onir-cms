@@ -62,6 +62,14 @@ export default function ConversationSourcesPage() {
         particulier. Si aucun index autorisé et exploitable ne subsiste, aucune sélection n’est
         effectuée. Le template ne doit pas essayer de compenser cette absence de résultat.
       </p>
+      <h2>Sélection finale des sources</h2>
+      <p>
+        Les données récupérées pour comprendre une demande ne sont pas nécessairement présentées.
+        L’IA choisit les références à restituer lors de la génération ; le backend valide ce choix
+        et fournit les valeurs originales. Une liste de sources vide est normale, même si des
+        informations ont alimenté la réponse. Le template ne doit ni rechercher les fiches
+        manquantes ni déduire les sources à partir du texte.
+      </p>
       <h2>Rendu et compatibilité</h2>
       <p>
         Le template rend chaque champ selon son type. Préserver les groupes par fiche, accepter les

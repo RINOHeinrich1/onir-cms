@@ -39,6 +39,10 @@ import {
 } from "@/application/use-cases/chat/chatbot-data-runtime";
 import { buildCollecteState } from "@/application/use-cases/chat/collecte-state";
 import {
+  type ProjectedReplyCandidate,
+  projectFinalSourceSelection,
+} from "@/application/use-cases/chat/conversation-reply-projection";
+import {
   DEGRADED_DATA_SOURCE_CONTEXT,
   traceDataSource,
 } from "@/application/use-cases/chat/data-source-diagnostics";
@@ -47,6 +51,7 @@ import {
   instanceForFiche,
   syncFicheInstances,
 } from "@/application/use-cases/chat/fiche-instances";
+import { completeWithFinalSourceSelection } from "@/application/use-cases/chat/final-source-selection";
 import { runMissionReply } from "@/application/use-cases/chat/mission-reply";
 import { toMissionMedia } from "@/application/use-cases/chat/mission-sources";
 import {
@@ -481,7 +486,7 @@ ${attachmentContext}`;
     }
   }
   let connaissances: ConnaissanceRef[] = [];
-  let unifiedBlocks: MessageBlock[] = [];
+  let unifiedCandidates: ProjectedReplyCandidate[] = [];
   let unifiedMedias: import("@/domain/entities/chat").ChatMessageMedia[] = [];
   const unifiedConfigured = hasUnifiedDataConfiguration(config);
   if (unifiedConfigured) {
@@ -497,9 +502,7 @@ ${attachmentContext}`;
     });
     if (unified.context !== "") systemEnrichi = `${systemEnrichi}\n\n${unified.context}`;
     if (unified.degraded) systemEnrichi = `${systemEnrichi}\n\n${DEGRADED_DATA_SOURCE_CONTEXT}`;
-    connaissances = unified.connaissances;
-    unifiedBlocks = unified.blocks;
-    unifiedMedias = unified.medias.map((media) => toMissionMedia(media, organizationId));
+    unifiedCandidates = unified.candidates;
     const refreshed = await deps.links.findById(organizationId, link.id);
     if (refreshed !== null) assertChatLinkAvailable(refreshed);
   } else if (link.sources.connaissances) {
@@ -571,9 +574,33 @@ ${attachmentContext}`;
 
   let finishReason: string | null = null;
   let answer: string;
-  let blocks: MessageBlock[] = unifiedBlocks;
+  let blocks: MessageBlock[] = [];
 
-  if (toolsEnabled && searchToolConfig !== undefined && ficheToolRepository !== undefined) {
+  if (unifiedCandidates.length > 0 && config !== null) {
+    try {
+      const selected = await completeWithFinalSourceSelection({
+        ai: replyAi,
+        system: systemEnrichi,
+        messages,
+        maxTokens: replyMaxTokens,
+        candidates: unifiedCandidates,
+        trace: {
+          organizationId,
+          linkId: link.id,
+          configId: config.id,
+          conversationId: conversation.id,
+        },
+      });
+      answer = selected.answer;
+      const projection = projectFinalSourceSelection(selected);
+      blocks = projection.blocks;
+      connaissances = projection.connaissances;
+      unifiedMedias = projection.medias.map((media) => toMissionMedia(media, organizationId));
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      throw new BadGatewayError("Service IA momentanément indisponible, réessayez");
+    }
+  } else if (toolsEnabled && searchToolConfig !== undefined && ficheToolRepository !== undefined) {
     const collectes =
       deps.ficheCollectes === undefined
         ? (config?.fiches ?? [])

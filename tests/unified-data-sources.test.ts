@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { AiClient } from "@/application/ports/ai-client";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
 import type { FicheRepository } from "@/application/ports/fiche-repository";
+import { projectFinalSourceSelection } from "@/application/use-cases/chat/conversation-reply-projection";
+import { parseFinalSourceReply } from "@/application/use-cases/chat/final-source-selection";
 import { enabledInformationSources } from "@/application/use-cases/chat/runtime-plan";
 import {
   executeUnifiedDataSources,
@@ -456,5 +458,84 @@ describe("résolution générique des index par défaut", () => {
       log.mockRestore();
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe("candidats de restitution 02.B", () => {
+  it("associe les projections historiques et génériques à la même référence locale", async () => {
+    const f = fixture();
+    f.model.key = "photos";
+    f.model.label = "Photos";
+    f.model.fields = [
+      { name: "libelle", label: "Libellé", type: "text", required: true },
+      { name: "fichier", label: "Fichier", type: "file", required: false },
+      { name: "description", label: "Description", type: "textarea", required: false },
+    ];
+    f.model.retrieval = { mode: "index", indexFields: [{ name: "libelle" }] };
+    f.sources.dataSources = {
+      models: {
+        photos: {
+          enabled: true,
+          mode: "all",
+          ficheIds: [],
+          fieldUsage: {
+            libelle: "context_and_source",
+            fichier: "context_and_source",
+            description: "excluded",
+          },
+        },
+      },
+    };
+    const key = "orgs/org/44444444-4444-4444-4444-444444444444.png";
+    f.listForModelRuntime.mockResolvedValueOnce([
+      {
+        ...CONTACT,
+        id: "photo1",
+        legacyId: "ancien1",
+        data: { libelle: "Création du compte", fichier: key, description: "SECRET" },
+      },
+      {
+        ...CONTACT,
+        id: "photo2",
+        legacyId: "ancien2",
+        data: { libelle: "Autre image", fichier: key, description: "SECRET" },
+      },
+    ]);
+    f.complete.mockResolvedValueOnce('{"ficheIds":["photo1","photo2"]}');
+    const result = await resolveUnifiedDataSources({
+      ...f.input,
+      link: { id: "22222222-2222-2222-2222-222222222222" } as ChatLink,
+      deps: {
+        fiches: f.input.deps.fiches as unknown as FicheRepository,
+        ficheCollectes: f.input.deps.ficheCollectes as unknown as FicheCollecteRepository,
+      },
+    });
+    expect(result.context).toContain("Référence locale : s1");
+    expect(result.context).toContain("Ressources candidates disponibles");
+    expect(result.context).not.toContain("SECRET");
+    expect(result.context).not.toContain(key);
+    expect(
+      result.candidates.map((candidate) => [
+        candidate.ref,
+        candidate.source?.id,
+        candidate.medias[0]?.id,
+      ]),
+    ).toEqual([
+      ["s1", "photo1", "ancien1"],
+      ["s2", "photo2", "ancien2"],
+    ]);
+    const selected = parseFinalSourceReply(
+      '{"content":"Voici une illustration.","usedSourceIds":[],"sourceIds":["s1"]}',
+      result.candidates,
+    );
+    const projection = projectFinalSourceSelection(selected);
+    expect(projection.medias.map((media) => media.id)).toEqual(["ancien1"]);
+    expect(projection.blocks).toContainEqual(
+      expect.objectContaining({
+        type: "conversation_sources",
+        sources: [expect.objectContaining({ id: "photo1" })],
+      }),
+    );
+    expect(f.listForModelRuntime).toHaveBeenCalledTimes(1);
   });
 });

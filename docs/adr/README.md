@@ -147,3 +147,4 @@ ADR qui remplace la précédente.
 | [0147](./0147-ui-donnees-permissions-fiches.md) | UI données et permissions fiches | Proposé |
 | [0148](./0148-contrat-sources-conversationnelles.md) | Contrat de sources conversationnelles génériques | Proposé |
 | [0149](./0149-politiques-exploitation-champs.md) | Politiques d’exploitation des champs des sources conversationnelles | Proposé |
+| [0150](./0150-selection-finale-sources-conversationnelles.md) | Sélection finale des sources conversationnelles (lot 02.B) | Proposé |

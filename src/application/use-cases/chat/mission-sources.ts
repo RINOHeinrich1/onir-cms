@@ -29,6 +29,7 @@ import type { MessageBlock } from "@/domain/tool-blocks";
 import { signedSourceResourceUrl } from "@/lib/conversation-source-token";
 import { signedMediaUrl } from "@/lib/media-token";
 import { listRuntimeConnaissances, listRuntimeMedias } from "./chatbot-data-runtime";
+import type { ProjectedReplyCandidate } from "./conversation-reply-projection";
 import type { SourcePlan } from "./intent-analysis";
 import type { LegacyMedia } from "./legacy-source-projection";
 import type { InformationSourceKey } from "./runtime-plan";
@@ -53,6 +54,7 @@ export type MissionSourceResult = {
   connaissances: ConnaissanceRef[];
   medias: LegacyMedia[];
   error?: string;
+  selectionCandidates?: ProjectedReplyCandidate[];
 };
 
 function selection(
@@ -335,9 +337,10 @@ export async function executeMissionSource(input: {
       key: "data",
       label: "Données",
       context: unified.context,
-      blocks: unified.blocks,
-      connaissances: unified.connaissances,
-      medias: unified.medias,
+      blocks: [],
+      connaissances: [],
+      medias: [],
+      selectionCandidates: unified.candidates,
       ...(unified.degraded ? { error: "Sources de données temporairement indisponibles" } : {}),
     };
   }

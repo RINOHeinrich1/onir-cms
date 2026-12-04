@@ -30,3 +30,8 @@ Les URL externes ne sont pas révocables par le backend ONIR-CMS.
 
 **Évolution :** voir ADR 0149 pour les politiques d’exploitation des champs, la
 compatibilité de `publicFields` et le traitement de la galerie historique.
+
+**Évolution 02.B :** voir ADR 0150 pour la distinction entre candidats récupérés,
+sources déclarées utilisées et sources effectivement présentées. Seules les dernières
+sont persistées dans le bloc générique ; les projections historiques suivent cette
+décision selon leur rôle.

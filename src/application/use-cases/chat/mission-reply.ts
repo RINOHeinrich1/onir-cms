@@ -1,5 +1,5 @@
 import { BadGatewayError, UnprocessableError } from "@/application/errors";
-import type { AiClient } from "@/application/ports/ai-client";
+import type { AiClient, AiMessage } from "@/application/ports/ai-client";
 import type { AttachmentRepository } from "@/application/ports/attachment-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
@@ -13,6 +13,8 @@ import {
   findFiche,
 } from "@/application/use-cases/chat/chatbot-config-runtime";
 import { buildCollecteState } from "@/application/use-cases/chat/collecte-state";
+import { projectFinalSourceSelection } from "@/application/use-cases/chat/conversation-reply-projection";
+import { completeWithFinalSourceSelection } from "@/application/use-cases/chat/final-source-selection";
 import {
   analyzeChatbotIntent,
   type IntentAnalysis,
@@ -286,34 +288,59 @@ async function runInform(
 
   let answer: string;
   let finishReason: string | null = null;
+  let finalSelection: ReturnType<typeof projectFinalSourceSelection> | undefined;
+  const candidates = results.flatMap((result) => result.selectionCandidates ?? []);
+  const messages: AiMessage[] = input.history.map((message) => ({
+    role: message.role === "user" ? "user" : "assistant",
+    content: message.content,
+  }));
+  const replyAi = withAiUsage(input.ai, input.recordUsage, "chat_reply");
   try {
-    answer = await withAiUsage(input.ai, input.recordUsage, "chat_reply").complete({
-      system,
-      messages: input.history.map((message) => ({
-        role: message.role === "user" ? "user" : "assistant",
-        content: message.content,
-      })),
-      maxTokens: input.config.replyMaxTokens ?? 400,
-      onFinishReason: (reason) => {
-        finishReason = reason;
-      },
-    });
+    if (candidates.length > 0) {
+      const selected = await completeWithFinalSourceSelection({
+        ai: replyAi,
+        system,
+        messages,
+        maxTokens: input.config.replyMaxTokens ?? 400,
+        candidates,
+        trace: {
+          organizationId: input.organizationId,
+          linkId: input.link.id,
+          configId: input.config.id,
+          conversationId: input.conversation.id,
+        },
+      });
+      answer = selected.answer;
+      finalSelection = projectFinalSourceSelection(selected);
+    } else {
+      answer = await replyAi.complete({
+        system,
+        messages,
+        maxTokens: input.config.replyMaxTokens ?? 400,
+        onFinishReason: (reason) => {
+          finishReason = reason;
+        },
+      });
+    }
   } catch (error) {
     if (error instanceof BadGatewayError) throw error;
     throw new BadGatewayError("Service IA momentanément indisponible, réessayez");
   }
   if (finishReason === "length") answer = `${answer.trim()}${interruptedAnswerMarker()}`;
 
-  const blocks: MessageBlock[] = [];
-  for (const result of results) blocks.push(...result.blocks);
+  const blocks: MessageBlock[] = results.flatMap((result) => result.blocks);
+  blocks.push(...(finalSelection?.blocks ?? []));
   if (answer.trim() !== "") blocks.push({ type: "text", text: answer });
 
   return {
     answer,
     blocks,
-    connaissances: results.flatMap((result) => result.connaissances),
-    medias: results.flatMap((result) =>
-      result.medias.map((media) => toMissionMedia(media, input.organizationId)),
+    connaissances: [
+      ...results.flatMap((result) => result.connaissances),
+      ...(finalSelection?.connaissances ?? []),
+    ],
+    medias: [...results.flatMap((result) => result.medias), ...(finalSelection?.medias ?? [])].map(
+      (media) => toMissionMedia(media, input.organizationId),
     ),
     mediaPending:
       sources.dataSources === undefined &&
