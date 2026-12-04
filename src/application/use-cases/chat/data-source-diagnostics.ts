@@ -1,3 +1,5 @@
+import { type AiOperationKey, aiOperation } from "@/domain/ai-operations";
+
 export type DataSourceTrace = {
   organizationId: string;
   linkId: string;
@@ -42,6 +44,8 @@ export function sourceElapsedMs(startedAt: number): number {
 }
 
 /** Noms de journal stables : ne jamais réécrire les opérations historiques. */
-export function dataSourceSelectionOperation(phase: "immediate" | "deferred"): string {
-  return phase === "deferred" ? "data_source_deferred_selection" : "data_source_selection";
+export function dataSourceSelectionOperation(phase: "immediate" | "deferred"): AiOperationKey {
+  return phase === "deferred"
+    ? aiOperation("data_source_deferred_selection")
+    : aiOperation("data_source_immediate_selection");
 }

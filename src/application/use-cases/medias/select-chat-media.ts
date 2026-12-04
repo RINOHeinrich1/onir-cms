@@ -14,6 +14,7 @@ import { hasUnifiedDataConfiguration } from "@/application/use-cases/chat/unifie
 import { loadLegacyModelRetrieval } from "@/application/use-cases/fiches/retrieval/legacy-model-retrieval";
 import { retrieveFicheIds } from "@/application/use-cases/fiches/retrieval/retrieve-fiches";
 import { searchFicheIdsByIndex } from "@/application/use-cases/fiches/retrieval/search-fiches-by-index";
+import { aiOperation } from "@/domain/ai-operations";
 import { type ChatMessageMedia, chatLinkBlockReason } from "@/domain/entities/chat";
 import type { Media } from "@/domain/entities/media";
 import { signedMediaUrl } from "@/lib/media-token";
@@ -126,7 +127,7 @@ export async function selectChatMedia(
       ...usage,
     });
   };
-  const trackedAi = withAiUsage(ai, recordUsage, "media_selection");
+  const trackedAi = withAiUsage(ai, recordUsage, aiOperation("media_selection"));
   const wantsPhotos = link.sources.phototheque;
   const wantsLiens = link.sources.lien;
   const maxResults = Math.max(

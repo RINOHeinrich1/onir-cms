@@ -18,6 +18,7 @@ import {
   executeFicheTool,
   type FicheToolContext,
 } from "@/application/use-cases/fiches/tool-search";
+import { aiOperation } from "@/domain/ai-operations";
 import type { ChatLink, ChatMessage } from "@/domain/entities/chat";
 import type { ChatbotConfig, ChatbotDataSelection } from "@/domain/entities/chatbot-config";
 import type {
@@ -195,7 +196,7 @@ async function executeConnaissancesSource(input: {
         maxResults: retrieval.maxResults ?? source.maxEntries,
       }),
     index: {
-      ai: withAiUsage(input.ai, input.recordUsage, "knowledge_selection"),
+      ai: withAiUsage(input.ai, input.recordUsage, aiOperation("knowledge_selection")),
       question,
       candidates,
       fields: retrieval.indexFields,
@@ -276,7 +277,7 @@ async function executeMediasSource(input: {
             maxResults: retrieval.maxResults ?? 5,
           }),
         index: {
-          ai: withAiUsage(input.ai, input.recordUsage, "media_selection"),
+          ai: withAiUsage(input.ai, input.recordUsage, aiOperation("media_selection")),
           question,
           candidates,
           fields: retrieval.indexFields,

@@ -190,6 +190,15 @@ describe("quotas organisation — persistance et absence de reset", () => {
 
     const beforeBackfill = await quotas.getUsageOverview(orgId);
     expect(beforeBackfill.totalTokens).toBe(15);
+    expect(beforeBackfill.operations).toEqual([
+      {
+        operation: "chat_reply",
+        usageRecords: 1,
+        promptTokens: 10,
+        completionTokens: 5,
+        totalTokens: 15,
+      },
+    ]);
 
     await pool.query(
       `INSERT INTO ai_usage_events
@@ -202,6 +211,58 @@ describe("quotas organisation — persistance et absence de reset", () => {
 
     const afterBackfill = await quotas.getUsageOverview(orgId);
     expect(afterBackfill.totalTokens).toBe(15);
+    expect(afterBackfill.operations).toEqual(beforeBackfill.operations);
+  });
+
+  it("ventile le journal réconcilié sans perdre les opérations inconnues ni doubler le live", async () => {
+    const quotas = pgOrganizationAiQuotaRepository(pool);
+    const link = await pgChatLinkRepository(pool).create(orgId, linkInput());
+    const otherOrg = await makeOrganization(pool, "Autre organisation reporting");
+    const entries = [
+      ["data_source_selection", 12],
+      ["data_source_immediate_selection", 20],
+      ["data_source_deferred_selection", 30],
+      ["source_enrichment_selection", 5],
+      ["future_operation", 7],
+    ] as const;
+    for (const [usage, totalTokens] of entries) {
+      await quotas.recordUsage({
+        organizationId: orgId,
+        providerId: null,
+        providerLabel: "Test",
+        model: "model",
+        clusterId: null,
+        usage,
+        promptTokens: totalTokens,
+        completionTokens: 0,
+        totalTokens,
+      });
+    }
+    // Simule la seconde écriture du même appel dans le journal par lien, après la coupure.
+    await pool.query(
+      `INSERT INTO chat_link_ai_usage
+         (organization_id, link_id, operation, prompt_tokens, completion_tokens, total_tokens, created_at)
+       VALUES ($1, $2, 'data_source_deferred_selection', 30, 0, 30, now() + interval '1 second')`,
+      [orgId, link.id],
+    );
+    await quotas.recordUsage({
+      organizationId: otherOrg,
+      providerId: null,
+      providerLabel: "Test",
+      model: "model",
+      clusterId: null,
+      usage: "future_operation",
+      promptTokens: 100,
+      completionTokens: 0,
+      totalTokens: 100,
+    });
+    const overview = await quotas.getUsageOverview(orgId);
+    expect(overview.totalTokens).toBe(74);
+    expect(overview.operations.map((row) => [row.operation, row.totalTokens]).sort()).toEqual(
+      [...entries].sort(),
+    );
+    expect(overview.operations.every((row) => row.usageRecords === 1)).toBe(true);
+    expect((await quotas.getUsageOverview(otherOrg)).totalTokens).toBe(100);
   });
 
   it("expose le total historique et les quotas enrichis pour le dashboard", async () => {

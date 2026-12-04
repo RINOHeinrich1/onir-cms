@@ -21,6 +21,7 @@ import {
   type FicheEventRecorderDependencies,
   recordFicheTransition,
 } from "@/application/use-cases/webhooks/record-fiche-events";
+import { aiOperation } from "@/domain/ai-operations";
 import type { Conversation } from "@/domain/entities/chat";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
 import type { ChatbotConfig, FicheDefinition } from "@/domain/entities/chatbot-config";
@@ -431,7 +432,7 @@ async function runExtraction(
   };
   const trackedClients = clients.map((entry) => ({
     ...entry,
-    client: withAiUsage(entry.client, recordUsage, "field_extraction"),
+    client: withAiUsage(entry.client, recordUsage, aiOperation("field_extraction")),
   }));
   return draftTemplateDataWithClients(
     { conversations: deps.conversations },

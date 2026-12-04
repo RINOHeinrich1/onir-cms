@@ -21,6 +21,7 @@ import {
 import { buildCollecteState } from "@/application/use-cases/chat/collecte-state";
 import { replyLengthGuardrail } from "@/application/use-cases/chat/reply-length";
 import { resolveConversationLinkScope } from "@/application/use-cases/chat-operators/resolve-chat-scope";
+import { aiOperation } from "@/domain/ai-operations";
 import {
   fieldLabelsFromFields,
   sanitizeAssistantContent,
@@ -227,7 +228,7 @@ export async function suggestOperatorReply(
   }
 
   const suggestion = (
-    await withAiUsage(client, recordUsage, "reply_suggestion").complete({
+    await withAiUsage(client, recordUsage, aiOperation("reply_suggestion")).complete({
       system: prompt.system,
       messages: safeHistory,
       maxTokens: prompt.maxTokens,

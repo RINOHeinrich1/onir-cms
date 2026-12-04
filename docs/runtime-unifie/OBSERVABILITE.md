@@ -28,13 +28,25 @@ obtenir la latence. Un appel sans IA est possible pour `search` ou `hybrid`
 lexical. Un statut d'échec de tentative peut être suivi d'un succès. Les logs
 ne sont pas un système de facturation ni une source exhaustive de statistiques.
 
-Opérations IA : `intent` (planification), `data_source_selection` (index
-immédiat), `chat_reply` (réponse et sélection finale intégrée),
-`data_source_deferred_selection` (index différé à partir du lot 06),
+Opérations IA : `intent` (planification), `chat_reply` (réponse et sélection
+finale intégrée), `data_source_immediate_selection` (index immédiat à partir du
+lot 06-bis), `data_source_deferred_selection` (index différé à partir du lot 06),
 `source_enrichment_selection` (sélection complémentaire). Les anciennes
-opérations `knowledge_selection` et `media_selection` restent valides.
-Ne pas renommer l'historique. Avant le lot 06, la phase de `data_source_selection`
-n'est pas déterminable à partir du seul nom.
+opérations `knowledge_selection`, `media_selection` et `data_source_selection`
+restent valides. Ne pas renommer l'historique : la phase des lignes portant
+`data_source_selection` est indéterminée. Le catalogue `domain/ai-operations.ts`
+conserve également toute opération inconnue.
+
+Le dashboard `/dashboard` affiche les tokens par phase et par opération sur
+l'historique réconcilié (ADR 0084). Le CSV agrégé est téléchargeable depuis la
+carte IA ou `GET /api/organization/ai-usage` avec session et permission
+`dashboard:view`. Les compteurs du CSV (`usage_records`, `prompt_tokens`,
+`completion_tokens`, `total_tokens`) utilisent cette même population. Le total
+du dashboard est la somme des opérations, y compris non déterminées. La période
+de quota et l'historique complet sont deux périmètres distincts. Les recherches
+immédiates postérieures à 06-bis utilisent la nouvelle clé ; les rapports
+externes doivent accepter les trois clés de recherche unifiée. Aucun ancien
+identifiant n'est modifié en base.
 
 Exemple de requête **en lecture seule**, avec paramètres liés par le client SQL,
 compte autorisé et tenant explicite (`$1` organisation, `$2` chatbot,

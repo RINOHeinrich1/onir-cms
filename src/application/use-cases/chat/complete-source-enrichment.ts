@@ -13,6 +13,7 @@ import type { FicheRepository } from "@/application/ports/fiche-repository";
 import type { OrganizationRepository } from "@/application/ports/organization-repository";
 import { withAiUsage } from "@/application/use-cases/ai/with-ai-usage";
 import { fallbackAiClient } from "@/application/use-cases/ai/with-fallback";
+import { aiOperation } from "@/domain/ai-operations";
 import {
   type ConversationSource,
   conversationSourcesBlock,
@@ -196,7 +197,7 @@ export async function completeSourceEnrichment(
         );
         if (!result.degraded && candidates.length > 0 && Date.now() < search.expiresAt) {
           const selected = await completeWithFinalSourceSelection({
-            ai: withAiUsage(ai, recordUsage, "source_enrichment_selection"),
+            ai: withAiUsage(ai, recordUsage, aiOperation("source_enrichment_selection")),
             system: `Sélectionne uniquement des compléments facultatifs pertinents pour le message déjà envoyé. Ne corrige ni ne complète le texte par une nouvelle réponse : content doit être "OK". N'attache aucune source qui contredit le texte. Une liste vide est valide.\n${result.context}`,
             messages: [
               {

@@ -84,3 +84,59 @@ reste volontairement agrégé (échec, expiration ou aucune sélection). Le suiv
 exhaustif des sources utilisées, la suppression du legacy, le nettoyage des
 fichiers orphelins et la publication du SDK ne font pas partie de ce correctif.
 La migration des templates sera traitée dans l'ADR suivant (lot 07).
+
+## Complément 06-bis — Catalogue et reporting des opérations IA
+
+### Décisions
+
+- `domain/ai-operations.ts` fournit un catalogue de libellés, catégories et
+  phases. Il ne remplace pas `AI_USAGES`, qui configure la résolution des
+  fournisseurs et des modèles. Les opérations inconnues restent lisibles,
+  comptées et exportées avec leur identifiant brut, catégorie `autre` et phase
+  `unspecified`. Les clés connues du runtime sont vérifiables à la compilation.
+- La recherche unifiée immédiate des **nouveaux appels** utilise désormais
+  `data_source_immediate_selection`. C'est un changement intentionnel par
+  rapport au lot 06, pour éviter de classer abusivement l'ancien identifiant
+  `data_source_selection`, qui a représenté les deux phases avant le lot 06.
+  Aucun timestamp de déploiement n'est présumé. Toutes les lignes portant
+  l'ancien nom restent `unspecified`, même si certaines ont été écrites après
+  le lot 06. Les nouvelles recherches différées gardent
+  `data_source_deferred_selection`. Les autres identifiants restent inchangés.
+  `media_selection` est également ambigu (illustration ou demande explicite).
+  Les intégrations de reporting externes doivent inclure les trois clés de
+  recherche unifiée, sans alias qui écraserait les identifiants d'origine.
+- Le repository de quotas agrège par opération **la même population** que le
+  total historique de l'ADR 0084 : événements organisationnels (live et
+  backfill), puis lignes legacy antérieures au premier live global et non
+  importées (`legacy_usage_id`). Le `UNION ALL` conserve les usages distincts ;
+  pas de déduplication par contenu. Le total et le détail découlent du même
+  résultat SQL, sans second scan ni addition des deux journaux complets. Les
+  compteurs d'usage mesurent des lignes journalisées, pas tous les appels tentés.
+- Le dashboard `/dashboard` affiche une répartition en trois phases
+  (immédiate, différée, non déterminée/hors phase) et le détail des opérations.
+  L'export agrégé CSV `/api/organization/ai-usage` utilise le même cas
+  d'utilisation et les mêmes autorisations `dashboard:view`. Le tenant est
+  déterminé par la session ; aucun identifiant d'organisation fourni par le
+  client n'est accepté comme filtre. Cache privé désactivé, échappement CSV et
+  neutralisation des formules tableur. Le CSV contient uniquement des agrégats
+  toutes périodes, sans prompts, identifiants d'utilisateurs ni données métier.
+- La classification est une vue analytique, pas une règle de quota ou de
+  facturation. Les budgets, allocations, reset, écriture transactionnelle de
+  consommation, clés de configuration fournisseur et sélection IA ne changent
+  pas. Aucun appel IA supplémentaire, aucune migration, aucune réécriture des
+  données, aucune dépendance, aucune modification des templates ou du SDK.
+
+### Validation et limites
+
+- Tester le total avant/après backfill, les doublons live, les opérations
+  inconnues, l'isolation des organisations, les phases et le reset de budget.
+- Tester le CSV vide, les identifiants spéciaux, l'absence d'accès sans
+  permission/organisation active et la cohérence des totaux avec le dashboard.
+- Les règles et limitations historiques de réconciliation de l'ADR 0084 sont
+  conservées ; elles ne constituent pas une déduplication universelle des appels
+  ni une preuve de facturation. La fenêtre est toutes périodes et indépendante
+  des périodes de quotas. Les compteurs JS restent des nombres comme avant.
+  Tester la performance de l'agrégation sur un historique représentatif avant
+  d'envisager des agrégats matérialisés ou une pagination temporelle.
+- Les intégrations externes, le navigateur, la CI et PostgreSQL réel doivent
+  être validés à l'intégration. Aucune amélioration de latence démontrée par ce lot.

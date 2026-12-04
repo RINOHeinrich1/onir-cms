@@ -6,6 +6,7 @@
  * d'allocation signifie « illimité », sous réserve des autres plafonds.
  */
 
+import type { AiOperationUsage } from "@/domain/ai-operations";
 import type { TokenResetMode } from "@/domain/entities/chat";
 
 export type OrganizationAiTarget =
@@ -61,6 +62,8 @@ export type OrganizationAiAllocationOverview = OrganizationAiAllocation & {
 export type OrganizationAiUsageOverview = {
   organizationId: string;
   totalTokens: number;
+  /** Même historique réconcilié que totalTokens, sans filtrage des opérations inconnues. */
+  operations: AiOperationUsage[];
   budget: OrganizationAiBudget | null;
   allocations: OrganizationAiAllocationOverview[];
 };

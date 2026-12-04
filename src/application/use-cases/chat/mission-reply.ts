@@ -31,6 +31,7 @@ import {
   replyLengthGuardrail,
 } from "@/application/use-cases/chat/reply-length";
 import { buildMissionRuntimePlan } from "@/application/use-cases/chat/runtime-plan";
+import { aiOperation } from "@/domain/ai-operations";
 import type { Attachment } from "@/domain/entities/attachment";
 import type { ChatLink, ChatMessage, ChatMessageMedia, Conversation } from "@/domain/entities/chat";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
@@ -209,7 +210,7 @@ async function runCollect(
   system = `${system}\n\n${replyLengthGuardrail(input.config.replyMaxTokens ?? 400)}`;
   let answer: string;
   try {
-    answer = await withAiUsage(input.ai, input.recordUsage, "chat_reply").complete({
+    answer = await withAiUsage(input.ai, input.recordUsage, aiOperation("chat_reply")).complete({
       system,
       messages: input.history.map((message) => ({
         role: message.role === "user" ? "user" : "assistant",
@@ -340,7 +341,7 @@ async function runInform(
     role: message.role === "user" ? "user" : "assistant",
     content: message.content,
   }));
-  const replyAi = withAiUsage(input.ai, input.recordUsage, "chat_reply");
+  const replyAi = withAiUsage(input.ai, input.recordUsage, aiOperation("chat_reply"));
   try {
     if (candidates.length > 0) {
       const selected = await completeWithFinalSourceSelection({
@@ -478,7 +479,7 @@ export async function runMissionReply(
 
   const intentStartedAt = performance.now();
   const analysis: IntentAnalysis = await analyzeChatbotIntent({
-    ai: withAiUsage(input.ai, input.recordUsage, "intent"),
+    ai: withAiUsage(input.ai, input.recordUsage, aiOperation("intent")),
     message: input.content,
     history: input.history,
     mission: input.config.mission ?? "inform",

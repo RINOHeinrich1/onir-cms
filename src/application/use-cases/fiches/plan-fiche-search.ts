@@ -1,5 +1,6 @@
 import type { AiClient } from "@/application/ports/ai-client";
 import { type RecordAiUsage, withAiUsage } from "@/application/use-cases/ai/with-ai-usage";
+import { aiOperation } from "@/domain/ai-operations";
 import type { ChatMessage } from "@/domain/entities/chat";
 import {
   broadFicheSearchPlan,
@@ -117,7 +118,7 @@ export async function planFicheSearch(input: {
   ].join("\n");
   let raw: string;
   try {
-    raw = await withAiUsage(input.ai, input.recordUsage, "search_plan").complete({
+    raw = await withAiUsage(input.ai, input.recordUsage, aiOperation("search_plan")).complete({
       system,
       messages: [
         {

@@ -10,6 +10,7 @@ import { withAiUsage } from "@/application/use-cases/ai/with-ai-usage";
 import { fallbackAiClient } from "@/application/use-cases/ai/with-fallback";
 import { assertTokenBudgetAvailable } from "@/application/use-cases/chat/chat-link-quota";
 import { resolveConversationLinkScope } from "@/application/use-cases/chat-operators/resolve-chat-scope";
+import { aiOperation } from "@/domain/ai-operations";
 import type { ChatMessage } from "@/domain/entities/chat";
 import type { ConversationSummaryRecord } from "@/domain/entities/conversation-summary";
 
@@ -149,7 +150,7 @@ export async function generateConversationSummary(
   };
 
   const content = (
-    await withAiUsage(client, recordUsage, "conversation_summary").complete({
+    await withAiUsage(client, recordUsage, aiOperation("conversation_summary")).complete({
       system: SUMMARY_SYSTEM_PROMPT,
       messages: [
         {

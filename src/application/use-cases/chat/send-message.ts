@@ -73,6 +73,7 @@ import {
   type FicheToolContext,
 } from "@/application/use-cases/fiches/tool-search";
 import type { FicheEventRecorderDependencies } from "@/application/use-cases/webhooks/record-fiche-events";
+import { aiOperation } from "@/domain/ai-operations";
 import {
   fieldLabelsFromFields,
   sanitizeAssistantBlocks,
@@ -368,7 +369,7 @@ export async function sendMessage(
   if (config !== null) {
     if (instancesRepo !== undefined && config.collectionMode !== "semi_heuristic") {
       activeInstance = await syncFicheInstances({
-        ai: withAiUsage(ai, recordUsage, "fiche_detection"),
+        ai: withAiUsage(ai, recordUsage, aiOperation("fiche_detection")),
         config,
         messages: safeHistory.map((message) => ({
           role: toAiRole(message.role),
@@ -529,7 +530,7 @@ ${attachmentContext}`;
           maxResults: retrieval.maxResults ?? 5,
         }),
       index: {
-        ai: withAiUsage(ai, recordUsage, "knowledge_selection"),
+        ai: withAiUsage(ai, recordUsage, aiOperation("knowledge_selection")),
         question: content,
         candidates,
         fields: retrieval.indexFields,
@@ -557,7 +558,7 @@ ${attachmentContext}`;
   }
   systemEnrichi = `${systemEnrichi}\n\n${replyLengthGuardrail(replyMaxTokens)}`;
 
-  const replyAi = withAiUsage(ai, recordUsage, "chat_reply");
+  const replyAi = withAiUsage(ai, recordUsage, aiOperation("chat_reply"));
   const messages = safeHistory.map((message) => ({
     role: toAiRole(message.role),
     content: message.content,

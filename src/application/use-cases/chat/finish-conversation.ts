@@ -28,6 +28,7 @@ import {
   type FicheEventRecorderDependencies,
   recordValidatedFiche,
 } from "@/application/use-cases/webhooks/record-fiche-events";
+import { aiOperation } from "@/domain/ai-operations";
 import { type ChatLink, type Conversation, channelsForLink } from "@/domain/entities/chat";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
 import type { ChatbotConfig } from "@/domain/entities/chatbot-config";
@@ -194,7 +195,7 @@ async function buildFicheForDefinition(
       : [{ label: "lien", client: await deps.ai.forTarget(target) }];
     const trackedClients = clients.map((entry) => ({
       ...entry,
-      client: withAiUsage(entry.client, recordUsage, "fiche_extraction"),
+      client: withAiUsage(entry.client, recordUsage, aiOperation("fiche_extraction")),
     }));
     aiDraft = await draftTemplateDataWithClients(
       { conversations: deps.conversations },

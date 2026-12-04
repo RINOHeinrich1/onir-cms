@@ -5,8 +5,8 @@ import {
 } from "@/application/use-cases/chat/data-source-diagnostics";
 
 describe("observabilité des sources — lot 06", () => {
-  it("préserve le nom historique de la sélection immédiate", () => {
-    expect(dataSourceSelectionOperation("immediate")).toBe("data_source_selection");
+  it("distingue les nouvelles recherches immédiates de l’historique ambigu", () => {
+    expect(dataSourceSelectionOperation("immediate")).toBe("data_source_immediate_selection");
   });
   it("isole la consommation de recherche différée", () => {
     expect(dataSourceSelectionOperation("deferred")).toBe("data_source_deferred_selection");

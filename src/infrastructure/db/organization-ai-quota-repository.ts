@@ -4,6 +4,7 @@ import type {
   OrganizationLimits,
   SaveOrganizationLimitsInput,
 } from "@/application/ports/organization-ai-quota-repository";
+import { summarizeAiOperations } from "@/domain/ai-operations";
 import type { TokenResetMode } from "@/domain/entities/chat";
 import {
   normalizeTokenCount,
@@ -228,7 +229,15 @@ export function pgOrganizationAiQuotaRepository(pool: Pool): OrganizationAiQuota
           WHERE organization_id = $1`,
         [organizationId],
       );
-      const totalRows = await client.query<{ total: string }>(
+      // Même coupure globale et anti-doublon que l'ADR 0084. Une seule population
+      // pour le détail et le total, y compris les opérations inconnues.
+      const operationRows = await client.query<{
+        operation: string;
+        usage_records: string;
+        prompt_tokens: string;
+        completion_tokens: string;
+        total_tokens: string;
+      }>(
         `WITH live AS (
            SELECT min(created_at) AS at
              FROM ai_usage_events
@@ -236,29 +245,37 @@ export function pgOrganizationAiQuotaRepository(pool: Pool): OrganizationAiQuota
          ),
          cutover AS (
            SELECT COALESCE((SELECT at FROM live), now()) AS applied_at
+         ),
+         reconciled AS (
+           SELECT usage AS operation, prompt_tokens, completion_tokens, total_tokens
+             FROM ai_usage_events
+            WHERE organization_id = $1
+           UNION ALL
+           SELECT u.operation, u.prompt_tokens, u.completion_tokens, u.total_tokens
+             FROM chat_link_ai_usage u
+             CROSS JOIN cutover c
+            WHERE u.organization_id = $1
+              AND u.created_at < c.applied_at
+              AND NOT EXISTS (
+                SELECT 1 FROM ai_usage_events e WHERE e.legacy_usage_id = u.id
+              )
          )
-         SELECT (
-           COALESCE((
-             SELECT sum(total_tokens)
-               FROM ai_usage_events
-              WHERE organization_id = $1
-           ), 0)
-           +
-           COALESCE((
-             SELECT sum(u.total_tokens)
-               FROM chat_link_ai_usage u
-               CROSS JOIN cutover c
-              WHERE u.organization_id = $1
-                AND u.created_at < c.applied_at
-                AND NOT EXISTS (
-                  SELECT 1
-                    FROM ai_usage_events e
-                   WHERE e.legacy_usage_id = u.id
-                )
-           ), 0)
-         )::text AS total`,
+         SELECT operation, count(*)::text AS usage_records,
+                sum(prompt_tokens)::text AS prompt_tokens,
+                sum(completion_tokens)::text AS completion_tokens,
+                sum(total_tokens)::text AS total_tokens
+           FROM reconciled
+          GROUP BY operation
+          ORDER BY sum(total_tokens) DESC, operation`,
         [organizationId],
       );
+      const operations = operationRows.rows.map((row) => ({
+        operation: row.operation,
+        usageRecords: Number(row.usage_records),
+        promptTokens: Number(row.prompt_tokens),
+        completionTokens: Number(row.completion_tokens),
+        totalTokens: Number(row.total_tokens),
+      }));
       const allocationRows = await client.query<AllocationOverviewRow>(
         `SELECT a.id, a.organization_id, a.target_kind, a.provider_id, a.model,
                 a.cluster_id, a.max_tokens, a.tokens_used,
@@ -280,7 +297,8 @@ export function pgOrganizationAiQuotaRepository(pool: Pool): OrganizationAiQuota
       await client.query("COMMIT");
       return {
         organizationId,
-        totalTokens: Number(totalRows.rows[0]?.total ?? 0),
+        totalTokens: summarizeAiOperations(operations).totalTokens,
+        operations,
         budget: budget === undefined ? null : budgetFromRow(budget),
         allocations: allocationRows.rows.map(allocationOverviewFromRow),
       };

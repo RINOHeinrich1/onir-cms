@@ -1,4 +1,9 @@
 import {
+  AI_OPERATION_PHASE_LABELS,
+  describeAiOperation,
+  summarizeAiOperations,
+} from "@/domain/ai-operations";
+import {
   isTokenQuotaReached,
   type OrganizationAiUsageOverview,
   tokenQuotaRemaining,
@@ -23,6 +28,7 @@ function remainingLabel(remaining: number | null): string {
 }
 
 export function DashboardAiUsageCard({ usage }: { usage: OrganizationAiUsageOverview }) {
+  const { byPhase } = summarizeAiOperations(usage.operations);
   const budget = usage.budget;
   const budgetRemaining =
     budget === null ? null : tokenQuotaRemaining(budget.maxTokens, budget.tokensUsed);
@@ -123,6 +129,57 @@ export function DashboardAiUsageCard({ usage }: { usage: OrganizationAiUsageOver
                 : "Réinitialisation manuelle."}
             </p>
           ) : null}
+        </div>
+
+        <div className="dash-ai-allocations-block">
+          <div className="dash-ai-allocations-title">
+            <span>Répartition par opération · historique</span>
+            <a className="btn ghost small" href="/api/organization/ai-usage" download>
+              CSV
+            </a>
+          </div>
+          <p className="dash-note">
+            Les phases non déterminées incluent les usages historiques et hors conversation.
+          </p>
+          {Object.entries(AI_OPERATION_PHASE_LABELS).map(([phase, label]) => {
+            const value = byPhase[phase as keyof typeof byPhase];
+            return (
+              <div className="dash-ai-quota-values" key={phase}>
+                <span>{label}</span>
+                <strong>{tokens(value)} tokens</strong>
+              </div>
+            );
+          })}
+          {usage.operations.length === 0 ? (
+            <p className="dash-note">Aucune opération journalisée.</p>
+          ) : (
+            <details>
+              <summary className="dash-note">
+                Détail des opérations ({usage.operations.length})
+              </summary>
+              <div className="dash-ai-allocations">
+                {usage.operations.map((row) => {
+                  const definition = describeAiOperation(row.operation);
+                  const share =
+                    usage.totalTokens === 0 ? 0 : (row.totalTokens / usage.totalTokens) * 100;
+                  return (
+                    <article className="dash-ai-allocation" key={row.operation}>
+                      <div className="dash-ai-allocation-head">
+                        <strong title={row.operation}>{definition.label}</strong>
+                        <span>{tokens(row.totalTokens)}</span>
+                      </div>
+                      <div className="dash-ai-allocation-meta">
+                        <span>{AI_OPERATION_PHASE_LABELS[definition.phase]}</span>
+                        <span>
+                          {tokens(row.usageRecords)} usages · {share.toFixed(1)} %
+                        </span>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </details>
+          )}
         </div>
 
         <div className="dash-ai-allocations-block">
