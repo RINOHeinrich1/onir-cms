@@ -46,7 +46,7 @@ export type ChatbotDataSource = {
   ficheIds: string[];
   /** Ancien réglage : champs publiables. Conservé pour les configurations non migrées. */
   publicFields?: string[];
-  /** Politique explicite : tout champ non déclaré est exclu, y compris un nouveau champ. */
+  /** Politique explicite par champ ou chemin de composition (ex. variantes.couleur). Tout champ non déclaré est exclu. */
   fieldUsage?: Record<string, FieldUsage>;
 };
 

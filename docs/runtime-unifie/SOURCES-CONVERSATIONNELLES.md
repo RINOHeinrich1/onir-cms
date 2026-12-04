@@ -73,3 +73,19 @@ Analyse syntaxique et diagnostics directs des fichiers applicatifs modifiés :
 aucune erreur détectée ; la vérification de typage partielle ne couvre pas
 l'ensemble des dépendances. Pas de dépendances npm ni de PostgreSQL de test
 disponibles dans l'environnement : CI complète et préproduction à valider.
+
+## Lot 03 — composition des sources
+
+Voir ADR 0151. `SourceObject` conserve le schéma et les champs typés de chaque
+sous-fiche. Les valeurs `fiche` et `tableau_de_fiches` sont des objets et des
+collections, pas des références à des instances indépendantes. L'UI permet de
+configurer `fieldUsage` par chemin. La sélection finale du lot 02 reste au niveau
+de la fiche racine. Les blocs v1 sont relus et les compositions écrites en v2.
+Les ressources internes imbriquées sont volontairement omises jusqu'au lot 04.
+Les descendants ne sont pas indexés. Aucun template externe n'est modifié.
+
+Validation locale : les tests du nouveau fichier `tests/conversation-source-nested.test.ts`,
+les tests de projection historiques de `tests/conversation-sources.test.ts` et le
+nouveau scénario runtime ont été exécutés avec un lanceur Node/TypeScript et des
+assertions simulant Vitest (repositories/IA simulés, secret de signature simulé).
+La validation CI complète et PostgreSQL restent à exécuter.

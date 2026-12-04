@@ -17,6 +17,17 @@ const EXAMPLE = `{
   }]
 }`;
 
+const NESTED_EXAMPLE = `{
+  "key": "variantes", "label": "Variantes", "type": "tableau_de_fiches",
+  "value": [{
+    "modelKey": "variante", "label": "Variante",
+    "fields": [
+      { "key": "couleur", "label": "Couleur", "type": "text", "value": "Rouge" },
+      { "key": "photo", "label": "Photo", "type": "image", "value": "https://example.com/rouge.png" }
+    ]
+  }]
+}`;
+
 export default function ConversationSourcesPage() {
   return (
     <section className="doc">
@@ -25,7 +36,7 @@ export default function ConversationSourcesPage() {
         Un message peut transporter du texte naturel et des sources structurées. Le moteur
         sélectionne les données autorisées ; le template décide de leur rendu.
       </p>
-      <h2>Contrat v1</h2>
+      <h2>Contrat v1/v2</h2>
       <p>
         Avec la capacité <code>messages</code>, lire <code>message.sources ?? []</code>. Chaque
         source conserve son identifiant, son modèle et ses champs typés. Exemple de fragment de
@@ -35,7 +46,26 @@ export default function ConversationSourcesPage() {
       <p>
         Le type détermine le rendu, pas la clé du modèle. Une image peut appartenir à n’importe
         quelle fiche. Les valeurs peuvent être des chaînes, nombres, booléens, null ou listes de
-        chaînes.
+        chaînes, ou des sous-fiches composées.
+      </p>
+      <h2>Fiches imbriquées</h2>
+      <p>
+        Un champ <code>fiche</code> contient un objet avec <code>modelKey</code>, <code>label</code>{" "}
+        et <code>fields</code>. Un champ <code>tableau_de_fiches</code> contient une liste de ces
+        objets. Les objets enfants appartiennent à la fiche racine et n’ont pas d’identité
+        d’instance propre. Exemple de champ :
+      </p>
+      <DocCode>{NESTED_EXAMPLE}</DocCode>
+      <p>
+        Rendre récursivement les champs selon leur type ; conserver le regroupement et l’ordre des
+        lignes. Les valeurs imbriquées sont limitées à trois niveaux, 40 champs par objet et 20
+        lignes par collection, avec un budget par source. Les descendants ne sont pas encore
+        indexables. Les messages historiques v1 restent lisibles ; le bloc interne v2 est masqué.
+      </p>
+      <p>
+        La politique explicite utilise des chemins comme <code>variantes.couleur</code>. Chaque
+        descendant doit être autorisé explicitement ; le parent limite ses droits. Les nouveaux
+        descendants et les descendants des anciennes configurations ne sont pas exposés par défaut.
       </p>
       <h2>Configuration et accès</h2>
       <p>
@@ -85,10 +115,11 @@ export default function ConversationSourcesPage() {
       </p>
       <h2>Limites de cette version</h2>
       <p>
-        Le contrat générique est synchrone. L’illustration différée générique, les fiches imbriquées
-        et les fichiers internes autres que les images ne sont pas encore pris en charge. Les
-        anciens templates doivent être adaptés pour exploiter sources. Les types SDK de cette
-        branche nécessitent une publication avant utilisation externe.
+        Le contrat générique est synchrone. L’illustration différée générique, les fichiers internes
+        imbriqués (y compris les images) et les fichiers internes autres que les images ne sont pas
+        encore pris en charge. Les URL externes imbriquées restent utilisables. Les anciens
+        templates doivent être adaptés pour exploiter sources. Les types SDK de cette branche
+        nécessitent une publication avant utilisation externe.
       </p>
       <p>
         Voir également le <a href="/documentation/skill">skill SDK</a> et le{" "}

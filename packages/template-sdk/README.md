@@ -386,13 +386,18 @@ if (fallback) {
 - Sans la capacité `fallback`, l’hôte conserve son menu générique.
 
 
-## Sources conversationnelles (contrat v1 du dépôt)
+## Sources conversationnelles (v1/v2 du dépôt)
 
 `TemplateMessage.sources?` contient des `ConversationSource` avec des `SourceField`
 (identité, modèle, champs typés, valeur, unité et MIME éventuels). La capacité
 `messages` suffit. Le template choisit le rendu par type, sans branchement sur
 le modèle. Les champs publics sont explicitement sélectionnés côté chatbot.
 Les URL sont fournies par le Host ; ne pas reconstruire de chemin de stockage.
-Le contrat est synchrone dans cette version et ne projette pas encore les fiches
-imbriquées ni les fichiers internes non-images. Les champs inconnus ont besoin
+Pour `fiche`, la valeur est un `SourceObject` (`modelKey`, `label`, `fields`),
+pour `tableau_de_fiches` un tableau de ces objets ; rendre récursivement les
+champs en conservant les lignes. Les objets enfants n'ont pas d'ID autonome.
+Les politiques d'exploitation peuvent cibler des chemins de composition. Les
+anciens messages v1 restent lisibles ; le SDK étend l'union des valeurs.
+Le contrat est synchrone. Les fichiers internes imbriqués et les fichiers
+internes non-images restent hors périmètre. Les champs inconnus ont besoin
 d'un rendu de repli. Voir `/documentation/conversation-sources`.

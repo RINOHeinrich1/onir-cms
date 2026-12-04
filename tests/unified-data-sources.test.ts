@@ -539,3 +539,52 @@ describe("candidats de restitution 02.B", () => {
     expect(f.listForModelRuntime).toHaveBeenCalledTimes(1);
   });
 });
+
+it("projette une sous-fiche composée autorisée sans récupérer une instance enfant", async () => {
+  const f = fixture("search");
+  const parent: FicheCollecte = {
+    ...f.model,
+    key: "produits",
+    fields: [
+      { name: "titre", label: "Titre", type: "text", required: true },
+      { name: "detail", label: "Détail", type: "fiche", ficheKey: "details", required: false },
+    ],
+  };
+  const child: FicheCollecte = {
+    ...f.model,
+    key: "details",
+    fields: [
+      { name: "couleur", label: "Couleur", type: "text", required: false },
+      { name: "secret", label: "Secret", type: "text", required: false },
+    ],
+  };
+  f.sources.dataSources = {
+    models: {
+      produits: {
+        enabled: true,
+        mode: "all",
+        ficheIds: [],
+        fieldUsage: {
+          titre: "context_and_source",
+          detail: "context_and_source",
+          "detail.couleur": "context_and_source",
+        },
+      },
+    },
+  };
+  f.list.mockResolvedValueOnce([parent, child]);
+  f.listForModelRuntime.mockResolvedValueOnce([
+    {
+      ...CONTACT,
+      data: { titre: "Contacts ONIR-CMS", detail: { couleur: "rouge", secret: "SECRET-ENFANT" } },
+    },
+  ]);
+  const result = await executeUnifiedDataSources(f.input);
+  expect(result.context).toContain("rouge");
+  expect(result.context).not.toContain("SECRET-ENFANT");
+  expect(JSON.stringify(result.sources)).toContain("rouge");
+  expect(JSON.stringify(result.sources)).not.toContain("SECRET-ENFANT");
+  expect(f.listForModelRuntime).toHaveBeenCalledTimes(1);
+  expect(f.listForModelRuntime).toHaveBeenCalledWith("org", "link", "produits", null);
+  expect(f.complete).not.toHaveBeenCalled();
+});

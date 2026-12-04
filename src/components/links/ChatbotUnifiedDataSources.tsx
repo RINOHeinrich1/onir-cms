@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { FicheDto } from "@/components/fiches/types";
 import type { FicheCollecteDto } from "@/components/fiches-collecte/types";
+import { listSourceFieldPaths, resolveSourcePathUsage } from "@/domain/conversation-source-fields";
 import type { ChatLinkSources } from "@/domain/entities/chat";
 import type { ChatbotDataSelection } from "@/domain/entities/chatbot-config";
 import {
@@ -180,6 +181,8 @@ export function ChatbotUnifiedDataSources({
               const pageCount = Math.max(1, Math.ceil(matched.length / PAGE_SIZE));
               const pageItems = matched.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
               const isOpen = expanded === model.key;
+              const fieldPaths = listSourceFieldPaths(model, models);
+              const fieldNames = fieldPaths.map((entry) => entry.path);
 
               return (
                 <article className="chatbot-unified-model" key={model.key}>
@@ -198,10 +201,7 @@ export function ChatbotUnifiedDataSources({
                             ...(enabled ? { mode: source.mode } : {}),
                             ...(newPolicy
                               ? {
-                                  fieldUsage: initialExplicitFieldUsage(
-                                    source,
-                                    model.fields.map((field) => field.name),
-                                  ),
+                                  fieldUsage: initialExplicitFieldUsage(source, fieldNames),
                                 }
                               : {}),
                           });
@@ -268,10 +268,7 @@ export function ChatbotUnifiedDataSources({
                             className="btn ghost small"
                             onClick={() =>
                               update(model.key, {
-                                fieldUsage: initialExplicitFieldUsage(
-                                  source,
-                                  model.fields.map((field) => field.name),
-                                ),
+                                fieldUsage: initialExplicitFieldUsage(source, fieldNames),
                               })
                             }
                           >
@@ -322,25 +319,38 @@ export function ChatbotUnifiedDataSources({
                           d’ONIR-CMS et ne sont pas révocables par cette politique.
                         </p>
                       ) : null}
-                      {model.fields.map((field) => (
-                        <label className="chatbot-unified-fiche" key={field.name}>
+                      {fieldPaths.some((entry) => entry.depth > 0) ? (
+                        <p className="hint">
+                          Sous-fiches : autorisez explicitement chaque chemin enfant. Le parent
+                          limite toujours l’usage effectif de ses descendants. Les chemins non
+                          déclarés sont exclus, même si le parent est autorisé. Les fichiers
+                          internes imbriqués ne sont pas encore restituables ; les URL externes le
+                          sont.
+                        </p>
+                      ) : null}
+                      {fieldPaths.map(({ path, label, field, depth }) => (
+                        <label className="chatbot-unified-fiche" key={path}>
                           <span>
-                            {field.label} ({field.type})
+                            {label} ({field.type})
+                            {depth > 0 &&
+                            resolveSourcePathUsage(source, path) !== resolveFieldUsage(source, path)
+                              ? " — usage limité par le parent ou la configuration historique"
+                              : ""}
                           </span>
                           <select
-                            aria-label={`Exploitation : ${field.label}`}
-                            value={resolveFieldUsage(source, field.name)}
+                            aria-label={`Exploitation : ${label}`}
+                            value={
+                              depth > 0 && source.fieldUsage === undefined
+                                ? "excluded"
+                                : resolveFieldUsage(source, path)
+                            }
                             onChange={(event) => {
                               const usage = event.target.value;
                               if (!isFieldUsage(usage)) return;
                               const fieldUsage =
-                                source.fieldUsage ??
-                                initialExplicitFieldUsage(
-                                  source,
-                                  model.fields.map((field) => field.name),
-                                );
+                                source.fieldUsage ?? initialExplicitFieldUsage(source, fieldNames);
                               update(model.key, {
-                                fieldUsage: { ...fieldUsage, [field.name]: usage },
+                                fieldUsage: { ...fieldUsage, [path]: usage },
                               });
                             }}
                           >

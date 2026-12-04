@@ -1,7 +1,4 @@
-import {
-  CONVERSATION_SOURCE_VERSION,
-  type ConversationSource,
-} from "@/domain/conversation-sources";
+import { type ConversationSource, conversationSourcesBlock } from "@/domain/conversation-sources";
 import type { ConnaissanceRef } from "@/domain/entities/connaissance";
 import type { MessageBlock } from "@/domain/tool-blocks";
 import type { ReplySourceCandidate } from "./final-source-selection";
@@ -38,10 +35,7 @@ export function projectFinalSourceSelection(reply: {
   );
   const connaissances = reply.used.flatMap((candidate) => candidate.connaissances);
   const medias = reply.presented.flatMap((candidate) => candidate.medias);
-  const blocks: MessageBlock[] =
-    sources.length === 0
-      ? []
-      : [{ type: "conversation_sources", contractVersion: CONVERSATION_SOURCE_VERSION, sources }];
+  const blocks: MessageBlock[] = sources.length === 0 ? [] : [conversationSourcesBlock(sources)];
   return {
     connaissances: [...new Map(connaissances.map((entry) => [entry.ref, entry])).values()],
     medias: [...new Map(medias.map((entry) => [entry.id, entry])).values()],

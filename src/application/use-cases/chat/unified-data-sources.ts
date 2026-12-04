@@ -6,11 +6,7 @@ import { withAiUsage } from "@/application/use-cases/ai/with-ai-usage";
 import { resolveModelRetrieval } from "@/application/use-cases/fiches/retrieval/model-retrieval";
 import { retrieveFicheIds } from "@/application/use-cases/fiches/retrieval/retrieve-fiches";
 import { searchFicheIdsByIndex } from "@/application/use-cases/fiches/retrieval/search-fiches-by-index";
-import {
-  type ConversationSource,
-  MAX_CONVERSATION_SOURCES,
-  parseConversationSources,
-} from "@/domain/conversation-sources";
+import { type ConversationSource, MAX_CONVERSATION_SOURCES } from "@/domain/conversation-sources";
 import type { ChatLink } from "@/domain/entities/chat";
 import type { ChatbotConfig } from "@/domain/entities/chatbot-config";
 import { type ChatbotDataSources, resolveFieldUsage } from "@/domain/entities/chatbot-information";
@@ -27,7 +23,9 @@ import {
 } from "./conversation-reply-projection";
 import {
   conversationSourceContext,
+  conversationSourcePaths,
   projectConversationSource,
+  publicConversationSource,
 } from "./conversation-source-projection";
 import { safeSourceErrorCode, traceDataSource } from "./data-source-diagnostics";
 import { projectLegacySources } from "./legacy-source-projection";
@@ -361,17 +359,17 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
     const useful = result.ids.flatMap((id) => byId.get(id) ?? []);
     for (const fiche of useful) {
       if (retrieved.length >= MAX_CONVERSATION_SOURCES) break;
-      const projected = projectConversationSource(fiche, contextModel, input.link.id);
+      const projected = projectConversationSource(fiche, contextModel, input.link.id, {
+        models,
+        policy: source,
+      });
       if (projected.fields.length === 0) continue;
-      const visible = new Set(publicFields);
-      const [publicSource] = parseConversationSources([
-        { ...projected, fields: projected.fields.filter((field) => visible.has(field.key)) },
-      ]);
-      if (publicSource !== undefined) sources.push(publicSource);
+      const publicSource = publicConversationSource(projected, source);
+      if (publicSource !== null) sources.push(publicSource);
       const ref = `s${retrieved.length + 1}`;
       retrieved.push({
         ref,
-        publicSource: publicSource ?? null,
+        publicSource,
         fiche,
         model: contextModel,
         ...(source.fieldUsage === undefined && source.publicFields === undefined
@@ -380,7 +378,7 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
         ...(source.fieldUsage === undefined ? {} : { explicitPolicy: true }),
       });
       contexts.push(
-        `Référence locale : ${ref}\n${conversationSourceContext(projected, publicSource?.fields.map((field) => field.key) ?? [])}`,
+        `Référence locale : ${ref}\n${conversationSourceContext(projected, conversationSourcePaths(publicSource))}`,
       );
     }
   }

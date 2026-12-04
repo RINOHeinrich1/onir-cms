@@ -1,6 +1,7 @@
 import {
   CONVERSATION_SOURCE_VERSION,
   type ConversationSourcesBlock,
+  NESTED_CONVERSATION_SOURCE_VERSION,
   parseConversationSources,
 } from "@/domain/conversation-sources";
 
@@ -117,13 +118,14 @@ export function parseMessageBlocks(value: unknown): MessageBlock[] {
     if (!isRecord(entry)) continue;
     if (
       entry.type === "conversation_sources" &&
-      entry.contractVersion === CONVERSATION_SOURCE_VERSION
+      (entry.contractVersion === CONVERSATION_SOURCE_VERSION ||
+        entry.contractVersion === NESTED_CONVERSATION_SOURCE_VERSION)
     ) {
-      const sources = parseConversationSources(entry.sources);
+      const sources = parseConversationSources(entry.sources, entry.contractVersion);
       if (sources.length > 0)
         blocks.push({
           type: "conversation_sources",
-          contractVersion: CONVERSATION_SOURCE_VERSION,
+          contractVersion: entry.contractVersion,
           sources,
         });
       continue;

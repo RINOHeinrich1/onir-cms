@@ -1,6 +1,6 @@
 import {
-  CONVERSATION_SOURCE_VERSION,
   type ConversationSource,
+  conversationSourcesBlock,
   isExternalSourceUrl,
 } from "@/domain/conversation-sources";
 import type { ConnaissanceRef } from "@/domain/entities/connaissance";
@@ -123,9 +123,6 @@ export function projectLegacySources(
   return {
     connaissances,
     medias,
-    blocks:
-      sources.length === 0
-        ? []
-        : [{ type: "conversation_sources", contractVersion: CONVERSATION_SOURCE_VERSION, sources }],
+    blocks: sources.length === 0 ? [] : [conversationSourcesBlock(sources)],
   };
 }

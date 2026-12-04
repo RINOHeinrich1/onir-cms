@@ -35,3 +35,10 @@ compatibilité de `publicFields` et le traitement de la galerie historique.
 sources déclarées utilisées et sources effectivement présentées. Seules les dernières
 sont persistées dans le bloc générique ; les projections historiques suivent cette
 décision selon leur rôle.
+
+## Complément lot 03
+
+L'ADR [0151](./0151-sources-conversationnelles-imbriquees.md) étend le contrat aux
+valeurs composées `fiche` et `tableau_de_fiches`. Les blocs v1 restent lisibles ;
+les blocs contenant des sous-fiches sont écrits en v2. Le contrat Host reste
+`message.sources` et les références internes imbriquées restent hors périmètre.

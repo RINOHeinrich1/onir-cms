@@ -99,7 +99,7 @@ export type TemplateMessage = {
   content: string;
   /** Représentation riche ordonnée (ADR-0067 §5) ; `content` reste le secours. */
   blocks?: TemplateMessageBlock[];
-  /** Sources typées restituables (contrat v1, capacité messages). */
+  /** Sources typées restituables (v1/v2, capacité messages). */
   sources?: ConversationSource[];
   medias: TemplateMessageMedia[];
   /** Pièces jointes du message (capacité `attachments`, ADR-0034). */

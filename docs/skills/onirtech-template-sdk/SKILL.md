@@ -164,7 +164,7 @@ rendre :
   rattachement au chatbot ou avec la source Médias désactivée, n'arrive jamais
   dans le contexte.
 
-## Sources conversationnelles génériques (contrat v1 du dépôt)
+## Sources conversationnelles génériques (v1/v2 du dépôt)
 
 Avec le runtime `dataSources`, `message.sources?` expose les fiches sélectionnées
 et leurs champs explicitement restituables. La capacité `messages` suffit.
@@ -192,19 +192,24 @@ ressources associées aux messages, sans essayer de reconstituer cette galerie.
 
 ```ts
 // Types exportés par le SDK de cette branche
-import type { ConversationSource, SourceField } from "@onirtech/template-sdk";
+import type { ConversationSource, SourceField, SourceObject } from "@onirtech/template-sdk";
 // source : { id, modelKey, label, fields: SourceField[] }
 // field : { key, label, type, value, unit?, mime? }
 ```
 
 - Rendre les champs selon leur `type` et leur `value`, jamais selon `modelKey`.
-- Une valeur peut être une chaîne, un nombre, un booléen, null ou une liste de chaînes.
+- Une valeur scalaire peut être une chaîne, un nombre, un booléen, null ou une liste de chaînes.
+- `fiche` : `SourceObject` contenant `{ modelKey, label, fields }` ; rendre ses champs récursivement.
+- `tableau_de_fiches` : `SourceObject[]` ; préserver l'ordre et le regroupement des lignes. Chaque objet enfant n'a pas d'identifiant d'instance autonome. Ne pas inventer d'ID métier ni rechercher les enfants.
+- La politique `fieldUsage` peut désigner des chemins (`variantes.couleur`) ; tous les ancêtres bornent les droits du descendant. Les champs absents sont réellement absents : ne jamais compléter les données depuis une autre API.
 - Préserver les groupes de champs par source ; ne pas séparer un prix ou une image de sa fiche.
 - `image` : URL d'image ; `file` : URL de ressource, éventuellement `mime` ; `url` : lien.
 - Les URL de ressources internes sont résolues et signées par le Host. Ne jamais reconstruire une clé de stockage ni une URL privée.
 - N'autoriser que les URL HTTP(S) et les chemins de ressources autorisés du Host. Pour les liens externes, utiliser `rel="noopener noreferrer"`.
 - Un type inconnu doit avoir un repli textuel sûr ; ne jamais interpréter sa valeur comme HTML.
-- Les champs imbriqués et les fichiers internes non-images ne sont pas encore projetés par ce contrat.
+- Les ressources externes peuvent être présentes dans les sous-fiches. Les fichiers internes imbriqués (même images) et les fichiers internes non-images restent hors périmètre ; ne jamais reconstruire une URL signée.
+- La projection v2 borne la profondeur à 3, les objets à 40 champs et les collections à 20 lignes ; elle applique un budget par source. Un tableau n'est pas nécessairement exhaustif. Les descendants ne sont pas indexables à ce stade.
+- Le bloc de persistance v2 n'est pas exposé comme bloc visuel ; le Host fournit toujours `message.sources`. Le SDK de cette branche doit être publié avant son utilisation externe.
 - Les configurations historiques peuvent encore fournir `medias`, `knowledge`, `blocks` ; ne pas afficher deux fois une même ressource. Ne pas déduire une liste complète de médias de `sources`.
 - Le contrat générique est actuellement synchrone ; l'illustration générique différée n'est pas implémentée. Ne pas supposer une mise à jour différée de `sources`.
 - Prendre en charge `sources` dans le widget et la pleine page. Tester aussi les messages sans sources et la réouverture d'une conversation.
@@ -214,7 +219,7 @@ Exemple de rendu conceptuel :
 ```js
 for (const source of message.sources ?? []) {
   for (const field of source.fields) {
-    // Renderer du template, pas une action SDK.
+    // Renderer du template, pas une action SDK. Récursion pour les deux types composés.
     renderTypedField(field.type, field.value, field.label, field.mime);
   }
 }

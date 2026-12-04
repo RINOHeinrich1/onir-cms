@@ -290,7 +290,16 @@ export type ToolSearchResultBlock = {
 /** Bloc riche ordonné d'un message (ADR-0067 §5). */
 export type MessageBlock = TextMessageBlock | ImageMessageBlock | ToolSearchResultBlock;
 
-export type SourceFieldValue = string | number | boolean | string[] | null;
+/** Sous-fiche composée, sans identité d'instance indépendante. */
+export type SourceObject = { modelKey: string; label: string; fields: SourceField[] };
+export type SourceFieldValue =
+  | string
+  | number
+  | boolean
+  | string[]
+  | SourceObject
+  | SourceObject[]
+  | null;
 export type SourceField = {
   key: string;
   label: string;
@@ -314,7 +323,7 @@ export type TemplateMessage = {
   content: string;
   /** Représentation riche ordonnée (ADR-0067 §5) ; `content` reste le secours. */
   blocks?: MessageBlock[];
-  /** Sources conversationnelles v1, indépendantes du rendu. */
+  /** Sources conversationnelles v1/v2, indépendantes du rendu. */
   sources?: ConversationSource[];
   medias: TemplateMessageMedia[];
   /** Présent si la capacité `attachments` (ADR-0034). */
