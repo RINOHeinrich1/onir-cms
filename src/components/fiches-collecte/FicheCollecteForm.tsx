@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useState } from "react";
+import { ChatLinkPicker } from "@/components/links/ChatLinkPicker";
 import { type ChatLinkOption, loadChatLinkOptions } from "@/components/ui/chat-link-options";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
 import {
@@ -403,26 +404,14 @@ export function FicheCollecteForm({
         </select>
       </label>
       {draft.defaultScopeMode === "restricted" ? (
-        <fieldset className="field">
-          <legend>Chatbots autorisés par défaut *</legend>
-          {chatLinks.map((link) => (
-            <label key={link.id} className="check">
-              <input
-                type="checkbox"
-                checked={draft.defaultChatLinkIds.includes(link.id)}
-                onChange={() =>
-                  setDraft({
-                    ...draft,
-                    defaultChatLinkIds: draft.defaultChatLinkIds.includes(link.id)
-                      ? draft.defaultChatLinkIds.filter((id) => id !== link.id)
-                      : [...draft.defaultChatLinkIds, link.id],
-                  })
-                }
-              />{" "}
-              {link.label}
-            </label>
-          ))}
-        </fieldset>
+        <div className="field">
+          <span>Chatbots autorisés par défaut *</span>
+          <ChatLinkPicker
+            options={chatLinks}
+            value={draft.defaultChatLinkIds}
+            onChange={(defaultChatLinkIds) => setDraft({ ...draft, defaultChatLinkIds })}
+          />
+        </div>
       ) : null}
 
       <div className="chatbot-fields-head">

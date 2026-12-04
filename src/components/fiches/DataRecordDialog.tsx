@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useState } from "react";
 import type { FicheDto } from "@/components/fiches/types";
 import type { FicheCollecteDto } from "@/components/fiches-collecte/types";
+import { ChatLinkPicker } from "@/components/links/ChatLinkPicker";
 import { type ChatLinkOption, loadChatLinkOptions } from "@/components/ui/chat-link-options";
 import { Modal } from "@/components/ui/Modal";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
@@ -299,30 +300,15 @@ function DataRecordForm({
         </select>
       </label>
       {scopeMode === "restricted" ? (
-        <fieldset className="field">
-          <legend>Chatbots autorisés *</legend>
-          {links.length === 0 ? (
-            <p className="hint">Aucun chatbot disponible.</p>
-          ) : (
-            links.map((link) => (
-              <label key={link.id} className="check">
-                <input
-                  type="checkbox"
-                  checked={chatLinkIds.includes(link.id)}
-                  disabled={pending}
-                  onChange={() =>
-                    setChatLinkIds((current) =>
-                      current.includes(link.id)
-                        ? current.filter((id) => id !== link.id)
-                        : [...current, link.id],
-                    )
-                  }
-                />{" "}
-                {link.label}
-              </label>
-            ))
-          )}
-        </fieldset>
+        <div className="field">
+          <span>Chatbots autorisés *</span>
+          <ChatLinkPicker
+            options={links}
+            value={chatLinkIds}
+            onChange={setChatLinkIds}
+            disabled={pending}
+          />
+        </div>
       ) : null}
 
       <fieldset className="field">

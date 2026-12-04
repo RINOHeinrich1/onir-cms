@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { ChatLinkPicker } from "@/components/links/ChatLinkPicker";
 import { type ChatLinkOption, loadChatLinkOptions } from "@/components/ui/chat-link-options";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
 import type { FicheCollecteDto } from "./types";
@@ -67,26 +68,15 @@ export function FicheDefaultScopeEditor({ fiche }: { fiche: FicheCollecteDto }) 
         </select>
       </label>
       {scopeMode === "restricted" ? (
-        <fieldset className="field">
-          <legend>Chatbots autorisés par défaut *</legend>
-          {links.map((link) => (
-            <label key={link.id} className="check">
-              <input
-                type="checkbox"
-                checked={chatLinkIds.includes(link.id)}
-                disabled={pending}
-                onChange={() =>
-                  setChatLinkIds((current) =>
-                    current.includes(link.id)
-                      ? current.filter((id) => id !== link.id)
-                      : [...current, link.id],
-                  )
-                }
-              />{" "}
-              {link.label}
-            </label>
-          ))}
-        </fieldset>
+        <div className="field">
+          <span>Chatbots autorisés par défaut *</span>
+          <ChatLinkPicker
+            options={links}
+            value={chatLinkIds}
+            onChange={setChatLinkIds}
+            disabled={pending}
+          />
+        </div>
       ) : null}
       <button type="button" className="btn small" disabled={pending} onClick={() => void save()}>
         {pending ? "Enregistrement…" : "Enregistrer la permission"}

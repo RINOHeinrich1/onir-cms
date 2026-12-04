@@ -12561,3 +12561,56 @@ a.subtab {
     flex: 1;
   }
 }
+
+.chat-link-picker {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.chat-link-picker-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.chat-link-picker-head input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.chat-link-picker-list {
+  display: grid;
+  gap: 0;
+  max-height: 15rem;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+
+.chat-link-picker-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+  padding: 0.6rem 0.7rem;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.chat-link-picker-row:last-child {
+  border-bottom: 0;
+}
+
+.chat-link-picker-row:hover {
+  background: var(--surface-raised);
+}
+
+.chat-link-picker-row:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.65;
+}

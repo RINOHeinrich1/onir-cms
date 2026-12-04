@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { FicheCollecteDto } from "@/components/fiches-collecte/types";
+import { ChatLinkPicker } from "@/components/links/ChatLinkPicker";
 import { type ChatLinkOption, loadChatLinkOptions } from "@/components/ui/chat-link-options";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
 import { BULK_STORAGE_PREFIX } from "./DataBulkToolbar";
@@ -129,26 +130,15 @@ export function DataBulkEditor({ model }: { model: FicheCollecteDto }) {
           </select>
         </label>
         {scopeMode === "restricted" ? (
-          <fieldset className="field">
-            <legend>Chatbots autorisés *</legend>
-            {links.map((link) => (
-              <label key={link.id} className="check">
-                <input
-                  type="checkbox"
-                  checked={chatLinkIds.includes(link.id)}
-                  disabled={pending}
-                  onChange={() =>
-                    setChatLinkIds((current) =>
-                      current.includes(link.id)
-                        ? current.filter((id) => id !== link.id)
-                        : [...current, link.id],
-                    )
-                  }
-                />{" "}
-                {link.label}
-              </label>
-            ))}
-          </fieldset>
+          <div className="field">
+            <span>Chatbots autorisés *</span>
+            <ChatLinkPicker
+              options={links}
+              value={chatLinkIds}
+              onChange={setChatLinkIds}
+              disabled={pending}
+            />
+          </div>
         ) : null}
       </section>
 
