@@ -305,6 +305,7 @@ async function executeMediasSource(input: {
 }
 
 export async function executeMissionSource(input: {
+  modelKeys?: readonly string[];
   deps: MissionSourceDependencies;
   organizationId: string;
   link: ChatLink;
@@ -329,6 +330,7 @@ export async function executeMissionSource(input: {
       link: input.link,
       config: input.config,
       question: requestedQuery(input.plan, input.content),
+      ...(input.modelKeys === undefined ? {} : { modelKeys: input.modelKeys }),
       conversationId: input.conversationId,
       ai: input.ai,
       recordUsage: input.recordUsage,

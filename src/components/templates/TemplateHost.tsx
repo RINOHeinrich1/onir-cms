@@ -386,8 +386,15 @@ export function TemplateHost({
     const controller = new AbortController();
     const run = async (): Promise<void> => {
       for (const id of ids) {
-        // Trois tentatives bornées par ouverture/ensemble de messages.
-        for (let attempt = 0; attempt < 3 && !controller.signal.aborted; attempt += 1) {
+        // Une recherche 05.B réservée par un autre client peut durer plusieurs secondes.
+        // Reprises bornées et espacées, sans nouvelle consommation IA côté serveur.
+        const delays = [1000, 2000, 5000, 10_000, 20_000, 40_000, 60_000, 60_000, 60_000, 60_000];
+        for (
+          let attempt = 0;
+          attempt <= delays.length && !controller.signal.aborted;
+          attempt += 1
+        ) {
+          let retryAfter = 0;
           try {
             const response = await fetch(`${platform}/sources`, {
               method: "POST",
@@ -405,6 +412,11 @@ export function TemplateHost({
                 receiveMessages([fromApiMessage(json.message, allowAttachments)]);
                 break;
               }
+            } else if (response.status === 429) {
+              const seconds = Number(response.headers.get("Retry-After"));
+              retryAfter = Number.isFinite(seconds)
+                ? Math.max(0, Math.min(seconds * 1000, 300_000))
+                : 0;
             } else if (
               response.status === 404 ||
               response.status === 403 ||
@@ -414,8 +426,11 @@ export function TemplateHost({
           } catch {
             /* La réponse initiale reste utilisable. */
           }
-          if (!controller.signal.aborted && attempt < 2)
-            await new Promise<void>((resolve) => window.setTimeout(resolve, 1000 * (attempt + 1)));
+          const delay = delays[attempt];
+          if (!controller.signal.aborted && delay !== undefined)
+            await new Promise<void>((resolve) =>
+              window.setTimeout(resolve, Math.max(delay, retryAfter)),
+            );
         }
       }
     };

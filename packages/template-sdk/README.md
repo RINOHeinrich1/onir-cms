@@ -401,8 +401,9 @@ anciens messages v1 restent lisibles ; le SDK étend l'union des valeurs.
 Le Host peut publier des sources complémentaires sur le même message. Le champ
 optionnel `sourceEnrichment` indique `pending`, `completed` ou `empty`. Rendre le
 texte sans attendre, remplacer les données du même message à chaque contexte,
-et ne pas effectuer d’appel de récupération depuis le template. La sélection IA
-reste synchrone ; seuls les compléments déjà sélectionnés peuvent être différés.
+et ne pas effectuer d’appel de récupération depuis le template. Selon la configuration, la sélection peut être effectuée après la réponse (05.B).
+`pending` inclut le traitement réservé, `empty` peut aussi signaler expiration ou
+échec facultatif. Les compléments 05.B ne sont transmis que dans `sources`.
 Les ressources internes autorisées peuvent être
 racine ou imbriquées ; leurs URL sont signées et revalidées. `mime` est indicatif,
 notamment absent pour une liste hétérogène. Les images, PDF (téléchargement),

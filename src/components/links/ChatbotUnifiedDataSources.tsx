@@ -255,6 +255,9 @@ export function ChatbotUnifiedDataSources({
                             update(model.key, {
                               restitutionTiming:
                                 event.target.value === "deferred" ? "deferred" : "immediate",
+                              ...(event.target.value === "deferred"
+                                ? {}
+                                : { retrievalTiming: "immediate" }),
                             })
                           }
                         >
@@ -266,7 +269,32 @@ export function ChatbotUnifiedDataSources({
                         La publication différée s’applique aux sources structurées avec politique
                         explicite, si l’IA les sélectionne comme complément non utilisé pour
                         répondre. Les anciens médias et clients restent synchrones. La recherche
-                        reste effectuée avant la réponse.
+                        reste effectuée avant la réponse sauf option ci-dessous.
+                      </p>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={
+                            source.retrievalTiming === "deferred" &&
+                            source.restitutionTiming === "deferred" &&
+                            source.fieldUsage !== undefined
+                          }
+                          disabled={
+                            source.fieldUsage === undefined ||
+                            source.restitutionTiming !== "deferred"
+                          }
+                          onChange={(event) =>
+                            update(model.key, {
+                              retrievalTiming: event.target.checked ? "deferred" : "immediate",
+                            })
+                          }
+                        />
+                        Autoriser la recherche après réponse (compléments facultatifs)
+                      </label>
+                      <p className="hint">
+                        Les données nécessaires restent synchrones. Une analyse d’intention décide
+                        du report ; un appel IA supplémentaire est possible. Aucun report en cas de
+                        doute.
                       </p>
                       <p className="hint">
                         Exclu : ni recherche ni contexte IA ni restitution. Information : l’IA peut

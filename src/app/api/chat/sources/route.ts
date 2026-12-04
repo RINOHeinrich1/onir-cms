@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { toPublicChatMessage } from "@/application/use-cases/attachments/attachment-dto";
 import { completeSourceEnrichment } from "@/application/use-cases/chat/complete-source-enrichment";
+import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
@@ -48,10 +49,14 @@ export async function POST(request: Request): Promise<NextResponse> {
     const message = await completeSourceEnrichment(
       {
         organizations: pgOrganizationRepository(pool),
+        ai: pgAiClientFactory(pool),
         links: pgChatLinkRepository(pool),
         configs: pgChatbotConfigRepository(pool, { bypassCache: true }),
         conversations: {
           findMessage: conversations.findMessage.bind(conversations),
+          ...(conversations.claimSourceEnrichment === undefined
+            ? {}
+            : { claimSourceEnrichment: conversations.claimSourceEnrichment.bind(conversations) }),
           completeSourceEnrichment: conversations.completeSourceEnrichment.bind(conversations),
         },
         fiches: { listForModelRuntime: fiches.listForModelRuntime.bind(fiches) },

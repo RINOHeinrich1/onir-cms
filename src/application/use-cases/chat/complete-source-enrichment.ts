@@ -1,4 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { NotFoundError } from "@/application/errors";
+import type { AiClient, AiTokenUsage } from "@/application/ports/ai-client";
+import type { AiClientFactory } from "@/application/ports/ai-client-factory";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
 import type {
@@ -8,8 +11,15 @@ import type {
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
 import type { FicheRepository } from "@/application/ports/fiche-repository";
 import type { OrganizationRepository } from "@/application/ports/organization-repository";
-import { type ConversationSource, conversationSourcesBlock } from "@/domain/conversation-sources";
+import { withAiUsage } from "@/application/use-cases/ai/with-ai-usage";
+import { fallbackAiClient } from "@/application/use-cases/ai/with-fallback";
+import {
+  type ConversationSource,
+  conversationSourcesBlock,
+  MAX_CONVERSATION_SOURCES,
+} from "@/domain/conversation-sources";
 import type { ChatMessage, Conversation } from "@/domain/entities/chat";
+import { chatLinkBlockReason } from "@/domain/entities/chat";
 import { resolveFieldUsage } from "@/domain/entities/chatbot-information";
 import type { PendingSourceEnrichment } from "@/domain/source-enrichment";
 import type { MessageBlock } from "@/domain/tool-blocks";
@@ -19,20 +29,24 @@ import {
   publicConversationSource,
 } from "./conversation-source-projection";
 import { traceDataSource } from "./data-source-diagnostics";
+import { eligibleDeferredModels } from "./deferred-retrieval-plan";
+import { completeWithFinalSourceSelection } from "./final-source-selection";
+import { executeUnifiedDataSources } from "./unified-data-sources";
 
 export type SourceEnrichmentDependencies = {
   organizations: Pick<OrganizationRepository, "findById">;
-  links: Pick<ChatLinkRepository, "findById">;
+  links: Pick<ChatLinkRepository, "findById" | "recordAiUsage">;
+  ai?: AiClientFactory;
   configs: Pick<ChatbotConfigRepository, "currentForLink">;
   conversations: Pick<ConversationRepository, "findMessage"> &
-    Required<Pick<ConversationRepository, "completeSourceEnrichment">>;
+    Required<Pick<ConversationRepository, "completeSourceEnrichment">> &
+    Pick<ConversationRepository, "claimSourceEnrichment">;
   fiches: Required<Pick<FicheRepository, "listForModelRuntime">>;
   ficheCollectes: Pick<FicheCollecteRepository, "list">;
 };
 
-/** Publication des seuls compléments déjà choisis par l'IA. Aucun appel IA,
- * aucune nouvelle recherche de pertinence. La lecture ciblée revalide les droits
- * et vérifie que la projection correspond encore à celle sélectionnée.
+/** Publication 05.A et recherche facultative 05.B. Le claim précède tout appel IA.
+ * La relecture ciblée et le CAS final sont communs aux deux parcours.
  */
 export async function completeSourceEnrichment(
   deps: SourceEnrichmentDependencies,
@@ -57,12 +71,136 @@ export async function completeSourceEnrichment(
   ) {
     throw new NotFoundError("Message introuvable");
   }
-  const pending = message.blocks.find(
+  let pending = message.blocks.find(
     (block): block is PendingSourceEnrichment =>
       block.type === "source_enrichment" && block.status === "pending",
   );
   if (pending === undefined) return message;
   const config = await deps.configs.currentForLink(organizationId, linkId);
+  const eligible =
+    config?.informationSources === undefined
+      ? []
+      : eligibleDeferredModels(config.informationSources);
+  const current =
+    config !== null &&
+    config.id === pending.configId &&
+    link.currentConfigId === pending.configId &&
+    conversation.interventionMode === "ai" &&
+    conversation.archivee !== true;
+  const refs = [...pending.refs];
+  const search = pending.search;
+  const identity = (ref: { modelKey: string; id: string }) =>
+    JSON.stringify([ref.modelKey, ref.id]);
+  const existing = new Set(
+    message.blocks.flatMap((block) =>
+      block.type === "conversation_sources" ? block.sources.map(identity) : [],
+    ),
+  );
+  if (search !== undefined) {
+    if (search.claim !== undefined && search.expiresAt > Date.now() && current) return message;
+    if (search.expiresAt <= Date.now() || !current || search.claim !== undefined) {
+      refs.length = 0; // tâche expirée : aucun retry IA, même après crash.
+    } else if (
+      config !== null &&
+      config.informationSources !== undefined &&
+      deps.ai !== undefined &&
+      deps.conversations.claimSourceEnrichment !== undefined &&
+      chatLinkBlockReason(link) === null &&
+      search.modelKeys.every((key) => eligible.includes(key))
+    ) {
+      const claimed: PendingSourceEnrichment = {
+        ...pending,
+        search: { ...search, claim: randomUUID() },
+      };
+      const won = await deps.conversations.claimSourceEnrichment(
+        organizationId,
+        conversationId,
+        messageId,
+        pending,
+        claimed,
+      );
+      if (!won) return (await deps.conversations.findMessage(organizationId, messageId)) ?? message;
+      pending = claimed;
+      try {
+        const target = { organizationId, aiProviderId: link.aiProviderId, aiModel: link.aiModel };
+        const client =
+          deps.ai.forUsage === undefined
+            ? await deps.ai.optionalTarget(target)
+            : fallbackAiClient(await deps.ai.forUsage(target, "selection", link.id));
+        if (client === null) throw new Error("IA indisponible");
+        const ai: AiClient = {
+          ...client,
+          complete: (request) => {
+            const remaining = search.expiresAt - Date.now();
+            if (remaining <= 0) throw new Error("Recherche expirée");
+            const timeout = AbortSignal.timeout(remaining);
+            return client.complete({
+              ...request,
+              signal:
+                request.signal === undefined ? timeout : AbortSignal.any([request.signal, timeout]),
+            });
+          },
+        };
+        const recordUsage = async (operation: string, usage: AiTokenUsage): Promise<void> => {
+          await deps.links.recordAiUsage?.(organizationId, linkId, {
+            conversationId,
+            operation,
+            ...usage,
+          });
+        };
+        const result = await executeUnifiedDataSources({
+          deps: { fiches: deps.fiches, ficheCollectes: deps.ficheCollectes },
+          organizationId,
+          link,
+          config,
+          question: search.query,
+          ai,
+          recordUsage,
+          conversationId,
+          modelKeys: search.modelKeys,
+        });
+        const candidates = result.retrieved.flatMap((entry) =>
+          entry.publicSource === null || existing.has(identity(entry.publicSource))
+            ? []
+            : [{ ref: entry.ref, presentable: true, source: entry.publicSource }],
+        );
+        if (!result.degraded && candidates.length > 0 && Date.now() < search.expiresAt) {
+          const selected = await completeWithFinalSourceSelection({
+            ai: withAiUsage(ai, recordUsage, "source_enrichment_selection"),
+            system: `Sélectionne uniquement des compléments facultatifs pertinents pour le message déjà envoyé. Ne corrige ni ne complète le texte par une nouvelle réponse : content doit être "OK". N'attache aucune source qui contredit le texte. Une liste vide est valide.\n${result.context}`,
+            messages: [
+              {
+                role: "user",
+                content: JSON.stringify({ question: search.query, answer: message.content }),
+              },
+            ],
+            maxTokens: 400,
+            candidates,
+            trace: { organizationId, linkId, conversationId, configId: pending.configId },
+          });
+          for (const { source } of selected.presented) {
+            if (refs.length + existing.size >= MAX_CONVERSATION_SOURCES) break;
+            if (refs.some((ref) => identity(ref) === identity(source))) continue;
+            refs.push({
+              id: source.id,
+              modelKey: source.modelKey,
+              digest: sourceResourceDigest(JSON.stringify(source)),
+            });
+          }
+        }
+      } catch {
+        traceDataSource({
+          organizationId,
+          linkId,
+          conversationId,
+          configId: pending.configId,
+          stage: "deferred_retrieval",
+          status: "failed",
+        });
+      }
+    }
+    if (Date.now() >= search.expiresAt) refs.length = 0;
+  }
   const sources: ConversationSource[] = [];
   const guards: SourceEnrichmentGuards = { sources: [], models: [] };
   // Configuration versionnée : toute modification annule le plan précédent,
@@ -78,7 +216,9 @@ export async function completeSourceEnrichment(
     guards.models = models.map(({ id, version }) => ({ id, version }));
     const byKey = new Map(models.map((model) => [model.key, model]));
     const policies = config.informationSources?.dataSources?.models;
-    for (const ref of pending.refs) {
+    for (const ref of refs) {
+      if (existing.has(identity(ref)) || existing.size + sources.length >= MAX_CONVERSATION_SOURCES)
+        continue;
       const model = byKey.get(ref.modelKey);
       const policy =
         policies !== undefined && Object.hasOwn(policies, ref.modelKey)
@@ -123,7 +263,7 @@ export async function completeSourceEnrichment(
     contractVersion: 1,
     status: sources.length === 0 ? "empty" : "completed",
   });
-  const saved = await deps.conversations.completeSourceEnrichment(
+  let saved = await deps.conversations.completeSourceEnrichment(
     organizationId,
     conversationId,
     messageId,
@@ -131,6 +271,19 @@ export async function completeSourceEnrichment(
     blocks,
     guards,
   );
+  // Après une recherche coûteuse, ne pas réexécuter en cas de course sur les droits.
+  // Le claim exact peut être consommé sans publier de données.
+  if (saved === null && pending.search?.claim !== undefined && sources.length > 0) {
+    saved = await deps.conversations.completeSourceEnrichment(
+      organizationId,
+      conversationId,
+      messageId,
+      pending,
+      [{ type: "source_enrichment", contractVersion: 1, status: "empty" }],
+      { sources: [], models: [] },
+    );
+    if (saved !== null) sources.length = 0;
+  }
   if (saved !== null) {
     traceDataSource({
       organizationId,

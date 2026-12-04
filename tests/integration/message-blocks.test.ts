@@ -304,3 +304,114 @@ describe("publication différée : gardes SQL de restitution", () => {
     ).toEqual([...BLOCKS, ...blocks]);
   });
 });
+
+describe("recherche différée 05.B : réservation durable", () => {
+  it("un seul concurrent réserve une recherche et une tâche expirée ne peut pas être reprise", async () => {
+    const repo = pgConversationRepository(pool);
+    if (repo.claimSourceEnrichment === undefined || repo.completeSourceEnrichment === undefined)
+      throw new Error("Port manquant");
+    const config = await pgChatbotConfigRepository(pool, { bypassCache: true }).createVersion(
+      organizationId,
+      linkId,
+      {
+        behaviorMode: "guided",
+        mission: "inform",
+        informationSources: defaultChatbotInformationSources(),
+        systemPrompt: "Test",
+        simple: {
+          role: "",
+          objective: "",
+          language: { mode: "auto" },
+          tone: "",
+          guardrails: [],
+          extraInstructions: "",
+        },
+        fiches: [],
+        dataSelection: defaultChatbotDataSelection(),
+      },
+      null,
+    );
+    const search = { modelKeys: ["catalogue"], query: "Test", expiresAt: Date.now() + 60_000 };
+    const pending: PendingSourceEnrichment = {
+      type: "source_enrichment",
+      contractVersion: 1,
+      status: "pending",
+      configId: config.id,
+      refs: [],
+      search,
+    };
+    const saved = await repo.appendMessage(
+      organizationId,
+      conversationId,
+      "assistant",
+      "Texte",
+      [],
+      null,
+      [...BLOCKS, pending],
+    );
+    const claimedA: PendingSourceEnrichment = {
+      ...pending,
+      search: { ...search, claim: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" },
+    };
+    const claimedB: PendingSourceEnrichment = {
+      ...pending,
+      search: { ...search, claim: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb" },
+    };
+    const [a, b] = await Promise.all([
+      repo.claimSourceEnrichment(organizationId, conversationId, saved.id, pending, claimedA),
+      repo.claimSourceEnrichment(organizationId, conversationId, saved.id, pending, claimedB),
+    ]);
+    expect([a, b].filter(Boolean)).toHaveLength(1);
+    const winner = a ? claimedA : claimedB;
+    expect((await repo.findMessage(organizationId, saved.id))?.blocks).toEqual([...BLOCKS, winner]);
+    expect(
+      await repo.claimSourceEnrichment(organizationId, conversationId, saved.id, winner, claimedB),
+    ).toBe(false);
+    const terminal: MessageBlock[] = [
+      { type: "source_enrichment", contractVersion: 1, status: "empty" },
+    ];
+    expect(
+      await repo.completeSourceEnrichment(
+        organizationId,
+        conversationId,
+        saved.id,
+        pending,
+        terminal,
+        { sources: [], models: [] },
+      ),
+    ).toBeNull();
+    const result = await repo.completeSourceEnrichment(
+      organizationId,
+      conversationId,
+      saved.id,
+      winner,
+      terminal,
+      { sources: [], models: [] },
+    );
+    expect(result?.blocks).toEqual([...BLOCKS, ...terminal]);
+    expect(result?.content).toBe("Texte");
+    const expired: PendingSourceEnrichment = {
+      ...pending,
+      search: { ...search, expiresAt: Date.now() - 1000 },
+    };
+    const expiredMessage = await repo.appendMessage(
+      organizationId,
+      conversationId,
+      "assistant",
+      "Texte",
+      [],
+      null,
+      [expired],
+    );
+    expect(
+      await repo.claimSourceEnrichment(organizationId, conversationId, expiredMessage.id, expired, {
+        ...expired,
+        search: {
+          ...search,
+          expiresAt: Date.now() - 1000,
+          claim: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        },
+      }),
+    ).toBe(false);
+  });
+});

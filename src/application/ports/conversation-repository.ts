@@ -188,6 +188,14 @@ export interface ConversationRepository {
     medias: ChatMessageMedia[],
   ): Promise<ChatMessage | null>;
   /** Compare-and-swap du bloc en attente ; ne remplace jamais les autres blocs. */
+  /** Claim durable, non renouvelable : aucun concurrent ne relance la recherche IA. */
+  claimSourceEnrichment?(
+    organizationId: string,
+    conversationId: string,
+    messageId: string,
+    pending: import("@/domain/source-enrichment").PendingSourceEnrichment,
+    claimed: import("@/domain/source-enrichment").PendingSourceEnrichment,
+  ): Promise<boolean>;
   completeSourceEnrichment?(
     organizationId: string,
     conversationId: string,

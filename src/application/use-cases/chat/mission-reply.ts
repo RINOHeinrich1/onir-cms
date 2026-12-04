@@ -46,6 +46,11 @@ import {
   safeSourceErrorCode,
   traceDataSource,
 } from "./data-source-diagnostics";
+import {
+  DEFERRED_RETRIEVAL_TTL_MS,
+  deferredModelsForIntent,
+  eligibleDeferredModels,
+} from "./deferred-retrieval-plan";
 
 export type MissionReplyDependencies = MissionSourceDependencies & {
   organizations: OrganizationRepository;
@@ -230,6 +235,7 @@ async function runInform(
   plans: SourcePlan[],
   intent: "inform" | "clarify",
   needsSources: boolean,
+  deferredModelKeys: string[] = [],
 ): Promise<MissionReplyResult> {
   const definition = baseDefinition(input.config);
   const prospect = await loadProspect(input);
@@ -241,10 +247,18 @@ async function runInform(
   }
   system = `${system}\n\n${sourcePrompt(sources, intent, needsSources)}`;
 
-  const settled =
+  const deferredQuery = input.content.trim();
+  let delayed = deferredQuery.length > 0 && deferredQuery.length <= 4000 ? deferredModelKeys : [];
+  const modelKeys =
+    delayed.length === 0
+      ? undefined
+      : Object.entries(sources.dataSources?.models ?? {})
+          .filter(([key, policy]) => policy.enabled && !delayed.includes(key))
+          .map(([key]) => key);
+  const executePlans = (modelKeys?: readonly string[]) =>
     plans.length === 0
       ? []
-      : await Promise.allSettled(
+      : Promise.allSettled(
           plans.map((plan) =>
             executeMissionSource({
               deps: input.deps,
@@ -254,6 +268,7 @@ async function runInform(
               config: input.config,
               sources,
               plan,
+              ...(modelKeys === undefined ? {} : { modelKeys }),
               content: input.content,
               history: input.history,
               ai: input.ai,
@@ -261,7 +276,23 @@ async function runInform(
             }),
           ),
         );
-  const results = successfulResults(settled);
+  let settled = await executePlans(modelKeys);
+  let results = successfulResults(settled);
+  if (
+    delayed.length > 0 &&
+    (sourceContext(results).trim() === "" ||
+      settled.some((entry) => entry.status === "rejected") ||
+      results.some((result) => result.error !== undefined))
+  ) {
+    // Pas de réponse prématurée si les données principales sont absentes ou dégradées.
+    // Rejouer le plan complet préserve l'unicité des références locales.
+    delayed = [];
+    settled = await executePlans();
+    results = successfulResults(settled);
+  }
+  if (delayed.length > 0)
+    system +=
+      "\n\nDes compléments facultatifs pourront être recherchés ultérieurement. Réponds uniquement à partir des sources immédiates ; ne promets aucun complément et ne conclus pas à l’absence de ressources non consultées.";
   for (const entry of settled) {
     if (entry.status === "rejected")
       traceDataSource({
@@ -291,6 +322,8 @@ async function runInform(
   let finishReason: string | null = null;
   let finalSelection: ReturnType<typeof projectFinalSourceSelection> | undefined;
   const candidates = results.flatMap((result) => result.selectionCandidates ?? []);
+  const allowPublicationDeferred =
+    input.deferSources === true && (deferredModelKeys.length === 0 || delayed.length > 0);
   const messages: AiMessage[] = input.history.map((message) => ({
     role: message.role === "user" ? "user" : "assistant",
     content: message.content,
@@ -304,7 +337,7 @@ async function runInform(
         messages,
         maxTokens: input.config.replyMaxTokens ?? 400,
         candidates,
-        allowDeferred: input.deferSources === true,
+        allowDeferred: allowPublicationDeferred,
         trace: {
           organizationId: input.organizationId,
           linkId: input.link.id,
@@ -315,7 +348,7 @@ async function runInform(
       answer = selected.answer;
       finalSelection = projectFinalSourceSelection(
         selected,
-        input.deferSources === true ? input.config.id : undefined,
+        allowPublicationDeferred ? input.config.id : undefined,
       );
     } else {
       answer = await replyAi.complete({
@@ -335,6 +368,35 @@ async function runInform(
 
   const blocks: MessageBlock[] = results.flatMap((result) => result.blocks);
   blocks.push(...(finalSelection?.blocks ?? []));
+  // Même marqueur pour la publication 05.A et la recherche 05.B.
+  // Pas de recherche après un échec du chemin principal.
+  if (
+    delayed.length > 0 &&
+    settled.every((entry) => entry.status === "fulfilled") &&
+    results.every((result) => result.error === undefined) &&
+    answer.trim() !== ""
+  ) {
+    const previous = blocks.find(
+      (block) => block.type === "source_enrichment" && block.status === "pending",
+    );
+    if (previous?.type === "source_enrichment" && previous.status === "pending")
+      blocks.splice(blocks.indexOf(previous), 1);
+    blocks.push({
+      type: "source_enrichment",
+      contractVersion: 1,
+      status: "pending",
+      configId: input.config.id,
+      refs:
+        previous?.type === "source_enrichment" && previous.status === "pending"
+          ? previous.refs
+          : [],
+      search: {
+        modelKeys: delayed,
+        query: deferredQuery,
+        expiresAt: Date.now() + DEFERRED_RETRIEVAL_TTL_MS,
+      },
+    });
+  }
   if (answer.trim() !== "") blocks.push({ type: "text", text: answer });
 
   return {
@@ -389,7 +451,11 @@ export async function runMissionReply(
   const sources = input.config.informationSources;
   if (sources === undefined) throw new UnprocessableError("Sources d'information indisponibles");
 
-  if (plan.kind === "inform" && !plan.analyzer) {
+  const eligible =
+    input.deferSources === true && input.activeInstance === null
+      ? eligibleDeferredModels(sources)
+      : [];
+  if (plan.kind === "inform" && !plan.analyzer && eligible.length === 0) {
     return runInform(
       input,
       directPlans(sources, plan.sources, input.content),
@@ -406,8 +472,22 @@ export async function runMissionReply(
     sources,
     allowedSources: plan.sources,
     collectionActive: input.activeInstance !== null,
+    ...(eligible.length === 0 ? {} : { deferredEligibleModels: eligible }),
   });
 
+  const delayed = eligible.length === 0 ? [] : deferredModelsForIntent(sources, analysis);
+  // L'analyse supplémentaire du chemin direct ne change pas son routage historique.
+  const plannedInput =
+    eligible.length > 0 && delayed.length === 0 ? { ...input, deferSources: false } : input;
+  if (plan.kind === "inform" && !plan.analyzer) {
+    return runInform(
+      plannedInput,
+      directPlans(sources, plan.sources, input.content),
+      "inform",
+      plan.sources.length > 0,
+      delayed,
+    );
+  }
   if (sources.dataSources !== undefined) {
     traceDataSource({
       organizationId: input.organizationId,
@@ -427,5 +507,5 @@ export async function runMissionReply(
   if (analysis.intent === "clarify") {
     return runInform(input, [], "clarify", false);
   }
-  return runInform(input, analysis.sources, "inform", analysis.needsSources);
+  return runInform(plannedInput, analysis.sources, "inform", analysis.needsSources, delayed);
 }

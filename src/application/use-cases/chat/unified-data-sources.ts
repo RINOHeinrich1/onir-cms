@@ -73,6 +73,7 @@ type UnifiedInput = {
   ai: AiClient;
   recordUsage: RecordAiUsage;
   conversationId?: string;
+  modelKeys?: readonly string[];
 };
 
 function traceBase(input: Omit<UnifiedInput, "deps">) {
@@ -181,7 +182,10 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
   const dataSources: ChatbotDataSources | undefined = input.config.informationSources?.dataSources;
   if (dataSources === undefined) return emptyResult(false);
   const trace = traceBase(input);
-  const enabled = Object.entries(dataSources.models).filter(([, entry]) => entry.enabled);
+  const enabled = Object.entries(dataSources.models).filter(
+    ([key, entry]) =>
+      entry.enabled && (input.modelKeys === undefined || input.modelKeys.includes(key)),
+  );
   if (enabled.length === 0) return emptyResult(false);
   traceDataSource({ ...trace, stage: "routing", status: "ok", count: enabled.length });
   let models: FicheCollecte[];
@@ -196,7 +200,7 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
     });
     return emptyResult(true);
   }
-  const selectedModels = models.filter((model) => dataSources.models[model.key]?.enabled === true);
+  const selectedModels = models.filter((model) => enabled.some(([key]) => key === model.key));
   traceDataSource({
     ...trace,
     stage: "models",

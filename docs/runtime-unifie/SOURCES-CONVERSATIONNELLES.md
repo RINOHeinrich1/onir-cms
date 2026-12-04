@@ -137,3 +137,21 @@ unifié. Le Host reprend les plans lors de l'ouverture et de la restauration.
 Aucune migration SQL, aucun appel IA supplémentaire à la publication. La recherche
 sémantique après la réponse (lot 05.B), le traitement serveur autonome, les
 politiques de déclenchement et la migration des templates externes restent à traiter.
+
+
+## Lot 05.B — recherche facultative après réponse
+
+Voir le complément 05.B de l'ADR 0153. `retrievalTiming: "deferred"` est un opt-in
+supplémentaire par modèle, actif seulement avec une politique explicite et
+`restitutionTiming: "deferred"`. Le Host opt-in existant reste requis. Le routeur
+d'intention peut différer jusqu'à trois modèles facultatifs, sous réserve de ses
+contrôles ; les demandes explicites ou incertaines et les contextes principaux
+vides restent synchrones. La recherche est exécutée après persistance de la réponse
+via `/api/chat/sources`, avec un claim exclusif avant les appels IA. Le plan expire
+en cinq minutes sans nouvelle tentative IA après claim ; les compléments sont
+sélectionnés puis revalidés avec les mécanismes des lots précédents. Le texte et
+les sources immédiates restent inchangés. Le contrat public ne change pas : `empty`
+peut aussi signifier expiration ou échec facultatif. Les clients historiques et
+configurations sans nouvelle option restent sur 05.A. Aucune migration SQL, aucun
+worker autonome, aucun changement des templates externes. Le coût et la latence
+réels restent à mesurer ; l'analyse d'intention supplémentaire peut annuler le gain.

@@ -133,7 +133,8 @@ export default function ConversationSourcesPage() {
         <code>message.sourceEnrichment</code>
         vaut <code>pending</code>, <code>completed</code> ou <code>empty</code>. Son absence
         signifie qu’aucun traitement complémentaire n’est planifié. Une source nécessaire à la
-        réponse reste immédiate ; le complément facultatif est choisi lors de la génération.
+        réponse reste immédiate. Le complément facultatif peut être choisi lors de la génération ou
+        recherché après la réponse si le modèle autorise aussi la récupération différée.
       </p>
       <p>
         Le Host prend en charge la requête et la reprise de l’état. Le template rend l’état courant
@@ -143,12 +144,14 @@ export default function ConversationSourcesPage() {
       </p>
       <h2>Limites de cette version</h2>
       <p>
-        La récupération et la sélection IA restent synchrones. Seule la publication des compléments
-        déjà sélectionnés est différée, sans nouvel appel IA. Les médias legacy et les clients sans
-        opt-in restent synchrones sur le nouveau chemin. La recherche après réponse et le streaming
-        de gros fichiers ne sont pas encore pris en charge. Les ressources externes restent hors du
-        contrôle du backend. Les anciens templates doivent être adaptés pour exploiter sources. Les
-        types SDK de cette branche nécessitent une publication avant utilisation externe.
+        Le réglage optionnel <code>retrievalTiming</code> autorise une recherche facultative après
+        réponse. Les demandes explicites ou ambiguës restent synchrones selon l’analyse d’intention.
+        Un complément peut expirer ou ne produire aucun résultat ; cette recherche peut consommer
+        des appels IA supplémentaires. Les clients sans opt-in et les configurations historiques
+        restent synchrones par défaut. Le streaming de gros fichiers n’est pas pris en charge. Les
+        ressources externes restent hors du contrôle du backend. Les anciens templates doivent être
+        adaptés pour exploiter sources. Les types SDK de cette branche nécessitent une publication
+        avant utilisation externe.
       </p>
       <p>
         Voir également le <a href="/documentation/skill">skill SDK</a> et le{" "}

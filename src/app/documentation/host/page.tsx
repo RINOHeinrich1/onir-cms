@@ -446,12 +446,14 @@ export default function HostDocsPage() {
           pour la galerie. Le runtime plafonne à 5 photos par réponse.
         </li>
         <li>
-          Pour les sources unifiées avec publication complémentaire activée, le Host peut recevoir
+          Pour les sources unifiées avec publication ou recherche complémentaire activée, le Host
+          peut recevoir
           <code>sourceEnrichment: &quot;pending&quot;</code>. Il appelle{" "}
           <code>/api/chat/sources</code>
           et actualise le même message après validation des données courantes. Le template ne
           déclenche pas cet appel. Les sources nécessaires restent immédiates ; le texte initial est
-          conservé si le complément échoue.
+          conservé si le complément échoue. Le Host espace ses reprises lorsqu’une recherche est
+          réservée ; le statut <code>empty</code> peut aussi correspondre à une expiration.
         </li>
         <li>
           L&apos;hôte met à jour <code>state.messages</code> et réassigne le contexte : votre

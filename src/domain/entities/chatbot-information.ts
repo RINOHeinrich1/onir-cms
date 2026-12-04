@@ -50,6 +50,8 @@ export type ChatbotDataSource = {
   fieldUsage?: Record<string, FieldUsage>;
   /** Autorise une publication différée des sources complémentaires, jamais du contexte IA. */
   restitutionTiming?: "immediate" | "deferred";
+  /** Opt-in supplémentaire : autorise la recherche facultative après réponse. */
+  retrievalTiming?: "immediate" | "deferred";
 };
 
 /** Une politique explicite prime sur publicFields, même si elle est vide. */
@@ -310,6 +312,13 @@ function parseDataSource(input: unknown, errors: string[], field: string): Chatb
   ) {
     errors.push(`${field} : moment de restitution invalide`);
   }
+  if (
+    raw.retrievalTiming !== undefined &&
+    raw.retrievalTiming !== "immediate" &&
+    raw.retrievalTiming !== "deferred"
+  ) {
+    errors.push(`${field} : moment de récupération invalide`);
+  }
   let fieldUsage: Record<string, FieldUsage> | undefined;
   if (raw.fieldUsage !== undefined) {
     const entries = Object.entries(record(raw.fieldUsage));
@@ -335,6 +344,9 @@ function parseDataSource(input: unknown, errors: string[], field: string): Chatb
     ficheIds: ids(raw.ficheIds),
     ...(raw.publicFields === undefined ? {} : { publicFields: ids(raw.publicFields).slice(0, 40) }),
     ...(fieldUsage === undefined ? {} : { fieldUsage }),
+    ...(raw.retrievalTiming === "immediate" || raw.retrievalTiming === "deferred"
+      ? { retrievalTiming: raw.retrievalTiming }
+      : {}),
     ...(raw.restitutionTiming === "immediate" || raw.restitutionTiming === "deferred"
       ? { restitutionTiming: raw.restitutionTiming }
       : {}),

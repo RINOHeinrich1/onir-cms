@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { fixedAiClientFactory } from "@/application/ports/ai-client-factory";
 import {
   completeSourceEnrichment,
   type SourceEnrichmentDependencies,
@@ -13,9 +14,17 @@ import {
   publicConversationSource,
 } from "@/application/use-cases/chat/conversation-source-projection";
 import {
+  deferredModelsForIntent,
+  eligibleDeferredModels,
+} from "@/application/use-cases/chat/deferred-retrieval-plan";
+import {
   completeWithFinalSourceSelection,
   parseFinalSourceReply,
 } from "@/application/use-cases/chat/final-source-selection";
+import {
+  analyzeChatbotIntent,
+  type IntentAnalysis,
+} from "@/application/use-cases/chat/intent-analysis";
 import type { LegacyMedia } from "@/application/use-cases/chat/legacy-source-projection";
 import type { ChatMessage, Conversation } from "@/domain/entities/chat";
 import type { ChatbotConfig } from "@/domain/entities/chatbot-config";
@@ -92,15 +101,23 @@ const envelope = (used: string[], shown: string[], deferred: unknown) =>
   });
 const selection = parseFinalSourceReply(envelope([], ["s1"], ["s1"]), [candidate]);
 const projection = projectFinalSourceSelection(selection, "cfg");
-const pending = projection.blocks.find(
+const pendingBlock = projection.blocks.find(
   (block): block is PendingSourceEnrichment =>
     block.type === "source_enrichment" && block.status === "pending",
 );
-if (pending === undefined) throw new Error("Plan manquant");
+if (pendingBlock === undefined) throw new Error("Plan manquant");
+const pending: PendingSourceEnrichment = pendingBlock;
 
-function fixture() {
+function fixture(marker: PendingSourceEnrichment = pending) {
   const informationSources = defaultChatbotInformationSources();
-  informationSources.dataSources = { models: { catalogue: { ...policy } } };
+  informationSources.dataSources = {
+    models: {
+      catalogue: {
+        ...policy,
+        ...(marker.search === undefined ? {} : { retrievalTiming: "deferred" }),
+      },
+    },
+  };
   const config = { id: "cfg", informationSources } as ChatbotConfig;
   const conversation = {
     id: "conversation",
@@ -113,7 +130,7 @@ function fixture() {
     conversationId: conversation.id,
     role: "assistant",
     content: "Réponse",
-    blocks: [{ type: "text", text: "Réponse" }, pending],
+    blocks: [{ type: "text", text: "Réponse" }, marker],
     medias: [],
     attachments: [],
     createdAt: at,
@@ -123,6 +140,8 @@ function fixture() {
   let fail = false;
   let reads = 0;
   let commits = 0;
+  let claims = 0;
+  let aiCalls = 0;
   const deps: SourceEnrichmentDependencies = {
     organizations: {
       findById: async () =>
@@ -145,8 +164,25 @@ function fixture() {
         return rows;
       },
     },
+    ai: fixedAiClientFactory({
+      complete: async ({ system }) => {
+        aiCalls++;
+        return system.startsWith("Tu sélectionnes des fiches")
+          ? '{"ficheIds":["fiche"]}'
+          : envelope([], ["s1"], []);
+      },
+    }),
     conversations: {
       findMessage: async () => message,
+      claimSourceEnrichment: async (_org, _conversation, _message, expected, claimed) => {
+        if (!message.blocks.some((block) => block === expected)) return false;
+        claims++;
+        message = {
+          ...message,
+          blocks: message.blocks.map((block) => (block === expected ? claimed : block)),
+        };
+        return true;
+      },
       completeSourceEnrichment: async (_org, _conversation, _message, marker, blocks, guards) => {
         if (!message.blocks.some((block) => block === marker)) return null;
         if (blocks.length > 1) expect(guards.sources.map((entry) => entry.id)).toEqual([fiche.id]);
@@ -174,6 +210,7 @@ function fixture() {
       fail = true;
     },
     counts: () => ({ reads, commits }),
+    searchCounts: () => ({ claims, aiCalls }),
     message: () => message,
   };
 }
@@ -314,5 +351,233 @@ describe("publication différée des sources — 05.A", () => {
     expect(conversationSourcePayload(f.message().blocks).sourceEnrichment).toBe("pending");
     expect(f.message().content).toBe("Réponse");
     expect(f.counts().commits).toBe(0);
+  });
+});
+
+function searchPlan(expiresAt = Date.now() + 60_000): PendingSourceEnrichment {
+  return {
+    ...pending,
+    refs: [],
+    search: { modelKeys: ["catalogue"], query: "Produit A", expiresAt },
+  };
+}
+
+describe("recherche différée 05.B", () => {
+  const base = fixture(searchPlan()).config.informationSources!;
+  const sources = {
+    ...base,
+    dataSources: {
+      models: {
+        ...base.dataSources!.models,
+        principal: { ...policy, restitutionTiming: "immediate" as const },
+      },
+    },
+  };
+  const analysis: IntentAnalysis = {
+    intent: "inform",
+    confidence: 0.99,
+    needsSources: true,
+    sources: [{ source: "data", query: "Produit A" }],
+    fallback: false,
+    explicitResourceRequest: false,
+    deferredModelKeys: ["catalogue"],
+  };
+  it("exige une option distincte de la publication différée et un modèle principal", () => {
+    expect(eligibleDeferredModels(sources)).toEqual(["catalogue"]);
+    expect(deferredModelsForIntent(sources, analysis)).toEqual(["catalogue"]);
+    expect(deferredModelsForIntent(base, analysis)).toEqual([]);
+    expect(
+      deferredModelsForIntent(sources, { ...analysis, deferredModelKeys: ["principal"] }),
+    ).toEqual([]);
+  });
+  it("ne reporte pas une demande explicite, ambiguë, un fallback ou une liste inconnue", () => {
+    const { explicitResourceRequest: _explicit, ...missingDeclaration } = analysis;
+    expect(deferredModelsForIntent(sources, missingDeclaration)).toEqual([]);
+    for (const changes of [
+      { explicitResourceRequest: true },
+      { confidence: 0.89 },
+      { fallback: true },
+      { deferredModelKeys: ["unknown"] },
+      { deferredModelKeys: ["catalogue", "catalogue"] },
+      { needsSources: false },
+    ]) {
+      expect(deferredModelsForIntent(sources, { ...analysis, ...changes })).toEqual([]);
+    }
+  });
+  it("réutilise l'analyseur existant sans modifier la réponse des clients anciens", async () => {
+    const input = {
+      message: "Produit A",
+      history: [],
+      mission: "inform" as const,
+      sources,
+      allowedSources: ["data" as const],
+      collectionActive: false,
+      ai: { complete: async () => JSON.stringify(analysis) },
+    };
+    expect(
+      deferredModelsForIntent(
+        sources,
+        await analyzeChatbotIntent({ ...input, deferredEligibleModels: ["catalogue"] }),
+      ),
+    ).toEqual(["catalogue"]);
+    expect(deferredModelsForIntent(sources, await analyzeChatbotIntent(input))).toEqual([]);
+  });
+  it("valide un plan sans références, masque sa requête et refuse les plans invalides", () => {
+    const plan = searchPlan();
+    expect(parseSourceEnrichmentBlock(plan)).toEqual(plan);
+    expect(conversationSourcePayload([plan])).toEqual({ blocks: [], sourceEnrichment: "pending" });
+    expect(
+      parseSourceEnrichmentBlock({ ...plan, search: { ...plan.search, modelKeys: [] } }),
+    ).toBeNull();
+    expect(
+      parseSourceEnrichmentBlock({ ...plan, search: { ...plan.search, claim: "bad" } }),
+    ).toBeNull();
+    expect(parseSourceEnrichmentBlock({ ...plan, search: undefined })).toBeNull();
+  });
+  it("réserve le travail avant l'IA, sélectionne et publie une seule fois", async () => {
+    const f = fixture(searchPlan());
+    await Promise.all([f.run(), f.run()]);
+    expect(f.searchCounts()).toEqual({ claims: 1, aiCalls: 2 });
+    const latest = await f.run();
+    expect(conversationSourcePayload(latest.blocks).sources).toEqual([source]);
+    expect(conversationSourcePayload(latest.blocks).sourceEnrichment).toBe("completed");
+    expect(latest.content).toBe("Réponse");
+    expect(f.searchCounts()).toEqual({ claims: 1, aiCalls: 2 });
+    expect(f.counts().commits).toBe(1);
+  });
+  it("expire une tâche non commencée ou réservée sans relancer l'IA", async () => {
+    for (const plan of [
+      searchPlan(Date.now() - 1),
+      {
+        ...searchPlan(Date.now() - 1),
+        search: {
+          ...searchPlan(Date.now() - 1).search!,
+          claim: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        },
+      },
+    ]) {
+      const f = fixture(plan);
+      expect(conversationSourcePayload((await f.run()).blocks).sourceEnrichment).toBe("empty");
+      expect(f.searchCounts()).toEqual({ claims: 0, aiCalls: 0 });
+    }
+  });
+  it("ne lance aucune IA si la configuration a changé", async () => {
+    const f = fixture(searchPlan());
+    f.changeConfig();
+    expect(conversationSourcePayload((await f.run()).blocks).sourceEnrichment).toBe("empty");
+    expect(f.searchCounts()).toEqual({ claims: 0, aiCalls: 0 });
+  });
+  it("un claim en cours reste pending sans nouvel appel", async () => {
+    const plan = searchPlan();
+    const f = fixture({
+      ...plan,
+      search: { ...plan.search!, claim: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" },
+    });
+    expect(conversationSourcePayload((await f.run()).blocks).sourceEnrichment).toBe("pending");
+    expect(f.searchCounts()).toEqual({ claims: 0, aiCalls: 0 });
+  });
+});
+
+describe("orchestration 05.B avant réponse", () => {
+  it("ne lit pas le modèle différé avant la réponse, mais le garde synchrone si explicite ou sans opt-in", async () => {
+    const { runMissionReply } = await import("@/application/use-cases/chat/mission-reply");
+    for (const scenario of ["deferred", "explicit", "old-client", "empty-primary"] as const) {
+      const f = fixture(searchPlan());
+      const info = f.config.informationSources;
+      if (info?.dataSources === undefined) throw new Error("Config manquante");
+      info.dataSources.models.principal = { ...policy, restitutionTiming: "immediate" };
+      const reads: string[] = [];
+      const config: ChatbotConfig = {
+        ...f.config,
+        mission: "inform",
+        behaviorMode: "guided",
+        collectionMode: "ai",
+        systemPrompt: "",
+        fiches: [],
+        simple: {
+          role: "Assistant",
+          objective: "Informer",
+          language: { mode: "auto" },
+          tone: "",
+          guardrails: [],
+          extraInstructions: "",
+        },
+      };
+      const ai = {
+        complete: async ({
+          system,
+          messages,
+        }: {
+          system: string;
+          messages: readonly { content: string }[];
+        }) => {
+          if (system.includes("routeur d'intention"))
+            return JSON.stringify({
+              intent: "inform",
+              confidence: 0.99,
+              needsSources: true,
+              sources: [{ source: "data", query: "Produit A" }],
+              explicitResourceRequest: scenario === "explicit",
+              deferredModelKeys: ["catalogue"],
+            });
+          if (system.startsWith("Tu sélectionnes des fiches"))
+            return JSON.stringify({
+              ficheIds: messages[0]?.content.includes("principal-id")
+                ? ["principal-id"]
+                : ["fiche"],
+            });
+          return JSON.stringify({
+            content: "Réponse principale",
+            usedSourceIds: ["s1"],
+            sourceIds: ["s1"],
+          });
+        },
+      };
+      const result = await runMissionReply({
+        deps: {
+          ficheCollectes: {
+            list: async () => [
+              model,
+              { ...model, id: "principal-model", key: "principal", label: "Principal" },
+            ],
+          },
+          fiches: {
+            listForModelRuntime: async (_org: string, _link: string, key: string) => {
+              reads.push(key);
+              return key === "catalogue"
+                ? [fiche]
+                : scenario === "empty-primary"
+                  ? []
+                  : [{ ...fiche, id: "principal-id" }];
+            },
+          },
+        } as unknown as import("@/application/use-cases/chat/mission-reply").MissionReplyDependencies,
+        organizationId: org,
+        link: { id: link, type: "standard" } as import("@/domain/entities/chat").ChatLink,
+        config,
+        conversation: f.conversation,
+        content: "Produit A",
+        history: [],
+        ai,
+        recordUsage: () => undefined,
+        activeInstance: null,
+        deferSources: scenario !== "old-client",
+      });
+      if (result === null) throw new Error("Réponse manquante");
+      const plan = result.blocks.find(
+        (block) => block.type === "source_enrichment" && block.status === "pending",
+      );
+      if (scenario === "deferred") {
+        expect(reads).toEqual(["principal"]);
+        expect(
+          plan?.type === "source_enrichment" && plan.status === "pending"
+            ? plan.search?.modelKeys
+            : null,
+        ).toEqual(["catalogue"]);
+      } else {
+        expect(reads.includes("catalogue")).toBe(true);
+        expect(plan).toBeUndefined();
+      }
+    }
   });
 });

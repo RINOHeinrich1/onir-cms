@@ -902,6 +902,37 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
       return row ? toMessage(row) : null;
     },
 
+    async claimSourceEnrichment(organizationId, conversationId, messageId, pending, claimed) {
+      if (
+        pending.search === undefined ||
+        pending.search.claim !== undefined ||
+        claimed.search?.claim === undefined
+      )
+        return false;
+      const result = await pool.query(
+        `UPDATE chat_messages m SET blocks = (
+           SELECT COALESCE(jsonb_agg(CASE WHEN entry = $4::jsonb THEN $5::jsonb ELSE entry END ORDER BY ord), '[]'::jsonb)
+           FROM jsonb_array_elements(m.blocks) WITH ORDINALITY AS e(entry, ord)
+         ) FROM conversations c, chat_links l, organizations o
+         WHERE m.id = $3 AND m.conversation_id = $2 AND c.id = m.conversation_id
+           AND m.role = 'assistant' AND c.organization_id = $1 AND c.intervention_mode = 'ai' AND NOT c.archivee
+           AND l.id = c.link_id AND l.organization_id = $1 AND o.id = $1
+           AND l.actif AND (l.expires_at IS NULL OR l.expires_at > now()) AND o.suspended_at IS NULL
+           AND l.current_config_id::text = $6 AND extract(epoch FROM clock_timestamp()) * 1000 < $7::bigint
+           AND EXISTS (SELECT 1 FROM jsonb_array_elements(m.blocks) AS p(entry) WHERE entry = $4::jsonb)`,
+        [
+          organizationId,
+          conversationId,
+          messageId,
+          JSON.stringify(pending),
+          JSON.stringify(claimed),
+          pending.configId,
+          pending.search.expiresAt,
+        ],
+      );
+      return result.rowCount === 1;
+    },
+
     async completeSourceEnrichment(
       organizationId,
       conversationId,
@@ -926,6 +957,7 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
             AND (
               jsonb_array_length($5::jsonb) = 1 OR (
                 l.current_config_id::text = $6 AND c.intervention_mode = 'ai' AND NOT c.archivee
+                AND (NOT ($4::jsonb ? 'search') OR extract(epoch FROM clock_timestamp()) * 1000 < ($4::jsonb #>> '{search,expiresAt}')::bigint)
                 AND jsonb_array_length($7::jsonb) > 0
                 AND NOT EXISTS (
                   SELECT 1 FROM jsonb_to_recordset($7::jsonb) AS g(id text, "modelId" text, data jsonb)
