@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import type {
+  BulkUpdateFichesInput,
   CreateFicheInput,
   FicheRepository,
   UpdateFicheInput,
@@ -359,6 +360,89 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
         [organizationId, chatLinkId, modelKey, ficheIds],
       );
       return rows.map(toEntity);
+    },
+
+    async bulkUpdate(organizationId, ids: string[], input: BulkUpdateFichesInput): Promise<number> {
+      const unique = [...new Set(ids)];
+      if (unique.length === 0 || unique.length > 500) return 0;
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const existing = await client.query<{ id: string }>(
+          `SELECT id FROM fiches WHERE organization_id = $1 AND id = ANY($2::uuid[]) FOR UPDATE`,
+          [organizationId, unique],
+        );
+        if (existing.rowCount !== unique.length) {
+          throw new Error("Une ou plusieurs fiches sont introuvables dans cette organisation");
+        }
+        if (input.scopeMode !== undefined) {
+          await client.query(
+            `UPDATE fiches SET scope_mode = $1 WHERE organization_id = $2 AND id = ANY($3::uuid[])`,
+            [input.scopeMode, organizationId, unique],
+          );
+        }
+        if (input.chatLinkIds !== undefined) {
+          const linkIds = [...new Set(input.chatLinkIds)];
+          if (linkIds.length > 0) {
+            const links = await client.query<{ id: string }>(
+              `SELECT id FROM chat_links WHERE organization_id = $1 AND id = ANY($2::uuid[])`,
+              [organizationId, linkIds],
+            );
+            if (links.rowCount !== linkIds.length) {
+              throw new Error("Un chatbot est introuvable dans cette organisation");
+            }
+          }
+          await client.query(
+            `UPDATE fiches SET chat_link_ids = $2::uuid[] WHERE organization_id = $1 AND id = ANY($3::uuid[])`,
+            [organizationId, linkIds, unique],
+          );
+          await client.query(`DELETE FROM fiche_chat_links WHERE fiche_id = ANY($1::uuid[])`, [
+            unique,
+          ]);
+          if (linkIds.length > 0) {
+            await client.query(
+              `INSERT INTO fiche_chat_links (fiche_id, chat_link_id, organization_id)
+               SELECT f.id, l.id, $1
+                 FROM unnest($2::uuid[]) AS f(id)
+                 CROSS JOIN unnest($3::uuid[]) AS l(id)
+               ON CONFLICT DO NOTHING`,
+              [organizationId, unique, linkIds],
+            );
+          }
+        }
+        const add = [...new Set(input.addCategoryIds ?? [])];
+        const remove = [...new Set(input.removeCategoryIds ?? [])];
+        if (add.length > 0) {
+          const categories = await client.query<{ id: string }>(
+            `SELECT id FROM categories WHERE organization_id = $1 AND id = ANY($2::uuid[])`,
+            [organizationId, add],
+          );
+          if (categories.rowCount !== add.length) {
+            throw new Error("Une catégorie est introuvable dans cette organisation");
+          }
+          await client.query(
+            `INSERT INTO fiche_categories (fiche_id, category_id)
+             SELECT f.id, c.id FROM unnest($1::uuid[]) AS f(id)
+             CROSS JOIN unnest($2::uuid[]) AS c(id)
+             ON CONFLICT DO NOTHING`,
+            [unique, add],
+          );
+        }
+        if (remove.length > 0) {
+          await client.query(
+            `DELETE FROM fiche_categories
+              WHERE fiche_id = ANY($1::uuid[]) AND category_id = ANY($2::uuid[])`,
+            [unique, remove],
+          );
+        }
+        await client.query("COMMIT");
+        return unique.length;
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
+      }
     },
 
     async findByInstance(organizationId, conversationFicheInstanceId): Promise<Fiche | null> {

@@ -40,6 +40,7 @@ export function ChatbotDataStep({
   onSelectionChange,
   mediaSelection,
   onMediaSelectionChange,
+  chatLinkId,
   onUploadPhoto,
   onRemovePhoto,
   sources,
@@ -228,6 +229,7 @@ export function ChatbotDataStep({
         sources={sources}
         selection={selection}
         mediaSelection={mediaSelection}
+        chatLinkId={chatLinkId}
       />
       <div className="chatbot-card-head">
         <div>

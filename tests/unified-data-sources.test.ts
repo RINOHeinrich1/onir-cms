@@ -188,6 +188,7 @@ describe("runtime unifié — régression contact", () => {
       create: unexpectedCall,
       updateVersion: unexpectedCall,
       setRetrieval: unexpectedCall,
+      setDefaultScope: unexpectedCall,
       listVersions: unexpectedCall,
       findVersion: unexpectedCall,
       delete: unexpectedCall,

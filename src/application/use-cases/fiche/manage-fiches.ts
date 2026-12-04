@@ -48,9 +48,18 @@ export async function createFiche(
     typeof source.ficheCollecteId === "string" && source.ficheCollecteId.trim() !== ""
       ? source.ficheCollecteId.trim()
       : null;
-  const chatLinkIds = stringIds(source.chatLinkIds);
+  const model =
+    ficheCollecteId !== null && deps.ficheCollectes !== undefined
+      ? await deps.ficheCollectes.findById(organizationId, ficheCollecteId)
+      : null;
   const categoryIds = stringIds(source.categoryIds);
-  const scopeMode = parseScopeMode(source.scopeMode) ?? "inherit";
+  const scopeMode = parseScopeMode(source.scopeMode) ?? model?.defaultScopeMode ?? "inherit";
+  const chatLinkIds =
+    source.chatLinkIds !== undefined
+      ? stringIds(source.chatLinkIds)
+      : scopeMode === "restricted"
+        ? (model?.defaultChatLinkIds ?? [])
+        : [];
   if (scopeMode === "restricted" && chatLinkIds.length === 0) {
     throw new ValidationError("Une fiche restreinte doit cibler au moins un chatbot");
   }
@@ -128,6 +137,40 @@ export async function updateFiche(
   const updated = await deps.fiches.update(organizationId, id, patch);
   if (updated === null) throw new NotFoundError("Fiche introuvable");
   return updated;
+}
+
+/** Met à jour la permission appliquée aux nouvelles fiches du modèle. */
+export async function updateFicheDefaultScope(
+  deps: ManageFichesDependencies,
+  actor: Actor,
+  id: string,
+  input: unknown,
+): Promise<void> {
+  assertCan(actor, "fiches_collecte:update");
+  if (deps.ficheCollectes === undefined) {
+    throw new ValidationError("Bibliothèque de fiches de collecte indisponible");
+  }
+  const organizationId = organizationOf(actor);
+  const current = await deps.ficheCollectes.findById(organizationId, id);
+  if (current === null) throw new NotFoundError("Modèle de fiches introuvable");
+  const source =
+    input !== null && typeof input === "object" && !Array.isArray(input)
+      ? (input as Record<string, unknown>)
+      : {};
+  const scopeMode = parseScopeMode(source.scopeMode);
+  if (scopeMode === null || scopeMode === "inherit") {
+    throw new ValidationError("Portée par défaut invalide");
+  }
+  const chatLinkIds = stringIds(source.chatLinkIds);
+  if (scopeMode === "restricted" && chatLinkIds.length === 0) {
+    throw new ValidationError("Une permission restreinte exige au moins un chatbot");
+  }
+  await deps.ficheCollectes.setDefaultScope(
+    organizationId,
+    id,
+    scopeMode,
+    scopeMode === "restricted" ? chatLinkIds : [],
+  );
 }
 
 async function resolveFicheDefinition(

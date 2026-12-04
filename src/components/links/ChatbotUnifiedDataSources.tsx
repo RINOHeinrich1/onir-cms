@@ -9,6 +9,22 @@ import type { ChatbotDataSource, ChatbotDataSources } from "@/domain/entities/ch
 
 const PAGE_SIZE = 6;
 
+function isEligible(
+  fiche: FicheDto,
+  model: FicheCollecteDto,
+  chatLinkId: string | null | undefined,
+): boolean {
+  if (fiche.archivee) return false;
+  if (fiche.scopeMode === "none") return false;
+  if (fiche.scopeMode === "global") return true;
+  if (chatLinkId === null || chatLinkId === undefined) return true;
+  if (fiche.scopeMode === "restricted") return (fiche.chatLinkIds ?? []).includes(chatLinkId);
+  if (fiche.scopeMode === "inherit") {
+    return model.scopeMode !== "restricted" || (model.chatLinkIds ?? []).includes(chatLinkId);
+  }
+  return false;
+}
+
 function initialSources(
   models: FicheCollecteDto[],
   value: ChatbotDataSources | undefined,
@@ -51,12 +67,14 @@ export function ChatbotUnifiedDataSources({
   sources,
   selection,
   mediaSelection,
+  chatLinkId,
 }: {
   value: ChatbotDataSources | undefined;
   onChange: (next: ChatbotDataSources) => void;
   sources: ChatLinkSources;
   selection: ChatbotDataSelection;
   mediaSelection: ChatbotDataSelection;
+  chatLinkId?: string | null | undefined;
 }) {
   const [models, setModels] = useState<FicheCollecteDto[]>([]);
   const [fiches, setFiches] = useState<FicheDto[]>([]);
@@ -234,21 +252,39 @@ export function ChatbotUnifiedDataSources({
                                   fiche.data.nom ??
                                   fiche.id,
                               ).trim() || "Fiche sans titre";
+                            const eligible = isEligible(fiche, model, chatLinkId);
                             return (
-                              <label className="chatbot-unified-fiche" key={fiche.id}>
-                                <input
-                                  type="checkbox"
-                                  checked={source.ficheIds.includes(fiche.id)}
-                                  onChange={() =>
-                                    update(model.key, {
-                                      ficheIds: source.ficheIds.includes(fiche.id)
-                                        ? source.ficheIds.filter((id) => id !== fiche.id)
-                                        : [...source.ficheIds, fiche.id],
-                                    })
-                                  }
-                                />
-                                <span>{title}</span>
-                              </label>
+                              <div className="chatbot-unified-fiche-row" key={fiche.id}>
+                                <label className="chatbot-unified-fiche">
+                                  <input
+                                    type="checkbox"
+                                    disabled={!eligible}
+                                    checked={eligible && source.ficheIds.includes(fiche.id)}
+                                    onChange={() => {
+                                      if (!eligible) return;
+                                      update(model.key, {
+                                        ficheIds: source.ficheIds.includes(fiche.id)
+                                          ? source.ficheIds.filter((id) => id !== fiche.id)
+                                          : [...source.ficheIds, fiche.id],
+                                      });
+                                    }}
+                                  />
+                                  <span>{title}</span>
+                                  {eligible ? null : (
+                                    <span className="badge muted">
+                                      {fiche.scopeMode === "none" ? "Sans accès" : "Restreinte"}
+                                    </span>
+                                  )}
+                                </label>
+                                <a
+                                  className="btn ghost small"
+                                  href={`/donnees/${encodeURIComponent(model.key)}/${fiche.id}`}
+                                  title="Ouvrir la fiche"
+                                  aria-label={`Ouvrir ${title}`}
+                                >
+                                  ⚙
+                                </a>
+                              </div>
                             );
                           })
                         )}

@@ -134,3 +134,44 @@ describe("fiche manuelle sans modèle de raisonnement", () => {
     expect(rendered.markdown).toContain("10 000 €");
   });
 });
+
+describe("permission par défaut du modèle", () => {
+  it("applique la portée et les chatbots par défaut aux nouvelles fiches", async () => {
+    const create = vi.fn(async (_organizationId: string, _input: unknown) => fiche());
+    const ficheCollecte = {
+      id: "fc-1",
+      organizationId: "org-1",
+      key: "hotel",
+      label: "Hôtel",
+      description: "",
+      intent: "",
+      fields: [{ name: "nom", label: "Nom", type: "text" as const, required: true }],
+      statuses: [],
+      renderTemplate: "# {{nom}}",
+      instructions: "",
+      version: 1,
+      createdBy: null,
+      createdAt: new Date(0).toISOString(),
+      updatedAt: new Date(0).toISOString(),
+      defaultScopeMode: "restricted" as const,
+      defaultChatLinkIds: ["link-1"],
+    };
+    await createFiche(
+      {
+        fiches: { create } as unknown as FicheRepository,
+        ficheCollectes: {
+          findById: async () => ficheCollecte,
+        } as unknown as FicheCollecteRepository,
+      },
+      ACTOR,
+      { ficheCollecteId: "fc-1", data: { nom: "Hôtel Anosibe" } },
+    );
+    expect(create).toHaveBeenCalledWith(
+      "org-1",
+      expect.objectContaining({
+        scopeMode: "restricted",
+        chatLinkIds: ["link-1"],
+      }),
+    );
+  });
+});

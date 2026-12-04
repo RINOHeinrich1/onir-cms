@@ -26,6 +26,13 @@ export type CreateFicheInput = {
   conversationFicheInstanceId?: string | null;
 };
 
+export type BulkUpdateFichesInput = {
+  scopeMode?: "global" | "restricted" | "none";
+  chatLinkIds?: string[];
+  addCategoryIds?: string[];
+  removeCategoryIds?: string[];
+};
+
 export type UpdateFicheInput = {
   data?: Record<string, unknown>;
   chatLinkIds?: string[];
@@ -63,6 +70,7 @@ export interface FicheRepository {
     modelKey: string,
     ficheIds: string[] | null,
   ): Promise<Fiche[]>;
+  bulkUpdate?(organizationId: string, ids: string[], input: BulkUpdateFichesInput): Promise<number>;
   /** Indique qu'une instance a déjà produit sa fiche (unicité). */
   findByInstance?(
     organizationId: string,

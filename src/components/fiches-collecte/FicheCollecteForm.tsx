@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useState } from "react";
+import { type ChatLinkOption, loadChatLinkOptions } from "@/components/ui/chat-link-options";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
 import {
   ATTACHMENT_MAX_BYTES,
@@ -54,6 +55,8 @@ type Draft = {
   instructions: string;
   fields: FieldDraft[];
   statuses: StatusDraft[];
+  defaultScopeMode: "global" | "restricted" | "none";
+  defaultChatLinkIds: string[];
 };
 
 function filePresetOf(accept: readonly AttachmentMime[]): AttachmentPreset | "" {
@@ -97,6 +100,8 @@ function draftFromFiche(fiche: FicheCollecteDto | null): Draft {
         },
       ],
       statuses: [],
+      defaultScopeMode: "global",
+      defaultChatLinkIds: [],
     };
   }
   return {
@@ -107,6 +112,8 @@ function draftFromFiche(fiche: FicheCollecteDto | null): Draft {
     renderTemplate: fiche.renderTemplate,
     instructions: fiche.instructions,
     statuses: fiche.statuses,
+    defaultScopeMode: fiche.defaultScopeMode ?? "global",
+    defaultChatLinkIds: fiche.defaultChatLinkIds ?? [],
     fields: fiche.fields.map((field) => ({
       id: newId(),
       name: field.name,
@@ -233,6 +240,7 @@ export function FicheCollecteForm({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [availableFiches, setAvailableFiches] = useState<FicheCollecteDto[]>([]);
+  const [chatLinks, setChatLinks] = useState<ChatLinkOption[]>([]);
   useToastOnMessage(error);
 
   useEffect(() => {
@@ -241,6 +249,11 @@ export function FicheCollecteForm({
       .then((response) => (response.ok ? response.json() : null))
       .then((json: { fiches?: FicheCollecteDto[] } | null) => {
         if (!cancelled && Array.isArray(json?.fiches)) setAvailableFiches(json.fiches);
+      })
+      .catch(() => undefined);
+    void loadChatLinkOptions()
+      .then((options) => {
+        if (!cancelled) setChatLinks(options);
       })
       .catch(() => undefined);
     return () => {
@@ -292,6 +305,19 @@ export function FicheCollecteForm({
       const json = (await response.json()) as { fiche?: FicheCollecteDto; error?: string };
       if (!response.ok || json.fiche === undefined) {
         setError(json.error ?? "Enregistrement impossible");
+        return;
+      }
+      const scopeResponse = await fetch(`/api/fiches-collecte/${json.fiche.id}/default-scope`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scopeMode: draft.defaultScopeMode,
+          chatLinkIds: draft.defaultScopeMode === "restricted" ? draft.defaultChatLinkIds : [],
+        }),
+      });
+      if (!scopeResponse.ok) {
+        const scopeJson = (await scopeResponse.json()) as { error?: string };
+        setError(scopeJson.error ?? "Permission par défaut non enregistrée");
         return;
       }
       toast.success(fiche === null ? "Fiche créée." : "Nouvelle version créée.");
@@ -357,6 +383,47 @@ export function FicheCollecteForm({
           onChange={(event) => setDraft({ ...draft, instructions: event.target.value })}
         />
       </label>
+
+      <label className="field">
+        Permission par défaut des nouvelles fiches
+        <select
+          value={draft.defaultScopeMode}
+          onChange={(event) =>
+            setDraft({
+              ...draft,
+              defaultScopeMode: event.target.value as Draft["defaultScopeMode"],
+              defaultChatLinkIds:
+                event.target.value === "restricted" ? draft.defaultChatLinkIds : [],
+            })
+          }
+        >
+          <option value="global">Partagée avec tous les chatbots</option>
+          <option value="restricted">Restreinte à certains chatbots</option>
+          <option value="none">Sans accès chatbot</option>
+        </select>
+      </label>
+      {draft.defaultScopeMode === "restricted" ? (
+        <fieldset className="field">
+          <legend>Chatbots autorisés par défaut *</legend>
+          {chatLinks.map((link) => (
+            <label key={link.id} className="check">
+              <input
+                type="checkbox"
+                checked={draft.defaultChatLinkIds.includes(link.id)}
+                onChange={() =>
+                  setDraft({
+                    ...draft,
+                    defaultChatLinkIds: draft.defaultChatLinkIds.includes(link.id)
+                      ? draft.defaultChatLinkIds.filter((id) => id !== link.id)
+                      : [...draft.defaultChatLinkIds, link.id],
+                  })
+                }
+              />{" "}
+              {link.label}
+            </label>
+          ))}
+        </fieldset>
+      ) : null}
 
       <div className="chatbot-fields-head">
         <strong>Champs ({draft.fields.length})</strong>

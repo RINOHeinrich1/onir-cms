@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { actorCan } from "@/application/actor";
 import { listFiches } from "@/application/use-cases/fiche/manage-fiches";
+import { DataBulkToolbar } from "@/components/fiches/DataBulkToolbar";
 import { DataRecordDialog } from "@/components/fiches/DataRecordDialog";
 import { NewBadge } from "@/components/ui/NewBadge";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
@@ -110,6 +111,7 @@ export default async function DataModelPage({ params, searchParams }: PageProps)
         {canWrite ? <DataRecordDialog model={model} /> : null}
       </div>
 
+      {canWrite ? <DataBulkToolbar modelKey={model.key} /> : null}
       <form className="data-search-form" method="get">
         <input
           type="search"
@@ -147,6 +149,14 @@ export default async function DataModelPage({ params, searchParams }: PageProps)
             return (
               <li className="data-fiche-card" key={fiche.id}>
                 <div className="data-fiche-main">
+                  {canWrite ? (
+                    <input
+                      type="checkbox"
+                      className="data-fiche-select"
+                      data-fiche-id={fiche.id}
+                      aria-label={`Sélectionner ${recordTitle(fiche.data, model.fields, fiche.createdAt)}`}
+                    />
+                  ) : null}
                   {thumbnail === null ? null : (
                     <div className="data-fiche-thumb">
                       <Image

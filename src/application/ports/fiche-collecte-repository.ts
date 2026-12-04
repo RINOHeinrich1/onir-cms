@@ -30,6 +30,12 @@ export interface FicheCollecteRepository {
     id: string,
     retrieval: NonNullable<FicheCollecte["retrieval"]>,
   ): Promise<FicheCollecte | null>;
+  setDefaultScope(
+    organizationId: string,
+    id: string,
+    scopeMode: NonNullable<FicheCollecte["defaultScopeMode"]>,
+    chatLinkIds: string[],
+  ): Promise<FicheCollecte | null>;
   listVersions(organizationId: string, id: string): Promise<FicheCollecteVersion[]>;
   findVersion(
     organizationId: string,

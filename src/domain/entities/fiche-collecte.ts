@@ -43,6 +43,9 @@ export type FicheCollecte = {
   retrieval?: import("@/domain/fiche-retrieval").FicheRetrievalConfig;
   scopeMode?: "global" | "restricted";
   chatLinkIds?: string[];
+  /** Permission appliquée aux nouvelles fiches du modèle. */
+  defaultScopeMode?: "global" | "restricted" | "none";
+  defaultChatLinkIds?: string[];
   createdBy: string | null;
   createdAt: string;
   updatedAt: string;

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { actorCan } from "@/application/actor";
 import { getFicheCollecte } from "@/application/use-cases/fiches-collecte/manage-fiche-collectes";
 import { FicheCollecteForm } from "@/components/fiches-collecte/FicheCollecteForm";
+import { FicheDefaultScopeEditor } from "@/components/fiches-collecte/FicheDefaultScopeEditor";
 import { FicheRetrievalEditor } from "@/components/fiches-collecte/FicheRetrievalEditor";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { getPool } from "@/infrastructure/db/pool";
@@ -54,6 +55,7 @@ export default async function EditFicheCollectePage({ params }: PageProps) {
               </li>
             ))}
           </ul>
+          <FicheDefaultScopeEditor fiche={fiche} />
         </section>
       ) : (
         <FicheCollecteForm fiche={fiche} />
