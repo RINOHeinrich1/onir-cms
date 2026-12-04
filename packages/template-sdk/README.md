@@ -398,6 +398,9 @@ pour `tableau_de_fiches` un tableau de ces objets ; rendre récursivement les
 champs en conservant les lignes. Les objets enfants n'ont pas d'ID autonome.
 Les politiques d'exploitation peuvent cibler des chemins de composition. Les
 anciens messages v1 restent lisibles ; le SDK étend l'union des valeurs.
-Le contrat est synchrone. Les fichiers internes imbriqués et les fichiers
-internes non-images restent hors périmètre. Les champs inconnus ont besoin
-d'un rendu de repli. Voir `/documentation/conversation-sources`.
+Le contrat est synchrone. Les ressources internes autorisées peuvent être
+racine ou imbriquées ; leurs URL sont signées et revalidées. `mime` est indicatif,
+notamment absent pour une liste hétérogène. Les images, PDF (téléchargement),
+audio et vidéo compatibles sont supportés (nouveaux imports 10 Mio maximum).
+Prévoir un repli par lien et un état indisponible ; ne jamais reconstruire un
+jeton ni une clé. Les champs inconnus ont besoin d'un rendu de repli. Voir `/documentation/conversation-sources`.

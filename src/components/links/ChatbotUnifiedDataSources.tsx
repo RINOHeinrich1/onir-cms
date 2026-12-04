@@ -314,18 +314,17 @@ export function ChatbotUnifiedDataSources({
                           field.type === "file" || field.type === "image" || field.type === "url",
                       ) ? (
                         <p className="hint">
-                          Restitution des ressources : les fichiers internes sont limités aux images
-                          compatibles. Les URL HTTP(S) externes restent accessibles hors du contrôle
-                          d’ONIR-CMS et ne sont pas révocables par cette politique.
+                          Restitution : images, PDF, audio et vidéo compatibles (10 Mio maximum pour
+                          les nouveaux imports). Les URL HTTP(S) externes restent accessibles hors
+                          du contrôle d’ONIR-CMS et ne sont pas révocables par cette politique.
                         </p>
                       ) : null}
                       {fieldPaths.some((entry) => entry.depth > 0) ? (
                         <p className="hint">
                           Sous-fiches : autorisez explicitement chaque chemin enfant. Le parent
                           limite toujours l’usage effectif de ses descendants. Les chemins non
-                          déclarés sont exclus, même si le parent est autorisé. Les fichiers
-                          internes imbriqués ne sont pas encore restituables ; les URL externes le
-                          sont.
+                          déclarés sont exclus, même si le parent est autorisé. Les ressources
+                          internes imbriquées sont autorisées au niveau du chemin exact.
                         </p>
                       ) : null}
                       {fieldPaths.map(({ path, label, field, depth }) => (
@@ -372,7 +371,8 @@ export function ChatbotUnifiedDataSources({
                         (field) => field.type === "fiche" || field.type === "tableau_de_fiches",
                       ) ? (
                         <p className="hint">
-                          Les champs imbriqués ne sont pas encore projetés par le contrat v1.
+                          Les champs imbriqués utilisent le contrat récursif ; ils ne sont pas
+                          encore indexables.
                         </p>
                       ) : null}
                     </fieldset>

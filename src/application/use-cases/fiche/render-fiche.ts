@@ -9,6 +9,7 @@ import { resolveConversationLinkScope } from "@/application/use-cases/chat-opera
 import { getFiche } from "@/application/use-cases/fiche/manage-fiches";
 import type { FicheAttachment } from "@/domain/entities/attachment";
 import type { Fiche } from "@/domain/entities/fiche";
+import { ficheResourceKeyInfo } from "@/domain/fiche-resource";
 import { renderTemplateMarkdown } from "@/domain/render-template";
 import { buildServerVariables } from "@/domain/template-variables";
 import { attachmentMarkdownLink } from "@/lib/attachment-links";
@@ -128,10 +129,13 @@ function renderFicheFromFields(
     const value = displayValue(raw);
     if (value === "") continue;
     if (field.type === "file" && typeof raw === "string") {
+      const resource = ficheResourceKeyInfo(raw);
+      const route = resource?.legacy === false ? "resource" : "photo";
+      const image = resource === null || resource.mime.startsWith("image/") ? "!" : "";
       lines.push(
         `## ${field.label}`,
         "",
-        `![${field.label}](/api/fiches/photo?key=${encodeURIComponent(raw)})`,
+        `${image}[${field.label}](/api/fiches/${route}?key=${encodeURIComponent(raw)})`,
         "",
       );
       continue;

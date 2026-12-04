@@ -104,3 +104,12 @@ source autonome, une seule récupération racine et exclusion des champs privés
 Pas de migration SQL, de nouvelle dépendance, de modification du protocole Host
 ni des templates externes. Publication du SDK, résolveur interne imbriqué,
 indexation de descendants et validation réelle des templates restent à traiter.
+
+## Complément lot 04
+
+Les limites historiques relatives aux ressources internes (images racine uniquement)
+sont levées par [ADR 0152](./0152-resolution-generique-ressources-fiches.md).
+Le nouveau protocole de référence v2 autorise un chemin exact et les formats
+compatibles du nouveau stockage. Les politiques, limites de composition et
+anciennes références v1 restent applicables. Les nouvelles ressources nécessitent
+la migration additive 0118 ; le stockage des messages et le contrat public ne changent pas.

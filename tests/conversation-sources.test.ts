@@ -86,7 +86,9 @@ describe("sources conversationnelles génériques", () => {
   });
   it("expose les métadonnées sans annoncer une inspection binaire", () => {
     const context = conversationSourceContext(projected(), ["photo"]);
-    expect(context).toContain("Ressource disponible, contenu binaire non inspecté");
+    expect(context).toContain(
+      "Ressource référencée, disponibilité à vérifier, contenu binaire non inspecté",
+    );
     expect(context).not.toContain("onir-resource:");
     expect(context).not.toContain(key);
   });

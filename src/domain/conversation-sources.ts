@@ -54,7 +54,11 @@ export function isExternalSourceUrl(value: string): boolean {
 /** Référence interne persistée, sans clé de stockage ni URL temporaire. */
 export function parseStoredSourceResource(
   value: string,
-): { linkId: string; digest: string } | null {
+): { linkId: string; digest: string; locator?: string } | null {
+  const nested =
+    /^onir-resource-v2:([0-9a-f-]{36}):([0-9a-f]{64}):([a-zA-Z0-9_.[\]-]{1,160})$/.exec(value);
+  if (nested?.[1] && nested[2] && nested[3])
+    return { linkId: nested[1], digest: nested[2], locator: nested[3] };
   const match = /^onir-resource:([0-9a-f-]{36}):([0-9a-f]{64})$/.exec(value);
   return match?.[1] && match[2] ? { linkId: match[1], digest: match[2] } : null;
 }

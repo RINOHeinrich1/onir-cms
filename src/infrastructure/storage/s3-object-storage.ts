@@ -10,6 +10,12 @@ import type { AttachmentStorage } from "@/application/ports/attachment-storage";
 import type { MediaStorage, StoredFile } from "@/application/ports/media-storage";
 import type { StandaloneBuildStorage } from "@/application/ports/standalone-build-storage";
 import { attachmentExtension } from "@/domain/entities/attachment";
+import {
+  FICHE_RESOURCE_MAX_BYTES,
+  ficheResourceExtension,
+  ficheResourceKeyInfo,
+  isNewFicheResourceKey,
+} from "@/domain/fiche-resource";
 import type { S3Config } from "@/lib/env";
 
 const MEDIA_MIME_BY_EXTENSION: Record<string, string> = {
@@ -81,13 +87,21 @@ function isMissing(error: unknown): boolean {
 export function s3MediaStorage(config: S3Config): MediaStorage {
   const bucket = config.bucket;
   return {
-    async save({ data, contentType, organizationId }): Promise<string> {
-      const extension = MEDIA_EXTENSION_BY_MIME[contentType] ?? "bin";
+    async save({ data, contentType, organizationId, namespace }): Promise<string> {
+      const extension =
+        namespace === "fiche-resource"
+          ? ficheResourceExtension(contentType)
+          : (MEDIA_EXTENSION_BY_MIME[contentType] ?? "bin");
+      if (
+        extension === undefined ||
+        (namespace === "fiche-resource" && !/^[0-9a-f-]{36}$/.test(organizationId ?? ""))
+      )
+        throw new Error("Ressource de fiche invalide");
       const uuid = randomUUID();
       const key =
         organizationId === undefined
           ? `${uuid}.${extension}`
-          : `orgs/${organizationId}/${uuid}.${extension}`;
+          : `orgs/${organizationId}/${namespace === "fiche-resource" ? "fiche-resources/" : ""}${uuid}.${extension}`;
       try {
         await client(config).send(
           new PutObjectCommand({
@@ -103,16 +117,32 @@ export function s3MediaStorage(config: S3Config): MediaStorage {
       return key;
     },
 
-    async read(key): Promise<StoredFile | null> {
-      if (!LEGACY_KEY_PATTERN.test(key) && !ORG_KEY_PATTERN.test(key)) return null;
+    async read(key, namespace): Promise<StoredFile | null> {
+      if (
+        namespace === "fiche-resource"
+          ? !isNewFicheResourceKey(key)
+          : !LEGACY_KEY_PATTERN.test(key) && !ORG_KEY_PATTERN.test(key)
+      )
+        return null;
       try {
         const response = await client(config).send(
           new GetObjectCommand({ Bucket: bucket, Key: objectKey(config, key) }),
         );
+        if (
+          namespace === "fiche-resource" &&
+          (response.ContentLength ?? 0) > FICHE_RESOURCE_MAX_BYTES
+        ) {
+          (response.Body as { destroy?: () => void } | undefined)?.destroy?.();
+          return null;
+        }
+        const data = await bodyBytes(response.Body);
+        if (namespace === "fiche-resource" && data.byteLength > FICHE_RESOURCE_MAX_BYTES)
+          return null;
         return {
-          data: await bodyBytes(response.Body),
+          data,
           contentType:
             response.ContentType ??
+            ficheResourceKeyInfo(key)?.mime ??
             MEDIA_MIME_BY_EXTENSION[key.slice(key.lastIndexOf("."))] ??
             "application/octet-stream",
         };
@@ -122,8 +152,13 @@ export function s3MediaStorage(config: S3Config): MediaStorage {
       }
     },
 
-    async remove(key): Promise<void> {
-      if (!LEGACY_KEY_PATTERN.test(key) && !ORG_KEY_PATTERN.test(key)) return;
+    async remove(key, namespace): Promise<void> {
+      if (
+        namespace === "fiche-resource"
+          ? !isNewFicheResourceKey(key)
+          : !LEGACY_KEY_PATTERN.test(key) && !ORG_KEY_PATTERN.test(key)
+      )
+        return;
       try {
         await client(config).send(
           new DeleteObjectCommand({ Bucket: bucket, Key: objectKey(config, key) }),

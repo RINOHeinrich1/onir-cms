@@ -42,3 +42,12 @@ L'ADR [0151](./0151-sources-conversationnelles-imbriquees.md) étend le contrat 
 valeurs composées `fiche` et `tableau_de_fiches`. Les blocs v1 restent lisibles ;
 les blocs contenant des sous-fiches sont écrits en v2. Le contrat Host reste
 `message.sources` et les références internes imbriquées restent hors périmètre.
+
+## Complément lot 04
+
+Les limites historiques relatives aux ressources internes (images racine uniquement)
+sont levées par [ADR 0152](./0152-resolution-generique-ressources-fiches.md).
+Le nouveau protocole de référence v2 autorise un chemin exact et les formats
+compatibles du nouveau stockage. Les politiques, limites de composition et
+anciennes références v1 restent applicables. Les nouvelles ressources nécessitent
+la migration additive 0118 ; le stockage des messages et le contrat public ne changent pas.

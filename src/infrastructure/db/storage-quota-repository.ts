@@ -2,13 +2,14 @@ import type { Pool } from "pg";
 import { StorageQuotaExceededError } from "@/application/errors";
 import type { StorageQuotaRepository } from "@/application/ports/storage-quota-repository";
 
-export function pgStorageQuotaRepository(pool: Pool): StorageQuotaRepository {
+export function pgStorageQuotaRepository(pool: Pick<Pool, "query">): StorageQuotaRepository {
   return {
     async assertCanStore(organizationId, incomingBytes): Promise<void> {
       const { rows } = await pool.query<{ max_storage_bytes: string | null; used_bytes: string }>(
         `SELECT o.max_storage_bytes,
                 (
                   COALESCE((SELECT sum(a.size_bytes) FROM conversation_attachments a WHERE a.organization_id = o.id), 0)
+                  + COALESCE((SELECT sum(r.size_bytes) FROM fiche_resources r WHERE r.organization_id = o.id), 0)
                   + COALESCE((SELECT sum(t.size_bytes) FROM template_param_assets t WHERE t.organization_id = o.id), 0)
                   + COALESCE((SELECT sum((f.data->>'sizeBytes')::bigint)
                                 FROM fiches f

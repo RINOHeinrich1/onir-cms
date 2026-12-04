@@ -12,6 +12,7 @@ import {
   isSourceObject,
   MAX_SOURCE_ROWS,
   parseConversationSources,
+  parseStoredSourceResource,
 } from "@/domain/conversation-sources";
 import type { TemplateField } from "@/domain/entities/chat-template";
 import type { ChatbotDataSource } from "@/domain/entities/chatbot-information";
@@ -134,6 +135,7 @@ describe("sources imbriquées v2", () => {
     expect(JSON.stringify(rows)).toContain("https://example.com/rouge.png");
     expect(JSON.stringify(rows)).not.toContain("javascript:");
     expect(JSON.stringify(source)).not.toContain(internal);
+    expect(JSON.stringify(source)).toContain("variantes[0].interne");
     expect(JSON.stringify(source)).not.toContain("SECRET");
     expect(JSON.stringify(source)).not.toContain("INCONNU");
     expect(JSON.stringify(source)).not.toContain("CYCLE");
@@ -146,6 +148,7 @@ describe("sources imbriquées v2", () => {
     expect(context).toContain("NOTE-CONTEXTE");
     expect(context).not.toContain("SECRET");
     expect(context).not.toContain(internal);
+    expect(context).not.toContain("onir-resource-v2:");
     expect(context).toContain('"restituable":false');
   });
   it("borne les descendants par le parent et exclut les chemins nouveaux", () => {
@@ -202,7 +205,10 @@ describe("sources imbriquées v2", () => {
     );
     const dto = conversationSourcePayload(blocks, org);
     expect(dto.blocks).toEqual([]);
-    expect(dto.sources).toEqual([visible, flat]);
+    expect(dto.sources).toHaveLength(2);
+    expect(dto.sources?.[1]).toEqual(flat);
+    expect(JSON.stringify(dto.sources?.[0])).toContain("/api/chat/source-resource?");
+    expect(JSON.stringify(dto.sources?.[0])).not.toContain("onir-resource-v2:");
     expect(parseConversationSources([visible], 1)).toEqual([flat]);
     expect(parseMessageBlocks([{ ...block, contractVersion: 99 }])).toEqual([]);
   });
@@ -229,6 +235,30 @@ describe("sources imbriquées v2", () => {
     const source = project(legacy, { nom: text });
     expect(source.fields[0]?.value).toBe(text);
     expect(publicConversationSource(source, legacy)).toBe(null);
+  });
+  it("signe la ligne originale même si une ligne vide est omise de la projection", () => {
+    const pdf = `orgs/${org}/fiche-resources/33333333-3333-3333-3333-333333333333.pdf`;
+    const visible = publicConversationSource(
+      project(policy, {
+        variantes: [{}, { couleur: "bleu", interne: pdf }],
+      }),
+      policy,
+    );
+    if (visible === null) throw new Error("source attendue");
+    const rows = visible.fields.find((field) => field.key === "variantes")?.value;
+    if (!Array.isArray(rows) || !isSourceObject(rows[0])) throw new Error("ligne attendue");
+    const value = rows[0].fields.find((field) => field.key === "interne")?.value;
+    expect(typeof value).toBe("string");
+    expect(parseStoredSourceResource(String(value))?.locator).toBe("variantes[1].interne");
+    const dto = conversationSourcePayload([conversationSourcesBlock([visible])], org);
+    const row = dto.sources?.[0]?.fields.find((field) => field.key === "variantes")?.value;
+    if (!Array.isArray(row) || !isSourceObject(row[0])) throw new Error("ligne DTO attendue");
+    const file = row[0].fields.find((field) => field.key === "interne");
+    expect(file?.mime).toBe("application/pdf");
+    const url = new URL(String(file?.value), "https://example.test");
+    expect(url.searchParams.get("fieldKey")).toBe("variantes.interne");
+    expect(url.searchParams.get("locator")).toBe("variantes[1].interne");
+    expect(JSON.stringify(dto)).not.toContain(pdf);
   });
   it("ne signe pas une référence interne imbriquée avec un jeton racine", () => {
     const raw = {

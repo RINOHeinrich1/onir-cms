@@ -20,7 +20,7 @@ import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
 
 const CONTACT: Fiche = {
   id: "contact",
-  organizationId: "org",
+  organizationId: "00000000-0000-4000-8000-000000000001",
   conversationId: null,
   prospectId: null,
   createdBy: null,
@@ -49,7 +49,7 @@ function fixture(mode: "index" | "search" | "hybrid" = "index") {
   const config = { id: "cfg", informationSources: sources } as ChatbotConfig;
   const model: FicheCollecte = {
     id: "model",
-    organizationId: "org",
+    organizationId: "00000000-0000-4000-8000-000000000001",
     key: "connaissances",
     label: "Connaissances",
     description: "",
@@ -81,7 +81,7 @@ function fixture(mode: "index" | "search" | "hybrid" = "index") {
     input: {
       deps: { fiches: { listForModelRuntime }, ficheCollectes: { list } },
       config,
-      organizationId: "org",
+      organizationId: "00000000-0000-4000-8000-000000000001",
       link: { id: "link" } as ChatLink,
       conversationId: "conv",
       question: "Contact ONIR-CMS ?",
@@ -97,9 +97,12 @@ describe("runtime unifié — régression contact", () => {
     async (mode) => {
       const f = fixture(mode);
       const result = await executeUnifiedDataSources(f.input);
-      expect(f.listForModelRuntime).toHaveBeenCalledWith("org", "link", "connaissances", [
-        "contact",
-      ]);
+      expect(f.listForModelRuntime).toHaveBeenCalledWith(
+        "00000000-0000-4000-8000-000000000001",
+        "link",
+        "connaissances",
+        ["contact"],
+      );
       expect(result.context).toContain("contact@onir-cms.tech");
       expect(result.sources).toEqual([
         expect.objectContaining({ id: "contact", modelKey: "connaissances" }),
@@ -486,7 +489,8 @@ describe("candidats de restitution 02.B", () => {
         },
       },
     };
-    const key = "orgs/org/44444444-4444-4444-4444-444444444444.png";
+    const key =
+      "orgs/00000000-0000-4000-8000-000000000001/44444444-4444-4444-4444-444444444444.png";
     f.listForModelRuntime.mockResolvedValueOnce([
       {
         ...CONTACT,
@@ -585,6 +589,11 @@ it("projette une sous-fiche composée autorisée sans récupérer une instance e
   expect(JSON.stringify(result.sources)).toContain("rouge");
   expect(JSON.stringify(result.sources)).not.toContain("SECRET-ENFANT");
   expect(f.listForModelRuntime).toHaveBeenCalledTimes(1);
-  expect(f.listForModelRuntime).toHaveBeenCalledWith("org", "link", "produits", null);
+  expect(f.listForModelRuntime).toHaveBeenCalledWith(
+    "00000000-0000-4000-8000-000000000001",
+    "link",
+    "produits",
+    null,
+  );
   expect(f.complete).not.toHaveBeenCalled();
 });

@@ -31,7 +31,7 @@ pour la migration et les limites des canaux historiques.
    la suppression de la fiche et l'isolation entre organisations en PostgreSQL réel.
 5. Vérifier les missions de collecte et hybrides ainsi que les anciennes configurations.
 
-## Hors périmètre / limites
+## Hors périmètre / limites du premier patch (historique)
 
 Pas de migration SQL : réutilisation du stockage des blocs. Les sources textuelles
 restent des instantanés historiques ; les images internes sont revalidées à l'accès.
@@ -74,7 +74,7 @@ aucune erreur détectée ; la vérification de typage partielle ne couvre pas
 l'ensemble des dépendances. Pas de dépendances npm ni de PostgreSQL de test
 disponibles dans l'environnement : CI complète et préproduction à valider.
 
-## Lot 03 — composition des sources
+## Lot 03 — composition des sources (historique)
 
 Voir ADR 0151. `SourceObject` conserve le schéma et les champs typés de chaque
 sous-fiche. Les valeurs `fiche` et `tableau_de_fiches` sont des objets et des
@@ -89,3 +89,35 @@ les tests de projection historiques de `tests/conversation-sources.test.ts` et l
 nouveau scénario runtime ont été exécutés avec un lanceur Node/TypeScript et des
 assertions simulant Vitest (repositories/IA simulés, secret de signature simulé).
 La validation CI complète et PostgreSQL restent à exécuter.
+
+## Lot 04 — ressources internes génériques
+
+Voir [ADR 0152](../adr/0152-resolution-generique-ressources-fiches.md). Le résolveur
+et les jetons v2 couvrent les chemins racine et imbriqués. Les nouveaux imports
+utilisent `/api/fiches/resource`, un namespace dédié et un registre de quota
+(migration 0118 obligatoire). Formats : images PNG/JPEG/WebP/GIF/AVIF, PDF,
+MP3/WAV/Ogg, MP4/WebM ; 10 Mio maximum, téléchargement PDF, Range simple sur
+fichiers mis en mémoire. Les URL publiques restent opaques ; le backend vérifie
+la portée, les politiques des ancêtres, la présence au chemin original et le
+registre. L'ancienne photo racine reste compatible. Pas d'inspection binaire par
+l'IA. Le retrait d'une référence n'efface pas automatiquement l'objet stocké.
+L'UI importe les fichiers racine ; les valeurs imbriquées peuvent être renseignées
+via l'API. Aucun changement direct des templates externes ni de la forme publique
+SDK. Restent à traiter : illustration différée, nettoyage des orphelins, gros
+fichiers et validation de restitution réelle des templates.
+
+### Vérifications locales 04
+
+Base : archive `onir-cms-challenge-field-usage-complete (1).zip`.
+Les 27 scénarios des quatre fichiers `conversation-source-nested`,
+`conversation-sources`, `fiche-resource` et `fiche-image` passent avec un lanceur
+Node/TypeScript et des assertions simulant Vitest ; le test de stockage disque
+utilise un répertoire temporaire réel et la signature HMAC un secret de test.
+Analyse syntaxique des 29 fichiers TS/TSX modifiés : aucune erreur. Le contrôle
+partiel de typage de 19 fichiers non-TSX reste bloqué par les dépendances externes
+absentes (Next, pg, ioredis, AWS SDK et diagnostics dérivés). Les nouveaux tests
+PostgreSQL/HTTP sont fournis mais non exécutés dans cet environnement. Pas de
+validation Vitest/CI complète, Biome, S3 réel, migration exécutée ou build.
+Appliquer sur la branche exacte, reformater avec Biome et exécuter la validation
+complète avant toute fusion. En préprod, appliquer la migration 0118 avant de
+servir le nouveau code ; vérifier également les limites d'upload du proxy.

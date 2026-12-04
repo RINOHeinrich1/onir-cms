@@ -6,6 +6,7 @@ import {
   parseStoredSourceResource,
   type SourceField,
 } from "@/domain/conversation-sources";
+import { resourcePolicyPath } from "@/domain/source-resource-locator";
 import type { MessageBlock, TemplateMessageBlock } from "@/domain/tool-blocks";
 import { signedSourceResourceUrl } from "@/lib/conversation-source-token";
 
@@ -25,11 +26,12 @@ export function conversationSourcePayload(
       continue;
     }
     for (const source of block.sources) {
-      function resolveFields(fields: SourceField[], depth: number): SourceField[] {
+      function resolveFields(fields: SourceField[], prefix: string): SourceField[] {
         return fields.flatMap((field) => {
+          const path = prefix === "" ? field.key : `${prefix}.${field.key}`;
           if (isNestedSourceType(field.type)) {
             const value = mapSourceObjects(field.value, (object) => {
-              const children = resolveFields(object.fields, depth + 1);
+              const children = resolveFields(object.fields, path);
               return children.length === 0 ? null : { ...object, fields: children };
             });
             return value === undefined ? [] : [{ ...field, value }];
@@ -39,12 +41,13 @@ export function conversationSourcePayload(
           const resolve = (value: string): string | undefined => {
             if (isExternalSourceUrl(value)) return value;
             const resource = parseStoredSourceResource(value);
-            // Les jetons v1 ne sont valides que pour les champs racine.
             if (
-              depth > 0 ||
               resource === null ||
               organizationId === undefined ||
-              field.type === "url"
+              field.type === "url" ||
+              (resource.locator === undefined
+                ? prefix !== ""
+                : resourcePolicyPath(resource.locator) !== path)
             )
               return undefined;
             return signedSourceResourceUrl({
@@ -52,7 +55,7 @@ export function conversationSourcePayload(
               ...resource,
               sourceId: source.id,
               modelKey: source.modelKey,
-              fieldKey: field.key,
+              fieldKey: path,
             });
           };
           if (Array.isArray(field.value)) {
@@ -66,7 +69,7 @@ export function conversationSourcePayload(
           return value === undefined ? [] : [{ ...field, value }];
         });
       }
-      const fields = resolveFields(source.fields, 0);
+      const fields = resolveFields(source.fields, "");
       if (fields.length > 0) sources.push({ ...source, fields });
     }
   }

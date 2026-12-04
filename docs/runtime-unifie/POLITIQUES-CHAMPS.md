@@ -111,3 +111,10 @@ assertions Node.js et transpilation TypeScript avec repositories/IA simulés.
 Les 11 cas du nouveau fichier de tests du résolveur ont été exécutés par un
 harnais d'assertions, non par Vitest. La suite complète, Biome, le typecheck
 complet, PostgreSQL et le build restent à valider dans l'environnement du projet.
+
+## Complément lot 04
+
+La limitation historique aux images internes est levée pour les formats et
+chemins décrits dans [ADR 0152](../adr/0152-resolution-generique-ressources-fiches.md).
+L’autorisation d’un champ ne garantit toujours ni l’existence du fichier, ni
+sa disponibilité technique ; les URL externes restent non révocables.

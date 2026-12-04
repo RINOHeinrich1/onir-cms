@@ -1,8 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { StorageUnavailableError } from "@/application/errors";
 import type { MediaStorage, StoredFile } from "@/application/ports/media-storage";
+import {
+  FICHE_RESOURCE_MAX_BYTES,
+  ficheResourceExtension,
+  ficheResourceKeyInfo,
+  isNewFicheResourceKey,
+} from "@/domain/fiche-resource";
 
 const EXTENSION_BY_MIME: Record<string, string> = {
   "image/png": "png",
@@ -31,16 +37,28 @@ const ORG_KEY_PATTERN = /^orgs\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.[a-z0-9]+$/;
 
 /** Adapter disque du port `MediaStorage` : fichiers hors base et hors `public/`. */
 export function diskMediaStorage(baseDir: string): MediaStorage {
-  const resolve = (key: string): string | null => {
-    if (LEGACY_KEY_PATTERN.test(key) || ORG_KEY_PATTERN.test(key)) {
+  const resolve = (key: string, namespace?: "fiche-resource"): string | null => {
+    if (
+      namespace === "fiche-resource"
+        ? isNewFicheResourceKey(key)
+        : LEGACY_KEY_PATTERN.test(key) || ORG_KEY_PATTERN.test(key)
+    ) {
       return path.join(baseDir, key);
     }
     return null;
   };
 
   return {
-    async save({ data, contentType, organizationId }): Promise<string> {
-      const extension = EXTENSION_BY_MIME[contentType] ?? "bin";
+    async save({ data, contentType, organizationId, namespace }): Promise<string> {
+      const extension =
+        namespace === "fiche-resource"
+          ? ficheResourceExtension(contentType)
+          : (EXTENSION_BY_MIME[contentType] ?? "bin");
+      if (
+        extension === undefined ||
+        (namespace === "fiche-resource" && organizationId === undefined)
+      )
+        throw new Error("Ressource de fiche invalide");
       const uuid = randomUUID();
       if (organizationId === undefined) {
         // Assets du catalogue plateforme (templates visuels) : format global.
@@ -56,9 +74,14 @@ export function diskMediaStorage(baseDir: string): MediaStorage {
       if (!/^[0-9a-f-]{36}$/.test(organizationId)) {
         throw new Error("Identifiant d'organisation invalide pour le stockage");
       }
-      const directory = path.join(baseDir, "orgs", organizationId);
+      const directory = path.join(
+        baseDir,
+        "orgs",
+        organizationId,
+        ...(namespace === "fiche-resource" ? ["fiche-resources"] : []),
+      );
       await mkdir(directory, { recursive: true });
-      const key = `orgs/${organizationId}/${uuid}.${extension}`;
+      const key = `orgs/${organizationId}/${namespace === "fiche-resource" ? "fiche-resources/" : ""}${uuid}.${extension}`;
       try {
         await writeFile(path.join(baseDir, key), data);
       } catch (error) {
@@ -67,22 +90,29 @@ export function diskMediaStorage(baseDir: string): MediaStorage {
       return key;
     },
 
-    async read(key): Promise<StoredFile | null> {
-      const target = resolve(key);
+    async read(key, namespace): Promise<StoredFile | null> {
+      const target = resolve(key, namespace);
       if (target === null) return null;
       try {
+        if (namespace === "fiche-resource" && (await stat(target)).size > FICHE_RESOURCE_MAX_BYTES)
+          return null;
         const data = await readFile(target);
+        if (namespace === "fiche-resource" && data.byteLength > FICHE_RESOURCE_MAX_BYTES)
+          return null;
         return {
           data,
-          contentType: MIME_BY_EXTENSION[path.extname(key)] ?? "application/octet-stream",
+          contentType:
+            ficheResourceKeyInfo(key)?.mime ??
+            MIME_BY_EXTENSION[path.extname(key)] ??
+            "application/octet-stream",
         };
       } catch {
         return null;
       }
     },
 
-    async remove(key): Promise<void> {
-      const target = resolve(key);
+    async remove(key, namespace): Promise<void> {
+      const target = resolve(key, namespace);
       if (target === null) return;
       await rm(target, { force: true });
     },

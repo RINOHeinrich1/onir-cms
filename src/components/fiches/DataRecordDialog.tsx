@@ -10,6 +10,8 @@ import { type ChatLinkOption, loadChatLinkOptions } from "@/components/ui/chat-l
 import { Modal } from "@/components/ui/Modal";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
 import type { TemplateField } from "@/domain/entities/chat-template";
+import { FICHE_RESOURCE_MIMES, ficheResourceKeyInfo } from "@/domain/fiche-resource";
+import { ficheDashboardResourceUrl } from "@/lib/fiche-image";
 
 type CategoryOption = { id: string; label: string; actif: boolean };
 type ScopeMode = "global" | "restricted" | "none";
@@ -180,20 +182,22 @@ function DataRecordForm({
     setValues((current) => ({ ...current, [name]: value }));
   }
 
-  async function uploadPhoto(field: TemplateField, file: File): Promise<void> {
+  async function uploadResource(field: TemplateField, file: File): Promise<void> {
     setUploading(field.name);
     setError(null);
     try {
       const form = new FormData();
       form.append("fichier", file);
-      const response = await fetch("/api/fiches/photo", { method: "POST", body: form });
+      // Les anciennes images du modèle système gardent le contrat galerie historique.
+      const route = model.key === "photos" ? "photo" : "resource";
+      const response = await fetch(`/api/fiches/${route}`, { method: "POST", body: form });
       const json = (await response.json()) as { key?: string; error?: string };
       if (!response.ok || json.key === undefined) {
-        throw new Error(json.error ?? "Import de la photo impossible");
+        throw new Error(json.error ?? "Import du fichier impossible");
       }
       setValue(field.name, json.key);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Import de la photo impossible");
+      setError(cause instanceof Error ? cause.message : "Import du fichier impossible");
     } finally {
       setUploading(null);
     }
@@ -246,15 +250,19 @@ function DataRecordForm({
           );
         }
         const current = typeof values[field.name] === "string" ? String(values[field.name]) : "";
+        const info = ficheResourceKeyInfo(current);
+        const url =
+          ficheDashboardResourceUrl(current) ??
+          `/api/fiches/photo?key=${encodeURIComponent(current)}`;
         return (
           <div className="field" key={field.name}>
             <span>
               {field.label}
               {field.required ? " *" : ""}
             </span>
-            {current !== "" ? (
+            {current !== "" && (info === null || info.mime.startsWith("image/")) ? (
               <Image
-                src={`/api/fiches/photo?key=${encodeURIComponent(current)}`}
+                src={url}
                 alt={field.label}
                 width={192}
                 height={160}
@@ -262,14 +270,23 @@ function DataRecordForm({
                 style={{ maxWidth: "12rem", maxHeight: "10rem", objectFit: "cover" }}
               />
             ) : null}
+            {info !== null && !info.mime.startsWith("image/") ? (
+              <a href={url} target="_blank" rel="noreferrer">
+                Consulter le fichier ({info.mime})
+              </a>
+            ) : null}
             <input
               type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+              accept={
+                model.key === "photos"
+                  ? "image/png,image/jpeg,image/webp,image/gif,image/avif"
+                  : FICHE_RESOURCE_MIMES.join(",")
+              }
               disabled={pending || uploading !== null}
               required={field.required && current === ""}
               onChange={(event) => {
                 const file = event.target.files?.[0];
-                if (file !== undefined) void uploadPhoto(field, file);
+                if (file !== undefined) void uploadResource(field, file);
               }}
             />
             {uploading === field.name ? <span className="hint">Import en cours…</span> : null}
@@ -280,7 +297,7 @@ function DataRecordForm({
                 disabled={pending}
                 onClick={() => setValue(field.name, "")}
               >
-                Retirer la photo
+                Retirer le fichier
               </button>
             ) : null}
           </div>

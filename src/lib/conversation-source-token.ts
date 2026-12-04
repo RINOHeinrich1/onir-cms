@@ -8,19 +8,22 @@ export type SourceResourceAccess = {
   modelKey: string;
   fieldKey: string;
   digest: string;
+  /** v2 : chemin original de la ressource, incluant les indices des collections. */
+  locator?: string;
 };
 
 function signature(access: SourceResourceAccess, expires: number): string {
   return createHmac("sha256", sessionSecret())
     .update(
       JSON.stringify([
-        "conversation-source-v1",
+        access.locator === undefined ? "conversation-source-v1" : "conversation-source-v2",
         access.organizationId,
         access.linkId,
         access.sourceId,
         access.modelKey,
         access.fieldKey,
         access.digest,
+        ...(access.locator === undefined ? [] : [access.locator]),
         expires,
       ]),
     )

@@ -10,6 +10,7 @@ import {
 } from "@/domain/entities/chatbot-information";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
+import { pgFicheResourceRepository } from "@/infrastructure/db/fiche-resource-repository";
 import {
   type SourceResourceAccess,
   signedSourceResourceUrl,
@@ -34,6 +35,8 @@ let key: string;
 let access: SourceResourceAccess;
 let url: string;
 const modelKey = "resource-integration";
+const childKey = "resource-child";
+const pdf = Buffer.from("%PDF-1.7\nexample");
 
 async function insertLink(organizationId: string): Promise<string> {
   const { rows } = await pool.query<{ id: string }>(
@@ -50,14 +53,29 @@ async function insertModel(organizationId: string): Promise<string> {
     [
       organizationId,
       modelKey,
-      JSON.stringify([{ name: "photo", label: "Photo", type: "image", required: false }]),
+      JSON.stringify([
+        { name: "photo", label: "Photo", type: "image", required: false },
+        { name: "manual", label: "Manual", type: "file", required: false },
+        {
+          name: "rows",
+          label: "Rows",
+          type: "tableau_de_fiches",
+          ficheKey: childKey,
+          required: false,
+        },
+      ]),
     ],
   );
   if (rows[0] === undefined) throw new Error("Modèle de test absent");
   return rows[0].id;
 }
 
-async function configure(usage: FieldUsage, enabled = true, selected?: string[]): Promise<void> {
+async function configure(
+  usage: FieldUsage,
+  enabled = true,
+  selected?: string[],
+  extra: Record<string, FieldUsage> = {},
+): Promise<void> {
   const informationSources = defaultChatbotInformationSources();
   informationSources.dataSources = {
     models: {
@@ -65,7 +83,7 @@ async function configure(usage: FieldUsage, enabled = true, selected?: string[])
         enabled,
         mode: selected === undefined ? "all" : "selected",
         ficheIds: selected ?? [],
-        fieldUsage: { photo: usage },
+        fieldUsage: { photo: usage, ...extra },
       },
     },
   };
@@ -100,6 +118,14 @@ beforeAll(async () => {
   pool = await setupDb();
   org = await makeOrganization(pool, "Source tenant A");
   other = await makeOrganization(pool, "Source tenant B");
+  await pool.query(
+    "INSERT INTO fiche_collectes (organization_id, key, label, fields) VALUES ($1,$2,'Child',$3)",
+    [
+      org,
+      childKey,
+      JSON.stringify([{ name: "manual", label: "Manual", type: "file", required: false }]),
+    ],
+  );
   model = await insertModel(org);
   const otherModel = await insertModel(other);
   const foreignFiche = await pgFicheRepository(pool).create(other, {
@@ -151,6 +177,22 @@ async function denied(path = url): Promise<void> {
   expect(response.status).toBe(404);
   expect(response.headers.get("cache-control")).toBe("no-store");
   expect(storage.read).not.toHaveBeenCalled();
+}
+
+async function registeredPdf(): Promise<string> {
+  const path = `orgs/${org}/fiche-resources/${randomUUID()}.pdf`;
+  await pgFicheResourceRepository(pool).register(org, path, "application/pdf", pdf.length);
+  storage.read.mockResolvedValue({ data: pdf, contentType: "application/pdf" });
+  return path;
+}
+
+function nestedUrl(path: string, locator = "rows[1].manual"): string {
+  return signedSourceResourceUrl({
+    ...access,
+    fieldKey: "rows.manual",
+    locator,
+    digest: sourceResourceDigest(path),
+  });
 }
 
 describe("GET source-resource — route avec repositories PostgreSQL réels", () => {
@@ -212,5 +254,61 @@ describe("GET source-resource — route avec repositories PostgreSQL réels", ()
     const tampered = new URL(url, "http://localhost");
     tampered.searchParams.set("linkId", await insertLink(org));
     await denied(tampered.toString());
+  });
+  it("sert un PDF enregistré en racine et refuse le même accès sans locator v2", async () => {
+    const path = await registeredPdf();
+    await pgFicheRepository(pool).update(org, sourceId, { data: { manual: path } });
+    await configure("context_and_source", true, undefined, { manual: "context_and_source" });
+    const rootAccess = { ...access, fieldKey: "manual", digest: sourceResourceDigest(path) };
+    await denied(signedSourceResourceUrl(rootAccess));
+    const result = await request(signedSourceResourceUrl({ ...rootAccess, locator: "manual" }));
+    expect(result.status).toBe(200);
+    expect(result.headers.get("content-disposition")).toContain("attachment");
+    expect(storage.read).toHaveBeenCalledWith(path, "fiche-resource");
+  });
+  it("revalide les deux politiques et la ligne originale d'une ressource imbriquée", async () => {
+    const path = await registeredPdf();
+    await pgFicheRepository(pool).update(org, sourceId, { data: { rows: [{}, { manual: path }] } });
+    const allowed = { rows: "context_and_source", "rows.manual": "context_and_source" } as const;
+    await configure("context_and_source", true, undefined, allowed);
+    const signed = nestedUrl(path);
+    const result = await GET(
+      new Request(new URL(signed, "http://localhost"), { headers: { Range: "bytes=0-3" } }),
+    );
+    expect(result.status).toBe(206);
+    expect(await result.text()).toBe("%PDF");
+    storage.read.mockClear();
+    await denied(nestedUrl(path, "rows[0].manual"));
+    await configure("context_and_source", true, undefined, { ...allowed, rows: "context" });
+    await denied(signed);
+    await configure("context_and_source", true, undefined, {
+      ...allowed,
+      "rows.manual": "excluded",
+    });
+    await denied(signed);
+    await configure("context_and_source", true, undefined, allowed);
+    await pgFicheRepository(pool).update(org, sourceId, { data: { rows: [{ manual: path }, {}] } });
+    await denied(signed);
+  });
+  it("refuse une référence non enregistrée et ne lit jamais le stockage", async () => {
+    const path = `orgs/${org}/fiche-resources/${randomUUID()}.pdf`;
+    await pgFicheRepository(pool).update(org, sourceId, { data: { rows: [{}, { manual: path }] } });
+    await configure("context_and_source", true, undefined, {
+      rows: "context_and_source",
+      "rows.manual": "context_and_source",
+    });
+    await denied(nestedUrl(path));
+  });
+  it("refuse un MIME ou un poids qui diffère du registre", async () => {
+    const path = await registeredPdf();
+    await pgFicheRepository(pool).update(org, sourceId, { data: { rows: [{}, { manual: path }] } });
+    await configure("context_and_source", true, undefined, {
+      rows: "context_and_source",
+      "rows.manual": "context_and_source",
+    });
+    storage.read.mockResolvedValue({ data: pdf, contentType: "text/html" });
+    expect((await request(nestedUrl(path))).status).toBe(404);
+    storage.read.mockResolvedValue({ data: Buffer.from("%PDF-"), contentType: "application/pdf" });
+    expect((await request(nestedUrl(path))).status).toBe(404);
   });
 });

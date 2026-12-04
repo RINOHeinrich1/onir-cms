@@ -12,7 +12,7 @@ import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-re
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { getSessionContext } from "@/infrastructure/session/current-user";
-import { ficheImageSource } from "@/lib/fiche-image";
+import { ficheDashboardResourceUrl, ficheImageSource } from "@/lib/fiche-image";
 import { ficheTitle } from "@/lib/fiche-title";
 
 export const dynamic = "force-dynamic";
@@ -62,7 +62,9 @@ function fieldValue(
     ) : (
       <a
         className="link"
-        href={`/api/chat/attachments/${encodeURIComponent(raw)}/file`}
+        href={
+          ficheDashboardResourceUrl(raw) ?? `/api/chat/attachments/${encodeURIComponent(raw)}/file`
+        }
         target="_blank"
         rel="noreferrer"
       >
@@ -75,7 +77,7 @@ function fieldValue(
     if (raw === "") return <span className="muted-text">—</span>;
     const src = /^https?:\/\//i.test(raw)
       ? raw
-      : `/api/fiches/photo?key=${encodeURIComponent(raw)}`;
+      : (ficheDashboardResourceUrl(raw) ?? `/api/fiches/photo?key=${encodeURIComponent(raw)}`);
     return (
       <a className="link" href={src} target="_blank" rel="noreferrer">
         Voir l’image

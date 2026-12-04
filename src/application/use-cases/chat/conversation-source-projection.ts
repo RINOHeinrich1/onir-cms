@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { resolveSourcePathUsage, type SourceSchema } from "@/domain/conversation-source-fields";
 import {
   type ConversationSource,
@@ -22,37 +21,30 @@ import type { TemplateField } from "@/domain/entities/chat-template";
 import type { ChatbotDataSource } from "@/domain/entities/chatbot-information";
 import type { Fiche } from "@/domain/entities/fiche";
 import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
+import { ficheResourceForField } from "@/domain/fiche-resource";
+import { resourcePolicyPath } from "@/domain/source-resource-locator";
+import { sourceResourceDigest } from "@/lib/source-resource-digest";
 
-/** Seulement les photos du stockage de l'organisation, jamais une clé globale. */
-export function scopedSourceStorageKey(raw: unknown, organizationId: string): string | null {
-  if (typeof raw !== "string") return null;
-  let key = raw;
-  if (raw.startsWith("/api/fiches/photo?")) {
-    key = new URL(raw, "https://onir.invalid").searchParams.get("key") ?? "";
-  }
-  const prefix = `orgs/${organizationId}/`;
-  return key.startsWith(prefix) &&
-    /^[0-9a-f-]{36}\.(?:png|jpe?g|webp|gif|avif)$/i.test(key.slice(prefix.length))
-    ? key
-    : null;
-}
-
-export function sourceResourceDigest(key: string): string {
-  return createHash("sha256").update(key).digest("hex");
-}
+export { sourceResourceDigest } from "@/lib/source-resource-digest";
 
 function projectResource(
   raw: unknown,
   type: TemplateField["type"],
   organizationId: string,
   linkId: string,
-  nested: boolean,
+  locator: string,
 ): string | undefined {
   if (typeof raw !== "string" || raw.length > MAX_SOURCE_TEXT) return undefined;
   if (isExternalSourceUrl(raw)) return raw;
-  if (type === "url" || nested) return undefined;
-  const key = scopedSourceStorageKey(raw, organizationId);
-  return key === null ? undefined : `onir-resource:${linkId}:${sourceResourceDigest(key)}`;
+  const resource = ficheResourceForField(raw, organizationId, type);
+  if (resource === null) return undefined;
+  const digest = sourceResourceDigest(resource.key);
+  // Garder les anciennes références racine photo ; les nouveaux chemins utilisent v2.
+  if (resource.legacy && !locator.includes(".") && !locator.includes("["))
+    return `onir-resource:${linkId}:${digest}`;
+  return resourcePolicyPath(locator) === null
+    ? undefined
+    : `onir-resource-v2:${linkId}:${digest}:${locator}`;
 }
 
 function projectValue(
@@ -60,17 +52,19 @@ function projectValue(
   raw: unknown,
   organizationId: string,
   linkId: string,
-  nested: boolean,
+  locator: string,
 ): SourceFieldValue | undefined {
   if (field.type === "fiche" || field.type === "tableau_de_fiches") return undefined;
   if (field.type === "image" || field.type === "file" || field.type === "url") {
     if (Array.isArray(raw)) {
       const values = raw
         .slice(0, 50)
-        .flatMap((item) => projectResource(item, field.type, organizationId, linkId, nested) ?? []);
+        .flatMap(
+          (item) => projectResource(item, field.type, organizationId, linkId, locator) ?? [],
+        );
       return values.length === 0 ? undefined : values;
     }
-    return projectResource(raw, field.type, organizationId, linkId, nested);
+    return projectResource(raw, field.type, organizationId, linkId, locator);
   }
   if (field.type === "number") {
     const number =
@@ -91,15 +85,11 @@ function projectValue(
   return undefined;
 }
 
-function resourceMime(value: unknown, organizationId: string): string | undefined {
-  const key = scopedSourceStorageKey(value, organizationId);
-  if (key === null) return undefined;
-  const ext = key.split(".").at(-1)?.toLowerCase();
-  return ext === "jpg" || ext === "jpeg"
-    ? "image/jpeg"
-    : ext === undefined
-      ? undefined
-      : `image/${ext}`;
+function resourceMime(value: unknown, organizationId: string, type: string): string | undefined {
+  const values = Array.isArray(value) ? value : [value];
+  const mimes = values.map((entry) => ficheResourceForField(entry, organizationId, type)?.mime);
+  const first = mimes[0];
+  return first !== undefined && mimes.every((mime) => mime === first) ? first : undefined;
 }
 
 /** Projection déclarative : aucun branchement sur la clé du modèle. */
@@ -122,6 +112,7 @@ export function projectConversationSource(
     schema: SourceSchema,
     data: Record<string, unknown>,
     prefix: string,
+    location: string,
     ancestors: string[],
     depth: number,
   ): SourceField[] {
@@ -129,6 +120,7 @@ export function projectConversationSource(
     for (const field of nestedEnabled ? schema.fields.slice(0, MAX_SOURCE_FIELDS) : schema.fields) {
       if (budget.nodes <= 0 || budget.chars <= 0) break;
       const path = prefix === "" ? field.name : `${prefix}.${field.name}`;
+      const locator = location === "" ? field.name : `${location}.${field.name}`;
       if (options !== undefined && resolveSourcePathUsage(options.policy, path) === "excluded")
         continue;
       if (!Object.hasOwn(data, field.name)) continue;
@@ -142,8 +134,7 @@ export function projectConversationSource(
       let value: SourceFieldValue | undefined;
       let mime: string | undefined;
       if (isNestedSourceType(field.type)) {
-        // Pas d'instance enfant, pas de récupération supplémentaire. Les ressources internes
-        // imbriquées sont différées au lot 04 (signature/revalidation d'un chemin exact).
+        // Pas d'instance enfant : le locator conserve la position originale des lignes.
         if (
           !nestedEnabled ||
           options === undefined ||
@@ -154,7 +145,7 @@ export function projectConversationSource(
         const child = field.ficheKey === undefined ? undefined : byKey.get(field.ficheKey);
         if (child === undefined || ancestors.includes(child.key)) continue;
         if (!consumeSourceBudget(budget, metadata)) continue;
-        const projectRow = (row: unknown): SourceObject | null => {
+        const projectRow = (row: unknown, rowIndex?: number): SourceObject | null => {
           if (row === null || typeof row !== "object" || Array.isArray(row)) return null;
           const object = { modelKey: child.key, label: child.label };
           if (!consumeSourceBudget(budget, object)) return null;
@@ -162,6 +153,7 @@ export function projectConversationSource(
             child,
             row as Record<string, unknown>,
             path,
+            rowIndex === undefined ? locator : `${locator}[${rowIndex}]`,
             [...ancestors, child.key],
             depth + 1,
           );
@@ -169,14 +161,16 @@ export function projectConversationSource(
         };
         if (field.type === "fiche") value = projectRow(raw) ?? undefined;
         else if (Array.isArray(raw)) {
-          const rows = raw.slice(0, MAX_SOURCE_ROWS).flatMap((row) => projectRow(row) ?? []);
+          const rows = raw
+            .slice(0, MAX_SOURCE_ROWS)
+            .flatMap((row, index) => projectRow(row, index) ?? []);
           if (rows.length > 0) value = rows;
         }
       } else {
-        value = projectValue(field, raw, fiche.organizationId, linkId, depth > 0);
+        value = projectValue(field, raw, fiche.organizationId, linkId, locator);
         mime =
-          depth === 0 && (field.type === "file" || field.type === "image")
-            ? resourceMime(raw, fiche.organizationId)
+          field.type === "file" || field.type === "image"
+            ? resourceMime(raw, fiche.organizationId, field.type)
             : undefined;
         if (
           nestedEnabled &&
@@ -196,7 +190,7 @@ export function projectConversationSource(
   }
   const root = { id: fiche.id, modelKey: model.key, label: model.label };
   consumeSourceBudget(budget, root);
-  const projected = { ...root, fields: projectFields(model, fiche.data, "", [model.key], 0) };
+  const projected = { ...root, fields: projectFields(model, fiche.data, "", "", [model.key], 0) };
   // Même validation pour le contexte et la restitution ; aucun champ brut hors schéma.
   return nestedEnabled
     ? (parseConversationSources([projected])[0] ?? { ...root, fields: [] })
@@ -249,7 +243,7 @@ export function conversationSourceContext(
 ): string {
   const describe = (value: string) =>
     parseStoredSourceResource(value) !== null
-      ? "Ressource disponible, contenu binaire non inspecté"
+      ? "Ressource référencée, disponibilité à vérifier, contenu binaire non inspecté"
       : value;
   function describeFields(fields: SourceField[], prefix: string): unknown[] {
     return fields.map((field) => {

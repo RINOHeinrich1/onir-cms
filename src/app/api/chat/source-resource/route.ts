@@ -1,13 +1,13 @@
-import {
-  scopedSourceStorageKey,
-  sourceResourceDigest,
-} from "@/application/use-cases/chat/conversation-source-projection";
-import { resolveFieldUsage } from "@/domain/entities/chatbot-information";
-import { PHOTO_MIME_TYPES } from "@/domain/entities/media";
+import { ficheResourceResponse } from "@/app/api/_lib/fiche-resource-response";
+import { readFicheResource } from "@/application/use-cases/fiches/resources/read-fiche-resource";
+import { resolveSourcePathUsage } from "@/domain/conversation-source-fields";
+import { ficheResourceForField } from "@/domain/fiche-resource";
+import { resolveResourceLocation, resourcePolicyPath } from "@/domain/source-resource-locator";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
+import { pgFicheResourceRepository } from "@/infrastructure/db/fiche-resource-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { mediaStorage } from "@/infrastructure/storage";
@@ -15,6 +15,7 @@ import {
   type SourceResourceAccess,
   verifySourceResourceAccess,
 } from "@/lib/conversation-source-token";
+import { sourceResourceDigest } from "@/lib/source-resource-digest";
 import { errorResponse } from "../../_lib/errors";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +27,7 @@ const notFound = () =>
 export async function GET(request: Request): Promise<Response> {
   try {
     const params = new URL(request.url).searchParams;
+    const locator = params.get("locator");
     const access: SourceResourceAccess = {
       organizationId: params.get("organizationId") ?? "",
       linkId: params.get("linkId") ?? "",
@@ -33,12 +35,16 @@ export async function GET(request: Request): Promise<Response> {
       modelKey: params.get("modelKey") ?? "",
       fieldKey: params.get("fieldKey") ?? "",
       digest: params.get("digest") ?? "",
+      ...(locator === null ? {} : { locator }),
     };
     if (
       ![access.organizationId, access.linkId, access.sourceId].every((value) => UUID.test(value)) ||
       !/^[0-9a-f]{64}$/.test(access.digest) ||
       access.modelKey.length > 120 ||
       access.fieldKey.length > 120 ||
+      (locator === null
+        ? access.fieldKey.includes(".")
+        : resourcePolicyPath(locator) !== access.fieldKey) ||
       !verifySourceResourceAccess(access, params.get("t") ?? "")
     )
       return notFound();
@@ -65,11 +71,9 @@ export async function GET(request: Request): Promise<Response> {
     const selection = config?.informationSources?.dataSources?.models[access.modelKey];
     if (
       selection?.enabled !== true ||
-      resolveFieldUsage(selection, access.fieldKey) !== "context_and_source"
+      resolveSourcePathUsage(selection, access.fieldKey) !== "context_and_source"
     )
       return notFound();
-    const field = model.fields.find((entry) => entry.name === access.fieldKey);
-    if (field === undefined || (field.type !== "image" && field.type !== "file")) return notFound();
     const rows = await pgFicheRepository(pool).listForModelRuntime?.(
       access.organizationId,
       access.linkId,
@@ -83,22 +87,35 @@ export async function GET(request: Request): Promise<Response> {
         !selection.ficheIds.some((id) => id === fiche.id || id === fiche.legacyId))
     )
       return notFound();
-    const raw = fiche.data[field.name];
-    const keys = (Array.isArray(raw) ? raw : [raw]).flatMap(
-      (value) => scopedSourceStorageKey(value, access.organizationId) ?? [],
+    const models =
+      locator !== null && access.fieldKey.includes(".")
+        ? await pgFicheCollecteRepository(pool).list(access.organizationId)
+        : [model];
+    // Le v1 est strictement racine et limité aux anciennes images.
+    const location =
+      locator === null
+        ? (() => {
+            const field = model.fields.find((entry) => entry.name === access.fieldKey);
+            return field !== undefined && Object.hasOwn(fiche.data, field.name)
+              ? { field, raw: fiche.data[field.name] }
+              : null;
+          })()
+        : resolveResourceLocation(model, fiche.data, models, locator);
+    if (location === null) return notFound();
+    const values = Array.isArray(location.raw) ? location.raw : [location.raw];
+    const resource = values
+      .flatMap(
+        (value) => ficheResourceForField(value, access.organizationId, location.field.type) ?? [],
+      )
+      .find((candidate) => sourceResourceDigest(candidate.key) === access.digest);
+    if (resource === undefined || (locator === null && !resource.legacy)) return notFound();
+    const file = await readFicheResource(
+      { storage: mediaStorage(access.organizationId), registry: pgFicheResourceRepository(pool) },
+      access.organizationId,
+      resource.key,
     );
-    const key = keys.find((candidate) => sourceResourceDigest(candidate) === access.digest);
-    if (key === undefined) return notFound();
-    const file = await mediaStorage(access.organizationId).read(key);
-    if (file === null || !(PHOTO_MIME_TYPES as readonly string[]).includes(file.contentType))
-      return notFound();
-    return new Response(new Uint8Array(file.data), {
-      headers: {
-        "Content-Type": file.contentType,
-        "Cache-Control": "private, no-store",
-        "X-Content-Type-Options": "nosniff",
-      },
-    });
+    if (file === null) return notFound();
+    return ficheResourceResponse(file, request.headers.get("range"));
   } catch (error) {
     return errorResponse(error);
   }

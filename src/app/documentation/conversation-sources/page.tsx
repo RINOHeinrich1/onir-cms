@@ -78,19 +78,30 @@ export default function ConversationSourcesPage() {
         être reformulées dans le texte : Information n’est pas confidentiel. L’activation explicite
         exclut les anciens champs non publics. Les champs non indexables sont ignorés par la
         récupération et la galerie historique indépendante est désactivée pour les modèles migrés.
-        Les fichiers internes restent limités aux images compatibles ; les URL externes ne sont pas
-        révocables par ONIR-CMS. Les anciennes réponses ne sont pas purgées. Le Host résout les
-        références des images internes ; ne jamais reconstruire une URL de stockage.
+        Les ressources internes compatibles (y compris imbriquées) sont résolues par le backend. Les
+        URL externes ne sont pas révocables par ONIR-CMS. Les anciennes réponses ne sont pas
+        purgées. Ne jamais reconstruire une URL de stockage.
       </p>
       <p>
-        Les URL signées des images internes expirent et sont revalidées lors de leur accès. Les URL
-        externes ne sont pas protégées par cette révocation.
+        Les URL signées internes expirent et sont revalidées lors de leur accès. Les URL externes ne
+        sont pas protégées par cette révocation.
       </p>
       <p>
         La récupération utilise la stratégie déclarée par le modèle. À défaut de configuration
         exploitable, elle utilise ses champs réellement indexables, sans supposer un nom de champ
         particulier. Si aucun index autorisé et exploitable ne subsiste, aucune sélection n’est
         effectuée. Le template ne doit pas essayer de compenser cette absence de résultat.
+      </p>
+      <h2>Ressources internes et fichiers</h2>
+      <p>
+        Les champs <code>image</code> et <code>file</code> peuvent contenir des ressources dans une
+        fiche ou une sous-fiche autorisée. Les nouveaux imports prennent en charge PNG, JPEG, WebP,
+        GIF, AVIF, PDF, MP3, WAV, Ogg, MP4 et WebM, dans la limite de 10 Mio. Une valeur de type
+        <code>file</code> fournit une URL et éventuellement un MIME indicatif. Le PDF interne est
+        proposé au téléchargement ; un lien de repli reste nécessaire pour les formats inconnus.
+        Pour une liste hétérogène, le MIME commun peut être absent. Prévoir un état indisponible si
+        une URL a expiré, si une ligne a changé ou si les droits ont été révoqués. Ne pas déduire
+        qu’un contenu binaire a été inspecté par l’IA.
       </p>
       <h2>Sélection finale des sources</h2>
       <p>
@@ -115,11 +126,10 @@ export default function ConversationSourcesPage() {
       </p>
       <h2>Limites de cette version</h2>
       <p>
-        Le contrat générique est synchrone. L’illustration différée générique, les fichiers internes
-        imbriqués (y compris les images) et les fichiers internes autres que les images ne sont pas
-        encore pris en charge. Les URL externes imbriquées restent utilisables. Les anciens
-        templates doivent être adaptés pour exploiter sources. Les types SDK de cette branche
-        nécessitent une publication avant utilisation externe.
+        Le contrat générique est synchrone. L’illustration différée générique et le streaming de
+        gros fichiers ne sont pas encore pris en charge. Les ressources externes restent hors du
+        contrôle du backend. Les anciens templates doivent être adaptés pour exploiter sources. Les
+        types SDK de cette branche nécessitent une publication avant utilisation externe.
       </p>
       <p>
         Voir également le <a href="/documentation/skill">skill SDK</a> et le{" "}

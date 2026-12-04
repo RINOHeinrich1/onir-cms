@@ -7,9 +7,10 @@ import type { ConnaissanceRef } from "@/domain/entities/connaissance";
 import type { Fiche } from "@/domain/entities/fiche";
 import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
 import type { Media } from "@/domain/entities/media";
+import { ficheResourceForField, isNewFicheResourceKey } from "@/domain/fiche-resource";
 import type { MessageBlock } from "@/domain/tool-blocks";
 import type { SourceResourceAccess } from "@/lib/conversation-source-token";
-import { scopedSourceStorageKey, sourceResourceDigest } from "./conversation-source-projection";
+import { sourceResourceDigest } from "@/lib/source-resource-digest";
 
 // Adaptateur de compatibilité uniquement ; aucune nouvelle récupération.
 function titleFor(fiche: Fiche, model: FicheCollecte): string {
@@ -101,7 +102,7 @@ export function projectLegacySources(
         if (!publicFields.includes("description")) media.description = "";
       }
       if (explicitPolicy === true && media.type === "photo") {
-        const key = scopedSourceStorageKey(media.fichier, organizationId);
+        const key = ficheResourceForField(media.fichier, organizationId, "image")?.key ?? null;
         if (key === null) continue;
         media.sourceAccess = {
           organizationId,
@@ -110,6 +111,7 @@ export function projectLegacySources(
           modelKey: model.key,
           fieldKey: "fichier",
           digest: sourceResourceDigest(key),
+          ...(isNewFicheResourceKey(key) ? { locator: "fichier" } : {}),
         };
       }
       if (
