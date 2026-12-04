@@ -4,6 +4,10 @@ export type DataSourceTrace = {
   configId: string;
   conversationId?: string;
   modelKey?: string;
+  messageId?: string;
+  phase?: "immediate" | "deferred";
+  durationMs?: number;
+  attempt?: number;
   stage: string;
   status: "ok" | "empty" | "failed" | "skipped";
   code?: string;
@@ -31,3 +35,13 @@ export function traceDataSource(trace: DataSourceTrace): void {
 
 export const DEGRADED_DATA_SOURCE_CONTEXT =
   "Certaines sources de données sont temporairement indisponibles. Ne conclus pas que leurs informations n'existent pas ; signale cette indisponibilité si elle empêche de répondre. Utilise seulement les données effectivement disponibles.";
+
+/** Horloge monotone : insensible aux corrections de l'horloge système. */
+export function sourceElapsedMs(startedAt: number): number {
+  return Math.max(0, Math.round(performance.now() - startedAt));
+}
+
+/** Noms de journal stables : ne jamais réécrire les opérations historiques. */
+export function dataSourceSelectionOperation(phase: "immediate" | "deferred"): string {
+  return phase === "deferred" ? "data_source_deferred_selection" : "data_source_selection";
+}

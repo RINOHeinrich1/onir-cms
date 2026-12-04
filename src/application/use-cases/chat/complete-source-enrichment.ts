@@ -28,7 +28,7 @@ import {
   projectConversationSource,
   publicConversationSource,
 } from "./conversation-source-projection";
-import { traceDataSource } from "./data-source-diagnostics";
+import { sourceElapsedMs, traceDataSource } from "./data-source-diagnostics";
 import { eligibleDeferredModels } from "./deferred-retrieval-plan";
 import { completeWithFinalSourceSelection } from "./final-source-selection";
 import { executeUnifiedDataSources } from "./unified-data-sources";
@@ -53,6 +53,7 @@ export async function completeSourceEnrichment(
   conversation: Conversation,
   messageId: string,
 ): Promise<ChatMessage> {
+  const startedAt = performance.now();
   const { organizationId, linkId, id: conversationId } = conversation;
   const [organization, link, message] = await Promise.all([
     deps.organizations.findById(organizationId),
@@ -87,6 +88,14 @@ export async function completeSourceEnrichment(
     link.currentConfigId === pending.configId &&
     conversation.interventionMode === "ai" &&
     conversation.archivee !== true;
+  const trace = {
+    organizationId,
+    linkId,
+    conversationId,
+    messageId,
+    configId: pending.configId,
+    phase: "deferred" as const,
+  };
   const refs = [...pending.refs];
   const search = pending.search;
   const identity = (ref: { modelKey: string; id: string }) =>
@@ -97,8 +106,22 @@ export async function completeSourceEnrichment(
     ),
   );
   if (search !== undefined) {
-    if (search.claim !== undefined && search.expiresAt > Date.now() && current) return message;
+    if (search.claim !== undefined && search.expiresAt > Date.now() && current) {
+      traceDataSource({
+        ...trace,
+        stage: "deferred_claim",
+        status: "skipped",
+        code: "already_claimed",
+      });
+      return message;
+    }
     if (search.expiresAt <= Date.now() || !current || search.claim !== undefined) {
+      traceDataSource({
+        ...trace,
+        stage: "deferred_claim",
+        status: "skipped",
+        code: search.expiresAt <= Date.now() ? "expired" : "configuration_changed",
+      });
       refs.length = 0; // tâche expirée : aucun retry IA, même après crash.
     } else if (
       config !== null &&
@@ -119,6 +142,12 @@ export async function completeSourceEnrichment(
         pending,
         claimed,
       );
+      traceDataSource({
+        ...trace,
+        stage: "deferred_claim",
+        status: won ? "ok" : "skipped",
+        code: won ? "claimed" : "claim_conflict",
+      });
       if (!won) return (await deps.conversations.findMessage(organizationId, messageId)) ?? message;
       pending = claimed;
       try {
@@ -158,6 +187,7 @@ export async function completeSourceEnrichment(
           recordUsage,
           conversationId,
           modelKeys: search.modelKeys,
+          phase: "deferred",
         });
         const candidates = result.retrieved.flatMap((entry) =>
           entry.publicSource === null || existing.has(identity(entry.publicSource))
@@ -176,7 +206,7 @@ export async function completeSourceEnrichment(
             ],
             maxTokens: 400,
             candidates,
-            trace: { organizationId, linkId, conversationId, configId: pending.configId },
+            trace,
           });
           for (const { source } of selected.presented) {
             if (refs.length + existing.size >= MAX_CONVERSATION_SOURCES) break;
@@ -190,11 +220,9 @@ export async function completeSourceEnrichment(
         }
       } catch {
         traceDataSource({
-          organizationId,
-          linkId,
-          conversationId,
-          configId: pending.configId,
+          ...trace,
           stage: "deferred_retrieval",
+          durationMs: sourceElapsedMs(startedAt),
           status: "failed",
         });
       }
@@ -286,11 +314,9 @@ export async function completeSourceEnrichment(
   }
   if (saved !== null) {
     traceDataSource({
-      organizationId,
-      linkId,
-      configId: pending.configId,
-      conversationId,
+      ...trace,
       stage: "source_enrichment",
+      durationMs: sourceElapsedMs(startedAt),
       status: sources.length === 0 ? "empty" : "ok",
       count: sources.length,
     });
@@ -299,6 +325,13 @@ export async function completeSourceEnrichment(
   // Un concurrent a pu consommer le marqueur. Une configuration changée entre
   // lecture et écriture peut aussi avoir empêché le CAS ; le prochain appel
   // invalidera le plan. Aucun résultat non persisté n'est exposé.
+  traceDataSource({
+    ...trace,
+    stage: "source_enrichment",
+    status: "skipped",
+    code: "publication_conflict",
+    durationMs: sourceElapsedMs(startedAt),
+  });
   const latest = await deps.conversations.findMessage(organizationId, messageId);
   if (latest === null || latest.conversationId !== conversationId || latest.role !== "assistant")
     throw new NotFoundError("Message introuvable");

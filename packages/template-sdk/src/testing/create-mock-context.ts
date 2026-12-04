@@ -120,6 +120,12 @@ function completeMessage(input: unknown, index: number): TemplateMessage {
   };
   if (Array.isArray(source.sources))
     message.sources = source.sources as NonNullable<TemplateMessage["sources"]>;
+  if (
+    source.sourceEnrichment === "pending" ||
+    source.sourceEnrichment === "completed" ||
+    source.sourceEnrichment === "empty"
+  )
+    message.sourceEnrichment = source.sourceEnrichment;
   if (Array.isArray(source.blocks))
     message.blocks = source.blocks as NonNullable<TemplateMessage["blocks"]>;
   const userState = source.userState;

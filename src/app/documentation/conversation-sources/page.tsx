@@ -142,6 +142,11 @@ export default function ConversationSourcesPage() {
         déclencher une nouvelle récupération ni créer un deuxième message. Une mise à jour peut
         ajouter des sources, ou se terminer sans résultat. Le texte initial reste disponible.
       </p>
+      <p>
+        Le Host fusionne les snapshots par identifiant et ne rétablit pas un état en attente après
+        un état terminal. Utiliser le snapshot courant sans fusionner les listes de sources côté
+        template. Le mock SDK permet de tester les trois états et leur absence.
+      </p>
       <h2>Limites de cette version</h2>
       <p>
         Le réglage optionnel <code>retrievalTiming</code> autorise une recherche facultative après

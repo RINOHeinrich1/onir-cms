@@ -457,7 +457,8 @@ export default function HostDocsPage() {
         </li>
         <li>
           L&apos;hôte met à jour <code>state.messages</code> et réassigne le contexte : votre
-          composant se re-rend.
+          composant se re-rend. Les mises à jour sont fusionnées par identifiant de message ; un
+          état d’enrichissement terminal ne revient pas à pending.
         </li>
       </ol>
       <p>

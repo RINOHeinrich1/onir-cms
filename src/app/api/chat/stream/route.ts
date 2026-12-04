@@ -61,7 +61,6 @@ export async function GET(request: Request): Promise<Response> {
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
         let closed = false;
-        let lastAfter = after;
         const send = (frame: string): void => {
           if (closed) return;
           try {
@@ -88,7 +87,6 @@ export async function GET(request: Request): Promise<Response> {
               message.id,
             ),
           );
-          lastAfter = message.createdAt;
         };
 
         let unsubscribe = (): void => undefined;
@@ -124,10 +122,12 @@ export async function GET(request: Request): Promise<Response> {
 
         void (async () => {
           await sendState();
+          // Le flux live peut devancer le rattrapage. Conserver le curseur initial ;
+          // les doublons par id sont fusionnés par le Host.
           const backlog = await conversations.listMessagesAfter(
             conversation.organizationId,
             conversation.id,
-            lastAfter,
+            after,
           );
           for (const message of backlog) sendMessage(message);
         })().catch(() => {

@@ -1,7 +1,7 @@
 import { BadGatewayError } from "@/application/errors";
 import type { AiClient, AiMessage } from "@/application/ports/ai-client";
 import { MAX_CONVERSATION_SOURCES } from "@/domain/conversation-sources";
-import { type DataSourceTrace, traceDataSource } from "./data-source-diagnostics";
+import { type DataSourceTrace, sourceElapsedMs, traceDataSource } from "./data-source-diagnostics";
 import { interruptedAnswerMarker } from "./reply-length";
 
 /** Référence locale à une complétion, jamais un identifiant fourni par le visiteur. */
@@ -165,6 +165,7 @@ export async function completeWithFinalSourceSelection<T extends ReplySourceCand
   let previousContent: string | null = null;
   let previousTruncated = false;
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    const startedAt = performance.now();
     let finishReason: string | null = null;
     let raw: string;
     try {
@@ -181,6 +182,15 @@ export async function completeWithFinalSourceSelection<T extends ReplySourceCand
         },
       });
     } catch (error) {
+      traceDataSource({
+        phase: "immediate",
+        ...input.trace,
+        stage: "final_selection",
+        status: "failed",
+        code: "completion_failed",
+        durationMs: sourceElapsedMs(startedAt),
+        attempt: attempt + 1,
+      });
       if (attempt === 0 || previousContent === null) throw error;
       break;
     }
@@ -188,8 +198,11 @@ export async function completeWithFinalSourceSelection<T extends ReplySourceCand
     const truncated = finishReason === "length";
     const valid = !truncated && (reply.status === "ok" || reply.status === "invalid_refs");
     traceDataSource({
+      phase: "immediate",
       ...input.trace,
       stage: "final_selection",
+      durationMs: sourceElapsedMs(startedAt),
+      attempt: attempt + 1,
       status:
         valid && reply.status === "ok" ? (reply.presented.length > 0 ? "ok" : "empty") : "failed",
       code: truncated ? "truncated_reply" : reply.status,
@@ -197,6 +210,7 @@ export async function completeWithFinalSourceSelection<T extends ReplySourceCand
     });
     if (valid && reply.content !== null) {
       traceDataSource({
+        phase: "immediate",
         ...input.trace,
         stage: "final_selection_used",
         status: reply.used.length === 0 ? "empty" : "ok",

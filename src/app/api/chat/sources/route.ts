@@ -20,6 +20,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Complète un plan persisté ; le client ne fournit aucune source ni politique. */
 export async function POST(request: Request): Promise<NextResponse> {
+  const startedAt = performance.now();
   try {
     const body = await readJsonObject(request);
     const conversationId = body === null ? undefined : stringField(body, "conversationId");
@@ -69,7 +70,15 @@ export async function POST(request: Request): Promise<NextResponse> {
     // Une réponse concurrente peut encore être pending. Le Host réessaie.
     if (dto.sourceEnrichment === "completed" || dto.sourceEnrichment === "empty")
       publishChatEvent(conversationId, { type: "message", message });
-    return NextResponse.json({ message: dto }, { headers: { "Cache-Control": "no-store" } });
+    const response = NextResponse.json(
+      { message: dto },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+    response.headers.set(
+      "Server-Timing",
+      `sources;dur=${Math.round(performance.now() - startedAt)}`,
+    );
+    return response;
   } catch (error) {
     return errorResponse(error);
   }

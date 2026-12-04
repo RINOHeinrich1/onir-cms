@@ -410,3 +410,7 @@ notamment absent pour une liste hétérogène. Les images, PDF (téléchargement
 audio et vidéo compatibles sont supportés (nouveaux imports 10 Mio maximum).
 Prévoir un repli par lien et un état indisponible ; ne jamais reconstruire un
 jeton ni une clé. Les champs inconnus ont besoin d'un rendu de repli. Voir `/documentation/conversation-sources`.
+
+Le mock `createMockContext` conserve `message.sourceEnrichment` (`pending`,
+`completed`, `empty` ou absent). Tester la mise à jour du même identifiant,
+sans ajouter un second message ni récupérer de nouvelles sources côté template.

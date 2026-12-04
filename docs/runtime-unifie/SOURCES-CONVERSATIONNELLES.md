@@ -155,3 +155,10 @@ peut aussi signifier expiration ou échec facultatif. Les clients historiques et
 configurations sans nouvelle option restent sur 05.A. Aucune migration SQL, aucun
 worker autonome, aucun changement des templates externes. Le coût et la latence
 réels restent à mesurer ; l'analyse d'intention supplémentaire peut annuler le gain.
+
+## Lot 06 — Stabilisation
+
+Les snapshots HTTP/SSE sont fusionnés par identifiant ; un état terminal ne
+revient pas à `pending`. Voir [ADR 0154](../adr/0154-stabilisation-runtime-sources-host-sdk.md)
+et [le protocole de mesure](OBSERVABILITE.md). La recherche IA différée est
+journalisée sous `data_source_deferred_selection` à partir de ce lot.

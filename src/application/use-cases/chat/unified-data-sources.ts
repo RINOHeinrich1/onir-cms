@@ -27,7 +27,12 @@ import {
   projectConversationSource,
   publicConversationSource,
 } from "./conversation-source-projection";
-import { safeSourceErrorCode, traceDataSource } from "./data-source-diagnostics";
+import {
+  dataSourceSelectionOperation,
+  safeSourceErrorCode,
+  sourceElapsedMs,
+  traceDataSource,
+} from "./data-source-diagnostics";
 import { projectLegacySources } from "./legacy-source-projection";
 
 type RuntimeFicheRepository = Required<Pick<FicheRepository, "listForModelRuntime">>;
@@ -74,6 +79,7 @@ type UnifiedInput = {
   recordUsage: RecordAiUsage;
   conversationId?: string;
   modelKeys?: readonly string[];
+  phase?: "immediate" | "deferred";
 };
 
 function traceBase(input: Omit<UnifiedInput, "deps">) {
@@ -81,6 +87,7 @@ function traceBase(input: Omit<UnifiedInput, "deps">) {
     organizationId: input.organizationId,
     linkId: input.link.id,
     configId: input.config.id,
+    phase: input.phase ?? "immediate",
     ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
   };
 }
@@ -179,6 +186,7 @@ export async function resolveUnifiedDataSources(
 
 /** Exécute les sources unifiées avec des ports obligatoires. */
 export async function executeUnifiedDataSources(input: UnifiedInput): Promise<RetrievedData> {
+  const startedAt = performance.now();
   const dataSources: ChatbotDataSources | undefined = input.config.informationSources?.dataSources;
   if (dataSources === undefined) return emptyResult(false);
   const trace = traceBase(input);
@@ -188,6 +196,7 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
   );
   if (enabled.length === 0) return emptyResult(false);
   traceDataSource({ ...trace, stage: "routing", status: "ok", count: enabled.length });
+  const modelsStartedAt = performance.now();
   let models: FicheCollecte[];
   try {
     models = await input.deps.ficheCollectes.list(input.organizationId);
@@ -196,6 +205,7 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
       ...trace,
       stage: "models",
       status: "failed",
+      durationMs: sourceElapsedMs(modelsStartedAt),
       code: safeSourceErrorCode(error),
     });
     return emptyResult(true);
@@ -204,6 +214,7 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
   traceDataSource({
     ...trace,
     stage: "models",
+    durationMs: sourceElapsedMs(modelsStartedAt),
     status: selectedModels.length === 0 ? "empty" : "ok",
     count: selectedModels.length,
   });
@@ -255,6 +266,7 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
       });
       continue;
     }
+    const repositoryStartedAt = performance.now();
     let fiches: Fiche[];
     try {
       fiches = await input.deps.fiches.listForModelRuntime(
@@ -268,6 +280,7 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
       traceDataSource({
         ...modelTrace,
         stage: "repository",
+        durationMs: sourceElapsedMs(repositoryStartedAt),
         status: "failed",
         code: safeSourceErrorCode(error),
       });
@@ -276,6 +289,7 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
     traceDataSource({
       ...modelTrace,
       stage: "repository",
+      durationMs: sourceElapsedMs(repositoryStartedAt),
       status: fiches.length === 0 ? "empty" : "ok",
       count: fiches.length,
     });
@@ -323,6 +337,7 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
       });
       continue;
     }
+    const retrievalStartedAt = performance.now();
     let retrievalFailed = false;
     const result = await retrieveFicheIds({
       mode: retrieval.mode,
@@ -331,6 +346,7 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
         traceDataSource({
           ...modelTrace,
           stage: "retrieval",
+          durationMs: sourceElapsedMs(retrievalStartedAt),
           status: "failed",
           code,
           strategy: retrieval.mode,
@@ -345,7 +361,11 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
           maxResults: retrieval.maxResults ?? 5,
         }),
       index: {
-        ai: withAiUsage(input.ai, input.recordUsage, "data_source_selection"),
+        ai: withAiUsage(
+          input.ai,
+          input.recordUsage,
+          dataSourceSelectionOperation(input.phase ?? "immediate"),
+        ),
         question,
         candidates,
         fields: indexFields,
@@ -357,6 +377,7 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
     traceDataSource({
       ...modelTrace,
       stage: "retrieval",
+      durationMs: sourceElapsedMs(retrievalStartedAt),
       status: result.ids.length > 0 ? "ok" : retrievalFailed ? "failed" : "empty",
       count: result.ids.length,
       strategy: result.strategy,
@@ -395,6 +416,7 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
   traceDataSource({
     ...trace,
     stage: "context",
+    durationMs: sourceElapsedMs(startedAt),
     status: degraded ? "failed" : retrieved.length > 0 ? "ok" : "empty",
     count: retrieved.length,
   });

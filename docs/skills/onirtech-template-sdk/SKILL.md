@@ -612,3 +612,11 @@ Contrôles de cohérence :
 - ADR-0019 (packages UI-only), ADR-0020 (capacités), ADR-0023 (paramètres),
   ADR-0024 (SDK), ADR-0095 (paramètres structurés `object`/`array`),
   ADR-0105 (curseur d’inspection et zones).
+
+### Cycle de vie des sources — rappel lot 06
+
+Le Host remplace le snapshot du même message (`id`) ; un enrichissement terminal
+ne revient pas à `pending`. Ne pas ajouter une carte/message en double ni fusionner
+les sources localement. `createMockContext` conserve `sourceEnrichment` : tester
+les états absent, `pending`, `completed` et `empty`, y compris une mise à jour
+sans nouvelle source. Aucun accès direct aux endpoints internes.

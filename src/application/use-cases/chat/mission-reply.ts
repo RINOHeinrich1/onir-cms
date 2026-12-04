@@ -44,6 +44,7 @@ import { buildSystemPromptFromTemplate } from "@/infrastructure/ai/system-prompt
 import {
   DEGRADED_DATA_SOURCE_CONTEXT,
   safeSourceErrorCode,
+  sourceElapsedMs,
   traceDataSource,
 } from "./data-source-diagnostics";
 import {
@@ -286,6 +287,17 @@ async function runInform(
   ) {
     // Pas de réponse prématurée si les données principales sont absentes ou dégradées.
     // Rejouer le plan complet préserve l'unicité des références locales.
+    traceDataSource({
+      organizationId: input.organizationId,
+      linkId: input.link.id,
+      configId: input.config.id,
+      conversationId: input.conversation.id,
+      stage: "deferred_plan_fallback",
+      phase: "immediate",
+      status: "skipped",
+      code: "primary_context_unavailable",
+      count: delayed.length,
+    });
     delayed = [];
     settled = await executePlans();
     results = successfulResults(settled);
@@ -464,6 +476,7 @@ export async function runMissionReply(
     );
   }
 
+  const intentStartedAt = performance.now();
   const analysis: IntentAnalysis = await analyzeChatbotIntent({
     ai: withAiUsage(input.ai, input.recordUsage, "intent"),
     message: input.content,
@@ -476,6 +489,20 @@ export async function runMissionReply(
   });
 
   const delayed = eligible.length === 0 ? [] : deferredModelsForIntent(sources, analysis);
+  if (sources.dataSources !== undefined) {
+    traceDataSource({
+      organizationId: input.organizationId,
+      linkId: input.link.id,
+      configId: input.config.id,
+      conversationId: input.conversation.id,
+      stage: "intent_plan",
+      phase: "immediate",
+      status: analysis.fallback ? "failed" : "ok",
+      durationMs: sourceElapsedMs(intentStartedAt),
+      count: delayed.length,
+      code: analysis.fallback ? "fallback" : delayed.length > 0 ? "deferred" : "synchronous",
+    });
+  }
   // L'analyse supplémentaire du chemin direct ne change pas son routage historique.
   const plannedInput =
     eligible.length > 0 && delayed.length === 0 ? { ...input, deferSources: false } : input;

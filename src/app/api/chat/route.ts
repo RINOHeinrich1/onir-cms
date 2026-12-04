@@ -45,6 +45,7 @@ export const dynamic = "force-dynamic";
  * Rate limiting 20/5 min par IP+conversation (429 + Retry-After).
  */
 export async function POST(request: Request): Promise<NextResponse> {
+  const startedAt = performance.now();
   let conversationId: string | null = null;
   try {
     const body = await readJsonObject(request);
@@ -108,7 +109,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     if (result.mode === "human") {
       publishChatEvent(conversationId, { type: "state" });
     }
-    return NextResponse.json({
+    const response = NextResponse.json({
       userMessage: toPublicChatMessage(result.userMessage, result.organizationId),
       message:
         result.message === null ? null : toPublicChatMessage(result.message, result.organizationId),
@@ -116,6 +117,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       mediaPending: result.mediaPending,
       mode: result.mode,
     });
+    response.headers.set("Server-Timing", `chat;dur=${Math.round(performance.now() - startedAt)}`);
+    return response;
   } catch (error) {
     if (
       conversationId !== null &&

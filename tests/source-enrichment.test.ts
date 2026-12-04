@@ -142,6 +142,7 @@ function fixture(marker: PendingSourceEnrichment = pending) {
   let commits = 0;
   let claims = 0;
   let aiCalls = 0;
+  const operations: string[] = [];
   const deps: SourceEnrichmentDependencies = {
     organizations: {
       findById: async () =>
@@ -150,6 +151,10 @@ function fixture(marker: PendingSourceEnrichment = pending) {
         >,
     },
     links: {
+      recordAiUsage: async (_organizationId, _linkId, usage) => {
+        operations.push(usage.operation);
+        return null;
+      },
       findById: async () =>
         ({ id: link, actif: true, expiresAt: null, currentConfigId: configId }) as Awaited<
           ReturnType<SourceEnrichmentDependencies["links"]["findById"]>
@@ -165,8 +170,9 @@ function fixture(marker: PendingSourceEnrichment = pending) {
       },
     },
     ai: fixedAiClientFactory({
-      complete: async ({ system }) => {
+      complete: async ({ system, onUsage }) => {
         aiCalls++;
+        await onUsage?.({ promptTokens: 10, completionTokens: 5, totalTokens: 15 });
         return system.startsWith("Tu sélectionnes des fiches")
           ? '{"ficheIds":["fiche"]}'
           : envelope([], ["s1"], []);
@@ -211,6 +217,7 @@ function fixture(marker: PendingSourceEnrichment = pending) {
     },
     counts: () => ({ reads, commits }),
     searchCounts: () => ({ claims, aiCalls }),
+    operations: () => [...operations],
     message: () => message,
   };
 }
@@ -443,6 +450,10 @@ describe("recherche différée 05.B", () => {
     expect(conversationSourcePayload(latest.blocks).sourceEnrichment).toBe("completed");
     expect(latest.content).toBe("Réponse");
     expect(f.searchCounts()).toEqual({ claims: 1, aiCalls: 2 });
+    expect(f.operations()).toEqual([
+      "data_source_deferred_selection",
+      "source_enrichment_selection",
+    ]);
     expect(f.counts().commits).toBe(1);
   });
   it("expire une tâche non commencée ou réservée sans relancer l'IA", async () => {

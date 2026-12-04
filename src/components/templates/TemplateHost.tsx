@@ -16,6 +16,7 @@ import {
   type TemplateSpec,
 } from "@/domain/template-contract";
 import type { TemplateDataResult } from "@/domain/template-data";
+import { mergeTemplateMessages, waitForSourceRetry } from "./template-message-sync";
 
 type TemplateIdentity = {
   nom: string;
@@ -198,33 +199,6 @@ function fromApiMessage(message: ApiChatMessage, allowAttachments: boolean): Tem
   );
 }
 
-function mergeTemplateMessages(
-  current: TemplateMessage[],
-  incoming: TemplateMessage[],
-): TemplateMessage[] {
-  const byId = new Map(current.map((message) => [message.id, message]));
-  for (const message of incoming) {
-    const previous = byId.get(message.id);
-    // Un événement initial retardé ne doit pas rétablir un état pending.
-    if (
-      message.sourceEnrichment === "pending" &&
-      (previous?.sourceEnrichment === "completed" || previous?.sourceEnrichment === "empty")
-    )
-      continue;
-    byId.set(message.id, {
-      ...message,
-      ...(message.sourceEnrichment !== undefined &&
-      previous?.knowledge !== undefined &&
-      message.knowledge === undefined
-        ? { knowledge: previous.knowledge }
-        : {}),
-    });
-  }
-  return [...byId.values()].sort((a, b) =>
-    a.at === b.at ? a.id.localeCompare(b.id) : a.at.localeCompare(b.at),
-  );
-}
-
 function FallbackPanel({
   menu,
   onSelect,
@@ -366,9 +340,9 @@ export function TemplateHost({
           : previous.filter((message) => !matchedLocalIds.has(message.id));
       return mergeTemplateMessages(withoutOptimistic, incoming);
     });
-    const latest = incoming[incoming.length - 1];
-    if (latest !== undefined && (lastAtRef.current === null || latest.at > lastAtRef.current)) {
-      lastAtRef.current = latest.at;
+    for (const message of incoming) {
+      if (lastAtRef.current === null || message.at > lastAtRef.current)
+        lastAtRef.current = message.at;
     }
   }, []);
 
@@ -394,6 +368,7 @@ export function TemplateHost({
           attempt <= delays.length && !controller.signal.aborted;
           attempt += 1
         ) {
+          if (conversationRef.current !== conversationId) return;
           let retryAfter = 0;
           try {
             const response = await fetch(`${platform}/sources`, {
@@ -406,8 +381,10 @@ export function TemplateHost({
               const json = (await response.json()) as { message?: ApiChatMessage };
               if (
                 !controller.signal.aborted &&
-                json.message !== undefined &&
-                json.message.sourceEnrichment !== "pending"
+                conversationRef.current === conversationId &&
+                json.message?.id === id &&
+                (json.message.sourceEnrichment === "completed" ||
+                  json.message.sourceEnrichment === "empty")
               ) {
                 receiveMessages([fromApiMessage(json.message, allowAttachments)]);
                 break;
@@ -428,9 +405,7 @@ export function TemplateHost({
           }
           const delay = delays[attempt];
           if (!controller.signal.aborted && delay !== undefined)
-            await new Promise<void>((resolve) =>
-              window.setTimeout(resolve, Math.max(delay, retryAfter)),
-            );
+            await waitForSourceRetry(Math.max(delay, retryAfter), controller.signal);
         }
       }
     };
@@ -462,6 +437,7 @@ export function TemplateHost({
     const source = new EventSource(`${platform}/stream?${params.toString()}`);
     let closed = false;
     const onMessage = (event: MessageEvent<string>): void => {
+      if (closed || conversationRef.current !== conversationId) return;
       try {
         receiveMessages([
           fromApiMessage(JSON.parse(event.data) as ApiChatMessage, allowAttachments),
@@ -470,12 +446,16 @@ export function TemplateHost({
         // Trame illisible : le polling corrigera.
       }
     };
+    const onOpen = (): void => {
+      if (!closed && conversationRef.current === conversationId) setTransport("sse");
+    };
     const onError = (): void => {
-      if (closed) return;
+      if (closed || conversationRef.current !== conversationId) return;
       closed = true;
       source.close();
       setTransport("polling");
     };
+    source.addEventListener("open", onOpen);
     source.addEventListener("message", onMessage as EventListener);
     source.addEventListener("error", onError);
     return () => {
@@ -496,7 +476,13 @@ export function TemplateHost({
           cache: "no-store",
         });
         const json = (await response.json()) as { messages?: ApiChatMessage[] };
-        if (cancelled || !response.ok || json.messages === undefined) return;
+        if (
+          cancelled ||
+          conversationRef.current !== conversationId ||
+          !response.ok ||
+          json.messages === undefined
+        )
+          return;
         receiveMessages(json.messages.map((message) => fromApiMessage(message, allowAttachments)));
       } catch {
         // Échec silencieux : le prochain tick réessaie.
@@ -887,6 +873,7 @@ export function TemplateHost({
               connaissances?: TemplateMessage["knowledge"];
               error?: string;
             };
+            if (conversationRef.current !== activeConversationId) return;
             if (!response.ok) {
               if (
                 [409, 502, 503].includes(response.status) &&
@@ -925,7 +912,7 @@ export function TemplateHost({
                     messageId: answer.id,
                   }),
                 }).catch(() => null);
-                if (media?.ok === true) {
+                if (media?.ok === true && conversationRef.current === activeConversationId) {
                   const mediaJson = (await media.json()) as { medias?: TemplateMessage["medias"] };
                   if (mediaJson.medias !== undefined) {
                     setMessages((prev) =>
@@ -940,10 +927,12 @@ export function TemplateHost({
               }
             }
           } catch {
-            removeLocal();
-            setError("Erreur réseau, veuillez réessayer");
+            if (conversationRef.current === activeConversationId) {
+              removeLocal();
+              setError("Erreur réseau, veuillez réessayer");
+            }
           } finally {
-            setTyping(false);
+            if (conversationRef.current === activeConversationId) setTyping(false);
           }
         })();
       },
@@ -1170,8 +1159,13 @@ export function TemplateHost({
         setConversationId(json.conversationId);
         setMessages(converted);
         setStatus(json.statut === "finalisee" ? "finalisee" : "en_cours");
-        const latest = converted[converted.length - 1];
-        if (latest !== undefined) lastAtRef.current = latest.at;
+        // Un historique vide ne doit pas hériter du curseur de la conversation précédente.
+        lastAtRef.current = converted.at(-1)?.at ?? null;
+        optimisticUserMessagesRef.current = [];
+        setTyping(false);
+        setPendingAttachments([]);
+        setFallbackMenu(null);
+        setError(null);
         setPhase("chat");
       },
       startConversation: async () => {
@@ -1211,8 +1205,13 @@ export function TemplateHost({
         setConversationId(json.conversationId);
         setMessages(converted);
         setStatus(json.statut === "finalisee" ? "finalisee" : "en_cours");
-        const latest = converted[converted.length - 1];
-        if (latest !== undefined) lastAtRef.current = latest.at;
+        // Un historique vide ne doit pas hériter du curseur de la conversation précédente.
+        lastAtRef.current = converted.at(-1)?.at ?? null;
+        optimisticUserMessagesRef.current = [];
+        setTyping(false);
+        setPendingAttachments([]);
+        setFallbackMenu(null);
+        setError(null);
         setPhase("chat");
       },
       openMedia: (url) => {
