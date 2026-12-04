@@ -80,6 +80,8 @@ La liste des fiches d’un modèle supporte :
   - restreinte avec choix de chatbots ;
   - sans accès ;
 - ajout et retrait de catégories (sans remplacement destructif) ;
+- barre de sélection courte avec **Modifier la sélection** ;
+- page de modification groupée dédiée avec bouton retour ;
 - confirmation explicite ;
 - traitement transactionnel ;
 - limite de 500 fiches par opération.

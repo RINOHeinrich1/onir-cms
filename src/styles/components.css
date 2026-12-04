@@ -12518,3 +12518,46 @@ a.subtab {
     max-width: 100%;
   }
 }
+
+.data-bulk-editor {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.data-bulk-section {
+  display: grid;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.data-bulk-section h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.data-bulk-categories {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.data-bulk-submit {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 760px) {
+  .data-bulk-submit {
+    justify-content: stretch;
+  }
+
+  .data-bulk-submit .btn {
+    flex: 1;
+  }
+}

@@ -106,14 +106,13 @@
 
 1. Ajouter les cases à cocher sur les cartes de fiches.
 2. Ajouter « Tout sélectionner » sur les résultats filtrés.
-3. Ajouter une barre d’actions sticky ou fixe :
+3. Ajouter une barre courte avec :
    - nombre sélectionné ;
-   - portée ;
-   - chatbots ;
-   - catégories ;
-   - appliquer ;
+   - **Modifier la sélection** ;
    - annuler.
-4. Confirmation avant application.
+4. Créer une page dédiée `/donnees/{modele}/modifier` avec bouton retour,
+   portée, chatbots et catégories.
+5. Confirmation avant application.
 5. Rafraîchir la liste et vider la sélection après succès.
 6. Responsive : barre condensée sur mobile, pas de débordement.
 
