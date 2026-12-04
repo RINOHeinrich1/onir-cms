@@ -15,7 +15,10 @@ import { ficheTitle } from "@/lib/fiche-title";
 
 export const dynamic = "force-dynamic";
 
-type PageProps = { params: Promise<{ key: string }> };
+type PageProps = {
+  params: Promise<{ key: string }>;
+  searchParams?: Promise<{ q?: string }>;
+};
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { key } = await params;
@@ -46,6 +49,13 @@ function excerpt(data: Record<string, unknown>): string {
   return firstText?.trim() ?? "Aucun contenu.";
 }
 
+function normalize(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
 function scopeLabel(scope: string | undefined): string {
   if (scope === "none") return "Sans accès chatbot";
   if (scope === "restricted") return "Portée restreinte";
@@ -53,13 +63,14 @@ function scopeLabel(scope: string | undefined): string {
   return "Partagée";
 }
 
-export default async function DataModelPage({ params }: PageProps) {
+export default async function DataModelPage({ params, searchParams }: PageProps) {
   const context = await getSessionContext();
   if (context === null) redirect("/login");
   if (!actorCan(context.actor, "connaissances:list")) redirect("/dashboard");
   if (context.actor.organizationId === null) redirect("/dashboard");
 
   const { key } = await params;
+  const query = ((await searchParams)?.q ?? "").trim();
   const pool = getPool();
   const [models, fiches] = await Promise.all([
     pgFicheCollecteRepository(pool).list(context.actor.organizationId),
@@ -68,6 +79,15 @@ export default async function DataModelPage({ params }: PageProps) {
   const model = models.find((entry) => entry.key === key);
   if (model === undefined) notFound();
   const records = fiches.filter((fiche) => fiche.ficheCollecteId === model.id);
+  const needle = normalize(query);
+  const filtered =
+    needle === ""
+      ? records
+      : records.filter((fiche) =>
+          normalize(
+            `${recordTitle(fiche.data, model.fields, fiche.createdAt)} ${excerpt(fiche.data)} ${JSON.stringify(fiche.data)}`,
+          ).includes(needle),
+        );
   const canWrite = actorCan(context.actor, "project:write");
 
   return (
@@ -90,14 +110,39 @@ export default async function DataModelPage({ params }: PageProps) {
         {canWrite ? <DataRecordDialog model={model} /> : null}
       </div>
 
+      <form className="data-search-form" method="get">
+        <input
+          type="search"
+          name="q"
+          defaultValue={query}
+          placeholder="Rechercher dans les fiches…"
+          aria-label="Rechercher dans les fiches"
+        />
+        <button type="submit" className="btn small">
+          Rechercher
+        </button>
+        {query === "" ? null : (
+          <Link className="btn ghost small" href={`/donnees/${model.key}`}>
+            Effacer
+          </Link>
+        )}
+      </form>
+
       {records.length === 0 ? (
         <div className="empty-state">
           <strong>Aucune fiche dans « {model.label} ».</strong>
           <span>Créez la première fiche de ce modèle.</span>
         </div>
+      ) : filtered.length === 0 ? (
+        <div className="empty-state">
+          <strong>Aucune fiche ne correspond à « {query} ».</strong>
+          <Link className="link" href={`/donnees/${model.key}`}>
+            Effacer la recherche
+          </Link>
+        </div>
       ) : (
         <ul className="data-fiche-list">
-          {records.map((fiche) => {
+          {filtered.map((fiche) => {
             const thumbnail = ficheImageSource(model.fields, fiche.data);
             return (
               <li className="data-fiche-card" key={fiche.id}>

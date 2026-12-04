@@ -12436,3 +12436,18 @@ a.subtab {
   color: var(--fg-muted);
   font-size: 0.78rem;
 }
+
+.data-search-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.9rem;
+  min-width: 0;
+}
+
+.data-search-form input {
+  flex: 1 1 18rem;
+  min-width: 0;
+  max-width: 100%;
+}
