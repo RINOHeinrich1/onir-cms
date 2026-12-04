@@ -5,6 +5,13 @@ Toutes les évolutions notables de ce projet sont documentées dans ce fichier.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 versionnement suit [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [0.47.0](https://github.com/RINOHeinrich1/onir-cms/compare/v0.46.0...v0.47.0) (2026-12-04)
+
+
+### Features
+
+* unify data runtime, fiche management and data UI ([#346](https://github.com/RINOHeinrich1/onir-cms/issues/346)) ([ce3bfb0](https://github.com/RINOHeinrich1/onir-cms/commit/ce3bfb07a7be0b81c6465fff124a1e06d24e38c1))
+
 ## [0.46.0](https://github.com/RINOHeinrich1/onir-cms/compare/v0.45.0...v0.46.0) (2026-12-02)
 
 
