@@ -1,3 +1,8 @@
+import { enhanceRichContent } from "./rich-content.js";
+import { appendMessageBlocks, contextSignature, reconcileMessages, visibleLegacyMedia } from "./message-view.js";
+import { normalizeSources, sourceResourceUrls } from "./sources.js";
+import { SOURCE_STYLE, updateSources } from "./source-renderer.js";
+
 // Widget de référence (starter) — surface `widget` (ADR-0040).
 // Le launcher et le panneau restent sous la responsabilité du template. Le
 // cœur ne fournit que l'iframe, les actions et les bornes de taille.
@@ -433,6 +438,8 @@ const STYLE = `
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
   }
+  ${SOURCE_STYLE}
+  .bubble { min-width:0; max-width:100%; }
 `;
 
 function el(tag, props = {}, children = []) {
@@ -668,11 +675,6 @@ function renderMarkdown(target, content) {
   void enhanceRichContent(root);
 }
 
-function messageSignature(message) {
-  const media = (message.medias ?? []).map((entry) => `${entry.type}:${entry.url}`).join("|");
-  return `${message.id}|${message.role}|${message.authorName ?? ""}|${message.content}|${media}|${message.at}`;
-}
-
 function generatedDownloads(ctx) {
   const fiches = Array.isArray(ctx.state.generatedFiches) ? ctx.state.generatedFiches : [];
   if (fiches.length === 0) return null;
@@ -737,11 +739,27 @@ class StarterWidget extends HTMLElement {
   }
 
   set onirtechContext(ctx) {
+    const previous = this.#ctx;
+    if (previous?.state.activeConversationId !== ctx?.state.activeConversationId) {
+      this.#list?.replaceChildren();
+      this.#messageNodes.clear();
+      this.#stick = true;
+      this.#collectionOpen = false;
+      this.#collectionPicker = false;
+      this.#collectionFicheKey = null;
+    }
     this.#ctx = ctx;
     this.#applyTheme();
     if (!this.#open) {
       this.#showLauncher();
       this.#trackUnread();
+      return;
+    }
+    if (this.#panel !== null && previous && contextSignature(previous) === contextSignature(ctx)) {
+      this.#renderMessages();
+      this.#empty.hidden = ctx.state.messages.length > 0 || ctx.state.typing;
+      if (this.#stick) this.#scrollToBottom(false);
+      this.#lastSeenId = ctx.state.messages.at(-1)?.id ?? this.#lastSeenId;
       return;
     }
     if (this.#panel === null) this.#buildPanel();
@@ -1316,44 +1334,29 @@ class StarterWidget extends HTMLElement {
   }
 
   #renderMessages() {
-    const messages = this.#ctx?.state?.messages ?? [];
-    const current = new Set(messages.map((message) => message.id));
-    for (const [id, node] of this.#messageNodes) {
-      if (!current.has(id)) {
-        node.remove();
-        this.#messageNodes.delete(id);
-      }
-    }
-    for (const message of messages) {
-      const signature = messageSignature(message);
-      let node = this.#messageNodes.get(message.id);
-      if (node !== undefined && node.__onirSignature !== signature) {
-        const replacement = this.#messageNode(message);
-        node.replaceWith(replacement);
-        node = replacement;
-        this.#messageNodes.set(message.id, replacement);
-      }
-      if (node === undefined) {
-        node = this.#messageNode(message);
-        this.#messageNodes.set(message.id, node);
-        this.#list.appendChild(node);
-      }
-    }
+    const ctx = this.#ctx;
+    reconcileMessages(this.#list, this.#messageNodes, ctx.state.messages, ctx,
+      (message) => this.#messageNode(message),
+      (item, message) => updateSources(item.querySelector(".source-list"), message, ctx.locale));
   }
 
   #messageNode(message) {
+    const ctx = this.#ctx;
+    const seen = sourceResourceUrls(normalizeSources(message.sources));
     const isUser = message.role === "user";
     const author = typeof message.authorName === "string" ? message.authorName : null;
     const bubble = el("div", { class: "bubble" });
     if (isUser) {
       bubble.textContent = message.content;
     } else {
-      renderMarkdown(bubble, message.content);
+      appendMessageBlocks(bubble, message, renderMarkdown, seen);
     }
+    const medias = visibleLegacyMedia(message, seen);
     const body = el("div", { class: "msg-body" }, [
       ...(author === null ? [] : [el("span", { class: "msg-author", text: author })]),
       bubble,
-      ...(message.medias?.length ? [this.#mediaList(message.medias)] : []),
+      el("div", { class: "source-list", hidden: "" }),
+      ...(medias.length ? [this.#mediaList(medias)] : []),
       el("span", { class: "msg-time", text: formatTime(message.at) }),
     ]);
     const kind = isUser ? "user" : author === null ? "assistant" : "operator";
@@ -1363,7 +1366,6 @@ class StarterWidget extends HTMLElement {
         ? assistantAvatar(ctx)
         : el("span", { class: "avatar", "aria-hidden": "true", text: "Hum." });
     const node = el("li", { class: `msg ${kind}` }, [avatar, body]);
-    node.__onirSignature = messageSignature(message);
     return node;
   }
 

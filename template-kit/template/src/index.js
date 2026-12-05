@@ -2,11 +2,9 @@
 // `onirtech.template-host.v1`. Aucune dépendance : DOM natif + Shadow DOM.
 // Le template NE PARLE PAS à l'API : il lit `ctx` et appelle `ctx.actions.*`.
 
-import {
-  formatToolFieldValue,
-  renderFallbackText,
-  resolveBlock,
-} from "./blocks.js";
+import { appendMessageBlocks, contextSignature, reconcileMessages, visibleLegacyMedia } from "./message-view.js";
+import { normalizeSources, sourceResourceUrls } from "./sources.js";
+import { SOURCE_STYLE, updateSources } from "./source-renderer.js";
 import { enhanceRichContent } from "./rich-content.js";
 
 const ELEMENT = "onirtech-template-starter";
@@ -67,92 +65,6 @@ function appendInline(parent, text) {
     last = match.index + match[0].length;
   }
   if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
-}
-
-/** URL sûre : http(s) ou chemin relatif interne uniquement. */
-function safeUrl(value) {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  if (trimmed === "") return null;
-  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith("/")) return trimmed;
-  return null;
-}
-
-/** Rendu générique des blocs, par type de champ — jamais par `ficheKey`. */
-function renderToolSearchResult(container, block) {
-  if (!Array.isArray(block.items) || block.items.length === 0) return 0;
-  const section = el("section", { class: "tool-results" });
-  for (const item of block.items) {
-    const card = el("div", { class: "tool-result" });
-    for (const field of item.fields) {
-      if (field.type === "image") {
-        const url = safeUrl(field.value);
-        if (url !== null) {
-          card.appendChild(el("img", { class: "tool-image", src: url, alt: field.label }));
-        }
-        continue;
-      }
-      const row = el("div", { class: "tool-field" });
-      row.appendChild(el("span", { class: "tool-label", text: field.label }));
-      if (field.type === "url" || field.type === "email") {
-        const href =
-          field.type === "email" && typeof field.value === "string"
-            ? `mailto:${field.value}`
-            : safeUrl(field.value);
-        row.appendChild(
-          href === null || href === undefined
-            ? el("span", { class: "tool-value", text: formatToolFieldValue(field) })
-            : el("a", {
-                class: "tool-value",
-                href,
-                target: "_blank",
-                rel: "noopener noreferrer",
-                text: formatToolFieldValue(field),
-              }),
-        );
-      } else {
-        row.appendChild(
-          el("span", { class: "tool-value", text: formatToolFieldValue(field) }),
-        );
-      }
-      card.appendChild(row);
-    }
-    if (card.childNodes.length > 0) section.appendChild(card);
-  }
-  if (section.childNodes.length === 0) return 0;
-  container.appendChild(section);
-  return 1;
-}
-
-/**
- * Affiche les blocs connus. Si aucun bloc exploitable (type ou
- * `contractVersion` inconnus), retombe sur `content` — sans HTML brut.
- */
-function appendMessageBlocks(container, message) {
-  const blocks = Array.isArray(message.blocks) ? message.blocks : [];
-  let rendered = 0;
-  for (const block of blocks) {
-    const resolved = resolveBlock(block);
-    if (resolved === null) continue;
-    if (resolved.type === "text") {
-      renderMarkdown(container, resolved.text);
-      rendered += 1;
-      continue;
-    }
-    if (resolved.type === "image") {
-      const url = safeUrl(resolved.url);
-      if (url === null) continue;
-      container.appendChild(el("img", { class: "block-image", src: url, alt: resolved.alt ?? "" }));
-      rendered += 1;
-      continue;
-    }
-    if (resolved.type === "tool_search_result") {
-      rendered += renderToolSearchResult(container, resolved);
-    }
-  }
-  if (rendered === 0) {
-    renderMarkdown(container, renderFallbackText(blocks, message.content));
-  }
 }
 
 function renderMarkdown(target, content) {
@@ -289,6 +201,7 @@ function generatedDownloads(ctx) {
 
 class StarterTemplate extends HTMLElement {
   #root;
+  #messageNodes = new Map();
   #ctx;
   #collectionOpen = false;
   #collectionPicker = false;
@@ -302,8 +215,26 @@ class StarterTemplate extends HTMLElement {
   }
 
   set onirtechContext(ctx) {
+    const previous = this.#ctx;
     this.#ctx = ctx;
+    const list = this.#root.querySelector(".messages");
+    // Publication complémentaire : ne pas reconstruire le formulaire, les lecteurs
+    // ni déplacer le focus lorsque le reste du contexte est inchangé.
+    if (list && previous?.state.phase === "chat" && ctx?.state.phase === "chat" &&
+        contextSignature(previous) === contextSignature(ctx)) {
+      const log = this.#root.querySelector(".log");
+      const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 48;
+      this.#updateMessages(list, ctx);
+      if (stick) log.scrollTop = log.scrollHeight;
+      return;
+    }
     this.#render();
+  }
+
+  #updateMessages(list, ctx) {
+    reconcileMessages(list, this.#messageNodes, ctx.state.messages, ctx,
+      (message) => this.#messageNode(message),
+      (item, message) => updateSources(item.querySelector(".source-list"), message, ctx.locale));
   }
 
   get onirtechContext() {
@@ -334,6 +265,7 @@ class StarterTemplate extends HTMLElement {
 
   #render() {
     const ctx = this.#ctx;
+    if (ctx?.state.phase !== "chat") this.#messageNodes.clear();
     if (!ctx) {
       this.#root.replaceChildren(el("p", { class: "loading", text: "Chargement…" }));
       return;
@@ -553,6 +485,8 @@ class StarterTemplate extends HTMLElement {
         .attach-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 5px 4px 9px; border: 1px solid var(--page-border); border-radius: 999px; background: var(--page-bg); color: var(--page-ink); font-size: 10.5px; }
         .attach-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 15rem; }
         .attach-chip button { border: 0; background: transparent; color: var(--page-primary); cursor: pointer; font-size: 14px; line-height: 1; }
+        ${SOURCE_STYLE}
+        .bubble { min-width: 0; }
         .loading { padding: 24px; text-align: center; color: #64748b; }
         @media (max-width: 520px) {
           .page { width: 100%; height: 100dvh; margin: 0; border-radius: 0; border-left: 0; border-right: 0; }
@@ -747,30 +681,25 @@ class StarterTemplate extends HTMLElement {
     ]);
   }
 
+  #messageNode(message) {
+    const seen = sourceResourceUrls(normalizeSources(message.sources));
+    const author = typeof message.authorName === "string" ? el("div", { class: "msg-author", text: message.authorName }) : null;
+    const content = el("div", { class: "bubble-content" });
+    if (message.role === "user") content.textContent = message.content;
+    else appendMessageBlocks(content, message, renderMarkdown, seen);
+    const media = visibleLegacyMedia(message, seen).map((m) => m.type === "photo"
+      ? el("img", { src: m.url, alt: m.libelle, loading: "lazy" })
+      : el("a", { href: m.url, target: "_blank", rel: "noopener noreferrer", text: m.libelle }));
+    const bubble = el("div", { class: "bubble" }, [author, content,
+      el("div", { class: "source-list", hidden: "" }),
+      media.length ? el("div", { class: "media" }, media) : null]);
+    return el("li", { class: `message ${message.role}${author === null ? "" : " operator"}` }, [bubble]);
+  }
+
   #chat(ctx, finalised, header) {
-    const items = ctx.state.messages.map((message) => {
-      const media = (message.medias ?? []).map((m) =>
-        m.type === "photo"
-          ? el("img", { src: m.url, alt: m.libelle })
-          : el("a", { href: m.url, target: "_blank", rel: "noopener", text: m.libelle }),
-      );
-      const author =
-        typeof message.authorName === "string"
-          ? el("div", { class: "msg-author", text: message.authorName })
-          : null;
-      const content = el("div", { class: "bubble-content" });
-      if (message.role === "user") {
-        content.textContent = message.content;
-      } else {
-        appendMessageBlocks(content, message);
-      }
-      const bubble = el("div", { class: "bubble" }, [
-        ...(author === null ? [] : [author]),
-        content,
-        media.length > 0 ? el("div", { class: "media" }, media) : null,
-      ]);
-      return el("li", { class: `message ${message.role}${author === null ? "" : " operator"}` }, [bubble]);
-    });
+    this.#messageNodes.clear();
+    const list = el("ul", { class: "messages" });
+    this.#updateMessages(list, ctx);
 
     const welcomeTitle = paramText(ctx, "welcome_title", "Bienvenue");
     const welcomeMessage = paramText(
@@ -963,7 +892,7 @@ class StarterTemplate extends HTMLElement {
 
     const log = el("div", { class: "log", role: "log", "aria-live": "polite", "data-onir-region": "conversation" }, [
       intro,
-      el("ul", { class: "messages" }, items),
+      list,
       ctx.state.typing ? el("p", { class: "typing", text: "L’assistant écrit…" }) : null,
       fallbackView,
     ]);
