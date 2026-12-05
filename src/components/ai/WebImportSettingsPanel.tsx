@@ -63,7 +63,7 @@ export function WebImportSettingsPanel({
       <div className="page-head" style={{ marginBottom: "0.75rem" }}>
         <div>
           <h2 className="text-title" style={{ fontSize: "1.15rem" }}>
-            Imports et analyse web
+            Imports web et budget de récupération
           </h2>
           <p className="hint">
             Limites du crawler utilisé par la génération de chatbot et l’import de connaissances.
@@ -82,7 +82,7 @@ export function WebImportSettingsPanel({
 
       <div className="field-row">
         <label className="field">
-          Caractères maximum
+          Caractères maximum récupérés (par site)
           <input
             type="number"
             min={4_000}
@@ -140,8 +140,9 @@ export function WebImportSettingsPanel({
       </div>
 
       <p className="hint">
-        Augmenter ces limites augmente le temps d’analyse, la consommation réseau et la quantité de
-        contenu transmise à l’IA.
+        Ces réglages bornent la récupération par site, pas la taille du prompt. La génération de
+        chatbot analyse jusqu’à 45 000 caractères de contexte site/documents ; l’import de
+        connaissances applique aussi 8 000 caractères par source. Les troncatures sont signalées.
       </p>
 
       <button

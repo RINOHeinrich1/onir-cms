@@ -33,6 +33,9 @@ export type ExtractedKnowledge = {
     files: Array<{ name: string; chars: number; warnings: string[] }>;
     chars: number;
     truncated: boolean;
+    analysisChars?: number;
+    analysisTruncated?: boolean;
+    retrievalTruncated?: boolean;
   };
   warnings: string[];
   providerLabel: string;
@@ -129,6 +132,15 @@ export async function extractKnowledgeFromSources(
   const warnings: string[] = [];
   const fileSources: ExtractedKnowledge["sources"]["files"] = [];
   const sourceBlocks: string[] = [];
+  let retrievalTruncated = false;
+  let perSourceTruncated = false;
+
+  function addSource(label: string, raw: string): void {
+    const content = raw.trim();
+    if (content === "") return;
+    if (content.length > KNOWLEDGE_IMPORT_MAX_CONTENT) perSourceTruncated = true;
+    sourceBlocks.push(`${label} :\n${content.slice(0, KNOWLEDGE_IMPORT_MAX_CONTENT)}`);
+  }
   for (const file of input.files) {
     try {
       const extracted = await deps.documents.extract({
@@ -142,11 +154,8 @@ export async function extractKnowledgeFromSources(
         chars: extracted.chars,
         warnings: extracted.warnings,
       });
-      if (extracted.text.trim() !== "") {
-        sourceBlocks.push(
-          `DOCUMENT « ${extracted.name} » :\n${extracted.text.trim().slice(0, KNOWLEDGE_IMPORT_MAX_CONTENT)}`,
-        );
-      }
+      retrievalTruncated ||= extracted.truncated;
+      addSource(`DOCUMENT « ${extracted.name} »`, extracted.text);
     } catch (error) {
       if (error instanceof AppError) throw error;
       throw new BadGatewayError(`Lecture impossible du document « ${file.name} »`);
@@ -175,13 +184,10 @@ export async function extractKnowledgeFromSources(
             }),
       });
       warnings.push(...site.warnings.map((warning) => `${url} : ${warning}`));
+      retrievalTruncated ||= site.truncated;
       for (const page of site.pages) {
         pageSources.push({ url: page.url, title: page.title, chars: page.text.length });
-        if (page.text.trim() !== "") {
-          sourceBlocks.push(
-            `PAGE « ${page.title || page.url} » (${page.url}) :\n${page.text.trim().slice(0, KNOWLEDGE_IMPORT_MAX_CONTENT)}`,
-          );
-        }
+        addSource(`PAGE « ${page.title || page.url} » (${page.url})`, page.text);
       }
     } catch (error) {
       warnings.push(`${url} : ${error instanceof Error ? error.message : "lecture impossible"}`);
@@ -192,10 +198,14 @@ export async function extractKnowledgeFromSources(
     throw new ValidationError("Aucun contenu exploitable dans les documents ou les sites fournis");
   }
 
-  const sourceText = sourceBlocks.join("\n\n").slice(0, CHATBOT_AI_MAX_CONTEXT_CHARS);
-  const truncated = sourceBlocks.join("\n\n").length > CHATBOT_AI_MAX_CONTEXT_CHARS;
-  if (truncated)
-    warnings.push("Le contenu source a été tronqué pour rester dans la limite du modèle.");
+  const combined = sourceBlocks.join("\n\n");
+  const sourceText = combined.slice(0, CHATBOT_AI_MAX_CONTEXT_CHARS);
+  const analysisTruncated = perSourceTruncated || combined.length > CHATBOT_AI_MAX_CONTEXT_CHARS;
+  if (analysisTruncated) {
+    warnings.push(
+      "Le contenu source a été tronqué pour respecter le budget d’analyse IA (8 000 caractères par source, 45 000 au total).",
+    );
+  }
 
   const { client, providerLabel, providerId, model } = await resolveAssistantClient(
     deps,
@@ -248,7 +258,15 @@ Extrais les connaissances utiles dans le JSON attendu.`,
     fileSources.reduce((sum, file) => sum + file.chars, 0);
   return {
     items,
-    sources: { pages: pageSources, files: fileSources, chars, truncated },
+    sources: {
+      pages: pageSources,
+      files: fileSources,
+      chars,
+      truncated: retrievalTruncated || analysisTruncated,
+      analysisChars: sourceText.length,
+      analysisTruncated,
+      retrievalTruncated,
+    },
     warnings: [...new Set(warnings)],
     providerLabel,
     providerId,

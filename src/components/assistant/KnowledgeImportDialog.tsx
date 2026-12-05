@@ -408,8 +408,15 @@ export function KnowledgeImportDialog({ onClose }: { onClose: () => void }) {
                 <p className="hint">
                   {sourceSummary === null
                     ? ""
-                    : `${sourceSummary.pages.length} page(s), ${sourceSummary.files.length} document(s), ${sourceSummary.chars.toLocaleString("fr-FR")} caractères.`}
+                    : `${sourceSummary.pages.length} page(s), ${sourceSummary.files.length} document(s), ${sourceSummary.chars.toLocaleString("fr-FR")} caractères récupérés.`}
                 </p>
+                {sourceSummary?.analysisChars === undefined ? null : (
+                  <p className="hint">
+                    {sourceSummary.analysisChars.toLocaleString("fr-FR")} caractères de contexte
+                    analysés
+                    {sourceSummary.analysisTruncated ? " (tronqué)" : ""}.
+                  </p>
+                )}
               </div>
               <span className="knowledge-import-scope-summary">
                 {selectedScope.length === 0 ? "Global" : `${selectedScope.length} chatbot(s)`}

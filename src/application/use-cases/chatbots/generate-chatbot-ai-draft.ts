@@ -71,6 +71,9 @@ export type ChatbotAiGenerationSourceSummary = {
   files: Array<{ name: string; chars: number; warnings: string[] }>;
   chars: number;
   truncated: boolean;
+  analysisChars?: number;
+  analysisTruncated?: boolean;
+  retrievalTruncated?: boolean;
 };
 
 export type ChatbotAiGenerationResult = {
@@ -269,9 +272,6 @@ export async function generateChatbotAiDraft(
 
   const documentText = extractedDocuments.map((document) => document.text).join("\n\n");
   const totalChars = website.length + documentText.length;
-  if (totalChars > CHATBOT_AI_MAX_CONTEXT_CHARS) {
-    warnings.push("Le contexte a été tronqué pour respecter la limite d'analyse.");
-  }
 
   const target =
     provider !== null && model !== null
@@ -315,6 +315,15 @@ export async function generateChatbotAiDraft(
     descriptionAsSource: input.descriptionAsSource === true,
     ...(input.briefMessages === undefined ? {} : { briefMessages: input.briefMessages }),
   });
+
+  const analysisTruncated =
+    prompt.sourceAnalysis.websiteTruncated || prompt.sourceAnalysis.documentsTruncated;
+  const retrievalTruncated = websiteTruncated || extractedDocuments.some((doc) => doc.truncated);
+  if (analysisTruncated) {
+    warnings.push(
+      `Le contexte site/documents a été tronqué pour respecter le budget d’analyse IA (${CHATBOT_AI_MAX_CONTEXT_CHARS.toLocaleString("fr-FR")} caractères).`,
+    );
+  }
 
   const json = await callStructuredAi(client, {
     system: prompt.system,
@@ -362,7 +371,10 @@ export async function generateChatbotAiDraft(
         warnings: document.warnings,
       })),
       chars: totalChars,
-      truncated: websiteTruncated || totalChars > CHATBOT_AI_MAX_CONTEXT_CHARS,
+      truncated: retrievalTruncated || analysisTruncated,
+      analysisChars: prompt.sourceAnalysis.chars,
+      analysisTruncated,
+      retrievalTruncated,
     },
     warnings: allWarnings,
     existingAiKnowledgeCount,

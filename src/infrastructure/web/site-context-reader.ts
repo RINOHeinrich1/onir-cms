@@ -265,10 +265,12 @@ export function siteContextReader(): WebsiteContextReader {
             continue;
           }
           const body = await readBodyLimited(response, maxPageBytes);
-          if (body.truncated)
+          if (body.truncated) {
+            truncated = true;
             warnings.push(
               `${finalUrl} : page tronquée (${Math.round(maxPageBytes / 1024 / 1024)} Mo maximum).`,
             );
+          }
           if (body.text.trim() === "") {
             warnings.push(`${finalUrl} : page vide ou rendue uniquement en JavaScript.`);
             continue;
@@ -303,6 +305,10 @@ export function siteContextReader(): WebsiteContextReader {
         }
 
         if (totalChars >= maxChars) truncated = true;
+        if (pages.length >= maxPages && queue.some((next) => !visited.has(next.url))) {
+          truncated = true;
+          warnings.push(`Nombre maximal de pages atteint (${maxPages}).`);
+        }
         if (truncated)
           warnings.push("Le contenu du site a été tronqué pour rester dans les limites.");
 

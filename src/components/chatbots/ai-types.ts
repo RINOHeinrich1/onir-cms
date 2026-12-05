@@ -38,6 +38,9 @@ export type ChatbotAiGenerationDto = {
     files: Array<{ name: string; chars: number; warnings: string[] }>;
     chars: number;
     truncated: boolean;
+    analysisChars?: number;
+    analysisTruncated?: boolean;
+    retrievalTruncated?: boolean;
   };
   warnings: string[];
   existingAiKnowledgeCount: number;

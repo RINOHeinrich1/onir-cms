@@ -144,3 +144,25 @@ Hors périmètre : enrichissement différé, analyse binaire par l'IA, streaming
 volumineux / transcodage, antivirus, nettoyage des ressources orphelines,
 éditeur visuel récursif d'import, retrait des anciens formats, migration des
 templates et publication SDK.
+
+## Complément du 5 décembre 2026 — Affichage du dashboard `/donnees`
+
+La nouvelle présentation générique `DataFicheSheet` réutilise le résolveur
+`ficheDashboardResourceUrl` pour les champs image/file, y compris dans les
+cellules de tableaux, leurs sous-fiches et les listes de ressources. Les clés historiques et les
+références déjà encapsulées utilisent `/api/fiches/photo`, les ressources
+enregistrées utilisent `/api/fiches/resource`, et les URL HTTP(S) ou chemins
+locaux valides restent des liens. Un champ image ne présente pas un fichier
+interne non-image. Les schémas actifs et références invalides ne sont pas
+transformés en liens. Les ressources inconnues ne reçoivent pas de route
+inventée. Le schéma de chaque objet vient de son `ficheKey`, sans recherche
+arbitraire dans le modèle d'une autre branche.
+
+La présence d'une image de couverture ne masque plus les autres champs file ;
+le lien du champ image peut donc aussi apparaître dans les informations. Les
+pièces jointes authentifiées continuent à utiliser leur route historique.
+Les anciens identifiants globaux d'images restent cantonnés à la route
+historique du dashboard, et ne sont pas autorisés par les signatures publiques.
+Aucun changement du moteur, des autorisations backend, du stockage, des jetons,
+du SDK ou des templates externes. Les tests de rendu couvrent notamment une
+image de couverture accompagnée d'un PDF et une collection imbriquée.

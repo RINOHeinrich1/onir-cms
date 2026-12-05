@@ -12,6 +12,7 @@ import type {
   StoredChatbotBuildSession,
 } from "@/application/ports/chatbot-build-session-repository";
 import type { DocumentTextExtractor } from "@/application/ports/document-text-extractor";
+import type { OrganizationWebImportSettingsRepository } from "@/application/ports/organization-web-import-settings-repository";
 import type { VisualTemplateRepository } from "@/application/ports/visual-template-repository";
 import type { WebsiteContextReader } from "@/application/ports/website-context-reader";
 import {
@@ -44,6 +45,7 @@ export type ChatbotBuilderDependencies = {
   aiFactory: AiClientFactory;
   documents: DocumentTextExtractor;
   websites: WebsiteContextReader;
+  webImportSettings?: Pick<OrganizationWebImportSettingsRepository, "get">;
   visualTemplates: VisualTemplateRepository;
 };
 

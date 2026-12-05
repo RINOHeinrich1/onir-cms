@@ -11,7 +11,7 @@ import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-re
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { getSessionContext } from "@/infrastructure/session/current-user";
-import { ficheDashboardResourceUrl, ficheImageSource } from "@/lib/fiche-image";
+import { ficheImageSource } from "@/lib/fiche-image";
 import { ficheTitle } from "@/lib/fiche-title";
 
 export const dynamic = "force-dynamic";

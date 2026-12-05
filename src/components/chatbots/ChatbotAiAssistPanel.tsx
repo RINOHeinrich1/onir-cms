@@ -25,8 +25,8 @@ export function ChatbotAiAssistPanel({
   const [files, setFiles] = useState<File[]>([]);
   const [providerId, setProviderId] = useState("");
   const [model, setModel] = useState("");
-  const [maxPages, setMaxPages] = useState("5");
-  const [maxDepth, setMaxDepth] = useState("1");
+  const [maxPages, setMaxPages] = useState("");
+  const [maxDepth, setMaxDepth] = useState("");
   const [showCrawl, setShowCrawl] = useState(false);
   const [consent, setConsent] = useState(false);
   const [catalog, setCatalog] = useState<ChatbotAiModelsDto | null>(null);
@@ -125,8 +125,8 @@ export function ChatbotAiAssistPanel({
       const formData = new FormData();
       formData.set("description", description);
       formData.set("websiteUrl", websiteUrl);
-      formData.set("maxPages", maxPages);
-      formData.set("maxDepth", maxDepth);
+      if (maxPages.trim() !== "") formData.set("maxPages", maxPages);
+      if (maxDepth.trim() !== "") formData.set("maxDepth", maxDepth);
       if (providerId !== "") formData.set("providerId", providerId);
       if (model !== "") formData.set("model", model);
       for (const file of files) formData.append("files", file);
@@ -198,7 +198,9 @@ export function ChatbotAiAssistPanel({
           placeholder="https://exemple.fr"
           disabled={pending}
         />
-        <span className="hint">Le site est analysé sans exécuter JavaScript.</span>
+        <span className="hint">
+          Le site est analysé sans exécuter JavaScript, avec les réglages de votre organisation.
+        </span>
       </label>
 
       <label className="field">
@@ -271,21 +273,25 @@ export function ChatbotAiAssistPanel({
       {showCrawl ? (
         <div className="grid-2 template-ai-crawl">
           <label className="field">
-            Pages maximum (1–10)
+            Pages maximum (1–20)
             <input
               type="number"
               min={1}
-              max={10}
+              max={20}
+              placeholder="Réglage de l’organisation"
+              disabled={pending}
               value={maxPages}
               onChange={(event) => setMaxPages(event.target.value)}
             />
           </label>
           <label className="field">
-            Profondeur (0–2)
+            Profondeur (0–3)
             <input
               type="number"
               min={0}
-              max={2}
+              max={3}
+              placeholder="Réglage de l’organisation"
+              disabled={pending}
               value={maxDepth}
               onChange={(event) => setMaxDepth(event.target.value)}
             />

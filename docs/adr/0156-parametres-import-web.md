@@ -22,7 +22,7 @@ Ajouter des réglages d’organisation, accessibles dans :
 
 ```text
 /configuration?tab=ia
-→ Imports et analyse web
+→ Imports web et budget de récupération
 ```
 
 Réglages :
@@ -66,3 +66,40 @@ lot.
 - Crawl JavaScript.
 - Nouvelle politique SSRF.
 - Streaming de crawl.
+
+## Complément du 5 décembre 2026 — Récupération et analyse IA
+
+La carte de configuration décrit un budget de **récupération par site**, non
+un budget de prompt. Les réglages sont transmis aussi au builder conversationnel
+(`api/chatbots/ai/builder/deps.ts`), qui utilisait auparavant les valeurs de
+secours. Le formulaire historique `ChatbotAiAssistPanel` n'envoie plus de
+surcharge implicite de pages ou de profondeur : une valeur vide hérite du
+réglage organisationnel ; les surcharges explicites restent compatibles avec
+l'API (dont la profondeur zéro). Elles sont toujours bornées par les limites
+techniques existantes. Les réglages organisationnels restent des valeurs par
+défaut, pas un nouveau mécanisme de quotas ni un plafond super-admin.
+
+La génération utilise au maximum 45 000 caractères cumulés de contexte
+site/documents, hors instructions, brief et marqueurs de troncature. Le site
+seul peut utiliser tout ce budget. En présence de documents, le site conserve
+jusqu'à 20 000 caractères si les documents occupent le reste ; le budget non
+utilisé est disponible pour l'autre catégorie. Le volume du prompt peut donc
+augmenter volontairement par rapport aux anciennes limites indépendantes de
+20 000 et 24 000 caractères. L'extraction de connaissances conserve ses limites
+existantes de 8 000 caractères par source et 45 000 caractères cumulés ; le
+contenu récupéré au-delà n'est pas systématiquement soumis à l'IA. Les limites
+des connaissances candidates produites restent inchangées.
+
+Le résultat expose de manière additive `analysisChars` (contexte transmis,
+libellés inclus, hors instructions et marqueurs), `analysisTruncated` et
+`retrievalTruncated`. Le booléen historique `truncated` est vrai si l'une de ces
+étapes tronque le contenu. Le crawler signale aussi les corps HTML tronqués et
+le nombre de pages atteint lorsqu'il reste des URL non visitées. La profondeur
+choisie est une limite de périmètre, non une garantie d'exhaustivité du site.
+Les erreurs réseau restent signalées par les avertissements existants.
+
+Non-régression : aucun changement des paramètres persistés, de la migration
+0119, des formats de données ou du contrat conversationnel public ; aucun
+nouvel appel IA. Les limites en caractères ne garantissent pas la capacité en
+tokens de chaque fournisseur. Une analyse exhaustive en plusieurs lots ferait
+l'objet d'une décision distincte, avec budget de coûts et déduplication.

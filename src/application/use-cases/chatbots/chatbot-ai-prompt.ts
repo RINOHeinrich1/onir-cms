@@ -16,9 +16,19 @@ export type ChatbotAiPromptInput = {
   briefMessages?: string[];
 };
 
-function clip(value: string, max: number): string {
-  if (value.length <= max) return value;
-  return `${value.slice(0, max)}\n\n[Contenu tronqué]`;
+/** Le budget de crawl ne constitue pas un budget de prompt. Répartit le budget
+ * d'analyse entre les deux sources, avec une réserve pour les documents si présents. */
+export function prepareChatbotAiSourceContext(website: string, documents: string) {
+  const websiteBudget = Math.max(20_000, CHATBOT_AI_MAX_CONTEXT_CHARS - documents.length);
+  const websiteText = website.slice(0, websiteBudget);
+  const documentText = documents.slice(0, CHATBOT_AI_MAX_CONTEXT_CHARS - websiteText.length);
+  return {
+    website: websiteText,
+    documents: documentText,
+    chars: websiteText.length + documentText.length,
+    websiteTruncated: websiteText.length < website.length,
+    documentsTruncated: documentText.length < documents.length,
+  };
 }
 
 function existingBlock(existing: TemplateDefinition | null): string {
@@ -42,6 +52,7 @@ function existingBlock(existing: TemplateDefinition | null): string {
 export function buildChatbotAiPrompt(input: ChatbotAiPromptInput): {
   system: string;
   user: string;
+  sourceAnalysis: ReturnType<typeof prepareChatbotAiSourceContext>;
 } {
   const toneSuggestions = PROMPT_TONES.map((tone) => `- ${tone.value}`).join("\n");
   const guardrailSuggestions = PROMPT_GUARDRAILS.map(
@@ -189,6 +200,7 @@ SCHÉMA JSON ATTENDU :
     .map((document) => `--- DOCUMENT : ${document.name} ---\n${document.text}`)
     .join("\n\n");
 
+  const sourceAnalysis = prepareChatbotAiSourceContext(input.website, documentText);
   const existing = existingBlock(input.existing);
   const briefMessages = (input.briefMessages ?? [])
     .map((message) => message.trim())
@@ -203,13 +215,13 @@ MESSAGES DU BRIEF (source brute fournie par l'utilisateur) :
 ${briefMessages === "" ? "[non fourni]" : briefMessages}
 
 SITE (contenu extrait, optionnel) :
-${input.website === "" ? "[Aucun site fourni]" : clip(input.website, 20_000)}
+${input.website === "" ? "[Aucun site fourni]" : sourceAnalysis.website}${sourceAnalysis.websiteTruncated ? "\n\n[Contenu tronqué]" : ""}
 
 DOCUMENTS (contenu extrait, optionnel) :
-${documentText === "" ? "[Aucun document fourni]" : clip(documentText, 24_000)}
+${documentText === "" ? "[Aucun document fourni]" : sourceAnalysis.documents}${sourceAnalysis.documentsTruncated ? "\n\n[Contenu tronqué]" : ""}
 
 ${existing}
 
 Produis le JSON du chatbot.`;
-  return { system, user };
+  return { system, user, sourceAnalysis };
 }

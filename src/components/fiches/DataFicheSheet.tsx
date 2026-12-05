@@ -1,6 +1,8 @@
 import Image from "next/image";
+import type { ReactNode } from "react";
 import type { FicheAttachment } from "@/domain/entities/attachment";
 import type { TemplateField } from "@/domain/entities/chat-template";
+import { ficheDashboardFieldResourceUrl, ficheDashboardLinkUrl } from "@/lib/fiche-image";
 
 type SchemaMap = Record<string, readonly TemplateField[]>;
 
@@ -33,10 +35,6 @@ function scalar(value: unknown): string {
   return "";
 }
 
-function isUrl(value: string): boolean {
-  return /^https?:\/\//i.test(value) || value.startsWith("/");
-}
-
 function fieldFor(
   schema: readonly TemplateField[] | undefined,
   key: string,
@@ -56,24 +54,15 @@ function renderScalar(value: unknown, field?: TemplateField) {
   }
   const text = scalar(value);
   if (text === "") return <span className="muted-text">—</span>;
-  if (field?.type === "url" || isUrl(text)) {
+  const href = ficheDashboardLinkUrl(text);
+  if (href !== null) {
     return (
-      <a className="data-sheet-link" href={text} target="_blank" rel="noreferrer">
+      <a className="data-sheet-link" href={href} target="_blank" rel="noreferrer">
         {text}
       </a>
     );
   }
   return <span className="data-sheet-text">{text}</span>;
-}
-
-function renderCell(value: unknown, field?: TemplateField) {
-  if (Array.isArray(value)) {
-    return value
-      .map((entry) => (isRecord(entry) ? JSON.stringify(entry) : scalar(entry)))
-      .join(", ");
-  }
-  if (isRecord(value)) return JSON.stringify(value);
-  return renderScalar(value, field);
 }
 
 function ObjectBlock({
@@ -100,12 +89,7 @@ function ObjectBlock({
       </summary>
       <dl className="data-sheet-object-fields">
         {entries.map(([key, entry]) => {
-          const field =
-            fieldFor(schema, key) ??
-            fieldFor(
-              schemas[schema?.find((item) => item.ficheKey !== undefined)?.ficheKey ?? ""],
-              key,
-            );
+          const field = fieldFor(schema, key);
           return (
             <div className="data-sheet-object-field" key={key}>
               <dt>{field?.label ?? humanize(key)}</dt>
@@ -122,10 +106,12 @@ function ObjectTable({
   label,
   rows,
   schema,
+  schemas,
 }: {
   label: string;
   rows: Array<Record<string, unknown>>;
   schema?: readonly TemplateField[] | undefined;
+  schemas: SchemaMap;
 }) {
   if (rows.length === 0) {
     return <span className="muted-text">Aucune ligne.</span>;
@@ -148,7 +134,7 @@ function ObjectTable({
           {rows.map((row) => (
             <tr key={`${String(row[columns[0] ?? ""] ?? "row")}-${JSON.stringify(row)}`}>
               {columns.map((column) => (
-                <td key={column}>{renderCell(row[column], fieldFor(schema, column))}</td>
+                <td key={column}>{renderValue(row[column], fieldFor(schema, column), schemas)}</td>
               ))}
             </tr>
           ))}
@@ -163,28 +149,36 @@ function renderValue(
   field: TemplateField | undefined,
   schemas: SchemaMap,
   openObject = false,
-) {
+): ReactNode {
   if (isEmpty(value)) return <span className="muted-text">—</span>;
-  if (field?.type === "file" && typeof value === "string") {
+  if ((field?.type === "file" || field?.type === "image") && typeof value === "string") {
+    const href = ficheDashboardFieldResourceUrl(value, field.type);
+    if (href === null) return <span className="muted-text">Ressource non disponible</span>;
     return (
-      <a className="data-sheet-link" href={`/api/fiches/resource?key=${encodeURIComponent(value)}`}>
-        Télécharger le fichier
-      </a>
-    );
-  }
-  if (field?.type === "image" && typeof value === "string") {
-    return (
-      <a className="data-sheet-link" href={value} target="_blank" rel="noreferrer">
-        Voir l’image
+      <a className="data-sheet-link" href={href} target="_blank" rel="noreferrer">
+        {field.type === "image" ? "Voir l’image" : "Consulter le fichier"}
       </a>
     );
   }
   if (Array.isArray(value)) {
+    if (
+      (field?.type === "file" || field?.type === "image") &&
+      value.every((entry) => typeof entry === "string")
+    ) {
+      return (
+        <ul className="data-document-list">
+          {[...new Set(value)].map((entry) => (
+            <li key={entry}>{renderValue(entry, field, schemas)}</li>
+          ))}
+        </ul>
+      );
+    }
     if (value.every((entry) => isRecord(entry))) {
       return (
         <ObjectTable
           label={field?.label ?? "Lignes"}
           rows={value as Array<Record<string, unknown>>}
+          schemas={schemas}
           {...(field?.ficheKey === undefined ? {} : { schema: schemas[field.ficheKey] })}
         />
       );
@@ -253,7 +247,6 @@ export function DataFicheSheet({
           <div className="data-sheet-fields">
             {simpleFields.map((field) => {
               const attachments = attachmentsByField.get(field.name) ?? [];
-              if (field.type === "file" && image !== null && attachments.length === 0) return null;
               const value = data[field.name];
               return (
                 <div className="data-sheet-field" key={field.name}>
