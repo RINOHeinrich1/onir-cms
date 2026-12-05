@@ -28,6 +28,8 @@ export type ActivityLeadSource = {
   id: string;
   createdAt: string;
   ficheLabel: string;
+  /** Clé du modèle de fiche, si résolue. */
+  modelKey?: string | null;
   data: Record<string, unknown>;
   prospectNom: string | null;
   prospectPrenom: string | null;
@@ -87,12 +89,16 @@ export function conversationNotification(
 }
 
 export function leadNotification(source: ActivityLeadSource): ActivityNotificationItem {
+  const modelKey = source.modelKey?.trim();
   return {
     id: `lead:${source.id}`,
     kind: "lead",
     title: "Nouveau lead",
     detail: truncate(leadLabel(source)),
-    href: `/leads/${source.id}`,
+    href:
+      modelKey === undefined || modelKey === ""
+        ? `/leads/${source.id}`
+        : `/donnees/${encodeURIComponent(modelKey)}/${source.id}`,
     createdAt: source.createdAt,
   };
 }

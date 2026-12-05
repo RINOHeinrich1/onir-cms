@@ -103,13 +103,23 @@ export function pgActivityRepository(pool: Pool): ActivityRepository {
         id: string;
         created_at: Date;
         fiche_label: string;
+        model_key: string | null;
         data: unknown;
         prospect_nom: string | null;
         prospect_prenom: string | null;
       }>(
-        `SELECT f.id, f.created_at, COALESCE(f.definition->>'label', 'Fiche') AS fiche_label, f.data,
+        `SELECT f.id, f.created_at, COALESCE(f.definition->>'label', 'Fiche') AS fiche_label,
+                COALESCE(
+                  m.key,
+                  (SELECT m2.key FROM fiche_collectes m2
+                    WHERE m2.organization_id = f.organization_id
+                      AND m2.key = f.definition->>'key'
+                    LIMIT 1)
+                ) AS model_key, f.data,
                 p.nom AS prospect_nom, p.prenom AS prospect_prenom
            FROM fiches f
+           LEFT JOIN fiche_collectes m
+             ON m.id = f.fiche_collecte_id AND m.organization_id = f.organization_id
            LEFT JOIN prospects p
              ON p.id = f.prospect_id AND p.organization_id = f.organization_id
           WHERE f.organization_id = $1
@@ -121,6 +131,7 @@ export function pgActivityRepository(pool: Pool): ActivityRepository {
         id: row.id,
         createdAt: row.created_at.toISOString(),
         ficheLabel: row.fiche_label,
+        modelKey: row.model_key,
         data: toRecord(row.data),
         prospectNom: row.prospect_nom,
         prospectPrenom: row.prospect_prenom,

@@ -61,6 +61,19 @@ describe("leadNotification", () => {
     expect(notification.href).toBe("/leads/f1");
   });
 
+  it("pointe vers l’interface générique quand le modèle est résolu", () => {
+    const notification = leadNotification({
+      id: "f1",
+      createdAt: "2026-10-28T10:00:00.000Z",
+      ficheLabel: "Connaissances",
+      modelKey: "connaissances",
+      data: { titre: "Contacts" },
+      prospectNom: null,
+      prospectPrenom: null,
+    });
+    expect(notification.href).toBe("/donnees/connaissances/f1");
+  });
+
   it("utilise le libellé de fiche quand aucune donnée lisible n'existe", () => {
     expect(
       leadNotification({
