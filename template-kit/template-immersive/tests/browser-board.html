@@ -1,0 +1,25 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><title>Immersive — tableau générique</title>
+<body><pre id="result">running</pre><script type="module">
+import { createBoardUI } from "../src/ui/board.js";
+const check = (condition, label) => { if (!condition) throw new Error(label); };
+const result = document.querySelector("#result");
+const video = { key:"v",label:"Vidéo",type:"file",mime:"video/mp4",value:"/api/chat/source-resource?t=test" };
+const source = { id:"s",modelKey:"arbitrary",label:"Fiche",fields:[video,{key:"n",label:"Poids",type:"number",value:0,unit:"kg"}] };
+try {
+  const board = createBoardUI({});
+  document.body.append(board.el);
+  board.render({id:"old",medias:[]},{photos:[{url:"https://gallery.example/a.jpg"}]});
+  check(!board.hasContent && !board.el.querySelector("img"),"galerie non sélectionnée");
+  const msg = {id:"m",sources:[source],sourceEnrichment:"pending",medias:[]};
+  board.render(msg);
+  const player = board.el.querySelector("video");
+  check(player?.controls && player.preload === "none","lecteur");
+  check(board.el.querySelector(".source-pending"),"pending");
+  board.render({...msg,sourceEnrichment:"completed",sources:[source,{...source,id:"s2",fields:[{key:"t",label:"Texte",type:"text",value:"<script>"}]}]});
+  check(board.el.querySelector("video") === player,"lecteur stable");
+  check(!board.el.querySelector(".source-pending") && board.el.querySelectorAll(".source-card").length === 2,"terminal");
+  board.render({id:"m2",sources:[],medias:[],sourceEnrichment:"empty"});
+  check(!board.el.querySelector("video") && !board.hasContent,"navigation");
+  result.textContent = "PASS";
+} catch (error) { result.textContent = `FAIL: ${error.stack}`; throw error; }
+</script></body></html>

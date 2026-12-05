@@ -1,5 +1,7 @@
 // Styles du template immersive (déplacés verbatim de src/index.js).
 
+import { SOURCE_STYLE } from "./ui/source-renderer.js";
+
 export const STYLE = `
   :host { display:block; position:fixed; inset:0; font-family: system-ui, sans-serif; overflow:hidden; background:#0d0a06;
     /* Hauteur de la zone de dialogue : plancher lisible, indépendant du zoom et du breakpoint de largeur. */
@@ -201,6 +203,13 @@ export const STYLE = `
   .board .link { display:inline-block; margin:.15rem .3rem .15rem 0; padding:.3rem .65rem; border-radius:2rem;
     border:1px solid rgba(214,183,130,.5); color:#e7d3a8; cursor:pointer; font-size:.8rem; text-decoration:none;
     background:rgba(255,255,255,.04); }
+  ${SOURCE_STYLE}
+  .board .source-card { border-color:rgba(214,183,130,.35); background:rgba(255,255,255,.035); }
+  .board .source-title { color:#e7d3a8; }
+  .board .source-label { color:#c9a86a; }
+  .board .source-link { color:#e7d3a8; }
+  .board .source-list { margin-bottom:.9rem; }
+  .board [hidden] { display:none; }
   .board .link:hover { background:rgba(214,183,130,.18); }
   /* Dialogue à HAUTEUR FIXE : aucun défilement. Un message trop long est paginé
      (voir src/ui/pagination.js) et se feuillette avec ‹ ›. */

@@ -15,6 +15,7 @@ export function createHostAdapter(ctx) {
 
   return {
     phase: ctx?.state?.phase ?? "identity",
+    locale: ctx?.locale ?? "fr",
     messages: ctx?.state?.messages ?? [],
     pendingAttachments: ctx?.state?.pendingAttachments ?? [],
     modelForm: ctx?.resources?.modelForm ?? [],

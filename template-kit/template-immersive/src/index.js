@@ -1,4 +1,4 @@
-// Template « Immersive » v4.45.2 — SAS D'ENTRÉE 3D RÉALISTE (maison PBR + HDRI, porte qui
+// Template « Immersive » v4.46.0 — SAS D'ENTRÉE 3D RÉALISTE (maison PBR + HDRI, porte qui
 // s'ouvre) + SALLE 3D PBR + PERSONNAGE 3D RIGGÉ/ANIMÉ (FBX) + LIVRE 2D + DISCUSSION.
 //
 // • Assets 3D **embarqués CC0** (aucun réseau au runtime) :
@@ -115,6 +115,12 @@ class ImmersiveTemplate extends HTMLElement {
   constructor() { super(); this.#root = this.attachShadow({ mode: "open" }); }
 
   set onirtechContext(ctx) {
+    if (this.#ctx?.state?.activeConversationId !== ctx?.state?.activeConversationId) {
+      this.#boardUI?.clear();
+      this.#msgs = [];
+      this.#discCount = -1;
+      this.#msgIdx = -1;
+    }
     this.#ctx = ctx;
     this.#host = createHostAdapter(ctx);
     if (!this.#renderer) this.#build();
@@ -866,7 +872,7 @@ class ImmersiveTemplate extends HTMLElement {
     this.#discussionUI?.setAttachments(this.#host?.pendingAttachments ?? [], this.#host?.modelForm ?? []);
     this.#discussionUI?.render(
       this.#msgs ?? [], this.#msgIdx, this.#assistantAt(this.#msgIdx),
-      { photos: this.#host?.photos ?? [], liens: this.#host?.liens ?? [] },
+      { locale: this.#host?.locale ?? "fr" },
     );
   }
 
@@ -1186,6 +1192,8 @@ class ImmersiveTemplate extends HTMLElement {
       return;
     }
     if (this.#sceneView() === "discussion") {
+      // Ne pas détourner les flèches des lecteurs et des contrôles du tableau.
+      if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && focus?.closest?.(".board")) return;
       if (e.key === "Escape") this.#exitDiscussion();
       else if (e.key === "ArrowRight" && !editing) { e.preventDefault(); this.#discussionUI?.nav(1); }
       else if (e.key === "ArrowLeft" && !editing) { e.preventDefault(); this.#discussionUI?.nav(-1); }

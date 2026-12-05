@@ -348,11 +348,13 @@ export function createDiscussionUI({ root, board, onDiscuss, onAlbum, onLibrary,
     el.classList.toggle("narrowboard-open");
     updateToggle();
     if (el.classList.contains("narrowboard-open")) repaginate({ animate: false });
+    else if (el.classList.contains("narrowboard")) board.pause();
   }
 
   function setNarrow(narrow) {
     const changed = el.classList.toggle("narrowboard", narrow);
     if (!narrow) el.classList.remove("narrowboard-open");
+    else if (!el.classList.contains("narrowboard-open")) board.pause();
     updateToggle();
     if (changed) repaginate({ animate: false });
   }
@@ -376,7 +378,7 @@ export function createDiscussionUI({ root, board, onDiscuss, onAlbum, onLibrary,
     el, actionsEl, input,
     panelHeight() { return el.querySelector(".discbottom")?.getBoundingClientRect().height ?? 0; },
     open() { el.classList.add("open"); el.classList.remove("narrowboard-open"); },
-    close() { el.classList.remove("open"); clearAuto(); typing?.cancel(); typing = null; finishModal.close(); closeMenu(); },
+    close() { el.classList.remove("open"); board.pause(); clearAuto(); typing?.cancel(); typing = null; finishModal.close(); closeMenu(); },
     render,
     setAttachments,
     renderDialogue(message) { startMessage(message, { animate: false }); },

@@ -1,46 +1,77 @@
-// Tableau HTML de la discussion : image, connaissance, liens.
+// Tableau HTML : sources de la réponse sélectionnée, sans dépendance métier.
 import { h } from "../lib/dom.js";
+import { normalizeSources, sourceResourceUrls, sourceUrl } from "../lib/sources.js";
+import { updateSources } from "./source-renderer.js";
 
 export function createBoardUI({ openMedia }) {
-  const media = h("div", { class: "zone" });
-  const know = h("div", { class: "zone" });
-  const links = h("div", { class: "zone" });
-  const el = h("div", { class: "board" }, [h("h2", { text: "Tableau" }), media, know, links]);
+  const sources = h("div", { class: "source-list", hidden: "" });
+  const legacy = h("div", { class: "board-legacy", hidden: "" });
+  const empty = h("div", { class: "empty", text: "Aucun complément" });
+  const el = h("div", { class: "board" }, [h("h2", { text: "Tableau" }), sources, legacy, empty]);
   let hasContent = false;
+  let messageId = null;
+  let signature = null;
+  let legacySignature = null;
 
-  function render(asst, { photos = [], liens = [] } = {}) {
-    let img = null;
-    const ph = (asst?.medias ?? []).find((m) => m && m.type === "photo" && m.url);
-    if (ph) img = ph.url;
-    if (!img && photos.length) img = photos[0].url ?? null;
-
-    const knowledge = Array.isArray(asst?.knowledge) ? asst.knowledge : [];
-    const outLinks = [], seen = new Set();
-    const addLink = (l) => { if (l && l.url && !seen.has(l.url)) { seen.add(l.url); outLinks.push(l); } };
-    for (const md of (asst?.medias ?? [])) if (md && md.type === "lien") addLink(md);
-    for (const l of liens) addLink(l);
-
-    hasContent = !!img || knowledge.length > 0 || outLinks.length > 0;
-    media.replaceChildren(
-      h("div", { class: "zt", text: "Image" }),
-      ...(img ? [h("img", { class: "bimg", src: img, alt: "" })] : [h("div", { class: "empty", text: "Aucune image" })]),
-    );
-    know.replaceChildren(
-      h("div", { class: "zt", text: "Connaissance" }),
-      ...(knowledge.length ? knowledge.map((k) => h("div", { class: "know" }, [
-        h("span", { class: "t", text: k?.titre ?? "(sans titre)" }),
-        h("span", { class: "ref", text: k?.ref ?? "" }),
-      ])) : [h("div", { class: "empty", text: "Aucune connaissance" })]),
-    );
-    links.replaceChildren(
-      h("div", { class: "zt", text: "Liens" }),
-      ...(outLinks.length ? outLinks.map((l) => {
-        const a = h("a", { class: "link", href: l.url, text: l.libelle ?? l.url, rel: "noopener" });
-        a.addEventListener("click", (e) => { e.preventDefault(); openMedia(l.url); });
-        return a;
-      }) : [h("div", { class: "empty", text: "Aucun lien" })]),
-    );
+  function pause() {
+    for (const media of el.querySelectorAll("video, audio")) media.pause();
   }
 
-  return { el, render, get hasContent() { return hasContent; } };
+  function clear() {
+    pause();
+    updateSources(sources, {});
+    legacy.replaceChildren();
+    legacy.hidden = true;
+    empty.hidden = false;
+    messageId = null;
+    signature = null;
+    legacySignature = null;
+    hasContent = false;
+  }
+
+  function render(asst, { locale = "fr" } = {}) {
+    const id = asst?.id ?? null;
+    if (messageId !== id) clear();
+    messageId = id;
+    const message = asst ?? {};
+    const normalized = normalizeSources(message.sources);
+    const nextSignature = JSON.stringify([locale, normalized, message.sourceEnrichment]);
+    if (nextSignature !== signature) {
+      updateSources(sources, message, locale);
+      signature = nextSignature;
+    }
+
+    // Les anciens médias et connaissances effectivement rattachés au message
+    // restent visibles. Les ressources globales de galerie ne sont PAS une
+    // sélection conversationnelle ; l'album et la bibliothèque les gardent.
+    const seen = sourceResourceUrls(normalized);
+    const medias = Array.isArray(message.medias) ? message.medias : [];
+    const knowledge = Array.isArray(message.knowledge) ? message.knowledge : [];
+    const photos = [], links = [];
+    for (const entry of medias) {
+      const url = sourceUrl(entry?.url, undefined, true);
+      if (!url || seen.has(url)) continue;
+      if (entry.type !== "photo" && entry.type !== "lien") continue;
+      seen.add(url);
+      (entry.type === "photo" ? photos : links).push({ url, label: entry.libelle ?? "Ressource" });
+    }
+    const nextLegacySignature = JSON.stringify([photos, links, knowledge]);
+    if (nextLegacySignature !== legacySignature) {
+      const zones = [];
+      if (photos.length) zones.push(h("div", { class: "zone" }, [h("div", { class: "zt", text: "Images" }), ...photos.map((photo) => h("img", { class: "bimg", src: photo.url, alt: photo.label, loading: "lazy" }))]));
+      if (knowledge.length) zones.push(h("div", { class: "zone" }, [h("div", { class: "zt", text: "Connaissances" }), ...knowledge.map((item) => h("div", { class: "know" }, [h("span", { class: "t", text: item?.titre ?? "(sans titre)" }), h("span", { class: "ref", text: item?.ref ?? "" })]))]));
+      if (links.length) zones.push(h("div", { class: "zone" }, [h("div", { class: "zt", text: "Liens" }), ...links.map((entry) => {
+        const anchor = h("a", { class: "link", href: entry.url, text: entry.label, target: "_blank", rel: "noopener noreferrer" });
+        if (openMedia) anchor.addEventListener("click", (event) => { event.preventDefault(); openMedia(entry.url); });
+        return anchor;
+      })]));
+      legacy.replaceChildren(...zones);
+      legacy.hidden = zones.length === 0;
+      legacySignature = nextLegacySignature;
+    }
+    hasContent = normalized.length > 0 || photos.length > 0 || links.length > 0 || knowledge.length > 0;
+    empty.hidden = hasContent || message.sourceEnrichment === "pending";
+  }
+
+  return { el, render, clear, pause, get hasContent() { return hasContent; } };
 }

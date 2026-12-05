@@ -99,7 +99,10 @@ function hostPage(manifest, opts = {}) {
         ],
         liens: [{ id: "l1", libelle: "Documentation (mock)", url: "https://example.com/doc" }],
       },
-      modelForm: [{ name: "sujet", label: "Sujet", type: "text", required: true }],
+      modelForm: [
+        { name: "sujet", label: "Sujet", type: "text", required: true },
+        ...(opts.modelFile === true ? [{ name: "piece", label: "Pièce", type: "file", required: false }] : []),
+      ],
     },
   };
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"/>
@@ -203,6 +206,7 @@ const server = createServer(async (req, res) => {
       const opts = {
         phase: url.searchParams.get("phase") || "identity",
         consent: url.searchParams.get("consent") !== "0",
+        modelFile: url.searchParams.get("modelFile") === "1",
         params,
         data: fixtures,
       };

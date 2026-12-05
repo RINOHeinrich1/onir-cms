@@ -152,3 +152,4 @@ ADR qui remplace la précédente.
 | [0152](./0152-resolution-generique-ressources-fiches.md) | Résolution générique des ressources de fiches (lot 04) | Proposé |
 | [0153](./0153-restitution-differee-sources-conversationnelles.md) | Publication différée des sources conversationnelles (lot 05.A) | Proposé |
 | [0154](./0154-stabilisation-runtime-sources-host-sdk.md) | Stabilisation du runtime des sources, Host et SDK (lot 06) | Proposé |
+| [0159](./0159-migration-immersive-sources-conversationnelles.md) | Migration d’Immersive vers les sources conversationnelles génériques (lot 07.B) | Proposé |
