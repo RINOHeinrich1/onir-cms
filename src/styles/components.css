@@ -12614,3 +12614,217 @@ a.subtab {
   cursor: not-allowed;
   opacity: 0.65;
 }
+
+/* Fiche Données — document unique, objets et tableaux. */
+.data-sheet {
+  display: grid;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+  box-shadow: var(--sh-card);
+}
+
+.data-sheet-image {
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.data-sheet-image img {
+  display: block;
+  width: 100%;
+  max-height: 30rem;
+  object-fit: contain;
+}
+
+.data-sheet-section {
+  display: grid;
+  gap: 0.7rem;
+  min-width: 0;
+  padding: 1rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.data-sheet-section:last-child {
+  border-bottom: 0;
+}
+
+.data-sheet-section > h2 {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.data-sheet-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.9rem 1.2rem;
+  min-width: 0;
+}
+
+.data-sheet-field {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px dashed var(--border);
+}
+
+.data-sheet-label {
+  color: var(--fg-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.data-sheet-value {
+  min-width: 0;
+  color: var(--fg);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.data-sheet-text {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.data-sheet-link {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.data-sheet-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.data-sheet-object {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+
+.data-sheet-object > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.75rem;
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+}
+
+.data-sheet-object > summary::-webkit-details-marker {
+  display: none;
+}
+
+.data-sheet-object > summary::before {
+  content: "▸";
+  flex: none;
+  margin-right: 0.35rem;
+  color: var(--fg-muted);
+  transition: transform var(--dur-fast) ease;
+}
+
+.data-sheet-object[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.data-sheet-object-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.65rem 1rem;
+  margin: 0;
+  padding: 0 0.75rem 0.75rem;
+}
+
+.data-sheet-object-field {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+  padding-top: 0.55rem;
+  border-top: 1px dashed var(--border);
+}
+
+.data-sheet-object-field dt {
+  color: var(--fg-muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.data-sheet-object-field dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.data-sheet-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+
+.data-sheet-table {
+  width: 100%;
+  min-width: 28rem;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.data-sheet-table caption {
+  padding: 0.55rem 0.7rem;
+  color: var(--fg-muted);
+  font-size: 0.74rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+.data-sheet-table th,
+.data-sheet-table td {
+  padding: 0.55rem 0.7rem;
+  border-top: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.data-sheet-table th {
+  background: var(--surface);
+  color: var(--fg-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.data-sheet-table tbody tr:hover {
+  background: var(--surface);
+}
+
+@media (max-width: 760px) {
+  .data-sheet-section {
+    padding: 0.85rem 0.9rem;
+  }
+
+  .data-sheet-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .data-sheet-object-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

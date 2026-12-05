@@ -1,12 +1,11 @@
 import type { Metadata } from "next";
-import Image from "next/image";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { actorCan } from "@/application/actor";
 import { getFiche } from "@/application/use-cases/fiche/manage-fiches";
+import { DataFicheSheet } from "@/components/fiches/DataFicheSheet";
 import { DataRecordDialog } from "@/components/fiches/DataRecordDialog";
 import type { FicheAttachment } from "@/domain/entities/attachment";
-import type { TemplateField } from "@/domain/entities/chat-template";
 import { pgAttachmentRepository } from "@/infrastructure/db/attachment-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
@@ -22,93 +21,6 @@ type PageProps = { params: Promise<{ key: string; id: string }> };
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { key } = await params;
   return { title: `Données — ${key}` };
-}
-
-function isEmpty(value: unknown): boolean {
-  return (
-    value === null ||
-    value === undefined ||
-    (typeof value === "string" && value.trim() === "") ||
-    (Array.isArray(value) && value.length === 0)
-  );
-}
-
-function fieldValue(
-  field: TemplateField,
-  value: unknown,
-  attachments: readonly FicheAttachment[] = [],
-) {
-  if (field.type === "file" && attachments.length > 0) {
-    return (
-      <ul className="data-document-list">
-        {attachments.map((attachment) => (
-          <li key={attachment.id}>
-            <a className="btn ghost small" href={`/api/chat/attachments/${attachment.id}/file`}>
-              Télécharger {attachment.originalName}
-            </a>
-            <span className="muted-text">
-              ({Math.max(1, Math.round(attachment.sizeBytes / 1024))} Ko)
-            </span>
-          </li>
-        ))}
-      </ul>
-    );
-  }
-  if (isEmpty(value)) return <span className="muted-text">—</span>;
-  if (field.type === "file") {
-    const raw = typeof value === "string" ? value : "";
-    return raw === "" ? (
-      <span className="muted-text">—</span>
-    ) : (
-      <a
-        className="link"
-        href={
-          ficheDashboardResourceUrl(raw) ?? `/api/chat/attachments/${encodeURIComponent(raw)}/file`
-        }
-        target="_blank"
-        rel="noreferrer"
-      >
-        Télécharger le document
-      </a>
-    );
-  }
-  if (field.type === "image") {
-    const raw = typeof value === "string" ? value : "";
-    if (raw === "") return <span className="muted-text">—</span>;
-    const src = /^https?:\/\//i.test(raw)
-      ? raw
-      : (ficheDashboardResourceUrl(raw) ?? `/api/fiches/photo?key=${encodeURIComponent(raw)}`);
-    return (
-      <a className="link" href={src} target="_blank" rel="noreferrer">
-        Voir l’image
-      </a>
-    );
-  }
-  if (field.type === "url") {
-    const raw = typeof value === "string" ? value : "";
-    return (
-      <a className="link" href={raw} target="_blank" rel="noreferrer">
-        {raw}
-      </a>
-    );
-  }
-  if (Array.isArray(value)) {
-    return (
-      <span className="data-detail-badges">
-        {value.map((entry) => (
-          <span className="badge muted" key={String(entry)}>
-            {String(entry)}
-          </span>
-        ))}
-      </span>
-    );
-  }
-  if (typeof value === "boolean") return value ? "Oui" : "Non";
-  if (field.type === "number") {
-    return `${String(value)}${field.unit === undefined ? "" : ` ${field.unit}`}`;
-  }
-  if (typeof value === "object") return JSON.stringify(value);
-  return <span className="data-detail-text">{String(value)}</span>;
 }
 
 function scopeLabel(scope: string | undefined): string {
@@ -186,35 +98,14 @@ export default async function DataFicheDetailPage({ params }: PageProps) {
         </div>
       </div>
 
-      {image === null ? null : (
-        <div className="data-detail-image">
-          <Image src={image} alt={title} width={960} height={640} unoptimized />
-        </div>
-      )}
-
-      {fields.length === 0 ? (
-        <div className="empty-state">
-          <strong>Cette fiche ne contient aucun champ.</strong>
-        </div>
-      ) : (
-        <div className="data-detail-grid">
-          {fields.map((field) => {
-            const fieldAttachments = attachmentsByField.get(field.name) ?? [];
-            if (field.type === "file" && image !== null && fieldAttachments.length === 0) {
-              return null;
-            }
-            const value = fiche.data[field.name];
-            return (
-              <section className="data-detail-field" key={field.name}>
-                <h2>{field.label}</h2>
-                <div className="data-detail-value">
-                  {fieldValue(field, value, fieldAttachments)}
-                </div>
-              </section>
-            );
-          })}
-        </div>
-      )}
+      <DataFicheSheet
+        title={title}
+        fields={fields}
+        data={fiche.data}
+        attachmentsByField={attachmentsByField}
+        image={image}
+        schemas={Object.fromEntries(models.map((entry) => [entry.key, entry.fields]))}
+      />
     </section>
   );
 }
