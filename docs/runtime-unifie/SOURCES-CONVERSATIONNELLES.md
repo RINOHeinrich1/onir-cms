@@ -182,3 +182,15 @@ sans credentials ; les endpoints dashboard restent privés. Prévoir un
 téléchargement ou un état indisponible en repli. Ne jamais exécuter un fichier
 ou injecter du HTML non fiable. Une extension déclarée ne certifie pas le
 contenu ; le parseur doit valider les octets.
+
+
+### Consultation native des ressources (04-ter)
+
+La réponse binaire des ressources de fiches garde un CSP sandboxé avec
+`default-src 'none'` ; une directive `media-src 'self'` (audio/vidéo natifs)
+ou `img-src 'self'` (images natives) est ajoutée selon le registre de formats.
+Les documents et fichiers opaques restent en téléchargement. Le dashboard
+utilise des lecteurs HTML natifs pour les audio/vidéo internes, sans lecture
+ni chargement automatique demandé (`preload="none"`). La représentation
+choisie par les templates demeure indépendante, et les accès signés/CORS
+restent inchangés. Voir le complément 04-ter de l'ADR 0152.

@@ -1,6 +1,12 @@
 import type { StoredFile } from "@/application/ports/media-storage";
 import { ficheResourceExtension } from "@/domain/fiche-resource";
-import { isCustomFileExtension, OPAQUE_FILE_MIME } from "@/domain/file-formats";
+import {
+  isCustomFileExtension,
+  isFileMime,
+  nativeMediaKind,
+  OPAQUE_FILE_MIME,
+} from "@/domain/file-formats";
+import { resourceContentSecurityPolicy } from "./resource-content-security";
 
 /** Pas de HTML/SVG exécutables ; les documents sont proposés au téléchargement. */
 export function ficheResourceResponse(
@@ -8,7 +14,9 @@ export function ficheResourceResponse(
   range: string | null,
   signedPublic = false,
 ): Response {
-  const mime = file.contentType;
+  // Même si un appelant futur omet le contrôle du registre, ne jamais servir un MIME actif.
+  const mime = isFileMime(file.contentType) ? file.contentType : OPAQUE_FILE_MIME;
+  const inline = nativeMediaKind(mime) !== null;
   const extension =
     mime === OPAQUE_FILE_MIME &&
     file.customExtension !== undefined &&
@@ -20,14 +28,10 @@ export function ficheResourceResponse(
     "Cache-Control": "private, no-store",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
-    "Content-Security-Policy": "default-src 'none'; sandbox",
-    "Content-Disposition": !(
-      mime.startsWith("image/") ||
-      mime.startsWith("audio/") ||
-      mime.startsWith("video/")
-    )
-      ? `attachment; filename="document.${extension ?? "bin"}"`
-      : "inline",
+    "Content-Security-Policy": resourceContentSecurityPolicy(mime, inline),
+    "Content-Disposition": inline
+      ? "inline"
+      : `attachment; filename="document.${extension ?? "bin"}"`,
     "Accept-Ranges": "bytes",
   });
   if (signedPublic) {

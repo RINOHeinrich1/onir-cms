@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { resourceContentSecurityPolicy } from "@/app/api/_lib/resource-content-security";
 import { isInlineAttachment } from "@/domain/entities/attachment";
 import { pgAttachmentRepository } from "@/infrastructure/db/attachment-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
@@ -67,7 +68,7 @@ export async function GET(request: Request, context: RouteContext): Promise<Resp
         "Content-Disposition": inline
           ? `inline; filename*=UTF-8''${encodeURIComponent(attachment.originalName)}`
           : disposition(attachment.originalName),
-        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Content-Security-Policy": resourceContentSecurityPolicy(attachment.mime, inline),
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "private, max-age=3600",
       },

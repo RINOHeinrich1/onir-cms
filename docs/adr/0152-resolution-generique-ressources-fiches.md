@@ -313,3 +313,63 @@ Starter/Puzzle. L’intégrité du contenu opaque n’est pas attestée par un h
 binaire : le digest signé lie la clé, et le registre vérifie type de transport
 et taille. Le test HTTP/PostgreSQL, les adaptateurs S3 et le fetch en iframe
 réelle sous CSP doivent être validés dans l’environnement d’intégration.
+
+
+## Complément 04-ter — Transport média natif et lecteur de ressources du dashboard
+
+### Contexte
+
+La navigation directe vers un MP4 interne dans Chromium a rencontré une
+violation de `default-src 'none'` : le document média généré par le navigateur
+charge son propre fichier, mais la réponse binaire ne déclarait pas `media-src`.
+Les avertissements d'exécution de scripts et de stockage d'une extension du
+navigateur ne justifient pas d'ajouter `allow-scripts` ou `allow-same-origin`.
+
+### Décisions et non-régressions
+
+- Le registre commun fournit `nativeMediaKind(mime)` pour les seules familles
+  natives image, audio et vidéo. Aucun préfixe MIME arbitraire ne suffit pour
+  décider d'une restitution inline. Un MIME non enregistré est servi en
+  `application/octet-stream` et en téléchargement ; le résolveur amont continue
+  à contrôler les métadonnées, l'autorisation et les signatures binaires.
+- L'adaptateur HTTP commun aux ressources de fiches conserve `sandbox`,
+  `default-src 'none'`, `nosniff`, `no-referrer`, `no-store` et les règles CORS
+  existantes. Il ajoute seulement `media-src 'self'` pour audio/vidéo natifs et
+  `img-src 'self'` pour images natives. Documents et formats opaques restent
+  en téléchargement avec le CSP précédent. Les réponses 200, 206 et 416
+  conservent la politique adaptée. Aucun changement des jetons, des droits,
+  des quotas, des stockages, des limites ou du protocole Range.
+- La route des pièces jointes de collecte réutilise la même politique pour
+  les formats déjà servis inline. Ses règles historiques d'éligibilité ne
+  changent pas : images/PDF selon `inline=1`, audio/vidéo en téléchargement.
+- Dans `DataFicheSheet`, le dashboard utilise `FicheResourceViewer` pour lire
+  les audio/vidéo internes avec `<audio>`/`<video>`, contrôles natifs,
+  `preload="none"`, sans autoplay ni iframe binaire. Le lien de téléchargement
+  est conservé. Les sous-fiches et listes utilisent le même composant. Le
+  navigateur doit disposer des codecs nécessaires ; les URL externes ne
+  sont pas chargées automatiquement. Les autres ressources gardent leur lien.
+- Le document binaire et le document de rendu sont distincts. La CSP de la
+  réponse binaire n'est pas celle du Host ni du template. Les templates
+  conservent la liberté de représentation et la lecture des octets autorisés,
+  y compris pour les formats personnalisés, conformément au complément 04-bis.
+  Aucune modification des templates externes, de leur sandbox ni du SDK.
+- Le lecteur intégré est le parcours de consultation privilégié : la lecture
+  directe d'un document média sandboxé peut dépendre du navigateur, des codecs
+  et de la transmission des cookies de session. Aucun relâchement de sandbox
+  n'est prévu pour contourner cette contrainte.
+
+### Validation attendue
+
+Tests unitaires de la politique, des formats non reconnus et des réponses Range ;
+tests de rendu React des lecteurs dans les champs racine et imbriqués.
+Le test Playwright `tests/e2e/fiche-resource-media.spec.ts` utilise un serveur
+HTTP de test et le véritable adaptateur de réponse pour vérifier MP4/WebM,
+lecture intégrée et Range. Les deux fichiers vidéo de test sont synthétiques,
+créés par FFmpeg (image bleue de deux secondes). Ce test n'exerce pas les
+routes authentifiées ni PostgreSQL. Il doit être complété par un test réel en
+préproduction : lecture MP4/WebM/audio dans `/donnees`, recherche temporelle,
+lecture directe des URL signées, lecture dans une iframe autorisée, accès
+révoqués/tenant différent et téléchargement opaque. Le navigateur doit
+prendre en charge les codecs des fichiers utilisés. Aucune mesure de
+performance ou validation navigateur complète ne peut être déduite des tests
+unitaires.

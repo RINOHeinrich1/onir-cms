@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { FicheAttachment } from "@/domain/entities/attachment";
 import type { TemplateField } from "@/domain/entities/chat-template";
 import { ficheDashboardFieldResourceUrl, ficheDashboardLinkUrl } from "@/lib/fiche-image";
+import { FicheResourceViewer } from "./FicheResourceViewer";
 
 type SchemaMap = Record<string, readonly TemplateField[]>;
 
@@ -154,11 +155,7 @@ function renderValue(
   if ((field?.type === "file" || field?.type === "image") && typeof value === "string") {
     const href = ficheDashboardFieldResourceUrl(value, field.type);
     if (href === null) return <span className="muted-text">Ressource non disponible</span>;
-    return (
-      <a className="data-sheet-link" href={href} target="_blank" rel="noreferrer">
-        {field.type === "image" ? "Voir l’image" : "Consulter le fichier"}
-      </a>
-    );
+    return <FicheResourceViewer value={value} href={href} label={field.label} type={field.type} />;
   }
   if (Array.isArray(value)) {
     if (

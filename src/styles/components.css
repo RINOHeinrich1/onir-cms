@@ -12704,6 +12704,27 @@ a.subtab {
   text-underline-offset: 0.15em;
 }
 
+.data-resource-viewer {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.data-resource-viewer video,
+.data-resource-viewer audio {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 32rem;
+}
+
+.data-resource-viewer video {
+  max-height: 24rem;
+  background: #111;
+  border-radius: var(--r-md);
+}
+
 .data-sheet-badges {
   display: flex;
   flex-wrap: wrap;

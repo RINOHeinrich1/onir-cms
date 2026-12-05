@@ -35,6 +35,13 @@ export function fileMimeForExtension(extension: string): FileMime | undefined {
   return FILE_MIMES.find((mime) => FILE_FORMATS[mime].extension === extension);
 }
 
+/** Capacité native de transport multimédia, pas une contrainte de rendu des templates. */
+export function nativeMediaKind(mime: string): "image" | "audio" | "video" | null {
+  if (!isFileMime(mime)) return null;
+  const group = FILE_FORMATS[mime].group;
+  return group === "document" ? null : group;
+}
+
 /** Métadonnée non attestée : le format interne reste opaque au CMS. */
 export const OPAQUE_FILE_MIME = "application/octet-stream" as const;
 export function isCustomFileExtension(value: string): boolean {

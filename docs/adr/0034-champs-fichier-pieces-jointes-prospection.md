@@ -229,3 +229,13 @@ analyse de contenu. Voir le complément 04-bis de l'ADR 0152.
 Les `customExtensions` du complément 04-bis ADR 0152 sont réservées à
 l’alimentation interne. La collecte publique utilise uniquement les MIME natifs
 de `accept` ; un champ sans MIME natif ne peut pas recevoir de pièce jointe.
+
+
+### Complément 04-ter — CSP de consultation
+
+La réponse binaire réutilise désormais la politique de transport native du lot
+04-ter (ADR 0152). Les images déjà éligibles à la restitution `inline=1`
+reçoivent `img-src 'self'`, sans suppression du sandbox. La règle d'éligibilité
+historique ne change pas : images/PDF en ligne sur demande, audio/vidéo et autres
+pièces en téléchargement. Les autorisations, noms de fichiers et en-têtes de
+cache historiques restent inchangés.

@@ -70,4 +70,46 @@ describe("DataFicheSheet", () => {
     expect(html).toContain("PDF");
     expect(html).not.toContain("&quot;pdf&quot;");
   });
+
+  it("affiche les lecteurs natifs sans lecture automatique, y compris dans les collections", () => {
+    const video = `orgs/${ORG}/fiche-resources/${UUID}.mp4`;
+    const audio = `orgs/${ORG}/fiche-resources/${UUID}.mp3`;
+    const html = renderToStaticMarkup(
+      createElement(DataFicheSheet, {
+        title: "Formation",
+        fields,
+        data: { notice: video, variantes: [{ details: { pdf: [audio, PDF] } }] },
+        image: null,
+        schemas,
+        attachmentsByField: new Map(),
+      }),
+    );
+    expect(html).toContain("<video");
+    expect(html).toContain("<audio");
+    expect(html).toContain('preload="none"');
+    expect(html).toContain(`/api/fiches/resource?key=${encodeURIComponent(video)}`);
+    expect(html).toContain(`/api/fiches/resource?key=${encodeURIComponent(audio)}`);
+    expect(html).toContain(`/api/fiches/resource?key=${encodeURIComponent(PDF)}`);
+    expect(html).toContain("Télécharger le fichier");
+    expect(html).not.toContain("autoplay");
+  });
+
+  it("ne charge pas automatiquement les URL externes ni les formats opaques", () => {
+    const opaque = `orgs/${ORG}/fiche-resources/${UUID}.opaque-glb`;
+    const external = "https://example.test/video.mp4";
+    const html = renderToStaticMarkup(
+      createElement(DataFicheSheet, {
+        title: "Formation",
+        fields,
+        data: { notice: [opaque, external] },
+        image: null,
+        schemas,
+        attachmentsByField: new Map(),
+      }),
+    );
+    expect(html).not.toContain("<video");
+    expect(html).not.toContain("<audio");
+    expect(html).toContain(`/api/fiches/resource?key=${encodeURIComponent(opaque)}`);
+    expect(html).toContain(external);
+  });
 });

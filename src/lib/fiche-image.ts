@@ -80,6 +80,14 @@ export function ficheDashboardFieldResourceUrl(
   return ficheDashboardLinkUrl(value);
 }
 
+/** Seules les ressources internes reconnues sont éligibles à un aperçu natif automatique. */
+export function ficheDashboardResourceMime(value: string): string | null {
+  const url = ficheDashboardResourceUrl(value);
+  if (url === null) return null;
+  const key = new URL(url, "https://onir.invalid").searchParams.get("key") ?? "";
+  return ficheResourceKeyInfo(key)?.mime ?? null;
+}
+
 function imageUrl(value: string, type: TemplateField["type"]): string | null {
   const info = ficheResourceKeyInfo(value);
   if (info !== null)
