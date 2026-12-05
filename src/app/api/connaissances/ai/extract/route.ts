@@ -4,6 +4,7 @@ import { requireRole } from "@/app/api/_lib/require-user";
 import type { ChatbotAiUploadFile } from "@/application/use-cases/chatbots/generate-chatbot-ai-draft";
 import { extractKnowledgeFromSources } from "@/application/use-cases/connaissances/extract-knowledge-from-sources";
 import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
+import { pgOrganizationWebImportSettingsRepository } from "@/infrastructure/db/organization-web-import-settings-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { officeDocumentExtractor } from "@/infrastructure/documents/office-document-extractor";
 import { siteContextReader } from "@/infrastructure/web/site-context-reader";
@@ -60,6 +61,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         aiFactory: pgAiClientFactory(getPool()),
         documents: officeDocumentExtractor(),
         websites: siteContextReader(),
+        webImportSettings: pgOrganizationWebImportSettingsRepository(getPool()),
       },
       actor,
       { files: await uploadedFiles(formData), websiteUrls: websiteUrls(formData) },

@@ -90,7 +90,11 @@ function sameOrigin(a: URL, b: URL): boolean {
   return a.origin === b.origin;
 }
 
-async function requestWithRedirects(raw: string, dispatcher: Agent): Promise<FetchResult> {
+async function requestWithRedirects(
+  raw: string,
+  dispatcher: Agent,
+  timeoutMs: number,
+): Promise<FetchResult> {
   let current = await assertPublicHttpUrl(raw);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
     const response = await undiciFetch(current.toString(), {
@@ -100,7 +104,7 @@ async function requestWithRedirects(raw: string, dispatcher: Agent): Promise<Fet
         "User-Agent": USER_AGENT,
         Accept: "text/html,application/xhtml+xml,text/plain;q=0.8",
       },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       const location = response.headers.get("location");
@@ -149,13 +153,14 @@ async function readBodyLimited(
 async function loadRobots(
   start: URL,
   dispatcher: Agent,
+  timeoutMs: number,
 ): Promise<{
   parser: ReturnType<typeof robotsParser>;
   warning: string | null;
 }> {
   const robotsUrl = new URL("/robots.txt", start);
   try {
-    const { response } = await requestWithRedirects(robotsUrl.toString(), dispatcher);
+    const { response } = await requestWithRedirects(robotsUrl.toString(), dispatcher, timeoutMs);
     if (response.status === 404) {
       return { parser: robotsParser(robotsUrl.toString(), ""), warning: null };
     }
@@ -204,8 +209,11 @@ export function siteContextReader(): WebsiteContextReader {
   return {
     async read(rawUrl: string, options: WebsiteCrawlOptions): Promise<WebsiteContext> {
       const start = await assertPublicHttpUrl(rawUrl);
-      const maxPages = clamp(options.maxPages, 1, 10);
-      const maxDepth = clamp(options.maxDepth, 0, 2);
+      const maxPages = clamp(options.maxPages, 1, 20);
+      const maxDepth = clamp(options.maxDepth, 0, 3);
+      const maxChars = clamp(options.maxChars ?? MAX_TOTAL_CHARS, 4_000, 200_000);
+      const maxPageBytes = clamp(options.maxPageBytes ?? MAX_BYTES_PER_PAGE, 1_048_576, 5_242_880);
+      const timeoutMs = clamp(options.timeoutMs ?? REQUEST_TIMEOUT_MS, 5_000, 60_000);
       const warnings: string[] = [];
       const pages: CrawledPage[] = [];
       const palettePages: Array<{ url: string; html: string }> = [];
@@ -214,7 +222,7 @@ export function siteContextReader(): WebsiteContextReader {
       const dispatcher = new Agent({ connect: { lookup: safeLookup() } });
 
       try {
-        const robots = await loadRobots(start, dispatcher);
+        const robots = await loadRobots(start, dispatcher, timeoutMs);
         if (robots.warning !== null) warnings.push(robots.warning);
         if (robots.parser.isAllowed(start.toString(), USER_AGENT) === false) {
           return {
@@ -239,7 +247,7 @@ export function siteContextReader(): WebsiteContextReader {
 
           let result: FetchResult;
           try {
-            result = await requestWithRedirects(next.url, dispatcher);
+            result = await requestWithRedirects(next.url, dispatcher, timeoutMs);
           } catch (error) {
             warnings.push(
               `${next.url} : ${error instanceof Error ? error.message : "lecture impossible"}`,
@@ -256,14 +264,17 @@ export function siteContextReader(): WebsiteContextReader {
             warnings.push(`${finalUrl} : contenu non HTML ignoré.`);
             continue;
           }
-          const body = await readBodyLimited(response, MAX_BYTES_PER_PAGE);
-          if (body.truncated) warnings.push(`${finalUrl} : page tronquée (1 Mo maximum).`);
+          const body = await readBodyLimited(response, maxPageBytes);
+          if (body.truncated)
+            warnings.push(
+              `${finalUrl} : page tronquée (${Math.round(maxPageBytes / 1024 / 1024)} Mo maximum).`,
+            );
           if (body.text.trim() === "") {
             warnings.push(`${finalUrl} : page vide ou rendue uniquement en JavaScript.`);
             continue;
           }
           const extracted = extractPage(body.text, finalUrl);
-          const remaining = MAX_TOTAL_CHARS - totalChars;
+          const remaining = maxChars - totalChars;
           if (remaining <= 0) {
             truncated = true;
             break;
@@ -291,7 +302,7 @@ export function siteContextReader(): WebsiteContextReader {
           }
         }
 
-        if (totalChars >= MAX_TOTAL_CHARS) truncated = true;
+        if (totalChars >= maxChars) truncated = true;
         if (truncated)
           warnings.push("Le contenu du site a été tronqué pour rester dans les limites.");
 
@@ -299,7 +310,7 @@ export function siteContextReader(): WebsiteContextReader {
         for (const stylesheet of stylesheetUrls) {
           if (cssTexts.length >= MAX_STYLESHEETS) break;
           try {
-            const { response } = await requestWithRedirects(stylesheet, dispatcher);
+            const { response } = await requestWithRedirects(stylesheet, dispatcher, timeoutMs);
             if (!response.ok) continue;
             const contentType = response.headers.get("content-type") ?? "";
             if (!contentType.includes("text/css")) continue;

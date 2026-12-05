@@ -3,10 +3,16 @@ import type { SitePalette } from "@/domain/site-palette";
 /** Port de lecture d'un site pour l'assistance IA (ADR-0038). */
 
 export type WebsiteCrawlOptions = {
-  /** Nombre de pages maximum (1..10). */
+  /** Nombre de pages maximum (1..20). */
   maxPages: number;
-  /** Profondeur de liens (0..2). */
+  /** Profondeur de liens (0..3). */
   maxDepth: number;
+  /** Budget total de caractères (4000..200000). */
+  maxChars?: number;
+  /** Taille maximale par page HTML (1..5 Mio). */
+  maxPageBytes?: number;
+  /** Timeout réseau (5000..60000 ms). */
+  timeoutMs?: number;
 };
 
 export type CrawledPage = {

@@ -6,6 +6,7 @@ import {
   generateChatbotAiDraft,
 } from "@/application/use-cases/chatbots/generate-chatbot-ai-draft";
 import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
+import { pgOrganizationWebImportSettingsRepository } from "@/infrastructure/db/organization-web-import-settings-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { officeDocumentExtractor } from "@/infrastructure/documents/office-document-extractor";
 import { siteContextReader } from "@/infrastructure/web/site-context-reader";
@@ -62,6 +63,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         aiFactory: pgAiClientFactory(pool),
         documents: officeDocumentExtractor(),
         websites: siteContextReader(),
+        webImportSettings: pgOrganizationWebImportSettingsRepository(pool),
       },
       actor,
       {

@@ -2,6 +2,7 @@ import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { AppError, BadGatewayError, ValidationError } from "@/application/errors";
 import type { AiClientFactory } from "@/application/ports/ai-client-factory";
 import type { DocumentTextExtractor } from "@/application/ports/document-text-extractor";
+import type { OrganizationWebImportSettingsRepository } from "@/application/ports/organization-web-import-settings-repository";
 import type { WebsiteContextReader } from "@/application/ports/website-context-reader";
 import { CHATBOT_AI_MAX_CONTEXT_CHARS } from "@/application/use-cases/chatbots/chatbot-ai-prompt";
 import {
@@ -43,6 +44,7 @@ export type ExtractKnowledgeDependencies = {
   aiFactory: AiClientFactory;
   documents: DocumentTextExtractor;
   websites: WebsiteContextReader;
+  webImportSettings?: Pick<OrganizationWebImportSettingsRepository, "get">;
 };
 
 function record(value: unknown): Record<string, unknown> {
@@ -105,6 +107,8 @@ export async function extractKnowledgeFromSources(
   assertCan(actor, "connaissances:create");
   assertCan(actor, "ai:read");
   const organizationId = organizationOf(actor);
+  const webSettings =
+    deps.webImportSettings === undefined ? null : await deps.webImportSettings.get(organizationId);
 
   if (input.websiteUrls.length > KNOWLEDGE_IMPORT_MAX_URLS) {
     throw new ValidationError(`Trop de liens (${KNOWLEDGE_IMPORT_MAX_URLS} maximum)`);
@@ -160,8 +164,15 @@ export async function extractKnowledgeFromSources(
   for (const url of urls) {
     try {
       const site = await deps.websites.read(url, {
-        maxPages: CHATBOT_AI_DEFAULT_MAX_PAGES,
-        maxDepth: CHATBOT_AI_DEFAULT_MAX_DEPTH,
+        maxPages: webSettings?.maxPages ?? CHATBOT_AI_DEFAULT_MAX_PAGES,
+        maxDepth: webSettings?.maxDepth ?? CHATBOT_AI_DEFAULT_MAX_DEPTH,
+        ...(webSettings === null
+          ? {}
+          : {
+              maxChars: webSettings.maxChars,
+              maxPageBytes: webSettings.maxPageBytes,
+              timeoutMs: webSettings.timeoutMs,
+            }),
       });
       warnings.push(...site.warnings.map((warning) => `${url} : ${warning}`));
       for (const page of site.pages) {

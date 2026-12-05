@@ -2,12 +2,15 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { actorCan } from "@/application/actor";
 import { listAiProviders } from "@/application/use-cases/ai/manage-ai-providers";
+import { getWebImportSettings } from "@/application/use-cases/organizations/manage-web-import-settings";
 import { AiProvidersPanel } from "@/components/ai/AiProvidersPanel";
 import type { AiProviderDto } from "@/components/ai/types";
+import { WebImportSettingsPanel } from "@/components/ai/WebImportSettingsPanel";
 import { AppSecretsPanel } from "@/components/app-secrets/AppSecretsPanel";
 import { DatabaseReaderAccount } from "@/components/database/DatabaseReaderAccount";
 import { ensureAppSecretsLoaded, getAppSecret } from "@/infrastructure/config/app-secrets";
 import { pgAiProviderRepository } from "@/infrastructure/db/ai-provider-repository";
+import { pgOrganizationWebImportSettingsRepository } from "@/infrastructure/db/organization-web-import-settings-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { getSessionContext } from "@/infrastructure/session/current-user";
 import { legacyAiCredentials } from "@/lib/env";
@@ -49,6 +52,7 @@ export default async function ConfigurationPage({
   const pool = getPool();
 
   let providers: AiProviderDto[] = [];
+  let webImportSettings = null;
   let aiKeyReady = true;
   if (canManageAi) {
     providers = await listAiProviders({ providers: pgAiProviderRepository(pool) }, context.actor, {
@@ -59,6 +63,12 @@ export default async function ConfigurationPage({
       getAppSecret("AI_PROVIDER_KEY");
     } catch {
       aiKeyReady = false;
+    }
+    if (context.actor.organizationId !== null) {
+      webImportSettings = await getWebImportSettings(
+        { settings: pgOrganizationWebImportSettingsRepository(pool) },
+        context.actor,
+      );
     }
   }
 
@@ -139,6 +149,12 @@ export default async function ConfigurationPage({
             legacyAvailable={legacyAiCredentials() !== null}
             activeOrganizationId={context.actor.organizationId}
           />
+          {webImportSettings === null ? null : (
+            <WebImportSettingsPanel
+              initial={webImportSettings}
+              canManage={actorCan(context.actor, "ai:manage")}
+            />
+          )}
         </section>
       ) : null}
 

@@ -15,6 +15,10 @@ import type {
   DocumentTextExtractor,
 } from "@/application/ports/document-text-extractor";
 import type {
+  OrganizationWebImportSettings,
+  OrganizationWebImportSettingsRepository,
+} from "@/application/ports/organization-web-import-settings-repository";
+import type {
   WebsiteContextReader,
   WebsiteCrawlOptions,
 } from "@/application/ports/website-context-reader";
@@ -86,22 +90,31 @@ export type ChatbotAiGenerationDependencies = {
   aiFactory: AiClientFactory;
   documents: DocumentTextExtractor;
   websites: WebsiteContextReader;
+  webImportSettings?: Pick<OrganizationWebImportSettingsRepository, "get">;
 };
 
 function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function clampCrawl(options: GenerateChatbotAiInput["crawl"]): WebsiteCrawlOptions {
-  const requestedPages =
-    options?.maxPages === undefined ? CHATBOT_AI_DEFAULT_MAX_PAGES : options.maxPages;
-  const requestedDepth =
-    options?.maxDepth === undefined ? CHATBOT_AI_DEFAULT_MAX_DEPTH : options.maxDepth;
+function clampCrawl(
+  options: GenerateChatbotAiInput["crawl"],
+  settings?: OrganizationWebImportSettings | null,
+): WebsiteCrawlOptions {
+  const requestedPages = options?.maxPages ?? settings?.maxPages ?? CHATBOT_AI_DEFAULT_MAX_PAGES;
+  const requestedDepth = options?.maxDepth ?? settings?.maxDepth ?? CHATBOT_AI_DEFAULT_MAX_DEPTH;
   const pages = Number.isFinite(requestedPages) ? requestedPages : CHATBOT_AI_DEFAULT_MAX_PAGES;
   const depth = Number.isFinite(requestedDepth) ? requestedDepth : CHATBOT_AI_DEFAULT_MAX_DEPTH;
   return {
-    maxPages: Math.max(1, Math.min(10, Math.trunc(pages))),
-    maxDepth: Math.max(0, Math.min(2, Math.trunc(depth))),
+    maxPages: Math.max(1, Math.min(20, Math.trunc(pages))),
+    maxDepth: Math.max(0, Math.min(3, Math.trunc(depth))),
+    ...(settings === undefined || settings === null
+      ? {}
+      : {
+          maxChars: settings.maxChars,
+          maxPageBytes: settings.maxPageBytes,
+          timeoutMs: settings.timeoutMs,
+        }),
   };
 }
 
@@ -230,7 +243,11 @@ export async function generateChatbotAiDraft(
   const websiteUrl = text(input.websiteUrl);
   if (websiteUrl !== "") {
     try {
-      const crawled = await deps.websites.read(websiteUrl, clampCrawl(input.crawl));
+      const settings =
+        deps.webImportSettings === undefined
+          ? null
+          : await deps.webImportSettings.get(organizationOf(actor));
+      const crawled = await deps.websites.read(websiteUrl, clampCrawl(input.crawl, settings));
       warnings.push(...crawled.warnings);
       websitePages = crawled.pages;
       sitePalette = crawled.palette;
