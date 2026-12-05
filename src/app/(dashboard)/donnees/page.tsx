@@ -32,6 +32,7 @@ export default async function DataPage() {
   const standards = models.filter((model) => model.isDefault);
   const others = models.filter((model) => !model.isDefault);
   const canCreate = actorCan(context.actor, "fiches_collecte:create");
+  const canDelete = actorCan(context.actor, "fiches_collecte:delete");
   const sections = [
     {
       title: "Modèles standards",
@@ -81,7 +82,12 @@ export default async function DataPage() {
             </div>
             <div className="data-models-grid">
               {section.models.map((model) => (
-                <DataModelCard key={model.id} model={model} count={counts.get(model.id) ?? 0} />
+                <DataModelCard
+                  key={model.id}
+                  model={model}
+                  count={counts.get(model.id) ?? 0}
+                  canDelete={canDelete && !model.isDefault && model.locked !== true}
+                />
               ))}
             </div>
           </section>

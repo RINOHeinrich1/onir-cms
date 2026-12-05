@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { FicheCollecteDto } from "@/components/fiches-collecte/types";
+import { DeleteFicheModelButton } from "./DeleteFicheModelButton";
 
 function FolderIcon() {
   return (
@@ -15,7 +16,15 @@ function FolderIcon() {
   );
 }
 
-export function DataModelCard({ model, count }: { model: FicheCollecteDto; count: number }) {
+export function DataModelCard({
+  model,
+  count,
+  canDelete = false,
+}: {
+  model: FicheCollecteDto;
+  count: number;
+  canDelete?: boolean;
+}) {
   return (
     <article className="data-model-card">
       <Link className="data-model-card-main" href={`/donnees/${encodeURIComponent(model.key)}`}>
@@ -37,6 +46,7 @@ export function DataModelCard({ model, count }: { model: FicheCollecteDto; count
           <Link href={`/donnees/${encodeURIComponent(model.key)}/parametres`}>
             Voir la configuration
           </Link>
+          {canDelete ? <DeleteFicheModelButton modelId={model.id} label={model.label} /> : null}
         </div>
       </details>
     </article>
