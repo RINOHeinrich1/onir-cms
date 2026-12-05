@@ -242,8 +242,9 @@ export function ChatbotBehaviorFields({ value, onChange }: Props) {
           }}
         />
         <HelpHint label="Aide sur la longueur maximale">
-          Budget de cette réponse, en tokens (≈ {Math.round(value.replyMaxTokens * 0.6)} mots).
-          Différent du budget total de tokens du chatbot.
+          Plafond de génération par tentative, en tokens (texte, structure interne et, selon le
+          modèle, raisonnement). L’IA vise une réponse plus courte pour éviter les coupures. Une
+          reprise éventuelle consomme aussi des tokens. Différent du budget total du chatbot.
         </HelpHint>
       </label>
 

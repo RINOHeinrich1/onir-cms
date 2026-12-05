@@ -64,8 +64,9 @@ inform bénéficie maintenant de cette reprise pour les réponses unifiées uniq
 | Enveloppe valide, listes vides | Texte seul, aucun fallback automatique |
 | Références étrangères ou non restituables | Références rejetées, sous-ensemble valide conservé, trace |
 | Enveloppe invalide / arrêt `length` | Une seule reprise ; aucune source de la tentative invalide |
-| Deux réponses non conformes, texte exploitable | Texte seul ; marqueur de longueur si nécessaire |
-| Deux réponses inexploitables | Erreur applicative 502, aucun JSON technique rendu |
+| Deux réponses non conformes, texte non tronqué exploitable | Texte seul (complément de stabilisation du 05/12) |
+| Troncature détectée et aucun texte non tronqué exploitable | Message de secours sans source |
+| Deux réponses inexploitables sans troncature détectée | Erreur applicative 502, aucun JSON technique rendu |
 | Erreur fournisseur initiale | Gestion d'erreur existante, pas de retry métier aveugle |
 
 Un modèle peut encore produire un texte sémantiquement incohérent, notamment si
@@ -120,3 +121,13 @@ migration des templates et publication SDK. Aucun changement SQL, de SDK public,
 de capacité de template ou de stratégie de récupération dans ce lot.
 
 **Complément 05.A :** l’ADR 0153 ajoute une liste interne facultative `deferredSourceIds` à la sélection, sans ajouter d’appel IA nominal. La sélection et la publication différée restent deux responsabilités distinctes.
+
+**Complément de stabilisation (2026-12-05, voir ADR 0146) :** la cible de mots
+pour `content` est réduite pour réserver le budget aux références JSON. La reprise
+unique utilise la politique commune de concision structurée. Si la raison d'arrêt
+est `length`, ni le texte de cette tentative ni sa sélection ne sont conservés.
+Après deux tentatives, un texte non tronqué exploitable reste prioritaire ; à
+défaut, une troncature détectée entraîne un message de secours sans source,
+plutôt qu'un fragment ou une enveloppe JSON. Deux enveloppes inexploitables sans
+troncature détectée conservent l'erreur 502. La sélection différée bénéficie de
+la même validation sans nouveau type d'opération IA.

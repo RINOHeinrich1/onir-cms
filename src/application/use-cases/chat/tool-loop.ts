@@ -32,6 +32,7 @@ import {
   PLANNER_SYSTEM_SUFFIX,
   parsePlannerOutput,
 } from "@/domain/tool-planner";
+import { completeBoundedReply, completeReplyAttempt, structuredReplyTarget } from "./reply-length";
 
 export const MAX_TOOL_CALLS = 2;
 
@@ -260,31 +261,50 @@ function toolRequest(input: ToolLoopInput, messages: AiMessage[]): AiCompletionI
   };
 }
 
-function callWithTools(input: ToolLoopInput, messages: AiMessage[]): Promise<AiToolCompletion> {
+async function callWithTools(
+  input: ToolLoopInput,
+  messages: AiMessage[],
+): Promise<AiToolCompletion> {
   if (input.ai.completeWithTools === undefined) {
-    return Promise.reject(new Error("Client IA sans tool calling natif"));
+    throw new Error("Client IA sans tool calling natif");
   }
-  return input.ai.completeWithTools(toolRequest(input, messages));
+  let truncated = false;
+  try {
+    return await input.ai.completeWithTools({
+      ...toolRequest(input, messages),
+      onFinishReason: (reason) => {
+        truncated = reason === "length";
+      },
+    });
+  } catch (error) {
+    if (!truncated) throw error;
+    return { content: "", toolCalls: [], finishReason: "length" };
+  }
 }
 
 async function plainAnswer(
   input: ToolLoopInput,
   messages: AiMessage[],
   results: readonly ToolExecutionResult[],
+  compactOnly = false,
 ): Promise<string> {
   try {
-    const answer = await input.ai.complete({
-      system: input.system,
-      messages: [
-        ...messages,
-        {
-          role: "user",
-          content:
-            "Réponds maintenant sans appeler d'outil, en te fondant sur les résultats fournis.",
-        },
-      ],
-      ...(input.maxTokens === undefined ? {} : { maxTokens: input.maxTokens }),
-    });
+    const answer = await completeBoundedReply(
+      input.ai,
+      {
+        system: input.system,
+        messages: [
+          ...messages,
+          {
+            role: "user",
+            content:
+              "Réponds maintenant sans appeler d'outil, en te fondant sur les résultats fournis.",
+          },
+        ],
+        ...(input.maxTokens === undefined ? {} : { maxTokens: input.maxTokens }),
+      },
+      compactOnly,
+    );
     return answer.trim() !== "" ? answer.trim() : buildToolFallbackText(results);
   } catch {
     return buildToolFallbackText(results);
@@ -297,7 +317,11 @@ async function runNative(input: ToolLoopInput, maxToolCalls: number): Promise<To
   let toolCallCount = 0;
   let completion = await callWithTools(input, messages);
 
-  while (toolCallCount < maxToolCalls && completion.toolCalls.length > 0) {
+  while (
+    toolCallCount < maxToolCalls &&
+    completion.finishReason !== "length" &&
+    completion.toolCalls.length > 0
+  ) {
     const calls = completion.toolCalls.slice(0, maxToolCalls - toolCallCount);
     messages = [...messages, { role: "assistant", content: completion.content, toolCalls: calls }];
     for (const call of calls) {
@@ -318,8 +342,8 @@ async function runNative(input: ToolLoopInput, maxToolCalls: number): Promise<To
   }
 
   let content = completion.content.trim();
-  if (completion.toolCalls.length > 0 || content === "") {
-    content = await plainAnswer(input, messages, results);
+  if (completion.finishReason === "length" || completion.toolCalls.length > 0 || content === "") {
+    content = await plainAnswer(input, messages, results, completion.finishReason === "length");
   }
   return { content, blocks: blocksFor(results, content), toolCallCount };
 }
@@ -328,24 +352,37 @@ async function runPlanner(input: ToolLoopInput, maxToolCalls: number): Promise<T
   let messages = [...input.messages];
   const results: ToolExecutionResult[] = [];
   let toolCallCount = 0;
-  const system = `${input.system}\n\n${PLANNER_SYSTEM_SUFFIX}\n\n${buildPlannerToolCatalog(input.tools)}`;
+  const system = [
+    input.system,
+    PLANNER_SYSTEM_SUFFIX,
+    buildPlannerToolCatalog(input.tools),
+    `Réserve des tokens au JSON : vise environ ${structuredReplyTarget(input.maxTokens ?? 700)} mots pour text.`,
+  ].join("\n\n");
 
   while (toolCallCount < maxToolCalls) {
-    const raw = await input.ai.complete({
+    const first = await completeReplyAttempt(input.ai, {
       system,
       messages,
       ...(input.maxTokens === undefined ? {} : { maxTokens: input.maxTokens }),
       structured: true,
     });
-    let parsed = parsePlannerOutput(raw);
+    if (first.truncated) {
+      const content = await plainAnswer(input, messages, results, true);
+      return { content, blocks: blocksFor(results, content), toolCallCount };
+    }
+    let parsed = parsePlannerOutput(first.content);
     if (parsed === null) {
-      const retry = await input.ai.complete({
+      const retry = await completeReplyAttempt(input.ai, {
         system: `${system}\n\n${PLANNER_RETRY_SUFFIX}`,
         messages,
         ...(input.maxTokens === undefined ? {} : { maxTokens: input.maxTokens }),
         structured: true,
       });
-      parsed = parsePlannerOutput(retry);
+      if (retry.truncated) {
+        const content = await plainAnswer(input, messages, results, true);
+        return { content, blocks: blocksFor(results, content), toolCallCount };
+      }
+      parsed = parsePlannerOutput(retry.content);
       if (parsed === null) {
         const content = await plainAnswer(input, messages, results);
         return { content, blocks: blocksFor(results, content), toolCallCount };

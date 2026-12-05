@@ -27,7 +27,8 @@ import {
   toMissionMedia,
 } from "@/application/use-cases/chat/mission-sources";
 import {
-  interruptedAnswerMarker,
+  completeBoundedReply,
+  INCOMPLETE_REPLY_FALLBACK,
   replyLengthGuardrail,
 } from "@/application/use-cases/chat/reply-length";
 import { buildMissionRuntimePlan } from "@/application/use-cases/chat/runtime-plan";
@@ -210,14 +211,17 @@ async function runCollect(
   system = `${system}\n\n${replyLengthGuardrail(input.config.replyMaxTokens ?? 400)}`;
   let answer: string;
   try {
-    answer = await withAiUsage(input.ai, input.recordUsage, aiOperation("chat_reply")).complete({
-      system,
-      messages: input.history.map((message) => ({
-        role: message.role === "user" ? "user" : "assistant",
-        content: message.content,
-      })),
-      maxTokens: input.config.replyMaxTokens ?? 400,
-    });
+    answer = await completeBoundedReply(
+      withAiUsage(input.ai, input.recordUsage, aiOperation("chat_reply")),
+      {
+        system,
+        messages: input.history.map((message) => ({
+          role: message.role === "user" ? "user" : "assistant",
+          content: message.content,
+        })),
+        maxTokens: input.config.replyMaxTokens ?? 400,
+      },
+    );
   } catch (error) {
     if (error instanceof BadGatewayError) throw error;
     throw new BadGatewayError("Service IA momentanément indisponible, réessayez");
@@ -332,7 +336,6 @@ async function runInform(
   system = `${system}\n\n${replyLengthGuardrail(input.config.replyMaxTokens ?? 400)}`;
 
   let answer: string;
-  let finishReason: string | null = null;
   let finalSelection: ReturnType<typeof projectFinalSourceSelection> | undefined;
   const candidates = results.flatMap((result) => result.selectionCandidates ?? []);
   const allowPublicationDeferred =
@@ -364,20 +367,16 @@ async function runInform(
         allowPublicationDeferred ? input.config.id : undefined,
       );
     } else {
-      answer = await replyAi.complete({
+      answer = await completeBoundedReply(replyAi, {
         system,
         messages,
         maxTokens: input.config.replyMaxTokens ?? 400,
-        onFinishReason: (reason) => {
-          finishReason = reason;
-        },
       });
     }
   } catch (error) {
     if (error instanceof BadGatewayError) throw error;
     throw new BadGatewayError("Service IA momentanément indisponible, réessayez");
   }
-  if (finishReason === "length") answer = `${answer.trim()}${interruptedAnswerMarker()}`;
 
   const blocks: MessageBlock[] = results.flatMap((result) => result.blocks);
   blocks.push(...(finalSelection?.blocks ?? []));
@@ -387,7 +386,8 @@ async function runInform(
     delayed.length > 0 &&
     settled.every((entry) => entry.status === "fulfilled") &&
     results.every((result) => result.error === undefined) &&
-    answer.trim() !== ""
+    answer.trim() !== "" &&
+    answer !== INCOMPLETE_REPLY_FALLBACK
   ) {
     const previous = blocks.find(
       (block) => block.type === "source_enrichment" && block.status === "pending",

@@ -10,6 +10,7 @@ import {
   parseFinalSourceReply,
 } from "@/application/use-cases/chat/final-source-selection";
 import type { LegacyMedia } from "@/application/use-cases/chat/legacy-source-projection";
+import { INCOMPLETE_REPLY_FALLBACK } from "@/application/use-cases/chat/reply-length";
 
 const candidates: ProjectedReplyCandidate[] = [
   {
@@ -174,7 +175,30 @@ describe("sélection finale des sources — 02.B", () => {
     const reply = await completeWithFinalSourceSelection(completeInput(complete));
     expect(reply.used).toEqual([]);
     expect(reply.presented).toEqual([]);
-    expect(reply.answer).toContain("Réponse interrompue");
+    expect(reply.answer).toBe(INCOMPLETE_REPLY_FALLBACK);
     expect(complete).toHaveBeenCalledTimes(2);
+  });
+
+  it("ne divulgue aucun fragment JSON si les deux tentatives atteignent la limite", async () => {
+    const complete = vi.fn(async (input: AiCompletionInput) => {
+      input.onFinishReason?.("length");
+      return '{"content":"Voici les prix, sauf';
+    });
+    const reply = await completeWithFinalSourceSelection(completeInput(complete));
+    expect(reply).toEqual({ answer: INCOMPLETE_REPLY_FALLBACK, used: [], presented: [] });
+    expect(complete).toHaveBeenCalledTimes(2);
+  });
+
+  it("récupère une sortie vide signalée length, puis conserve la sélection du retry", async () => {
+    const complete = vi
+      .fn(async (_input: AiCompletionInput) => envelope([], ["s1"]))
+      .mockImplementationOnce(async (input) => {
+        input.onFinishReason?.("length");
+        throw new Error("Réponse IA vide");
+      });
+    const reply = await completeWithFinalSourceSelection(completeInput(complete));
+    expect(reply.presented.map((entry) => entry.ref)).toEqual(["s1"]);
+    expect(complete).toHaveBeenCalledTimes(2);
+    expect(complete.mock.calls[1]?.[0].maxTokens).toBe(100);
   });
 });

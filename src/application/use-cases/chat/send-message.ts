@@ -55,7 +55,7 @@ import { completeWithFinalSourceSelection } from "@/application/use-cases/chat/f
 import { runMissionReply } from "@/application/use-cases/chat/mission-reply";
 import { toMissionMedia } from "@/application/use-cases/chat/mission-sources";
 import {
-  interruptedAnswerMarker,
+  completeBoundedReply,
   replyLengthGuardrail,
 } from "@/application/use-cases/chat/reply-length";
 import { FICHE_TOOL_DEFINITIONS, runToolLoop } from "@/application/use-cases/chat/tool-loop";
@@ -579,7 +579,6 @@ ${attachmentContext}`;
     ficheToolRepository !== undefined &&
     searchSessions !== undefined;
 
-  let finishReason: string | null = null;
   let answer: string;
   let blocks: MessageBlock[] = [];
 
@@ -649,13 +648,10 @@ ${attachmentContext}`;
       if (error instanceof AppError) throw error;
       // Le fournisseur a refusé le tool calling : réponse sans outil.
       try {
-        answer = await replyAi.complete({
+        answer = await completeBoundedReply(replyAi, {
           system: systemEnrichi,
           messages,
           maxTokens: replyMaxTokens,
-          onFinishReason: (reason) => {
-            finishReason = reason;
-          },
         });
       } catch (fallbackError) {
         if (fallbackError instanceof AppError) throw fallbackError;
@@ -664,42 +660,15 @@ ${attachmentContext}`;
     }
   } else {
     try {
-      answer = await replyAi.complete({
+      answer = await completeBoundedReply(replyAi, {
         system: systemEnrichi,
         messages,
         maxTokens: replyMaxTokens,
-        onFinishReason: (reason) => {
-          finishReason = reason;
-        },
       });
     } catch (error) {
       if (error instanceof AppError) throw error;
       throw new BadGatewayError("Service IA momentanément indisponible, réessayez");
     }
-  }
-
-  if (toolsEnabled && finishReason === "length") {
-    // La réponse issue de la boucle outils est déjà bornée ; on ne relance pas
-    // une seconde génération pour ne pas dépasser les deux appels d'outil.
-  } else if (finishReason === "length") {
-    try {
-      let retryFinishReason: string | null = null;
-      const compact = await replyAi.complete({
-        system: `${systemEnrichi}\n\nLa tentative précédente a été coupée. Produis maintenant une réponse complète et plus concise, sans dépasser la limite.`,
-        messages,
-        maxTokens: replyMaxTokens,
-        onFinishReason: (reason) => {
-          retryFinishReason = reason;
-        },
-      });
-      if (compact.trim() !== "") {
-        answer = compact;
-        finishReason = retryFinishReason;
-      }
-    } catch {
-      // On conserve la première réponse et le marqueur ci-dessous.
-    }
-    if (finishReason === "length") answer = `${answer.trim()}${interruptedAnswerMarker()}`;
   }
 
   // Course IA/opérateur : si un humain a pris la main pendant la génération,

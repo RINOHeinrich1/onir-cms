@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { AiCompletionInput } from "@/application/ports/ai-client";
 import type { AiClientFactory } from "@/application/ports/ai-client-factory";
 import type { AttachmentRepository } from "@/application/ports/attachment-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
@@ -71,7 +72,9 @@ function message(role: "user" | "assistant", content: string): ChatMessage {
 describe("sendMessage — mission inform", () => {
   it.each([
     "legacy",
+    "legacy-truncated",
     "unified",
+    "unified-truncated",
     "unified-no-mission",
     "unified-no-presentation",
     "unified-no-mission-no-presentation",
@@ -79,7 +82,8 @@ describe("sendMessage — mission inform", () => {
     "unified-failed",
     "unified-disabled",
   ] as const)("utilise la bonne source (%s)", async (variant) => {
-    const unified = variant !== "legacy";
+    const unified = !variant.startsWith("legacy");
+    const truncated = variant.endsWith("-truncated");
     const chatbot = config();
     if (unified && chatbot.informationSources !== undefined) {
       chatbot.informationSources.connaissances.enabled = false;
@@ -139,9 +143,10 @@ describe("sendMessage — mission inform", () => {
         blocks: ChatMessage["blocks"] = [],
       ) => ({ ...message(role, content), blocks }),
     );
+    let replyCalls = 0;
     const aiClient = {
       capabilities: { supportsToolCalling: false },
-      complete: vi.fn(async ({ system }: { system: string }) => {
+      complete: vi.fn(async ({ system, maxTokens, onFinishReason }: AiCompletionInput) => {
         if (system.includes("routeur d'intention")) {
           return JSON.stringify({
             intent: "inform",
@@ -159,6 +164,16 @@ describe("sendMessage — mission inform", () => {
           expect(system).not.toContain("secret SQL");
         } else if (variant !== "unified-disabled") expect(system).toContain("contact@mandampro.mg");
         else expect(system).not.toContain("contact@mandampro.mg");
+        replyCalls += 1;
+        if (truncated) {
+          expect(maxTokens).toBe(400);
+          if (replyCalls === 1) {
+            onFinishReason?.("length");
+            return hasCandidates ? '{"content":"Le contact est' : "Le contact est";
+          }
+          expect(system).toContain(hasCandidates ? "60 mots maximum" : "80 mots maximum");
+          onFinishReason?.("stop");
+        }
         if (hasCandidates) {
           expect(system).toContain("Référence locale : s1");
           expect(system).toContain("Référence locale : s2");
@@ -274,7 +289,7 @@ describe("sendMessage — mission inform", () => {
       hasCandidates || variant === "unified-failed" ? 1 : 0,
     );
     expect(aiClient.complete).toHaveBeenCalledTimes(
-      variant === "unified-hybrid" ? 3 : hasCandidates || !unified ? 2 : 1,
+      (variant === "unified-hybrid" ? 3 : hasCandidates || !unified ? 2 : 1) + (truncated ? 1 : 0),
     );
     expect(result.mediaPending).toBe(false);
     expect(appendMessage).toHaveBeenCalledTimes(2);

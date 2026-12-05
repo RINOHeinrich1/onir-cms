@@ -201,6 +201,68 @@ describe("runToolLoop — planner JSON de secours", () => {
   });
 });
 
+describe("runToolLoop — arrêt length", () => {
+  it("réécrit une réponse native sans rejouer les outils ni exécuter un appel tronqué", async () => {
+    const executeTool = vi.fn(async () => SEARCH_RESULT);
+    const completeWithTools = vi
+      .fn<(input: AiCompletionInput) => Promise<AiToolCompletion>>()
+      .mockResolvedValueOnce(
+        toolCompletion({
+          toolCalls: [{ id: "c1", name: "search_fiches", arguments: "{}" }],
+          finishReason: "tool_calls",
+        }),
+      )
+      .mockResolvedValueOnce(
+        toolCompletion({
+          content: "Une maison est",
+          toolCalls: [{ id: "c2", name: "search_fiches", arguments: "{}" }],
+          finishReason: "length",
+        }),
+      );
+    const complete = vi.fn(async (_input: AiCompletionInput) => "Une maison trouvée.");
+    const output = await runToolLoop({
+      ai: { complete, completeWithTools },
+      system: "Système",
+      messages: [],
+      supportsToolCalling: true,
+      tools: TOOLS,
+      executeTool,
+      maxTokens: 100,
+    });
+    expect(output.content).toBe("Une maison trouvée.");
+    expect(output.blocks.at(-1)).toEqual({ type: "text", text: output.content });
+    expect(executeTool).toHaveBeenCalledTimes(1);
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(complete.mock.calls[0]?.[0].maxTokens).toBe(100);
+    expect(complete.mock.calls[0]?.[0].tools).toBeUndefined();
+    expect(complete.mock.calls[0]?.[0].messages.some((msg) => msg.role === "tool")).toBe(true);
+  });
+
+  it("n'exécute aucun outil issu d'un JSON marqué length, même si le JSON est valide", async () => {
+    const executeTool = vi.fn(async () => SEARCH_RESULT);
+    const complete = vi
+      .fn(async (_input: AiCompletionInput) => "Précisez votre recherche.")
+      .mockImplementationOnce(async (input) => {
+        input.onFinishReason?.("length");
+        return '{"action":"search_fiches","arguments":{}}';
+      });
+    const output = await runToolLoop({
+      ai: { complete },
+      system: "Système",
+      messages: [],
+      supportsToolCalling: false,
+      tools: TOOLS,
+      executeTool,
+      maxTokens: 100,
+    });
+    expect(output.content).toBe("Précisez votre recherche.");
+    expect(executeTool).not.toHaveBeenCalled();
+    expect(complete).toHaveBeenCalledTimes(2);
+    expect(complete.mock.calls[1]?.[0].structured).toBeUndefined();
+    expect(complete.mock.calls[1]?.[0].maxTokens).toBe(100);
+  });
+});
+
 describe("projections et parsing", () => {
   it("la projection modèle retire statuts et champs fichier", () => {
     const projected = toModelItems({
