@@ -1,12 +1,10 @@
 import { NextResponse } from "next/server";
 import { ficheResourceResponse } from "@/app/api/_lib/fiche-resource-response";
+import { assertFicheUploadConstraints } from "@/app/api/_lib/fiche-upload-constraints";
 import { readFicheResource } from "@/application/use-cases/fiches/resources/read-fiche-resource";
-import {
-  FICHE_RESOURCE_MAX_BYTES,
-  ficheResourceExtension,
-  ficheResourceKeyInfo,
-  hasFicheResourceSignature,
-} from "@/domain/fiche-resource";
+import { FICHE_RESOURCE_MAX_BYTES, ficheResourceKeyInfo } from "@/domain/fiche-resource";
+import { detectFileMime } from "@/domain/file-format-inspection";
+import { customFileExtensionFromName, OPAQUE_FILE_MIME } from "@/domain/file-formats";
 import { pgFicheResourceRepository } from "@/infrastructure/db/fiche-resource-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { pgStorageQuotaRepository } from "@/infrastructure/db/storage-quota-repository";
@@ -39,28 +37,44 @@ export async function POST(request: Request): Promise<Response> {
         { error: "Fichier manquant, vide ou supérieur à 10 Mio" },
         { status: 400 },
       );
-    if (ficheResourceExtension(file.type) === undefined)
-      return NextResponse.json(
-        { error: "Format de ressource non pris en charge" },
-        { status: 400 },
-      );
     const data = Buffer.from(await file.arrayBuffer());
-    if (!hasFicheResourceSignature(data, file.type))
+    // Un format non natif est accepté uniquement avec autorisation explicite du champ ET de l’instance.
+    // Le type déclaré par le navigateur n'est jamais une attestation pour un fichier opaque.
+    const customExtension =
+      form.get("customFormat") === "true" ? customFileExtensionFromName(file.name) : undefined;
+    if (form.has("customFormat") && customExtension === undefined)
+      return NextResponse.json({ error: "Extension personnalisée invalide" }, { status: 400 });
+    const mime = customExtension === undefined ? detectFileMime(data) : OPAQUE_FILE_MIME;
+    const declared =
+      file.type === "audio/x-wav"
+        ? "audio/wav"
+        : file.type === "audio/mp3"
+          ? "audio/mpeg"
+          : file.type;
+    if (
+      mime === null ||
+      (customExtension === undefined &&
+        declared !== "" &&
+        declared !== "application/octet-stream" &&
+        declared !== mime)
+    )
       return NextResponse.json(
-        { error: "Le contenu ne correspond pas au format déclaré" },
+        { error: "Le contenu ne correspond pas à un format déclaré pris en charge" },
         { status: 400 },
       );
     const pool = getPool();
+    await assertFicheUploadConstraints(pool, org, form, mime, data.byteLength, customExtension);
     await pgStorageQuotaRepository(pool).assertCanStore(org, data.byteLength);
     const storage = mediaStorage(org);
     const key = await storage.save({
       data,
-      contentType: file.type,
+      contentType: mime,
       organizationId: org,
       namespace: "fiche-resource",
+      ...(customExtension === undefined ? {} : { customExtension }),
     });
     try {
-      await pgFicheResourceRepository(pool).register(org, key, file.type, data.byteLength);
+      await pgFicheResourceRepository(pool).register(org, key, mime, data.byteLength);
     } catch (error) {
       await storage.remove(key, "fiche-resource").catch(() => undefined);
       throw error;
@@ -69,8 +83,9 @@ export async function POST(request: Request): Promise<Response> {
       {
         key,
         url: `/api/fiches/resource?key=${encodeURIComponent(key)}`,
-        mime: file.type,
+        mime,
         sizeBytes: data.byteLength,
+        ...(customExtension === undefined ? {} : { customExtension }),
       },
       { status: 201 },
     );

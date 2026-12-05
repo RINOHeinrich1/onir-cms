@@ -1,5 +1,4 @@
 import type { ChatbotAiDraft, ChatbotAiForm } from "@/domain/chatbot-ai-draft";
-import type { FileFieldConstraints } from "@/domain/entities/attachment";
 import type { ChatLinkSources } from "@/domain/entities/chat";
 import type {
   TemplateField,
@@ -36,6 +35,7 @@ import {
 import { type FicheStatusDefinition, parseFicheStatuses } from "@/domain/entities/fiche-status";
 import type { FicheSearchToolConfig } from "@/domain/fiche-search-tool";
 import { defaultSearchToolConfig, parseSearchToolConfig } from "@/domain/fiche-search-tool-config";
+import type { FileFieldConstraints } from "@/domain/file-field-constraints";
 import { toTemplateKey } from "@/domain/template-defaults";
 import type { TemplateSimpleSettings } from "@/domain/template-settings";
 

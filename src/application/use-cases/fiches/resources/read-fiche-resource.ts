@@ -38,8 +38,11 @@ export async function readFicheResource(
   if (
     registered !== null &&
     (file.data.byteLength !== registered.sizeBytes ||
-      !hasFicheResourceSignature(file.data, file.contentType))
+      (info.customExtension === undefined &&
+        !hasFicheResourceSignature(file.data, file.contentType)))
   )
     return null;
-  return file;
+  return info.customExtension === undefined
+    ? file
+    : { ...file, customExtension: info.customExtension };
 }

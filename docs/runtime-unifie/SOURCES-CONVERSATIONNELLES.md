@@ -95,14 +95,16 @@ La validation CI complète et PostgreSQL restent à exécuter.
 Voir [ADR 0152](../adr/0152-resolution-generique-ressources-fiches.md). Le résolveur
 et les jetons v2 couvrent les chemins racine et imbriqués. Les nouveaux imports
 utilisent `/api/fiches/resource`, un namespace dédié et un registre de quota
-(migration 0118 obligatoire). Formats : images PNG/JPEG/WebP/GIF/AVIF, PDF,
-MP3/WAV/Ogg, MP4/WebM ; 10 Mio maximum, téléchargement PDF, Range simple sur
+(migration 0118 obligatoire). Formats : images PNG/JPEG/WebP/GIF/AVIF, PDF/DOCX/TXT UTF-8,
+MP3/WAV/Ogg, MP4/WebM ; 10 Mio maximum, téléchargement des documents, Range simple sur
 fichiers mis en mémoire. Les URL publiques restent opaques ; le backend vérifie
 la portée, les politiques des ancêtres, la présence au chemin original et le
 registre. L'ancienne photo racine reste compatible. Pas d'inspection binaire par
 l'IA. Le retrait d'une référence n'efface pas automatiquement l'objet stocké.
-L'UI importe les fichiers racine ; les valeurs imbriquées peuvent être renseignées
-via l'API. Aucun changement direct des templates externes ni de la forme publique
+Depuis le complément 04-bis, l'UI importe les fichiers racine et imbriqués,
+avec contrôle des formats, de la taille et de la quantité déclarés par champ.
+Les listes et les références scalaires sont compatibles ; les URL externes
+restent non inspectées. Voir l'ADR 0152. Aucun changement direct des templates externes ni de la forme publique
 SDK. Restent à traiter : illustration différée, nettoyage des orphelins, gros
 fichiers et validation de restitution réelle des templates.
 
@@ -162,3 +164,21 @@ Les snapshots HTTP/SSE sont fusionnés par identifiant ; un état terminal ne
 revient pas à `pending`. Voir [ADR 0154](../adr/0154-stabilisation-runtime-sources-host-sdk.md)
 et [le protocole de mesure](OBSERVABILITE.md). La recherche IA différée est
 journalisée sous `data_source_deferred_selection` à partir de ce lot.
+
+### Formats personnalisés : le template choisit son rendu
+
+Un champ `file` peut contenir un format opaque (extension explicitement autorisée
+par le modèle et par `ONIR_CUSTOM_FILE_EXTENSIONS` lors de l’import interne).
+Le MIME de transport est `application/octet-stream`, sans attestation du format
+binaire. L’URL signée de chaque fichier opaque contient `extension` (ex. `glb`),
+métadonnée déclarative signée, y compris si le champ contient plusieurs fichiers.
+Ne pas reconstruire, modifier ou journaliser l’URL signée. Le serveur impose un
+téléchargement lors d’une navigation directe, mais **le template reste libre de
+récupérer et interpréter les octets** avec son propre parseur ou moteur de rendu.
+Utiliser `fetch(url, { credentials: "omit" })`, vérifier `response.ok`, puis
+`response.arrayBuffer()`. Une iframe doit autoriser l’origine publique du CMS
+dans son manifeste `network` (CSP `connect-src`). La route signée accepte CORS
+sans credentials ; les endpoints dashboard restent privés. Prévoir un
+téléchargement ou un état indisponible en repli. Ne jamais exécuter un fichier
+ou injecter du HTML non fiable. Une extension déclarée ne certifie pas le
+contenu ; le parseur doit valider les octets.

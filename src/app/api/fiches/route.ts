@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { ficheResourceMetadata } from "@/app/api/_lib/fiche-resource-metadata";
 import { createFiche, listFiches } from "@/application/use-cases/fiche/manage-fiches";
 import { parseFicheArchiveFilter } from "@/domain/entities/fiche";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
@@ -53,6 +54,9 @@ export async function POST(request: Request): Promise<NextResponse> {
       {
         fiches: pgFicheRepository(pool),
         ficheCollectes: pgFicheCollecteRepository(pool),
+        ...(actor.organizationId === null
+          ? {}
+          : { readResourceMetadata: ficheResourceMetadata(pool, actor.organizationId) }),
       },
       actor,
       input,

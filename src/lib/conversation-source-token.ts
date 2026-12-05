@@ -10,6 +10,8 @@ export type SourceResourceAccess = {
   digest: string;
   /** v2 : chemin original de la ressource, incluant les indices des collections. */
   locator?: string;
+  /** Extension déclarée non attestée d’une ressource opaque, liée à la signature. */
+  extension?: string;
 };
 
 function signature(access: SourceResourceAccess, expires: number): string {
@@ -24,6 +26,7 @@ function signature(access: SourceResourceAccess, expires: number): string {
         access.fieldKey,
         access.digest,
         ...(access.locator === undefined ? [] : [access.locator]),
+        ...(access.extension === undefined ? [] : [access.extension]),
         expires,
       ]),
     )

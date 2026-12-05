@@ -215,3 +215,17 @@ raster, et n'est pas journalisé.
 - ADR-0020 (capacités cœur)
 - ADR-0024 (SDK)
 - ADR-0033 (identification)
+
+## Complément — harmonisation des formats (ADR 0152, lot 04-bis)
+
+Le catalogue des formats et les contraintes de champs sont désormais génériques
+(`file-formats.ts`, `file-field-constraints.ts`, `file-format-inspection.ts`).
+GIF, AVIF, MP3, WAV, Ogg, MP4 et WebM sont collectables si le champ les autorise
+explicitement. Les valeurs `accept` persistées et le défaut historique de collecte
+restent inchangés. Les pièces jointes conservent leurs permissions, leur stockage
+et leur contrat propres. La détection est une vérification minimale, pas une
+analyse de contenu. Voir le complément 04-bis de l'ADR 0152.
+
+Les `customExtensions` du complément 04-bis ADR 0152 sont réservées à
+l’alimentation interne. La collecte publique utilise uniquement les MIME natifs
+de `accept` ; un champ sans MIME natif ne peut pas recevoir de pièce jointe.

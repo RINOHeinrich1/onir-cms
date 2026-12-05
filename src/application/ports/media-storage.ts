@@ -2,6 +2,7 @@
 export type StoredFile = {
   data: Buffer;
   contentType: string;
+  customExtension?: string;
 };
 
 /**
@@ -16,6 +17,7 @@ export interface MediaStorage {
     contentType: string;
     organizationId?: string;
     namespace?: "fiche-resource";
+    customExtension?: string;
   }): Promise<string>;
   /** Lit un fichier par sa clé ; `null` si absent ou clé invalide. */
   read(key: string, namespace?: "fiche-resource"): Promise<StoredFile | null>;

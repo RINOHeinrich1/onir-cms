@@ -108,7 +108,12 @@ export default async function DataModelPage({ params, searchParams }: PageProps)
             {records.length} fiche{records.length > 1 ? "s" : ""} · {model.description}
           </p>
         </div>
-        {canWrite ? <DataRecordDialog model={model} /> : null}
+        {canWrite ? (
+          <DataRecordDialog
+            model={model}
+            schemas={Object.fromEntries(models.map((entry) => [entry.key, entry.fields]))}
+          />
+        ) : null}
       </div>
 
       {canWrite ? <DataBulkToolbar modelKey={model.key} /> : null}

@@ -1,22 +1,44 @@
 import type { StoredFile } from "@/application/ports/media-storage";
 import { ficheResourceExtension } from "@/domain/fiche-resource";
+import { isCustomFileExtension, OPAQUE_FILE_MIME } from "@/domain/file-formats";
 
-/** Pas de HTML/SVG exécutables ; les PDF sont proposés au téléchargement. */
-export function ficheResourceResponse(file: StoredFile, range: string | null): Response {
+/** Pas de HTML/SVG exécutables ; les documents sont proposés au téléchargement. */
+export function ficheResourceResponse(
+  file: StoredFile,
+  range: string | null,
+  signedPublic = false,
+): Response {
   const mime = file.contentType;
-  const extension = ficheResourceExtension(mime);
+  const extension =
+    mime === OPAQUE_FILE_MIME &&
+    file.customExtension !== undefined &&
+    isCustomFileExtension(file.customExtension)
+      ? file.customExtension
+      : ficheResourceExtension(mime);
   const headers = new Headers({
     "Content-Type": mime,
     "Cache-Control": "private, no-store",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "Content-Security-Policy": "default-src 'none'; sandbox",
-    "Content-Disposition":
-      mime === "application/pdf"
-        ? `attachment; filename="document.${extension ?? "bin"}"`
-        : "inline",
+    "Content-Disposition": !(
+      mime.startsWith("image/") ||
+      mime.startsWith("audio/") ||
+      mime.startsWith("video/")
+    )
+      ? `attachment; filename="document.${extension ?? "bin"}"`
+      : "inline",
     "Accept-Ranges": "bytes",
   });
+  if (signedPublic) {
+    // GET par capacité signée (pas de cookie), y compris depuis une iframe à origine opaque.
+    headers.set("Access-Control-Allow-Origin", "*");
+    headers.set(
+      "Access-Control-Expose-Headers",
+      "Content-Disposition, Content-Range, Accept-Ranges",
+    );
+    headers.set("Cross-Origin-Resource-Policy", "cross-origin");
+  }
   const size = file.data.byteLength;
   if (range !== null) {
     const match = /^bytes=(\d*)-(\d*)$/.exec(range);

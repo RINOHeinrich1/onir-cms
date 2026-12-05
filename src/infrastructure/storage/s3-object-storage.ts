@@ -87,13 +87,14 @@ function isMissing(error: unknown): boolean {
 export function s3MediaStorage(config: S3Config): MediaStorage {
   const bucket = config.bucket;
   return {
-    async save({ data, contentType, organizationId, namespace }): Promise<string> {
+    async save({ data, contentType, organizationId, namespace, customExtension }): Promise<string> {
       const extension =
         namespace === "fiche-resource"
-          ? ficheResourceExtension(contentType)
+          ? ficheResourceExtension(contentType, customExtension)
           : (MEDIA_EXTENSION_BY_MIME[contentType] ?? "bin");
       if (
         extension === undefined ||
+        (customExtension !== undefined && namespace !== "fiche-resource") ||
         (namespace === "fiche-resource" && !/^[0-9a-f-]{36}$/.test(organizationId ?? ""))
       )
         throw new Error("Ressource de fiche invalide");

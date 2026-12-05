@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
+import { assertFicheUploadConstraints } from "@/app/api/_lib/fiche-upload-constraints";
 import { PHOTO_MAX_BYTES, PHOTO_MIME_TYPES } from "@/domain/entities/media";
+import { hasFicheResourceSignature } from "@/domain/fiche-resource";
 import { getPool } from "@/infrastructure/db/pool";
 import { pgStorageQuotaRepository } from "@/infrastructure/db/storage-quota-repository";
 import { mediaStorage } from "@/infrastructure/storage";
@@ -44,7 +46,15 @@ export async function POST(request: Request): Promise<NextResponse> {
         { status: 400 },
       );
     }
-    await pgStorageQuotaRepository(getPool()).assertCanStore(organizationId, data.byteLength);
+    if (!hasFicheResourceSignature(data, fichier.type)) {
+      return NextResponse.json(
+        { error: "Le contenu ne correspond pas au format image déclaré" },
+        { status: 400 },
+      );
+    }
+    const pool = getPool();
+    await assertFicheUploadConstraints(pool, organizationId, form, fichier.type, data.byteLength);
+    await pgStorageQuotaRepository(pool).assertCanStore(organizationId, data.byteLength);
     const key = await mediaStorage(organizationId).save({
       data,
       contentType: fichier.type,

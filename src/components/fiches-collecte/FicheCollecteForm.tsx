@@ -8,11 +8,7 @@ import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
 import {
   ATTACHMENT_MAX_BYTES,
   ATTACHMENT_MAX_FILES,
-  ATTACHMENT_PRESET_LABELS,
-  ATTACHMENT_PRESETS,
   type AttachmentMime,
-  type AttachmentPreset,
-  presetAccept,
 } from "@/domain/entities/attachment";
 import {
   isFicheReferenceFieldType,
@@ -20,6 +16,7 @@ import {
   type TemplateFieldType,
 } from "@/domain/entities/chat-template";
 import type { FicheStatusDefinition } from "@/domain/entities/fiche-status";
+import { FILE_FORMATS, type FileFormatGroup, fileMimesForGroup } from "@/domain/file-formats";
 import type { FicheCollecteDto } from "./types";
 
 type StatusDraft = FicheStatusDefinition;
@@ -35,11 +32,26 @@ type FieldDraft = {
   unit: string;
   ficheKey: string;
   accept: AttachmentMime[];
+  customExtensions: string;
   maxFiles: number;
   maxBytes: number;
 };
 
-const DEFAULT_FILE_ACCEPT = presetAccept("all");
+// Conserver les formats initiaux historiques ; aucune extension implicite des droits.
+const DEFAULT_FILE_ACCEPT: AttachmentMime[] = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "application/pdf",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "text/plain",
+];
+const FORMAT_GROUPS: { key: FileFormatGroup; label: string }[] = [
+  { key: "image", label: "Images" },
+  { key: "document", label: "Documents" },
+  { key: "audio", label: "Audio" },
+  { key: "video", label: "Vidéo" },
+];
 
 const FIELD_TYPE_OPTIONS: { value: TemplateFieldType; label: string }[] = [
   ...TEMPLATE_FIELD_TYPES.map((type) => ({ value: type, label: type })),
@@ -59,14 +71,6 @@ type Draft = {
   defaultScopeMode: "global" | "restricted" | "none";
   defaultChatLinkIds: string[];
 };
-
-function filePresetOf(accept: readonly AttachmentMime[]): AttachmentPreset | "" {
-  const value = [...new Set(accept)].sort().join(",");
-  for (const preset of ATTACHMENT_PRESETS) {
-    if ([...presetAccept(preset)].sort().join(",") === value) return preset;
-  }
-  return "";
-}
 
 function newId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -96,6 +100,7 @@ function draftFromFiche(fiche: FicheCollecteDto | null): Draft {
           unit: "",
           ficheKey: "",
           accept: [...DEFAULT_FILE_ACCEPT],
+          customExtensions: "",
           maxFiles: 1,
           maxBytes: ATTACHMENT_MAX_BYTES,
         },
@@ -125,10 +130,8 @@ function draftFromFiche(fiche: FicheCollecteDto | null): Draft {
       example: field.example ?? "",
       unit: field.unit ?? "",
       ficheKey: field.ficheKey ?? "",
-      accept:
-        field.file === undefined || field.file.accept.length === 0
-          ? [...DEFAULT_FILE_ACCEPT]
-          : [...field.file.accept],
+      accept: field.file === undefined ? [...DEFAULT_FILE_ACCEPT] : [...field.file.accept],
+      customExtensions: field.file?.customExtensions?.join(", ") ?? "",
       maxFiles: Math.max(1, Math.min(ATTACHMENT_MAX_FILES, field.file?.maxFiles ?? 1)),
       maxBytes: Math.max(
         1,
@@ -192,6 +195,14 @@ function payload(draft: Draft): Record<string, unknown> {
           ? {
               file: {
                 accept: field.accept,
+                ...(field.customExtensions.trim() === ""
+                  ? {}
+                  : {
+                      customExtensions: field.customExtensions
+                        .split(",")
+                        .map((value) => value.trim())
+                        .filter(Boolean),
+                    }),
                 maxFiles: field.maxFiles,
                 maxBytes: field.maxBytes,
               },
@@ -497,26 +508,70 @@ export function FicheCollecteForm({
           ) : null}
           {field.type === "file" ? (
             <>
-              <label className="field">
-                Formats acceptés
-                <select
-                  value={filePresetOf(field.accept)}
-                  onChange={(event) => {
-                    if (event.target.value === "") return;
-                    const preset = event.target.value as AttachmentPreset;
-                    updateField(index, { accept: presetAccept(preset) });
-                  }}
-                >
-                  {filePresetOf(field.accept) === "" ? (
-                    <option value="">Formats personnalisés</option>
-                  ) : null}
-                  {ATTACHMENT_PRESETS.map((preset) => (
-                    <option key={preset} value={preset}>
-                      {ATTACHMENT_PRESET_LABELS[preset]}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <fieldset className="field">
+                <legend>Formats acceptés</legend>
+                {FORMAT_GROUPS.map((group) => {
+                  const formats = fileMimesForGroup(group.key);
+                  const allSelected = formats.every((mime) => field.accept.includes(mime));
+                  return (
+                    <div key={group.key}>
+                      <label className="check">
+                        <input
+                          type="checkbox"
+                          checked={allSelected}
+                          onChange={(event) =>
+                            updateField(index, {
+                              accept: event.target.checked
+                                ? [...new Set([...field.accept, ...formats])]
+                                : field.accept.filter((mime) => !formats.includes(mime)),
+                            })
+                          }
+                        />{" "}
+                        {group.label} (tous)
+                      </label>
+                      <div className="tools" style={{ flexWrap: "wrap" }}>
+                        {formats.map((mime) => (
+                          <label key={mime} className="check">
+                            <input
+                              type="checkbox"
+                              checked={field.accept.includes(mime)}
+                              onChange={(event) =>
+                                updateField(index, {
+                                  accept: event.target.checked
+                                    ? [...new Set([...field.accept, mime])]
+                                    : field.accept.filter((entry) => entry !== mime),
+                                })
+                              }
+                            />{" "}
+                            {FILE_FORMATS[mime].label}
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+                <label className="field">
+                  Extensions personnalisées (alimentation interne uniquement)
+                  <input
+                    type="text"
+                    placeholder="glb, stl, csv"
+                    value={field.customExtensions}
+                    onChange={(event) =>
+                      updateField(index, { customExtensions: event.target.value })
+                    }
+                  />
+                </label>
+                <span className="hint">
+                  Formats opaques : autorisation de l’instance requise. Pas de collecte publique
+                  pour ces extensions ; le template peut implémenter son propre rendu.
+                </span>
+                {field.accept.length === 0 ? (
+                  <span className="hint">
+                    Aucun format natif : ce champ ne pourra pas recevoir de pièce jointe en collecte
+                    publique.
+                  </span>
+                ) : null}
+              </fieldset>
               <label className="field">
                 Nombre de fichiers max
                 <input
@@ -591,6 +646,7 @@ export function FicheCollecteForm({
                   unit: "",
                   ficheKey: "",
                   accept: [...DEFAULT_FILE_ACCEPT],
+                  customExtensions: "",
                   maxFiles: 1,
                   maxBytes: ATTACHMENT_MAX_BYTES,
                 },

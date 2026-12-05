@@ -3,6 +3,10 @@ import { NotFoundError, ValidationError } from "@/application/errors";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
 import type { FicheRepository, UpdateFicheInput } from "@/application/ports/fiche-repository";
 import { defaultStatusKeyFor } from "@/application/use-cases/fiche/manage-fiche-status";
+import {
+  type DataResourceMetadataReader,
+  validateDataResources,
+} from "@/application/use-cases/fiches/resources/validate-data-resources";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
 import {
   type Fiche,
@@ -10,12 +14,13 @@ import {
   MANUAL_FICHE_DEFINITION,
   MANUAL_FICHE_KEY,
 } from "@/domain/entities/fiche";
-import { ficheToDefinitionSnapshot } from "@/domain/entities/fiche-collecte";
+import { type FicheCollecte, ficheToDefinitionSnapshot } from "@/domain/entities/fiche-collecte";
 import { validateTemplateData } from "@/domain/validate-template-data";
 
 export type ManageFichesDependencies = {
   fiches: FicheRepository;
   ficheCollectes?: FicheCollecteRepository;
+  readResourceMetadata?: DataResourceMetadataReader;
 };
 
 export type ReadFichesDependencies = {
@@ -40,10 +45,16 @@ export async function createFiche(
     source.data !== null && typeof source.data === "object" && !Array.isArray(source.data)
       ? (source.data as Record<string, unknown>)
       : source;
-  const validated = validateTemplateData(definition, rawData);
+  const validated = validateTemplateData(definition, rawData, {}, true);
   if (!validated.ok) {
     throw new ValidationError(validated.errors.join(" ; "));
   }
+  await validateDataResources(
+    definition,
+    validated.value,
+    organizationId,
+    deps.readResourceMetadata,
+  );
   const ficheCollecteId =
     typeof source.ficheCollecteId === "string" && source.ficheCollecteId.trim() !== ""
       ? source.ficheCollecteId.trim()
@@ -117,8 +128,15 @@ export async function updateFiche(
         ? (source.data as Record<string, unknown>)
         : {};
     const definition = existing.definition ?? MANUAL_FICHE_DEFINITION;
-    const validated = validateTemplateData(definition, rawData);
+    const validated = validateTemplateData(definition, rawData, {}, true);
     if (!validated.ok) throw new ValidationError(validated.errors.join(" ; "));
+    await validateDataResources(
+      definition,
+      validated.value,
+      organizationId,
+      deps.readResourceMetadata,
+      existing.data,
+    );
     patch.data = validated.value;
   }
   if (source.scopeMode !== undefined) {
@@ -186,16 +204,43 @@ async function resolveFicheDefinition(
   }
   const fiche = await deps.ficheCollectes.findById(organizationId, ficheCollecteId);
   if (fiche === null) throw new NotFoundError("Fiche de collecte introuvable");
-  const snapshot = ficheToDefinitionSnapshot(fiche);
-  return {
-    key: snapshot.key,
-    label: snapshot.label,
-    description: snapshot.description,
-    systemPrompt: "",
-    fields: snapshot.fields,
-    statuses: snapshot.statuses,
-    renderTemplate: snapshot.renderTemplate,
-  };
+  // Résoudre les compositions lors de la création du snapshot (pas de chargement par instance enfant).
+  const repository = deps.ficheCollectes;
+  async function toDefinition(
+    model: FicheCollecte,
+    ancestors: string[],
+  ): Promise<TemplateDefinition> {
+    if (ancestors.includes(model.key) || ancestors.length > 3)
+      throw new ValidationError("Composition de fiches invalide");
+    const snapshot = ficheToDefinitionSnapshot(model);
+    const keys = [
+      ...new Set(
+        snapshot.fields.flatMap((field) =>
+          (field.type === "fiche" || field.type === "tableau_de_fiches") &&
+          field.ficheKey !== undefined
+            ? [field.ficheKey]
+            : [],
+        ),
+      ),
+    ];
+    const subFiches: TemplateDefinition[] = [];
+    for (const key of keys) {
+      const child = await repository.findByKey(organizationId, key);
+      if (child === null) throw new ValidationError(`Sous-fiche introuvable (${key})`);
+      subFiches.push(await toDefinition(child, [...ancestors, model.key]));
+    }
+    return {
+      key: snapshot.key,
+      label: snapshot.label,
+      description: snapshot.description,
+      systemPrompt: "",
+      fields: snapshot.fields,
+      statuses: snapshot.statuses,
+      renderTemplate: snapshot.renderTemplate,
+      ...(subFiches.length === 0 ? {} : { subFiches }),
+    };
+  }
+  return toDefinition(fiche, []);
 }
 
 /** US-FICHE-001 — liste des fiches (lecture tous rôles). */

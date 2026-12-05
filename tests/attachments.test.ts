@@ -24,7 +24,7 @@ const DEFINITION: TemplateDefinition = {
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
 
-function build(count = 0) {
+function build(count = 0, definition = DEFINITION) {
   const created: Attachment[] = [];
   const attachments = {
     countForField: async () => count,
@@ -64,12 +64,12 @@ function build(count = 0) {
           id: "cfg-1",
           fiches: [
             {
-              key: DEFINITION.key,
-              label: DEFINITION.label,
-              description: DEFINITION.description,
+              key: definition.key,
+              label: definition.label,
+              description: definition.description,
               intent: "",
-              fields: DEFINITION.fields,
-              renderTemplate: DEFINITION.renderTemplate,
+              fields: definition.fields,
+              renderTemplate: definition.renderTemplate,
               instructions: "",
             },
           ],
@@ -107,6 +107,32 @@ describe("storeConversationAttachment — stockage seul, sans IA", () => {
         data: Buffer.from("%PDF-1.7\n"),
       }),
     ).rejects.toThrow(/Format non autorisé/);
+  });
+
+  it("collecte un MP4 seulement si le modèle autorise ce MIME", async () => {
+    const input = {
+      conversationId: "conv-1",
+      fieldName: "cin",
+      fileName: "demo.mp4",
+      data: Buffer.from("0000ftypmp42"),
+    };
+    await expect(storeConversationAttachment(build().deps, input)).rejects.toThrow(
+      /Format non autorisé/,
+    );
+    const definition: TemplateDefinition = {
+      ...DEFINITION,
+      fields: [
+        {
+          name: "cin",
+          label: "Vidéo",
+          type: "file",
+          required: true,
+          file: { accept: ["video/mp4"], maxFiles: 1, maxBytes: 1024 },
+        },
+      ],
+    };
+    const result = await storeConversationAttachment(build(0, definition).deps, input);
+    expect(result.mime).toBe("video/mp4");
   });
 
   it("refuse au-delà de maxFiles", async () => {

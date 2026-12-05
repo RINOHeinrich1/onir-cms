@@ -406,7 +406,7 @@ et ne pas effectuer d’appel de récupération depuis le template. Selon la con
 échec facultatif. Les compléments 05.B ne sont transmis que dans `sources`.
 Les ressources internes autorisées peuvent être
 racine ou imbriquées ; leurs URL sont signées et revalidées. `mime` est indicatif,
-notamment absent pour une liste hétérogène. Les images, PDF (téléchargement),
+notamment absent pour une liste hétérogène. Les images, PDF/DOCX/TXT UTF-8 (téléchargement),
 audio et vidéo compatibles sont supportés (nouveaux imports 10 Mio maximum).
 Prévoir un repli par lien et un état indisponible ; ne jamais reconstruire un
 jeton ni une clé. Les champs inconnus ont besoin d'un rendu de repli. Voir `/documentation/conversation-sources`.
@@ -414,3 +414,21 @@ jeton ni une clé. Les champs inconnus ont besoin d'un rendu de repli. Voir `/do
 Le mock `createMockContext` conserve `message.sourceEnrichment` (`pending`,
 `completed`, `empty` ou absent). Tester la mise à jour du même identifiant,
 sans ajouter un second message ni récupérer de nouvelles sources côté template.
+
+### Formats personnalisés : le template choisit son rendu
+
+Un champ `file` peut contenir un format opaque (extension explicitement autorisée
+par le modèle et par `ONIR_CUSTOM_FILE_EXTENSIONS` lors de l’import interne).
+Le MIME de transport est `application/octet-stream`, sans attestation du format
+binaire. L’URL signée de chaque fichier opaque contient `extension` (ex. `glb`),
+métadonnée déclarative signée, y compris si le champ contient plusieurs fichiers.
+Ne pas reconstruire, modifier ou journaliser l’URL signée. Le serveur impose un
+téléchargement lors d’une navigation directe, mais **le template reste libre de
+récupérer et interpréter les octets** avec son propre parseur ou moteur de rendu.
+Utiliser `fetch(url, { credentials: "omit" })`, vérifier `response.ok`, puis
+`response.arrayBuffer()`. Une iframe doit autoriser l’origine publique du CMS
+dans son manifeste `network` (CSP `connect-src`). La route signée accepte CORS
+sans credentials ; les endpoints dashboard restent privés. Prévoir un
+téléchargement ou un état indisponible en repli. Ne jamais exécuter un fichier
+ou injecter du HTML non fiable. Une extension déclarée ne certifie pas le
+contenu ; le parseur doit valider les octets.

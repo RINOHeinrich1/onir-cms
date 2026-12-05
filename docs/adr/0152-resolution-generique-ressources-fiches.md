@@ -166,3 +166,150 @@ historique du dashboard, et ne sont pas autorisés par les signatures publiques.
 Aucun changement du moteur, des autorisations backend, du stockage, des jetons,
 du SDK ou des templates externes. Les tests de rendu couvrent notamment une
 image de couverture accompagnée d'un PDF et une collection imbriquée.
+
+## Complément 04-bis — Formats et contraintes déclaratives unifiés
+
+Les deux catalogues historiques divergeaient : le schéma `file` utilisait les
+MIME des pièces jointes ADR-0034, tandis que le stockage de données (lot 04)
+autorisait d'autres formats. Le champ était en outre limité à un import dans
+`DataRecordDialog` malgré `maxFiles`, sans vérification des contraintes du modèle
+à la sauvegarde. Cette divergence empêchait de déclarer certains formats et
+permettait d'enregistrer des ressources non conformes.
+
+### Décision
+
+- `domain/file-formats.ts` devient le registre commun MIME, extension, famille et
+  libellé ; `file-format-inspection.ts` fournit une détection binaire commune.
+  `file-field-constraints.ts` porte le contrat `accept`, `maxFiles`, `maxBytes`
+  et sa validation, indépendamment des entités pièces jointes et médias.
+  Les exports historiques ADR-0034 restent disponibles comme alias.
+- Les 13 MIME sont disponibles pour les nouveaux imports de fiches et, **sur
+  autorisation explicite du champ**, pour les pièces jointes de collecte : JPEG,
+  PNG, WebP, GIF, AVIF, PDF, DOCX, TXT UTF-8, MP3, WAV, Ogg, MP4, WebM.
+  La liste `accept` persistée et les valeurs par défaut de collecte ne sont pas
+  élargies automatiquement. Le formulaire des modèles conserve son défaut
+  historique et permet une sélection par famille ou format individuel.
+- Les contraintes restent 1 à 5 fichiers, 10 Mio au plus par fichier. Le
+  modèle historique photos conserve son import image seul, 6 Mio et une
+  ressource. Les champs de données historiques sans bloc `file` conservent un
+  fallback d'alimentation d'un fichier dans les formats pris en charge ; le
+  fallback de collecte reste inchangé (JPEG, PNG, WebP, PDF, 1 fichier).
+- Les espaces de stockage, les routes, les droits et les quotas de chaque
+  canal restent distincts. Pour les formats natifs, les extensions et le MIME retourné dérivent de la
+  détection, jamais uniquement du nom. La détection de conteneur est minimale
+  (pas d'antivirus, décodage, analyse complète de codecs ou OCR). Les documents
+  internes PDF, DOCX et TXT sont servis en téléchargement, avec `nosniff` et
+  CSP sandbox. Les pièces de collecte audio/vidéo restent téléchargeables.
+- Les routes d'import backoffice `/api/fiches/resource` et `/api/fiches/photo`
+  acceptent un lien optionnel au schéma : `ficheCollecteId` (création) ou
+  `ficheId` (édition) et `fieldPath` sans indice de ligne (ex. `variantes.notice`).
+  Elles vérifient le MIME et la taille avant stockage. Un import non lié reste
+  autorisé comme staging, dans le tenant authentifié. Il ne donne aucun droit
+  de rattachement à un champ ; la sauvegarde vérifie les références, la quantité,
+  la propriété et les métadonnées du registre, ou lit l'image legacy tenant-scoped.
+- Le dialogue d'alimentation exploite les contraintes du modèle et gère les
+  listes de fichiers, y compris dans les sous-fiches, avec ajout/suppression
+  individuel. À la création les schémas enfants sont résolus depuis la
+  bibliothèque de l'organisation et intégrés au snapshot ; à l'édition le
+  snapshot de l'instance est la référence. Aucun changement de modèle rétroactif.
+  Les nouveaux imports sont contrôlés par le chemin de schéma ; les listes de
+  fichiers respectent leur nombre maximal à la sauvegarde. Les valeurs scalaires
+  restent acceptées, et le formulaire conserve une chaîne pour maxFiles=1.
+- La validation des listes de ressources directes est réservée au parcours
+  manuel. Les pièces collectées gardent leur représentation et leur comptage
+  existants, sans transformer les résultats de l'IA en références de fichiers.
+- Les références historiques inchangées ne sont pas soumises à un nouveau
+  contrôle de métadonnées ; les contraintes de forme/nombre restent vérifiées.
+  Les nouvelles références internes non résolubles sont refusées. Les URL
+  HTTP(S) externes restent des références non inspectées : leur MIME et leur
+  taille ne peuvent être attestés sans récupération réseau ; préférer un champ
+  `url` pour un simple lien. Une modification de format n'est pas une révocation
+  rétroactive des sources historiques ; portée et `fieldUsage` restent les
+  autorités de restitution.
+
+### Non-régressions et validation
+
+Aucune migration SQL : les MIME sont enregistrés en texte et les contraintes
+sont déjà JSON. Pas de modification de la forme du contrat SDK, de l’orchestration
+conversationnelle unifiée ou des templates externes. La signature accepte une
+métadonnée optionnelle uniquement pour les formats opaques décrits ci-dessous. Le nouveau support DOCX/TXT
+utilise le registre existant, les adaptateurs disque/S3 et les contrôles du lot 04.
+L'élargissement explicite des formats de collecte et la vérification des imports
+photos par signature sont intentionnels. Les anciens imports sans liaison restent
+compatibles. Les anciennes références non attribuables à un tenant restent hors
+du résolveur public ; la dette des anciens espaces de clés n'est pas migrée ici.
+Les exports Markdown/PDF des livrables ne sont pas refondus par ce complément.
+Le nettoyage des ressources orphelines, la réservation concurrente du nombre
+de pièces de collecte, le streaming volumineux et la vérification exhaustive des
+conteneurs restent hors périmètre.
+
+Tests unitaires de catalogue, détection, contraintes, sauvegarde récursive,
+isolation et disque ; test de collecte MP4 explicitement autorisée ; scénarios
+HTTP avec PostgreSQL pour le lien au modèle et la sauvegarde. Exécuter Biome,
+typecheck, Vitest, PostgreSQL et build, puis vérifier le formulaire en préprod,
+les snapshots et les adaptateurs S3. L'éditeur de modèles est accessible dans
+`/fiches-collecte/nouveau` et ses routes d'édition, l'alimentation dans `/donnees`.
+
+### Formats personnalisés et liberté de rendu du template (04-bis consolidé)
+
+Le registre des formats natifs est un catalogue de capacités techniques, pas
+une frontière métier ni une limite du rendu. Un champ `file` peut déclarer
+`customExtensions: ["glb", "stl", "csv"]` en plus de `accept` (ou avec
+`accept: []` pour un champ réservé aux imports opaques). Les extensions sont
+normalisées, bornées à 16 caractères alphanumériques et 30 entrées ; les extensions
+natives sont exclues de ce mécanisme. Aucun MIME arbitraire ni wildcard.
+
+L’administrateur de l’instance autorise explicitement les extensions importables
+via `ONIR_CUSTOM_FILE_EXTENSIONS=glb,stl,csv`. La liste est vide par défaut.
+L’import authentifié doit être lié à un champ `file` autorisé (`customFormat=true`,
+modèle ou fiche + chemin). Les deux autorisations sont nécessaires, même si
+le navigateur fournit un MIME ou un nom différent. Le nom n’est jamais utilisé
+comme chemin. Le serveur attribue une clé isolée `UUID.opaque-<extension>`
+et enregistre `application/octet-stream` et la taille réelle dans le registre
+existant. L’extension est déclarative, non une attestation du format interne.
+Aucune analyse binaire spécialisée, exécution, extraction, antivirus ou
+prévisualisation automatique de ce fichier n’est effectuée par le CMS.
+La taille, le nombre, les quotas, le tenant et l’autorisation du champ restent
+contrôlés. L’assignation ultérieure d’un fichier existant vérifie le registre
+et les extensions déclarées par le champ. Modifier la liste de l’instance
+bloque les **nouveaux imports**, pas la lecture des ressources existantes.
+La révocation de portée et `fieldUsage` reste applicable comme au lot 04.
+
+La collecte visiteur conserve exclusivement les formats natifs déclarés dans
+`accept`. Le champ personnalisé seul ne peut pas recevoir de pièce jointe de
+collecte : ne pas le rendre obligatoire dans une mission de collecte. Un format
+opaque n’est jamais accepté par la route historique photo. L’activation de
+formats opaques en collecte publique et les politiques antivirus sont hors
+périmètre de cet incrément.
+
+Le contrat `message.sources` conserve `type: "file"` et `value` URL/liste d’URL.
+Chaque URL interne opaque contient un paramètre `extension` signé, par exemple
+`extension=glb`, y compris dans une collection hétérogène. Il ne s’agit pas d’un
+MIME vérifié. La référence persistée v2 accepte ce suffixe optionnel et les
+anciens jetons v1/v2 sont inchangés. Le backend revalide l’extension de la clé
+au moment de l’accès. La sélection, la planification et les politiques de
+restitution sont inchangées ; seul l’adaptateur de projection ajoute cette
+métadonnée. Le contexte IA ne contient pas de clé brute ni de jeton, et indique
+que le contenu binaire n’a pas été inspecté.
+
+**Le transport HTTP n’impose pas le rendu.** Pour empêcher l’interprétation
+active directe sur l’origine CMS, la réponse opaque est `application/octet-stream`,
+`Content-Disposition: attachment` avec une extension normalisée, `nosniff` et
+CSP sandbox. Un template peut cependant lire les octets par `fetch(url,
+{ credentials: "omit" })`, puis les donner à un parseur ou moteur de rendu adapté
+(par exemple un GLB à un moteur 3D). Le GET public signé ajoute CORS sans cookie
+(`Access-Control-Allow-Origin: *`, sans `Allow-Credentials`) et expose les en-têtes
+de transport ; les routes privées dashboard ne sont pas ouvertes à CORS.
+Les jetons sont des capacités temporaires à traiter comme secrets. Pour une
+iframe sandboxée, le manifeste doit autoriser l’origine publique du CMS dans
+`network` (`connect-src`), conformément à la politique réseau existante ; aucune
+restriction CSP de template n’est supprimée. Le template ne doit pas exécuter
+le contenu d’un fichier non fiable, ni injecter du HTML brut. Un rendu spécialisé
+reste sous sa responsabilité ; sinon il propose un téléchargement.
+
+Les formats natifs conservent leur détection, leurs MIME et leurs routes.
+Aucune migration SQL supplémentaire, aucune dépendance, aucune modification de
+Starter/Puzzle. L’intégrité du contenu opaque n’est pas attestée par un hash
+binaire : le digest signé lie la clé, et le registre vérifie type de transport
+et taille. Le test HTTP/PostgreSQL, les adaptateurs S3 et le fetch en iframe
+réelle sous CSP doivent être validés dans l’environnement d’intégration.

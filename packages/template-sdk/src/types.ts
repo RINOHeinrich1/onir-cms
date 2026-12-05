@@ -307,6 +307,7 @@ export type SourceField = {
   value: SourceFieldValue;
   unit?: string;
   /** MIME indicatif fourni par le backend lorsqu'il est connu. */
+  // Une URL opaque signée porte son extension déclarée (paramètre `extension`).
   mime?: string;
 };
 export type ConversationSource = {

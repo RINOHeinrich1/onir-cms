@@ -1,4 +1,5 @@
 /** Contrat de données conversationnelles : indépendant des modèles métier et du rendu. */
+import { isCustomFileExtension } from "@/domain/file-formats";
 export const CONVERSATION_SOURCE_VERSION = 1 as const;
 export const NESTED_CONVERSATION_SOURCE_VERSION = 2 as const;
 export const MAX_SOURCE_DEPTH = 3;
@@ -54,11 +55,21 @@ export function isExternalSourceUrl(value: string): boolean {
 /** Référence interne persistée, sans clé de stockage ni URL temporaire. */
 export function parseStoredSourceResource(
   value: string,
-): { linkId: string; digest: string; locator?: string } | null {
+): { linkId: string; digest: string; locator?: string; extension?: string } | null {
   const nested =
-    /^onir-resource-v2:([0-9a-f-]{36}):([0-9a-f]{64}):([a-zA-Z0-9_.[\]-]{1,160})$/.exec(value);
-  if (nested?.[1] && nested[2] && nested[3])
-    return { linkId: nested[1], digest: nested[2], locator: nested[3] };
+    /^onir-resource-v2:([0-9a-f-]{36}):([0-9a-f]{64}):([a-zA-Z0-9_.[\]-]{1,160})(?::([a-z0-9]{1,16}))?$/.exec(
+      value,
+    );
+  if (nested?.[1] && nested[2] && nested[3]) {
+    const extension = nested[4];
+    if (extension !== undefined && !isCustomFileExtension(extension)) return null;
+    return {
+      linkId: nested[1],
+      digest: nested[2],
+      locator: nested[3],
+      ...(extension === undefined ? {} : { extension }),
+    };
+  }
   const match = /^onir-resource:([0-9a-f-]{36}):([0-9a-f]{64})$/.exec(value);
   return match?.[1] && match[2] ? { linkId: match[1], digest: match[2] } : null;
 }

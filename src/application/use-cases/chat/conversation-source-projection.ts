@@ -44,7 +44,7 @@ function projectResource(
     return `onir-resource:${linkId}:${digest}`;
   return resourcePolicyPath(locator) === null
     ? undefined
-    : `onir-resource-v2:${linkId}:${digest}:${locator}`;
+    : `onir-resource-v2:${linkId}:${digest}:${locator}${resource.customExtension === undefined ? "" : `:${resource.customExtension}`}`;
 }
 
 function projectValue(
@@ -241,10 +241,11 @@ export function conversationSourceContext(
   source: ConversationSource,
   publicFields: readonly string[],
 ): string {
-  const describe = (value: string) =>
-    parseStoredSourceResource(value) !== null
-      ? "Ressource référencée, disponibilité à vérifier, contenu binaire non inspecté"
-      : value;
+  const describe = (value: string) => {
+    const resource = parseStoredSourceResource(value);
+    if (resource === null) return value;
+    return `Ressource référencée, disponibilité à vérifier, contenu binaire non inspecté${resource.extension === undefined ? "" : `, extension déclarée .${resource.extension} (non attestée)`}`;
+  };
   function describeFields(fields: SourceField[], prefix: string): unknown[] {
     return fields.map((field) => {
       const path = prefix === "" ? field.key : `${prefix}.${field.key}`;

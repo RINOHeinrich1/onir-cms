@@ -7,6 +7,7 @@
  * Même principe que la base de connaissances (US-MEDIA-001).
  */
 
+import { fileMimesForGroup } from "@/domain/file-formats";
 import { readChatLinkIds } from "./chat-link-scope";
 
 export const TYPES_MEDIA = ["photo", "lien"] as const;
@@ -24,13 +25,7 @@ export const LIBELLE_MAX = 120;
 export const DESCRIPTION_MAX = 2000;
 
 /** Types MIME d'image acceptés à l'import. */
-export const PHOTO_MIME_TYPES = [
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "image/gif",
-  "image/avif",
-] as const;
+export const PHOTO_MIME_TYPES = fileMimesForGroup("image");
 
 /** Taille maximale d'un fichier photo (6 Mio). */
 export const PHOTO_MAX_BYTES = 6 * 1024 * 1024;

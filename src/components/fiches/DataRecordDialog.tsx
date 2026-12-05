@@ -9,9 +9,15 @@ import { ChatLinkPicker } from "@/components/links/ChatLinkPicker";
 import { type ChatLinkOption, loadChatLinkOptions } from "@/components/ui/chat-link-options";
 import { Modal } from "@/components/ui/Modal";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
+import {
+  dataFileAcceptAttribute,
+  dataFileConstraints,
+  dataFileValues,
+} from "@/domain/data-file-constraints";
 import type { TemplateField } from "@/domain/entities/chat-template";
-import { FICHE_RESOURCE_MIMES, ficheResourceKeyInfo } from "@/domain/fiche-resource";
-import { ficheDashboardResourceUrl } from "@/lib/fiche-image";
+import { ficheResourceKeyInfo } from "@/domain/fiche-resource";
+import { customFileExtensionFromName } from "@/domain/file-formats";
+import { ficheDashboardFieldResourceUrl, ficheImageSource } from "@/lib/fiche-image";
 
 type CategoryOption = { id: string; label: string; actif: boolean };
 type ScopeMode = "global" | "restricted" | "none";
@@ -21,7 +27,12 @@ function initialValues(
   fiche?: FicheDto,
 ): Record<string, unknown> {
   if (fiche !== undefined) return { ...fiche.data };
-  return Object.fromEntries(fields.map((field) => [field.name, field.type === "multi" ? [] : ""]));
+  return Object.fromEntries(
+    fields.map((field) => [
+      field.name,
+      field.type === "multi" || field.type === "tableau_de_fiches" ? [] : "",
+    ]),
+  );
 }
 
 function initialScope(fiche?: FicheDto): ScopeMode {
@@ -137,19 +148,240 @@ function FieldInput({
   );
 }
 
+type Schema = { key: string; fields: readonly TemplateField[]; subFiches?: readonly Schema[] };
+type Schemas = Record<string, readonly TemplateField[]>;
+type Upload = (
+  field: TemplateField,
+  path: string,
+  legacyPhoto: boolean,
+  files: File[],
+  current: string[],
+  onChange: (entries: string[]) => void,
+) => Promise<void>;
+
+function record(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function RecordFields({
+  schema,
+  schemas,
+  path = "",
+  values,
+  disabled,
+  uploading,
+  onChange,
+  onUpload,
+  depth = 0,
+}: {
+  schema: Schema;
+  schemas: Schemas | undefined;
+  path?: string;
+  values: Record<string, unknown>;
+  disabled: boolean;
+  uploading: string | null;
+  onChange: (value: Record<string, unknown>) => void;
+  onUpload: Upload;
+  depth?: number;
+}) {
+  return schema.fields.map((field) => {
+    const fieldPath = path === "" ? field.name : `${path}.${field.name}`;
+    const value = values[field.name];
+    const set = (next: unknown) => onChange({ ...values, [field.name]: next });
+    if (field.type === "file") {
+      const legacyPhoto = schema.key === "photos";
+      const constraints = dataFileConstraints(field, legacyPhoto);
+      const current = dataFileValues(value);
+      const store = (entries: string[]) =>
+        set(constraints.maxFiles === 1 ? (entries[0] ?? "") : entries);
+      return (
+        <div className="field" key={field.name}>
+          <span>
+            {field.label}
+            {field.required ? " *" : ""}
+          </span>
+          {current.map((entry, index) => {
+            const url = ficheDashboardFieldResourceUrl(entry, "file");
+            const image = ficheImageSource([field], { [field.name]: entry });
+            const info = ficheResourceKeyInfo(entry);
+            return (
+              <div key={entry}>
+                {image !== null && url !== null ? (
+                  <Image
+                    src={image}
+                    alt={field.label}
+                    width={192}
+                    height={160}
+                    unoptimized
+                    style={{ maxWidth: "12rem", maxHeight: "10rem", objectFit: "cover" }}
+                  />
+                ) : url !== null ? (
+                  <a href={url} target="_blank" rel="noreferrer">
+                    Consulter le fichier{info === null ? "" : ` (${info.mime})`}
+                  </a>
+                ) : (
+                  <span className="hint">Référence historique</span>
+                )}
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  disabled={disabled}
+                  onClick={() => store(current.filter((_, position) => position !== index))}
+                >
+                  Retirer le fichier
+                </button>
+              </div>
+            );
+          })}
+          <input
+            type="file"
+            accept={dataFileAcceptAttribute(constraints)}
+            multiple={constraints.maxFiles > 1}
+            disabled={
+              disabled ||
+              dataFileAcceptAttribute(constraints) === "" ||
+              current.length >= constraints.maxFiles
+            }
+            onChange={(event) => {
+              const files = Array.from<File>(event.currentTarget.files ?? []);
+              event.currentTarget.value = "";
+              if (files.length > 0)
+                void onUpload(field, fieldPath, legacyPhoto, files, current, store);
+            }}
+          />
+          <span className="hint">
+            {current.length}/{constraints.maxFiles} fichier(s) ·{" "}
+            {Number((constraints.maxBytes / 1024 / 1024).toFixed(2))} Mio max par fichier ·{" "}
+            {dataFileAcceptAttribute(constraints)}
+          </span>
+          {uploading === fieldPath ? <span className="hint">Import en cours…</span> : null}
+        </div>
+      );
+    }
+    if (field.type === "fiche" || field.type === "tableau_de_fiches") {
+      const childFields = field.ficheKey === undefined ? undefined : schemas?.[field.ficheKey];
+      const child =
+        schema.subFiches?.find((entry) => entry.key === field.ficheKey) ??
+        (childFields === undefined
+          ? undefined
+          : { key: field.ficheKey ?? "", fields: childFields });
+      if (child === undefined || depth >= 3)
+        return (
+          <p key={field.name} className="hint">
+            {field.label} : schéma enfant indisponible.
+          </p>
+        );
+      if (field.type === "fiche") {
+        const present = value !== null && typeof value === "object" && !Array.isArray(value);
+        return (
+          <fieldset className="field" key={field.name}>
+            <legend>
+              {field.label}
+              {field.required ? " *" : ""}
+            </legend>
+            {present ? (
+              <RecordFields
+                schema={child}
+                schemas={schemas}
+                path={fieldPath}
+                values={record(value)}
+                disabled={disabled}
+                uploading={uploading}
+                onChange={set}
+                onUpload={onUpload}
+                depth={depth + 1}
+              />
+            ) : (
+              <button
+                type="button"
+                className="btn ghost small"
+                disabled={disabled}
+                onClick={() => set(initialValues(child.fields))}
+              >
+                Ajouter
+              </button>
+            )}
+            {present && !field.required ? (
+              <button
+                type="button"
+                className="btn ghost small"
+                disabled={disabled}
+                onClick={() => set("")}
+              >
+                Retirer la sous-fiche
+              </button>
+            ) : null}
+          </fieldset>
+        );
+      }
+      const rows = Array.isArray(value) ? value : [];
+      return (
+        <fieldset className="field" key={field.name}>
+          <legend>
+            {field.label}
+            {field.required ? " *" : ""}
+          </legend>
+          {rows.map((row, index) => (
+            <fieldset className="field" key={`row-${JSON.stringify(row)}`}>
+              <legend>Ligne {index + 1}</legend>
+              <RecordFields
+                schema={child}
+                schemas={schemas}
+                path={fieldPath}
+                values={record(row)}
+                disabled={disabled}
+                uploading={uploading}
+                onChange={(next) =>
+                  set(rows.map((entry, position) => (index === position ? next : entry)))
+                }
+                onUpload={onUpload}
+                depth={depth + 1}
+              />
+              <button
+                type="button"
+                className="btn ghost small"
+                disabled={disabled}
+                onClick={() => set(rows.filter((_, position) => position !== index))}
+              >
+                Retirer la ligne
+              </button>
+            </fieldset>
+          ))}
+          <button
+            type="button"
+            className="btn ghost small"
+            disabled={disabled}
+            onClick={() => set([...rows, initialValues(child.fields)])}
+          >
+            Ajouter une ligne
+          </button>
+        </fieldset>
+      );
+    }
+    return (
+      <FieldInput key={field.name} field={field} value={value} disabled={disabled} onChange={set} />
+    );
+  });
+}
+
 function DataRecordForm({
   model,
   fiche,
+  schemas,
   onClose,
 }: {
   model: FicheCollecteDto;
   fiche?: FicheDto | undefined;
+  schemas?: Schemas | undefined;
   onClose: () => void;
 }) {
   const router = useRouter();
   const toast = useToast();
+  const schema: Schema = fiche?.definition ?? model;
   const [values, setValues] = useState<Record<string, unknown>>(() =>
-    initialValues(model.fields, fiche),
+    initialValues(schema.fields, fiche),
   );
   const [scopeMode, setScopeMode] = useState<ScopeMode>(() => initialScope(fiche));
   const [chatLinkIds, setChatLinkIds] = useState<string[]>(() => fiche?.chatLinkIds ?? []);
@@ -178,33 +410,60 @@ function DataRecordForm({
     })();
   }, []);
 
-  function setValue(name: string, value: unknown): void {
-    setValues((current) => ({ ...current, [name]: value }));
-  }
-
-  async function uploadResource(field: TemplateField, file: File): Promise<void> {
-    setUploading(field.name);
+  const uploadResource: Upload = async (
+    field,
+    fieldPath,
+    legacyPhoto,
+    files,
+    current,
+    onChange,
+  ) => {
+    const constraints = dataFileConstraints(field, legacyPhoto);
+    if (
+      current.length + files.length > constraints.maxFiles ||
+      files.some((file) => file.size === 0 || file.size > constraints.maxBytes)
+    ) {
+      setError(
+        `« ${field.label} » : ${constraints.maxFiles} fichier(s) maximum, ${constraints.maxBytes} octets par fichier`,
+      );
+      return;
+    }
+    setUploading(fieldPath);
     setError(null);
+    const next = [...current];
     try {
-      const form = new FormData();
-      form.append("fichier", file);
-      // Les anciennes images du modèle système gardent le contrat galerie historique.
-      const route = model.key === "photos" ? "photo" : "resource";
-      const response = await fetch(`/api/fiches/${route}`, { method: "POST", body: form });
-      const json = (await response.json()) as { key?: string; error?: string };
-      if (!response.ok || json.key === undefined) {
-        throw new Error(json.error ?? "Import du fichier impossible");
+      for (const file of files) {
+        const form = new FormData();
+        form.append("fichier", file);
+        const customExtension = customFileExtensionFromName(file.name);
+        if (
+          customExtension !== undefined &&
+          constraints.customExtensions?.includes(customExtension)
+        )
+          form.append("customFormat", "true");
+        form.append("fieldPath", fieldPath);
+        form.append(
+          fiche === undefined ? "ficheCollecteId" : "ficheId",
+          fiche === undefined ? model.id : fiche.id,
+        );
+        const route = legacyPhoto ? "photo" : "resource";
+        const response = await fetch(`/api/fiches/${route}`, { method: "POST", body: form });
+        const json = (await response.json()) as { key?: string; error?: string };
+        if (!response.ok || json.key === undefined)
+          throw new Error(json.error ?? "Import du fichier impossible");
+        next.push(json.key);
       }
-      setValue(field.name, json.key);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Import du fichier impossible");
     } finally {
+      if (next.length > current.length) onChange(next);
       setUploading(null);
     }
-  }
+  };
 
   async function save(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    if (uploading !== null || pending) return;
     setPending(true);
     setError(null);
     try {
@@ -237,72 +496,15 @@ function DataRecordForm({
   return (
     <form className="form data-record-form" onSubmit={(event) => void save(event)} noValidate>
       {error !== null ? <p className="alert error">{error}</p> : null}
-      {model.fields.map((field) => {
-        if (field.type !== "file") {
-          return (
-            <FieldInput
-              key={field.name}
-              field={field}
-              value={values[field.name]}
-              disabled={pending}
-              onChange={(value) => setValue(field.name, value)}
-            />
-          );
-        }
-        const current = typeof values[field.name] === "string" ? String(values[field.name]) : "";
-        const info = ficheResourceKeyInfo(current);
-        const url =
-          ficheDashboardResourceUrl(current) ??
-          `/api/fiches/photo?key=${encodeURIComponent(current)}`;
-        return (
-          <div className="field" key={field.name}>
-            <span>
-              {field.label}
-              {field.required ? " *" : ""}
-            </span>
-            {current !== "" && (info === null || info.mime.startsWith("image/")) ? (
-              <Image
-                src={url}
-                alt={field.label}
-                width={192}
-                height={160}
-                unoptimized
-                style={{ maxWidth: "12rem", maxHeight: "10rem", objectFit: "cover" }}
-              />
-            ) : null}
-            {info !== null && !info.mime.startsWith("image/") ? (
-              <a href={url} target="_blank" rel="noreferrer">
-                Consulter le fichier ({info.mime})
-              </a>
-            ) : null}
-            <input
-              type="file"
-              accept={
-                model.key === "photos"
-                  ? "image/png,image/jpeg,image/webp,image/gif,image/avif"
-                  : FICHE_RESOURCE_MIMES.join(",")
-              }
-              disabled={pending || uploading !== null}
-              required={field.required && current === ""}
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file !== undefined) void uploadResource(field, file);
-              }}
-            />
-            {uploading === field.name ? <span className="hint">Import en cours…</span> : null}
-            {current !== "" ? (
-              <button
-                type="button"
-                className="btn ghost small"
-                disabled={pending}
-                onClick={() => setValue(field.name, "")}
-              >
-                Retirer le fichier
-              </button>
-            ) : null}
-          </div>
-        );
-      })}
+      <RecordFields
+        schema={schema}
+        schemas={fiche === undefined ? schemas : undefined}
+        values={values}
+        disabled={pending || uploading !== null}
+        uploading={uploading}
+        onChange={setValues}
+        onUpload={uploadResource}
+      />
 
       <label className="field">
         Portée
@@ -365,7 +567,15 @@ function DataRecordForm({
   );
 }
 
-export function DataRecordDialog({ model, fiche }: { model: FicheCollecteDto; fiche?: FicheDto }) {
+export function DataRecordDialog({
+  model,
+  fiche,
+  schemas,
+}: {
+  model: FicheCollecteDto;
+  fiche?: FicheDto;
+  schemas?: Schemas;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -384,7 +594,12 @@ export function DataRecordDialog({ model, fiche }: { model: FicheCollecteDto; fi
           onClose={() => setOpen(false)}
           wide
         >
-          <DataRecordForm model={model} fiche={fiche} onClose={() => setOpen(false)} />
+          <DataRecordForm
+            model={model}
+            fiche={fiche}
+            schemas={schemas}
+            onClose={() => setOpen(false)}
+          />
         </Modal>
       ) : null}
     </>

@@ -290,6 +290,47 @@ describe("GET source-resource — route avec repositories PostgreSQL réels", ()
     await pgFicheRepository(pool).update(org, sourceId, { data: { rows: [{ manual: path }, {}] } });
     await denied(signed);
   });
+  it("permet la lecture des octets opaques par un template et conserve les contrôles du jeton", async () => {
+    const path = `orgs/${org}/fiche-resources/${randomUUID()}.opaque-glb`;
+    const data = Buffer.from("glTFopaque");
+    await pgFicheResourceRepository(pool).register(
+      org,
+      path,
+      "application/octet-stream",
+      data.length,
+    );
+    storage.read.mockResolvedValue({ data, contentType: "application/octet-stream" });
+    await pgFicheRepository(pool).update(org, sourceId, { data: { rows: [{}, { manual: path }] } });
+    const allowed = { rows: "context_and_source", "rows.manual": "context_and_source" } as const;
+    await configure("context_and_source", true, undefined, allowed);
+    const opaqueAccess = {
+      ...access,
+      fieldKey: "rows.manual",
+      locator: "rows[1].manual",
+      digest: sourceResourceDigest(path),
+      extension: "glb",
+    };
+    const signed = signedSourceResourceUrl(opaqueAccess);
+    const response = await GET(
+      new Request(new URL(signed, "http://localhost"), { headers: { Origin: "null" } }),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("access-control-allow-origin")).toBe("*");
+    expect(response.headers.get("access-control-allow-credentials")).toBeNull();
+    expect(response.headers.get("content-type")).toBe("application/octet-stream");
+    expect(response.headers.get("content-disposition")).toBe('attachment; filename="document.glb"');
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(data);
+    storage.read.mockClear();
+    const tampered = new URL(signed, "http://localhost");
+    tampered.searchParams.set("extension", "stl");
+    await denied(tampered.toString());
+    await denied(signedSourceResourceUrl({ ...opaqueAccess, extension: "stl" }));
+    await configure("context_and_source", true, undefined, {
+      ...allowed,
+      "rows.manual": "context",
+    });
+    await denied(signed);
+  });
   it("refuse une référence non enregistrée et ne lit jamais le stockage", async () => {
     const path = `orgs/${org}/fiche-resources/${randomUUID()}.pdf`;
     await pgFicheRepository(pool).update(org, sourceId, { data: { rows: [{}, { manual: path }] } });

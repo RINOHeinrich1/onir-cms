@@ -5,13 +5,13 @@
  * et **au plus une** règle `requiredIf` (champ requis si un autre vaut X).
  */
 
-import { normalizeFileConstraints } from "@/domain/entities/attachment";
 import {
   isTemplateFieldType,
   type TemplateDefinition,
   type TemplateField,
 } from "@/domain/entities/chat-template";
 import { parseFicheStatuses } from "@/domain/entities/fiche-status";
+import { normalizeFileConstraints } from "@/domain/file-field-constraints";
 import { normalizeTemplateSimpleSettings } from "@/domain/template-settings";
 
 const KEY_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

@@ -2,6 +2,7 @@ import { ficheResourceResponse } from "@/app/api/_lib/fiche-resource-response";
 import { readFicheResource } from "@/application/use-cases/fiches/resources/read-fiche-resource";
 import { resolveSourcePathUsage } from "@/domain/conversation-source-fields";
 import { ficheResourceForField } from "@/domain/fiche-resource";
+import { isCustomFileExtension } from "@/domain/file-formats";
 import { resolveResourceLocation, resourcePolicyPath } from "@/domain/source-resource-locator";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
@@ -28,6 +29,7 @@ export async function GET(request: Request): Promise<Response> {
   try {
     const params = new URL(request.url).searchParams;
     const locator = params.get("locator");
+    const extension = params.get("extension");
     const access: SourceResourceAccess = {
       organizationId: params.get("organizationId") ?? "",
       linkId: params.get("linkId") ?? "",
@@ -36,6 +38,7 @@ export async function GET(request: Request): Promise<Response> {
       fieldKey: params.get("fieldKey") ?? "",
       digest: params.get("digest") ?? "",
       ...(locator === null ? {} : { locator }),
+      ...(extension === null ? {} : { extension }),
     };
     if (
       ![access.organizationId, access.linkId, access.sourceId].every((value) => UUID.test(value)) ||
@@ -45,6 +48,7 @@ export async function GET(request: Request): Promise<Response> {
       (locator === null
         ? access.fieldKey.includes(".")
         : resourcePolicyPath(locator) !== access.fieldKey) ||
+      (extension !== null && (locator === null || !isCustomFileExtension(extension))) ||
       !verifySourceResourceAccess(access, params.get("t") ?? "")
     )
       return notFound();
@@ -108,14 +112,19 @@ export async function GET(request: Request): Promise<Response> {
         (value) => ficheResourceForField(value, access.organizationId, location.field.type) ?? [],
       )
       .find((candidate) => sourceResourceDigest(candidate.key) === access.digest);
-    if (resource === undefined || (locator === null && !resource.legacy)) return notFound();
+    if (
+      resource === undefined ||
+      (locator === null && !resource.legacy) ||
+      resource.customExtension !== (extension ?? undefined)
+    )
+      return notFound();
     const file = await readFicheResource(
       { storage: mediaStorage(access.organizationId), registry: pgFicheResourceRepository(pool) },
       access.organizationId,
       resource.key,
     );
     if (file === null) return notFound();
-    return ficheResourceResponse(file, request.headers.get("range"));
+    return ficheResourceResponse(file, request.headers.get("range"), true);
   } catch (error) {
     return errorResponse(error);
   }

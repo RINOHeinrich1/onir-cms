@@ -10,10 +10,12 @@ export function ficheImageSource(
 ): string | null {
   for (const field of fields) {
     if (field.type !== "file" && field.type !== "image") continue;
-    const value = data[field.name];
-    if (typeof value !== "string" || value.trim() === "") continue;
-    const url = imageUrl(value, field.type);
-    if (url !== null) return url;
+    const raw = data[field.name];
+    for (const value of Array.isArray(raw) ? raw : [raw]) {
+      if (typeof value !== "string" || value.trim() === "") continue;
+      const url = imageUrl(value, field.type);
+      if (url !== null) return url;
+    }
   }
   for (const key of IMAGE_KEYS) {
     const value = data[key];
@@ -92,7 +94,8 @@ function imageUrl(value: string, type: TemplateField["type"]): string | null {
     return null;
   const link = ficheDashboardLinkUrl(value);
   if (link !== null) {
-    if (type === "file" && /\.(?:pdf|mp3|wav|ogg|mp4|webm)(?:[?#]|$)/i.test(link)) return null;
+    if (type === "file" && /\.(?:pdf|docx|txt|mp3|wav|ogg|mp4|webm)(?:[?#]|$)/i.test(link))
+      return null;
     return link;
   }
   // Compatibilité des anciennes clés photo, sans transformer un schéma actif en URL.

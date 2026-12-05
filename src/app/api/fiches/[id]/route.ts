@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { ficheResourceMetadata } from "@/app/api/_lib/fiche-resource-metadata";
 import { setFicheArchivee, updateFiche } from "@/application/use-cases/fiche/manage-fiches";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { getPool } from "@/infrastructure/db/pool";
@@ -28,7 +29,18 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Ne
       );
       return NextResponse.json({ fiche });
     }
-    const fiche = await updateFiche({ fiches: pgFicheRepository(getPool()) }, actor, id, body);
+    const pool = getPool();
+    const fiche = await updateFiche(
+      {
+        fiches: pgFicheRepository(pool),
+        ...(actor.organizationId === null
+          ? {}
+          : { readResourceMetadata: ficheResourceMetadata(pool, actor.organizationId) }),
+      },
+      actor,
+      id,
+      body,
+    );
     return NextResponse.json({ fiche });
   } catch (error) {
     return errorResponse(error);

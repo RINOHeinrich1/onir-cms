@@ -49,13 +49,14 @@ export function diskMediaStorage(baseDir: string): MediaStorage {
   };
 
   return {
-    async save({ data, contentType, organizationId, namespace }): Promise<string> {
+    async save({ data, contentType, organizationId, namespace, customExtension }): Promise<string> {
       const extension =
         namespace === "fiche-resource"
-          ? ficheResourceExtension(contentType)
+          ? ficheResourceExtension(contentType, customExtension)
           : (EXTENSION_BY_MIME[contentType] ?? "bin");
       if (
         extension === undefined ||
+        (customExtension !== undefined && namespace !== "fiche-resource") ||
         (namespace === "fiche-resource" && organizationId === undefined)
       )
         throw new Error("Ressource de fiche invalide");

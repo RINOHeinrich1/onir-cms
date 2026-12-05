@@ -96,12 +96,23 @@ export default function ConversationSourcesPage() {
       <p>
         Les champs <code>image</code> et <code>file</code> peuvent contenir des ressources dans une
         fiche ou une sous-fiche autorisée. Les nouveaux imports prennent en charge PNG, JPEG, WebP,
-        GIF, AVIF, PDF, MP3, WAV, Ogg, MP4 et WebM, dans la limite de 10 Mio. Une valeur de type
-        <code>file</code> fournit une URL et éventuellement un MIME indicatif. Le PDF interne est
-        proposé au téléchargement ; un lien de repli reste nécessaire pour les formats inconnus.
-        Pour une liste hétérogène, le MIME commun peut être absent. Prévoir un état indisponible si
-        une URL a expiré, si une ligne a changé ou si les droits ont été révoqués. Ne pas déduire
-        qu’un contenu binaire a été inspecté par l’IA.
+        GIF, AVIF, PDF, DOCX, TXT UTF-8, MP3, WAV, Ogg, MP4 et WebM, dans la limite de 10 Mio. Les
+        formats et limites autorisés sont déclarés par champ. Une valeur de type
+        <code>file</code> fournit une URL ou une liste d’URL et éventuellement un MIME indicatif.
+        Les documents internes sont proposés au téléchargement ; un lien de repli reste nécessaire
+        pour les formats inconnus. Pour une liste hétérogène, le MIME commun peut être absent.
+        Prévoir un état indisponible si une URL a expiré, si une ligne a changé ou si les droits ont
+        été révoqués. Ne pas déduire qu’un contenu binaire a été inspecté par l’IA.
+      </p>
+      <p>
+        Les formats personnalisés importés en interne sont transportés comme fichiers opaques (
+        <code>application/octet-stream</code>). Chaque URL signée porte une extension déclarée (
+        <code>extension=glb</code> par exemple), non une attestation du format. Un template peut
+        télécharger les octets via <code>fetch(url, &#123; credentials: "omit" &#125;)</code> et les
+        interpréter avec son propre moteur de rendu. En iframe, le manifeste doit autoriser
+        l’origine publique du CMS dans <code>network</code>. Le téléchargement forcé en navigation
+        directe protège le transport ; il n’impose pas la représentation. Prévoir un repli et
+        valider les octets avant toute interprétation.
       </p>
       <h2>Sélection finale des sources</h2>
       <p>

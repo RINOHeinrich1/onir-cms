@@ -207,7 +207,7 @@ import type { ConversationSource, SourceField, SourceObject } from "@onirtech/te
 - Les URL de ressources internes sont résolues et signées par le Host. Ne jamais reconstruire une clé de stockage ni une URL privée.
 - N'autoriser que les URL HTTP(S) et les chemins de ressources autorisés du Host. Pour les liens externes, utiliser `rel="noopener noreferrer"`.
 - Un type inconnu doit avoir un repli textuel sûr ; ne jamais interpréter sa valeur comme HTML.
-- Les ressources internes et externes peuvent être présentes dans les sous-fiches. Pour un champ `file`, `mime` est indicatif et peut être absent (notamment en cas de liste hétérogène). Prévoir un lien de téléchargement sûr par défaut ; ne rendre une image, un lecteur audio ou vidéo que si le type/MIME est compatible. Les PDF internes sont servis en téléchargement.
+- Les ressources internes et externes peuvent être présentes dans les sous-fiches. Pour un champ `file`, `mime` est indicatif et peut être absent (notamment en cas de liste hétérogène). Prévoir un lien de téléchargement sûr par défaut ; ne rendre une image, un lecteur audio ou vidéo que si le type/MIME est compatible. Les documents internes PDF, DOCX et TXT UTF-8 sont servis en téléchargement. Les formats et limites de fichiers sont déclarés dans le modèle, non par le template.
 - Le backend prend en charge les nouveaux imports PNG/JPEG/WebP/GIF/AVIF, PDF, MP3/WAV/Ogg, MP4/WebM (10 Mio maximum). Ne pas supposer qu'un fichier référencé est disponible ou que son contenu binaire a été analysé par l'IA. Les URL signées expirent, sont revalidées et peuvent renvoyer 404 ; prévoir un état indisponible, ne pas reconstruire les paramètres, et ne pas contourner le Host. La réouverture de la conversation peut fournir de nouvelles URL. Les liens externes restent hors du contrôle du backend.
 - La projection v2 borne la profondeur à 3, les objets à 40 champs et les collections à 20 lignes ; elle applique un budget par source. Un tableau n'est pas nécessairement exhaustif. Les descendants ne sont pas indexables à ce stade.
 - Le bloc de persistance v2 n'est pas exposé comme bloc visuel ; le Host fournit toujours `message.sources`. Le SDK de cette branche doit être publié avant son utilisation externe.
@@ -620,3 +620,21 @@ ne revient pas à `pending`. Ne pas ajouter une carte/message en double ni fusio
 les sources localement. `createMockContext` conserve `sourceEnrichment` : tester
 les états absent, `pending`, `completed` et `empty`, y compris une mise à jour
 sans nouvelle source. Aucun accès direct aux endpoints internes.
+
+### Formats personnalisés : le template choisit son rendu
+
+Un champ `file` peut contenir un format opaque (extension explicitement autorisée
+par le modèle et par `ONIR_CUSTOM_FILE_EXTENSIONS` lors de l’import interne).
+Le MIME de transport est `application/octet-stream`, sans attestation du format
+binaire. L’URL signée de chaque fichier opaque contient `extension` (ex. `glb`),
+métadonnée déclarative signée, y compris si le champ contient plusieurs fichiers.
+Ne pas reconstruire, modifier ou journaliser l’URL signée. Le serveur impose un
+téléchargement lors d’une navigation directe, mais **le template reste libre de
+récupérer et interpréter les octets** avec son propre parseur ou moteur de rendu.
+Utiliser `fetch(url, { credentials: "omit" })`, vérifier `response.ok`, puis
+`response.arrayBuffer()`. Une iframe doit autoriser l’origine publique du CMS
+dans son manifeste `network` (CSP `connect-src`). La route signée accepte CORS
+sans credentials ; les endpoints dashboard restent privés. Prévoir un
+téléchargement ou un état indisponible en repli. Ne jamais exécuter un fichier
+ou injecter du HTML non fiable. Une extension déclarée ne certifie pas le
+contenu ; le parseur doit valider les octets.

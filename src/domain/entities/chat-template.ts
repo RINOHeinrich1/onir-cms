@@ -1,5 +1,5 @@
-import type { FileFieldConstraints } from "@/domain/entities/attachment";
 import type { FicheStatusDefinition } from "@/domain/entities/fiche-status";
+import type { FileFieldConstraints } from "@/domain/file-field-constraints";
 import type { TemplateSimpleSettings } from "@/domain/template-settings";
 
 /**

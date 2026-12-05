@@ -5,9 +5,9 @@
  * Fonctions pures et testables.
  */
 
-import { ATTACHMENT_MAX_FILES } from "@/domain/entities/attachment";
 import type { TemplateDefinition, TemplateField } from "@/domain/entities/chat-template";
 import { canonicalMultiValue, canonicalOption } from "@/domain/field-options";
+import { dataFileValues, FILE_MAX_FILES } from "@/domain/file-field-constraints";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -133,6 +133,8 @@ export function validateTemplateData(
   data: unknown,
   /** Nombre de pièces jointes par champ fichier (ADR-0034). */
   attachmentCounts: Record<string, number> = {},
+  /** Alimentation manuelle uniquement ; ne pas transformer les valeurs IA en pièces jointes. */
+  directFiles = false,
 ): { ok: true; value: Record<string, unknown> } | { ok: false; errors: string[] } {
   const errors: string[] = [];
   const source =
@@ -144,9 +146,25 @@ export function validateTemplateData(
   for (const field of definition.fields) {
     const value = source[field.name];
     const attachmentCount = attachmentCounts[field.name] ?? 0;
+    if (
+      directFiles &&
+      field.type === "file" &&
+      value !== undefined &&
+      value !== null &&
+      typeof value !== "string" &&
+      (!Array.isArray(value) ||
+        value.some((entry) => typeof entry !== "string" || entry.trim() === ""))
+    ) {
+      errors.push(`« ${field.label} » : références de fichiers invalides`);
+      continue;
+    }
+    const directValues = directFiles && field.type === "file" ? dataFileValues(value) : [];
     const empty =
       field.type === "file"
-        ? attachmentCount === 0 && !(typeof value === "string" && value.trim() !== "")
+        ? attachmentCount === 0 &&
+          (directFiles
+            ? directValues.length === 0
+            : !(typeof value === "string" && value.trim() !== ""))
         : isEmpty(field, value);
     const required =
       field.required ||
@@ -165,11 +183,16 @@ export function validateTemplateData(
     }
 
     if (field.type === "file") {
-      const maxFiles = field.file?.maxFiles ?? ATTACHMENT_MAX_FILES;
-      if (attachmentCount > maxFiles) {
+      const maxFiles = field.file?.maxFiles ?? (directFiles ? 1 : FILE_MAX_FILES);
+      if (attachmentCount + directValues.length > maxFiles) {
         errors.push(`« ${field.label} » : ${maxFiles} fichier(s) maximum`);
       }
-      if (typeof value === "string" && value.trim() !== "") {
+      if (directFiles) {
+        if (new Set(directValues).size !== directValues.length)
+          errors.push(`« ${field.label} » : fichier en double`);
+        if (directValues.length > 0)
+          normalized[field.name] = Array.isArray(value) ? directValues : directValues[0];
+      } else if (typeof value === "string" && value.trim() !== "") {
         normalized[field.name] = value.trim();
       }
       continue;
@@ -186,7 +209,7 @@ export function validateTemplateData(
           errors.push(`« ${field.label} » doit être un objet`);
           continue;
         }
-        const nested = validateTemplateData(child, value);
+        const nested = validateTemplateData(child, value, {}, directFiles);
         if (!nested.ok) {
           errors.push(...nested.errors.map((error) => `${field.label} : ${error}`));
           continue;
@@ -206,7 +229,7 @@ export function validateTemplateData(
           rowError = true;
           continue;
         }
-        const nested = validateTemplateData(child, row);
+        const nested = validateTemplateData(child, row, {}, directFiles);
         if (!nested.ok) {
           errors.push(...nested.errors.map((error) => `${field.label} : ${error}`));
           rowError = true;

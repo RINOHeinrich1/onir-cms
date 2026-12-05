@@ -6,7 +6,6 @@
  * structurée, puis les builders du mode simple génèrent le prompt et la fiche.
  */
 
-import { DEFAULT_FILE_CONSTRAINTS, type FileFieldConstraints } from "@/domain/entities/attachment";
 import {
   isTemplateFieldType,
   type TemplateDefinition,
@@ -18,6 +17,11 @@ import {
   defaultChatbotFallback,
   parseChatbotFallback,
 } from "@/domain/entities/chatbot-config";
+import {
+  DEFAULT_FILE_CONSTRAINTS,
+  type FileFieldConstraints,
+  normalizeFileConstraints,
+} from "@/domain/file-field-constraints";
 import {
   buildDefaultRenderTemplate,
   buildDefaultSystemPrompt,
@@ -156,13 +160,14 @@ function fileConstraints(value: unknown): FileFieldConstraints {
       : [];
     const maxFiles = typeof value.maxFiles === "number" ? value.maxFiles : 1;
     const maxBytes = typeof value.maxBytes === "number" ? value.maxBytes : undefined;
-    if (accept.length > 0) {
-      return {
-        ...DEFAULT_FILE_CONSTRAINTS,
-        accept: accept as FileFieldConstraints["accept"],
+    if (accept.length > 0 || Array.isArray(value.customExtensions)) {
+      const normalized = normalizeFileConstraints({
+        accept,
+        customExtensions: value.customExtensions,
         maxFiles: Math.max(1, Math.min(5, Math.trunc(maxFiles))),
         ...(maxBytes === undefined ? {} : { maxBytes }),
-      };
+      });
+      if (normalized.ok) return normalized.value;
     }
   }
   return { ...DEFAULT_FILE_CONSTRAINTS };
