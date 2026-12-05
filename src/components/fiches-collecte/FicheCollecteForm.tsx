@@ -337,7 +337,7 @@ export function FicheCollecteForm({
         onSaved(json.fiche);
         return;
       }
-      router.push("/fiches-collecte");
+      router.push(`/donnees/${encodeURIComponent(json.fiche.key)}`);
       router.refresh();
     } catch {
       setError("Erreur réseau, veuillez réessayer");
@@ -777,7 +777,13 @@ export function FicheCollecteForm({
           type="button"
           className="btn ghost"
           disabled={pending}
-          onClick={() => (onCancel === undefined ? router.push("/fiches-collecte") : onCancel())}
+          onClick={() =>
+            onCancel === undefined
+              ? router.push(
+                  fiche === null ? "/donnees" : `/donnees/${encodeURIComponent(fiche.key)}`,
+                )
+              : onCancel()
+          }
         >
           Annuler
         </button>

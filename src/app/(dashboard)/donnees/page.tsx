@@ -58,7 +58,7 @@ export default async function DataPage() {
           </p>
         </div>
         {canCreate ? (
-          <Link className="btn small" href="/fiches-collecte/nouveau">
+          <Link className="btn small" href="/donnees/modeles/nouveau">
             + Nouveau modèle
           </Link>
         ) : null}

@@ -1,41 +1,7 @@
-import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { actorCan } from "@/application/actor";
-import { listFicheCollectes } from "@/application/use-cases/fiches-collecte/manage-fiche-collectes";
-import { FichesCollecteTable } from "@/components/fiches-collecte/FichesCollecteTable";
-import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
-import { getPool } from "@/infrastructure/db/pool";
-import { getSessionContext } from "@/infrastructure/session/current-user";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Modèles de fiches",
-};
-
-/** Modèles de fiches réutilisables (ADR-0049). */
-export default async function FichesCollectePage() {
-  const context = await getSessionContext();
-  if (context === null) redirect("/login");
-  if (!actorCan(context.actor, "fiches_collecte:list")) redirect("/dashboard");
-
-  const fiches = await listFicheCollectes(
-    { fiches: pgFicheCollecteRepository(getPool()) },
-    context.actor,
-  );
-
-  return (
-    <section>
-      <div className="page-head">
-        <div>
-          <span className="eyebrow">Prospection</span>
-          <h1 className="text-title">Modèles de fiches</h1>
-        </div>
-      </div>
-      <FichesCollecteTable
-        initialFiches={fiches}
-        canWrite={actorCan(context.actor, "fiches_collecte:create")}
-      />
-    </section>
-  );
+export default function LegacyFichesCollectePage(): never {
+  redirect("/donnees");
 }

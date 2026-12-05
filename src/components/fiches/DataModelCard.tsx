@@ -34,7 +34,9 @@ export function DataModelCard({ model, count }: { model: FicheCollecteDto; count
         <summary aria-label={`Actions pour ${model.label}`}>⋯</summary>
         <div className="data-model-menu-panel">
           <Link href={`/donnees/${encodeURIComponent(model.key)}`}>Ouvrir les fiches</Link>
-          <Link href={`/fiches-collecte/${model.id}`}>Voir la configuration</Link>
+          <Link href={`/donnees/${encodeURIComponent(model.key)}/parametres`}>
+            Voir la configuration
+          </Link>
         </div>
       </details>
     </article>
