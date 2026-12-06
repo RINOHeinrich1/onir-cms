@@ -931,6 +931,8 @@ export function ChatbotCreateForm({
                   <LinkDataBindingsField
                     templateId={activeTemplate.id}
                     templateVersion={activeTemplate.version}
+                    linkId={null}
+                    surface={activeChannel}
                     value={dataBindings}
                     onChange={setDataBindings}
                   />

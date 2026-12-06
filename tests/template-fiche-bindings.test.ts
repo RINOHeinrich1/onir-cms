@@ -53,6 +53,10 @@ function deps(input: {
     fiches: {
       findPublished: async (s: TemplateFicheBindingScope) =>
         (s.linkId ? input.override : input.fallback) ?? null,
+      listPublished: async () => [],
+      upsert: async () => {
+        throw new Error("upsert non utilisé");
+      },
     },
     links: {
       list: async () => (input.selection ? { library: input.selection } : {}),

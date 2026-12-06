@@ -1,0 +1,147 @@
+import { type Actor, assertCan, organizationOf } from "@/application/actor";
+import { NotFoundError, ValidationError } from "@/application/errors";
+import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
+import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
+import type { TemplateFicheBindingRepository } from "@/application/ports/template-fiche-data-repository";
+import type { VisualTemplateRepository } from "@/application/ports/visual-template-repository";
+import type { TemplateFicheBinding, TemplateFicheBindingScope } from "@/domain/template-fiche-data";
+import { compileFicheMapping, TemplateFicheError } from "@/domain/template-fiche-mapping";
+
+export type TemplateFicheBindingDependencies = {
+  fiches: TemplateFicheBindingRepository;
+  models: FicheCollecteRepository;
+  links: ChatLinkRepository;
+  templates: VisualTemplateRepository;
+};
+
+function surfaceOf(value: unknown): "page" | "widget" | null {
+  return value === "page" || value === "widget" ? value : null;
+}
+
+export async function listTemplateFicheBindings(
+  deps: TemplateFicheBindingDependencies,
+  actor: Actor,
+  templateId: string,
+  version: string,
+  linkId: string | null,
+  surface: unknown,
+): Promise<{
+  models: unknown[];
+  bindings: TemplateFicheBinding[];
+  surface: "page" | "widget" | null;
+}> {
+  assertCan(actor, "visualtemplates:read");
+  const organizationId = organizationOf(actor);
+  const templateVersion = await deps.templates.findVersionForOrganization(
+    organizationId,
+    templateId,
+    version,
+  );
+  if (templateVersion === null) throw new NotFoundError("Version de template introuvable");
+  const models = await deps.models.list(organizationId);
+  const bindings = await deps.fiches.listPublished(
+    organizationId,
+    templateVersion.id,
+    linkId,
+    surfaceOf(surface),
+  );
+  return { models, bindings, surface: surfaceOf(surface) };
+}
+
+export async function publishTemplateFicheBinding(
+  deps: TemplateFicheBindingDependencies,
+  actor: Actor,
+  templateId: string,
+  input: unknown,
+): Promise<TemplateFicheBinding> {
+  assertCan(actor, "visualtemplates:create");
+  const organizationId = organizationOf(actor);
+  const body =
+    input !== null && typeof input === "object" && !Array.isArray(input)
+      ? (input as Record<string, unknown>)
+      : {};
+  const version = typeof body.version === "string" ? body.version : "";
+  const contractKey = typeof body.contractKey === "string" ? body.contractKey : "";
+  const linkId = typeof body.linkId === "string" && body.linkId.trim() !== "" ? body.linkId : null;
+  const surface = surfaceOf(body.surface);
+  const mode =
+    body.mode === "disabled" ? "disabled" : body.mode === "fiche_model" ? "fiche_model" : null;
+  if (version === "" || contractKey === "" || mode === null) {
+    throw new ValidationError("Version, contrat ou mode invalide");
+  }
+  if ((linkId === null) !== (surface === null)) {
+    throw new ValidationError("Lien et surface doivent être fournis ensemble");
+  }
+  if (linkId !== null) {
+    const link = await deps.links.findById(organizationId, linkId);
+    if (link === null) throw new NotFoundError("Chatbot introuvable");
+  }
+  const templateVersion = await deps.templates.findVersionForOrganization(
+    organizationId,
+    templateId,
+    version,
+  );
+  if (templateVersion === null) throw new NotFoundError("Version de template introuvable");
+  const contract = templateVersion.manifest.dataContracts?.find(
+    (entry) => entry.key === contractKey,
+  );
+  if (contract === undefined) throw new ValidationError("Contrat de données introuvable");
+  let scope: TemplateFicheBindingScope;
+  if (linkId === null) {
+    scope = {
+      organizationId,
+      templateVersionId: templateVersion.id,
+      contractKey,
+      linkId: null,
+      surface: null,
+    };
+  } else {
+    if (surface === null) throw new ValidationError("Surface invalide");
+    scope = {
+      organizationId,
+      templateVersionId: templateVersion.id,
+      contractKey,
+      linkId,
+      surface,
+    };
+  }
+  if (mode === "disabled") {
+    return deps.fiches.upsert({
+      scope,
+      mode,
+      modelId: null,
+      modelVersion: null,
+      mapping: null,
+      maxRows: null,
+      actorId: actor.id,
+    });
+  }
+  const modelId = typeof body.modelId === "string" ? body.modelId : "";
+  const maxRows = typeof body.maxRows === "number" ? body.maxRows : 100;
+  if (modelId === "") throw new ValidationError("Modèle de fiches requis");
+  const models = await deps.models.list(organizationId);
+  const root = models.find((model) => model.id === modelId);
+  if (root === undefined) throw new ValidationError("Modèle de fiches introuvable");
+  try {
+    compileFicheMapping({
+      contract,
+      root,
+      modelVersion: root.version,
+      models,
+      mapping: body.mapping,
+      maxRows,
+    });
+  } catch (error) {
+    if (error instanceof TemplateFicheError) throw new ValidationError(error.message);
+    throw error;
+  }
+  return deps.fiches.upsert({
+    scope,
+    mode,
+    modelId: root.id,
+    modelVersion: root.version,
+    mapping: body.mapping,
+    maxRows,
+    actorId: actor.id,
+  });
+}

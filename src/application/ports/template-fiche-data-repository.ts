@@ -2,6 +2,21 @@ import type { TemplateFicheBinding, TemplateFicheBindingScope } from "@/domain/t
 import type { TemplateFicheRow } from "@/domain/template-fiche-mapping";
 export interface TemplateFicheBindingRepository {
   findPublished(scope: TemplateFicheBindingScope): Promise<TemplateFicheBinding | null>;
+  listPublished(
+    organizationId: string,
+    templateVersionId: string,
+    linkId: string | null,
+    surface: "page" | "widget" | null,
+  ): Promise<TemplateFicheBinding[]>;
+  upsert(input: {
+    scope: TemplateFicheBindingScope;
+    mode: "fiche_model" | "disabled";
+    modelId: string | null;
+    modelVersion: number | null;
+    mapping: unknown;
+    maxRows: number | null;
+    actorId: string;
+  }): Promise<TemplateFicheBinding>;
 }
 /** Port en lecture seule : ID stable, tenant, lien autorisé et limite en base. */
 export interface TemplateFicheReader {

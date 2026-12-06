@@ -11,6 +11,9 @@ import { FICHE_RUNTIME_SCOPE_SQL } from "@/infrastructure/db/fiche-runtime-scope
 type BindingRow = {
   id: string;
   revision: number;
+  contract_key: string;
+  chat_link_id: string | null;
+  surface: "page" | "widget" | null;
   mode: string;
   model_id: string | null;
   model_version: number | null;
@@ -18,12 +21,51 @@ type BindingRow = {
   max_rows: number | null;
   valid_scope: boolean;
 };
+function toBinding(
+  row: BindingRow,
+  scope: Pick<TemplateFicheBindingScope, "organizationId" | "templateVersionId" | "contractKey">,
+): TemplateFicheBinding {
+  const baseScope = {
+    organizationId: scope.organizationId,
+    templateVersionId: scope.templateVersionId,
+    contractKey: row.contract_key,
+  };
+  const rowScope: TemplateFicheBindingScope =
+    row.chat_link_id === null
+      ? { ...baseScope, linkId: null, surface: null }
+      : {
+          ...baseScope,
+          linkId: row.chat_link_id,
+          surface: row.surface ?? "page",
+        };
+  const base = {
+    ...rowScope,
+    id: row.id,
+    revision: row.revision,
+  };
+  if (row.mode === "disabled") return { ...base, mode: "disabled" } as TemplateFicheBinding;
+  if (
+    row.model_id === null ||
+    row.model_version === null ||
+    row.max_rows === null ||
+    row.mapping === null
+  )
+    throw new TemplateFicheError("DATA_CONTRACT_INVALID", "$", "Configuration invalide");
+  return {
+    ...base,
+    mode: "fiche_model",
+    modelId: row.model_id,
+    modelVersion: row.model_version,
+    mapping: row.mapping,
+    maxRows: row.max_rows,
+  } as TemplateFicheBinding;
+}
 export function pgTemplateFicheBindingRepository(pool: Pool): TemplateFicheBindingRepository {
   return {
     async findPublished(scope: TemplateFicheBindingScope): Promise<TemplateFicheBinding | null> {
       // Ne pas masquer une ligne invalide par un JOIN : cela réactiverait SQL.
       const { rows } = await pool.query<BindingRow>(
-        `SELECT b.id, b.revision, b.mode, b.model_id, b.model_version, b.mapping, b.max_rows,
+        `SELECT b.id, b.revision, b.contract_key, b.chat_link_id, b.surface, b.mode, b.model_id, b.model_version, b.mapping, b.max_rows,
           (EXISTS (SELECT 1 FROM visual_template_versions v JOIN organization_visual_templates o ON o.template_id = v.template_id
             WHERE v.id = b.template_version_id AND o.organization_id = b.organization_id)
           AND (b.chat_link_id IS NULL OR EXISTS (
@@ -48,23 +90,88 @@ export function pgTemplateFicheBindingRepository(pool: Pool): TemplateFicheBindi
       if (!row) return null;
       if (!row.valid_scope)
         throw new TemplateFicheError("DATA_UNAUTHORIZED", "$", "Configuration hors périmètre");
-      const base = { ...scope, id: row.id, revision: row.revision };
-      if (row.mode === "disabled") return { ...base, mode: "disabled" };
-      if (
-        row.mode !== "fiche_model" ||
-        !row.model_id ||
-        row.model_version === null ||
-        row.max_rows === null
-      )
-        throw new TemplateFicheError("DATA_CONTRACT_INVALID", "$", "Configuration invalide");
-      return {
-        ...base,
-        mode: "fiche_model",
-        modelId: row.model_id,
-        modelVersion: row.model_version,
-        mapping: row.mapping,
-        maxRows: row.max_rows,
-      };
+      return toBinding(row, scope);
+    },
+
+    async listPublished(organizationId, templateVersionId, linkId, surface) {
+      const { rows } = await pool.query<BindingRow>(
+        `SELECT b.id, b.revision, b.contract_key, b.chat_link_id, b.surface, b.mode, b.model_id, b.model_version, b.mapping, b.max_rows,
+          true AS valid_scope
+           FROM template_fiche_data_bindings b
+          WHERE b.organization_id = $1 AND b.template_version_id = $2
+            AND (b.chat_link_id IS NULL OR (b.chat_link_id = $3 AND b.surface = $4))
+          ORDER BY b.chat_link_id NULLS FIRST, b.contract_key`,
+        [organizationId, templateVersionId, linkId, surface],
+      );
+      return rows.map((row) =>
+        toBinding(row, {
+          organizationId,
+          templateVersionId,
+          contractKey: row.contract_key,
+        }),
+      );
+    },
+
+    async upsert(input) {
+      const { scope } = input;
+      const isDefault = scope.linkId === null;
+      const json = input.mapping === null ? null : JSON.stringify(input.mapping);
+      const { rows } = await pool.query<BindingRow>(
+        isDefault
+          ? `INSERT INTO template_fiche_data_bindings
+               (organization_id, template_version_id, contract_key, chat_link_id, surface,
+                mode, model_id, model_version, mapping, max_rows, created_by, updated_by)
+             VALUES ($1, $2, $3, NULL, NULL, $4, $5, $6, $7::jsonb, $8, $9, $9)
+             ON CONFLICT (organization_id, template_version_id, contract_key)
+               WHERE chat_link_id IS NULL
+             DO UPDATE SET mode = EXCLUDED.mode, model_id = EXCLUDED.model_id,
+               model_version = EXCLUDED.model_version, mapping = EXCLUDED.mapping,
+               max_rows = EXCLUDED.max_rows, updated_by = EXCLUDED.updated_by,
+               updated_at = now(), revision = template_fiche_data_bindings.revision + 1
+             RETURNING id, revision, contract_key, chat_link_id, surface, mode, model_id, model_version, mapping, max_rows,
+               true AS valid_scope`
+          : `INSERT INTO template_fiche_data_bindings
+               (organization_id, template_version_id, contract_key, chat_link_id, surface,
+                mode, model_id, model_version, mapping, max_rows, created_by, updated_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $11)
+             ON CONFLICT (organization_id, chat_link_id, surface, template_version_id, contract_key)
+               WHERE chat_link_id IS NOT NULL
+             DO UPDATE SET mode = EXCLUDED.mode, model_id = EXCLUDED.model_id,
+               model_version = EXCLUDED.model_version, mapping = EXCLUDED.mapping,
+               max_rows = EXCLUDED.max_rows, updated_by = EXCLUDED.updated_by,
+               updated_at = now(), revision = template_fiche_data_bindings.revision + 1
+             RETURNING id, revision, contract_key, chat_link_id, surface, mode, model_id, model_version, mapping, max_rows,
+               true AS valid_scope`,
+        isDefault
+          ? [
+              scope.organizationId,
+              scope.templateVersionId,
+              scope.contractKey,
+              input.mode,
+              input.modelId,
+              input.modelVersion,
+              json,
+              input.maxRows,
+              input.actorId,
+            ]
+          : [
+              scope.organizationId,
+              scope.templateVersionId,
+              scope.contractKey,
+              scope.linkId,
+              scope.surface,
+              input.mode,
+              input.modelId,
+              input.modelVersion,
+              json,
+              input.maxRows,
+              input.actorId,
+            ],
+      );
+      const row = rows[0];
+      if (!row)
+        throw new TemplateFicheError("DATA_PROVIDER_ERROR", "$", "Configuration non enregistrée");
+      return toBinding(row, scope);
     },
   };
 }
