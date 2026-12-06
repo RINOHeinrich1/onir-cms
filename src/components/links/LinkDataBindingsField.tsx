@@ -52,6 +52,10 @@ type MappingDoc = {
   constants?: Record<string, JsonSchemaValue>;
   item: Record<string, MappingNode>;
 };
+type EditableCondition = TemplateFicheCondition & { key: string };
+function editableCondition(condition: TemplateFicheCondition): EditableCondition {
+  return { ...condition, key: crypto.randomUUID() };
+}
 
 export function LinkDataBindingsField({
   templateId,
@@ -481,14 +485,14 @@ function FicheConditionBuilder({
   onChange,
 }: {
   model: FicheCollecteDto;
-  conditions: TemplateFicheCondition[];
+  conditions: EditableCondition[];
   disabled: boolean;
-  onChange: (next: TemplateFicheCondition[]) => void;
+  onChange: (next: EditableCondition[]) => void;
 }) {
   const fields = model.fields.filter((field) =>
     ["text", "textarea", "select", "url", "email", "date", "number", "multi"].includes(field.type),
   );
-  function update(index: number, patch: Partial<TemplateFicheCondition>): void {
+  function update(index: number, patch: Partial<EditableCondition>): void {
     onChange(conditions.map((entry, i) => (i === index ? { ...entry, ...patch } : entry)));
   }
   return (
@@ -598,6 +602,7 @@ function FicheConditionBuilder({
           onChange([
             ...conditions,
             {
+              key: crypto.randomUUID(),
               field: fields[0]?.name ?? "",
               operator: "eq",
               value: "",
@@ -632,7 +637,9 @@ function FicheBindingEditor({
   const initial = initialMapping(contract, models, binding);
   const [mapping, setMapping] = useState<MappingDoc | null>(initial.mapping);
   const [modelId, setModelId] = useState(initial.modelId);
-  const [conditions, setConditions] = useState<TemplateFicheCondition[]>(binding?.conditions ?? []);
+  const [conditions, setConditions] = useState<EditableCondition[]>(
+    (binding?.conditions ?? []).map(editableCondition),
+  );
   const [maxRows, setMaxRows] = useState(initial.maxRows);
   const [advanced, setAdvanced] = useState(false);
   const [advancedText, setAdvancedText] = useState(
