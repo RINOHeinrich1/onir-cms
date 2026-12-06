@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import type { FicheDto } from "@/components/fiches/types";
 import type { FicheCollecteDto } from "@/components/fiches-collecte/types";
 import { ChatLinkPicker } from "@/components/links/ChatLinkPicker";
@@ -186,6 +186,14 @@ function RecordFields({
   onUpload: Upload;
   depth?: number;
 }) {
+  const rowKeys = useRef<Record<string, string[]>>({});
+  const nextRowKey = useRef(0);
+  const keysFor = (path: string, length: number): string[] => {
+    const keys = rowKeys.current[path] ?? [];
+    while (keys.length < length) keys.push(`row-${nextRowKey.current++}`);
+    rowKeys.current[path] = keys;
+    return keys;
+  };
   return schema.fields.map((field) => {
     const fieldPath = path === "" ? field.name : `${path}.${field.name}`;
     const value = values[field.name];
@@ -317,6 +325,7 @@ function RecordFields({
         );
       }
       const rows = Array.isArray(value) ? value : [];
+      const keys = keysFor(fieldPath, rows.length);
       return (
         <fieldset className="field" key={field.name}>
           <legend>
@@ -324,12 +333,12 @@ function RecordFields({
             {field.required ? " *" : ""}
           </legend>
           {rows.map((row, index) => (
-            <fieldset className="field" key={`row-${JSON.stringify(row)}`}>
+            <fieldset className="field" key={keys[index] ?? `row-${index}`}>
               <legend>Ligne {index + 1}</legend>
               <RecordFields
                 schema={child}
                 schemas={schemas}
-                path={fieldPath}
+                path={`${fieldPath}[${index}]`}
                 values={record(row)}
                 disabled={disabled}
                 uploading={uploading}
@@ -343,7 +352,10 @@ function RecordFields({
                 type="button"
                 className="btn ghost small"
                 disabled={disabled}
-                onClick={() => set(rows.filter((_, position) => position !== index))}
+                onClick={() => {
+                  keys.splice(index, 1);
+                  set(rows.filter((_, position) => position !== index));
+                }}
               >
                 Retirer la ligne
               </button>
@@ -353,7 +365,10 @@ function RecordFields({
             type="button"
             className="btn ghost small"
             disabled={disabled}
-            onClick={() => set([...rows, initialValues(child.fields)])}
+            onClick={() => {
+              keys.push(`row-${nextRowKey.current++}`);
+              set([...rows, initialValues(child.fields)]);
+            }}
           >
             Ajouter une ligne
           </button>
