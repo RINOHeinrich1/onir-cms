@@ -156,3 +156,6 @@ ADR qui remplace la précédente.
 | [0161](./0161-donnees-dynamiques-templates-depuis-fiches.md) | Données dynamiques des templates depuis les modèles de fiches (lot 08) | Proposé |
 | [0162](./0162-export-import-modeles-fiches.md) | Export et import JSON des modèles de fiches | Proposé |
 | [0163](./0163-index-projection-donnees-template.md) | Index de projection pour les données de template | Proposé |
+| [0164](./0164-conditions-filtres-fiches-templates.md) | Conditions déclaratives des données de fiches | Accepté |
+| [0165](./0165-suppression-runtime-sql-templates.md) | Suppression du runtime SQL legacy des templates | Accepté |
+| [0166](./0166-rbac-personnalisable-organisations.md) | RBAC personnalisable par organisation | Accepté |
