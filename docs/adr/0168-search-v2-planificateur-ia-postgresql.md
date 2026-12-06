@@ -2,7 +2,12 @@
 
 ## Statut
 
-**Proposé** — aucune implémentation dans cette ADR.
+**Refusé** — proposition non implémentée, remplacée par [ADR 0169](./0169-search-v2-recherche-declarative-bornee.md).
+
+Décision du 2026-12-06 : conserver le principe IA + compilation SQL sûre, mais
+écarter les prérequis d’indexation et de cache, le fallback automatique et la
+reprise sur résultat vide. Voir ADR 0169 pour la décision applicable. Le reste
+de ce document est conservé à titre historique.
 
 ## Date
 
