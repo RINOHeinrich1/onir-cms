@@ -155,6 +155,7 @@ export function pgTemplateFicheBindingRepository(pool: Pool): TemplateFicheBindi
               json,
               input.maxRows,
               input.actorId,
+              input.expectedRevision ?? null,
             ]
           : [
               scope.organizationId,
@@ -168,6 +169,7 @@ export function pgTemplateFicheBindingRepository(pool: Pool): TemplateFicheBindi
               json,
               input.maxRows,
               input.actorId,
+              input.expectedRevision ?? null,
             ],
       );
       const row = rows[0];

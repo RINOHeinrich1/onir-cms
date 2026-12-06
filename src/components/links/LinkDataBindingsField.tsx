@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { FicheCollecteDto } from "@/components/fiches-collecte/types";
+import { useToast } from "@/components/ui/ToastProvider";
 import type {
   JsonSchemaNode,
   JsonSchemaValue,
@@ -473,7 +474,7 @@ function FicheBindingEditor({
   const [advancedText, setAdvancedText] = useState(
     initial.mapping === null ? "" : JSON.stringify(initial.mapping, null, 2),
   );
-  const [status, setStatus] = useState<string | null>(null);
+  const toast = useToast();
   const [preview, setPreview] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const model = models.find((entry) => entry.id === modelId);
@@ -497,7 +498,6 @@ function FicheBindingEditor({
   async function previewData(): Promise<void> {
     if (model === undefined) return;
     setPending(true);
-    setStatus(null);
     setPreview(null);
     try {
       const value = advanced
@@ -526,7 +526,7 @@ function FicheBindingEditor({
       if (!response.ok) throw new Error(json.error ?? "Aperçu impossible");
       setPreview(JSON.stringify(json, null, 2));
     } catch (cause) {
-      setStatus(cause instanceof Error ? cause.message : "Aperçu impossible");
+      toast.error(cause instanceof Error ? cause.message : "Aperçu impossible");
     } finally {
       setPending(false);
     }
@@ -535,7 +535,6 @@ function FicheBindingEditor({
   async function publish(mode: "fiche_model" | "disabled"): Promise<void> {
     if (mode === "fiche_model" && model === undefined) return;
     setPending(true);
-    setStatus(null);
     try {
       let value: MappingDoc | null = mapping;
       if (advanced)
@@ -557,9 +556,9 @@ function FicheBindingEditor({
       });
       const json = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(json.error ?? "Publication impossible");
-      setStatus(mode === "disabled" ? "Source fiches désactivée." : "Source fiches publiée.");
+      toast.success(mode === "disabled" ? "Source fiches désactivée." : "Source fiches publiée.");
     } catch (cause) {
-      setStatus(cause instanceof Error ? cause.message : "Publication impossible");
+      toast.error(cause instanceof Error ? cause.message : "Publication impossible");
     } finally {
       setPending(false);
     }
@@ -695,7 +694,6 @@ function FicheBindingEditor({
           Désactiver
         </button>
       </div>
-      {status === null ? null : <p className="hint">{status}</p>}
       {preview === null ? null : (
         <details>
           <summary className="hint">Aperçu de la projection</summary>
