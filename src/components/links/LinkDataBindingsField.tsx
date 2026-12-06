@@ -217,6 +217,7 @@ function compatibleField(
   if (target.type === "object") return field.type === "fiche";
   if (target.type === "array") return field.type === "tableau_de_fiches" || field.type === "multi";
   if (target.format === "uri") return field.type === "image" || field.type === "file";
+  if (target.type === "integer" || target.type === "number") return field.type === "number";
   return ["text", "textarea", "select", "url", "email", "date"].includes(field.type);
 }
 
@@ -327,7 +328,9 @@ function MappingFieldSelect({
           : field?.kind === "object" || field?.kind === "array"
             ? field.field
             : field?.kind === "meta"
-              ? "__id"
+              ? field.key === "index"
+                ? "__index"
+                : "__id"
               : ""
       }
       onChange={(event) => {
@@ -369,6 +372,9 @@ function MappingFieldSelect({
       <option value="">— Non mappé —</option>
       {target.type === "string" && !target.format ? (
         <option value="__id">Identifiant de la fiche</option>
+      ) : null}
+      {target.type === "integer" || target.type === "number" ? (
+        <option value="__index">Index de la ligne</option>
       ) : null}
       {options.map((entry) => (
         <option key={entry.name} value={entry.name}>
