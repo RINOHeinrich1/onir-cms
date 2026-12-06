@@ -154,3 +154,4 @@ ADR qui remplace la précédente.
 | [0154](./0154-stabilisation-runtime-sources-host-sdk.md) | Stabilisation du runtime des sources, Host et SDK (lot 06) | Proposé |
 | [0159](./0159-migration-immersive-sources-conversationnelles.md) | Migration d’Immersive vers les sources conversationnelles génériques (lot 07.B) | Proposé |
 | [0161](./0161-donnees-dynamiques-templates-depuis-fiches.md) | Données dynamiques des templates depuis les modèles de fiches (lot 08) | Proposé |
+| [0162](./0162-export-import-modeles-fiches.md) | Export et import JSON des modèles de fiches | Proposé |

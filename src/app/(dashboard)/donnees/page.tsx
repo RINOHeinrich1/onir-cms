@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { actorCan } from "@/application/actor";
 import { listFiches } from "@/application/use-cases/fiche/manage-fiches";
 import { DataModelCard } from "@/components/fiches/DataModelCard";
+import { ImportModelDialog } from "@/components/fiches/ImportModelDialog";
 import { NewBadge } from "@/components/ui/NewBadge";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
@@ -59,9 +60,12 @@ export default async function DataPage() {
           </p>
         </div>
         {canCreate ? (
-          <Link className="btn small" href="/donnees/modeles/nouveau">
-            + Nouveau modèle
-          </Link>
+          <div className="actions">
+            <ImportModelDialog />
+            <Link className="btn small" href="/donnees/modeles/nouveau">
+              + Nouveau modèle
+            </Link>
+          </div>
         ) : null}
       </div>
 

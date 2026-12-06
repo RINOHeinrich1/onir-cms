@@ -46,6 +46,9 @@ export function DataModelCard({
           <Link href={`/donnees/${encodeURIComponent(model.key)}/parametres`}>
             Voir la configuration
           </Link>
+          <a href={`/api/fiches-collecte/${model.id}/export`} download>
+            Exporter JSON
+          </a>
           {canDelete ? <DeleteFicheModelButton modelId={model.id} label={model.label} /> : null}
         </div>
       </details>
