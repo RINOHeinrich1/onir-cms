@@ -619,7 +619,6 @@ class ImmersiveTemplate extends HTMLElement {
     this.#libraryUI = createLibraryUI({
       root: this.#root,
       getBooks: () => (Array.isArray(this.#library) ? this.#library : []),
-      resolveImage: (mediaId) => this.#photos().find((photo) => photo.id === mediaId)?.url ?? null,
       onClose: () => this.#libraryUI?.close(),
     });
   }
@@ -1113,15 +1112,12 @@ class ImmersiveTemplate extends HTMLElement {
     if (this.#albumState === "loading") return [];
     if (this.#albumState === "ready") {
       const photos = this.#photos();
-      return this.#album.pages.map((page) => {
-        const media = page.media_id ? photos.find((photo) => photo.id === page.media_id) : null;
-        return {
-          image: media?.url ?? page.image ?? null,
-          caption: page.caption ?? media?.libelle ?? "",
-          title: page.title ?? "",
-          text: page.text ?? "",
-        };
-      });
+      return this.#album.pages.map((page) => ({
+        image: page.image ?? null,
+        caption: page.caption ?? "",
+        title: page.title ?? "",
+        text: page.text ?? "",
+      }));
     }
     const list = this.#photos().map((p) => ({
       image: p.url,

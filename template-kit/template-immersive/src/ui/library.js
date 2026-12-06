@@ -28,7 +28,7 @@ function coverStyle(coverEl, book, index) {
   coverEl.style.setProperty("--cover-ink", cover[2]);
 }
 
-export function createLibraryUI({ root, getBooks, resolveImage, onClose }) {
+export function createLibraryUI({ root, getBooks, onClose }) {
   const backLabel = h("button", { class: "bclose", text: "← Retour à la salle" });
   const heading = h("div", { class: "libraryheading", text: "Bibliothèque" });
   const grid = h("div", { class: "librarygrid" });
@@ -98,8 +98,7 @@ export function createLibraryUI({ root, getBooks, resolveImage, onClose }) {
     }
     pageIndex = Math.max(0, Math.min(pageIndex, pages.length - 1));
     const page = pages[pageIndex];
-    const image = typeof page?.media_id === "string" ? resolveImage?.(page.media_id) : null;
-    const picture = image ?? (typeof page?.image === "string" ? page.image : null);
+    const picture = typeof page?.image === "string" ? page.image : null;
     const leaf = h("div", { class: "librarypage" }, [
       h("div", { class: "librarypage-count", text: `${pageIndex + 1} / ${pages.length}` }),
       picture ? h("div", { class: "librarypage-photo" }, [h("img", { src: picture, alt: "" })]) : null,
