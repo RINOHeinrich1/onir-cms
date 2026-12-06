@@ -933,8 +933,6 @@ export function ChatbotCreateForm({
                     templateVersion={activeTemplate.version}
                     linkId={null}
                     surface={activeChannel}
-                    value={dataBindings}
-                    onChange={setDataBindings}
                   />
                 </div>
               </details>

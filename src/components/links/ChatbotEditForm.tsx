@@ -623,8 +623,6 @@ export function ChatbotEditForm({
               templateVersion={activeTemplate.version}
               linkId={link.id}
               surface={activeChannel}
-              value={dataBindings}
-              onChange={setDataBindings}
             />
           </section>
         ) : null}

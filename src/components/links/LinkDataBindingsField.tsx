@@ -9,7 +9,6 @@ import type {
   TemplateDataContract,
 } from "@/domain/data-contracts";
 import type { ChatLinkSurface } from "@/domain/entities/chat";
-import type { TemplateDataBinding } from "@/domain/template-data";
 import type {
   TemplateFicheCondition,
   TemplateFicheConditionOperator,
@@ -33,8 +32,6 @@ type Props = {
   templateVersion: string | null;
   linkId?: string | null;
   surface?: ChatLinkSurface | null;
-  value: Record<string, string>;
-  onChange: (next: Record<string, string>) => void;
 };
 type MappingNode =
   | { kind: "field"; field: string }
@@ -62,11 +59,8 @@ export function LinkDataBindingsField({
   templateVersion,
   linkId = null,
   surface = null,
-  value,
-  onChange,
 }: Props) {
   const [contracts, setContracts] = useState<TemplateDataContract[]>([]);
-  const [bindings, setBindings] = useState<TemplateDataBinding[]>([]);
   const [models, setModels] = useState<FicheCollecteDto[]>([]);
   const [ficheBindings, setFicheBindings] = useState<FicheBinding[]>([]);
   const [loading, setLoading] = useState(false);
@@ -75,7 +69,6 @@ export function LinkDataBindingsField({
   useEffect(() => {
     if (templateId === null || templateVersion === null) {
       setContracts([]);
-      setBindings([]);
       return;
     }
     let cancelled = false;
@@ -87,13 +80,11 @@ export function LinkDataBindingsField({
         if (!response.ok) return null;
         return (await response.json()) as {
           contracts?: TemplateDataContract[];
-          bindings?: TemplateDataBinding[];
         };
       })
       .then((json) => {
         if (cancelled || json === null) return;
         setContracts(json.contracts ?? []);
-        setBindings(json.bindings ?? []);
       })
       .catch(() => undefined)
       .finally(() => {
@@ -139,50 +130,16 @@ export function LinkDataBindingsField({
   }, [templateId, templateVersion, linkId, surface]);
 
   if (templateId === null || templateVersion === null) return null;
-  if (loading) return <p className="hint">Chargement des sources de données…</p>;
+  if (loading) return <p className="hint">Chargement des sources de fiches…</p>;
   if (contracts.length === 0)
-    return <p className="hint">Ce template ne déclare aucune ressource de données.</p>;
+    return <p className="hint">Ce template ne déclare aucune source de fiches.</p>;
   if (ficheLoading) return <p className="hint">Chargement des configurations de fiches…</p>;
 
   return (
     <div>
       <h3 className="text-title" style={{ fontSize: "0.95rem", margin: "0 0 0.25rem" }}>
-        Sources de données
+        Sources de fiches
       </h3>
-      <p className="hint" style={{ marginTop: 0 }}>
-        Par défaut, chaque contrat utilise la source définie sur la version du template. Choisissez
-        ici une variante propre à ce lien.
-      </p>
-      {contracts.map((contract) => {
-        const options = bindings.filter((binding) => binding.contractKey === contract.key);
-        const selected = value[contract.key] ?? "";
-        return (
-          <label className="field" key={contract.key}>
-            {contract.label} <span className="muted-text">({contract.key})</span>
-            <select
-              className="input"
-              value={selected}
-              onChange={(event) => {
-                const next = { ...value };
-                if (event.target.value === "") delete next[contract.key];
-                else next[contract.key] = event.target.value;
-                onChange(next);
-              }}
-            >
-              <option value="">Défaut (configuration du template)</option>
-              {options.map((binding) => (
-                <option key={binding.id} value={binding.id} disabled={!binding.enabled}>
-                  {binding.isDefault ? "Défaut" : "Variante"} — {binding.name}
-                  {binding.enabled ? "" : " (désactivée)"}
-                </option>
-              ))}
-            </select>
-            {options.length === 0 ? (
-              <span className="hint">Aucune source configurée pour ce contrat.</span>
-            ) : null}
-          </label>
-        );
-      })}
       {linkId === null || surface === null ? (
         <p className="hint">Enregistrez le lien pour configurer ses sources de fiches.</p>
       ) : (
