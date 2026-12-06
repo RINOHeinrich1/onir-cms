@@ -162,7 +162,9 @@ export async function completeWithFinalSourceSelection<T extends ReplySourceCand
   allowDeferred?: boolean;
   trace: Omit<DataSourceTrace, "stage" | "status" | "code" | "count">;
 }): Promise<FinalSourceReply<T>> {
-  const system = `${input.system}\n\n${selectionPrompt(input.candidates, input.maxTokens, input.allowDeferred === true)}`;
+  // JSON + sources need headroom even when the normal reply budget is short.
+  const generationMaxTokens = Math.min(1600, Math.max(input.maxTokens, 900));
+  const system = `${input.system}\n\n${selectionPrompt(input.candidates, generationMaxTokens, input.allowDeferred === true)}`;
   let previousContent: string | null = null;
   let previousTruncated = false;
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -176,7 +178,7 @@ export async function completeWithFinalSourceSelection<T extends ReplySourceCand
             ? system
             : `${system}\nLa tentative précédente était incomplète ou invalide. Retourne un JSON complet et une réponse plus concise.`,
         messages: input.messages,
-        maxTokens: input.maxTokens,
+        maxTokens: attempt === 0 ? input.maxTokens : generationMaxTokens,
         // Protocole JSON par prompt : pas de response_format imposé au fournisseur.
         onFinishReason: (reason) => {
           finishReason = reason;
