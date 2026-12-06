@@ -1,4 +1,5 @@
 import type { TemplateDataBinding } from "@/domain/template-data";
+import type { TemplateFicheCondition } from "@/domain/template-fiche-conditions";
 export type TemplateFicheSurface = "page" | "widget";
 export type TemplateFicheBindingScope = {
   organizationId: string;
@@ -27,6 +28,7 @@ export type TemplateFicheBinding = TemplateFicheBindingScope & {
         modelId: string;
         modelVersion: number;
         mapping: unknown;
+        conditions?: TemplateFicheCondition[];
         maxRows: number;
       }
   );

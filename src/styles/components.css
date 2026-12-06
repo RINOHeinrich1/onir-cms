@@ -12930,6 +12930,40 @@ a.subtab {
   }
 }
 
+.data-condition-builder {
+  display: grid;
+  gap: 0.55rem;
+  margin-top: 0.85rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.data-condition-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+}
+.data-condition-row {
+  display: grid;
+  grid-template-columns: minmax(8rem, 0.9fr) minmax(9rem, 1fr) minmax(8rem, 1fr) auto;
+  gap: 0.45rem;
+  align-items: center;
+}
+.data-condition-row select,
+.data-condition-row input {
+  width: 100%;
+  min-width: 0;
+}
+@media (max-width: 700px) {
+  .data-condition-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .data-condition-row > :last-child {
+    justify-self: start;
+  }
+}
 .data-mapping-preview {
   max-height: 22rem;
   overflow: auto;

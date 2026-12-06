@@ -4,6 +4,7 @@ import type {
   TemplateFicheReader,
 } from "@/application/ports/template-fiche-data-repository";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
+import type { TemplateFicheCondition } from "@/domain/template-fiche-conditions";
 import type { TemplateFicheBinding, TemplateFicheBindingScope } from "@/domain/template-fiche-data";
 import { TEMPLATE_FICHE_LIMITS, TemplateFicheError } from "@/domain/template-fiche-mapping";
 import { FICHE_RUNTIME_SCOPE_SQL } from "@/infrastructure/db/fiche-runtime-scope";
@@ -19,6 +20,7 @@ type BindingRow = {
   model_version: number | null;
   mapping: unknown;
   max_rows: number | null;
+  conditions: unknown;
   valid_scope: boolean;
 };
 function toBinding(
@@ -58,6 +60,7 @@ function toBinding(
     modelVersion: row.model_version,
     mapping: row.mapping,
     maxRows: row.max_rows,
+    conditions: Array.isArray(row.conditions) ? row.conditions : [],
   } as TemplateFicheBinding;
 }
 export function pgTemplateFicheBindingRepository(pool: Pool): TemplateFicheBindingRepository {
@@ -65,7 +68,7 @@ export function pgTemplateFicheBindingRepository(pool: Pool): TemplateFicheBindi
     async findPublished(scope: TemplateFicheBindingScope): Promise<TemplateFicheBinding | null> {
       // Ne pas masquer une ligne invalide par un JOIN : cela réactiverait SQL.
       const { rows } = await pool.query<BindingRow>(
-        `SELECT b.id, b.revision, b.contract_key, b.chat_link_id, b.surface, b.mode, b.model_id, b.model_version, b.mapping, b.max_rows,
+        `SELECT b.id, b.revision, b.contract_key, b.chat_link_id, b.surface, b.mode, b.model_id, b.model_version, b.mapping, b.max_rows, coalesce(b.conditions, '[]'::jsonb) AS conditions,
           (EXISTS (SELECT 1 FROM visual_template_versions v JOIN organization_visual_templates o ON o.template_id = v.template_id
             WHERE v.id = b.template_version_id AND o.organization_id = b.organization_id)
           AND (b.chat_link_id IS NULL OR EXISTS (
@@ -95,7 +98,7 @@ export function pgTemplateFicheBindingRepository(pool: Pool): TemplateFicheBindi
 
     async listPublished(organizationId, templateVersionId, linkId, surface) {
       const { rows } = await pool.query<BindingRow>(
-        `SELECT b.id, b.revision, b.contract_key, b.chat_link_id, b.surface, b.mode, b.model_id, b.model_version, b.mapping, b.max_rows,
+        `SELECT b.id, b.revision, b.contract_key, b.chat_link_id, b.surface, b.mode, b.model_id, b.model_version, b.mapping, b.max_rows, coalesce(b.conditions, '[]'::jsonb) AS conditions,
           true AS valid_scope
            FROM template_fiche_data_bindings b
           WHERE b.organization_id = $1 AND b.template_version_id = $2
@@ -116,34 +119,37 @@ export function pgTemplateFicheBindingRepository(pool: Pool): TemplateFicheBindi
       const { scope } = input;
       const isDefault = scope.linkId === null;
       const json = input.mapping === null ? null : JSON.stringify(input.mapping);
+      const conditions = JSON.stringify(input.conditions ?? []);
       const { rows } = await pool.query<BindingRow>(
         isDefault
           ? `INSERT INTO template_fiche_data_bindings
                (organization_id, template_version_id, contract_key, chat_link_id, surface,
-                mode, model_id, model_version, mapping, max_rows, created_by, updated_by)
-             VALUES ($1, $2, $3, NULL, NULL, $4, $5, $6, $7::jsonb, $8, $9, $9)
+                mode, model_id, model_version, mapping, max_rows, conditions, created_by, updated_by)
+             VALUES ($1, $2, $3, NULL, NULL, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10, $10)
              ON CONFLICT (organization_id, template_version_id, contract_key)
                WHERE chat_link_id IS NULL
              DO UPDATE SET mode = EXCLUDED.mode, model_id = EXCLUDED.model_id,
                model_version = EXCLUDED.model_version, mapping = EXCLUDED.mapping,
-               max_rows = EXCLUDED.max_rows, updated_by = EXCLUDED.updated_by,
+               max_rows = EXCLUDED.max_rows, conditions = EXCLUDED.conditions,
+               updated_by = EXCLUDED.updated_by,
                updated_at = now(), revision = template_fiche_data_bindings.revision + 1
-             WHERE template_fiche_data_bindings.revision = $10
+             WHERE template_fiche_data_bindings.revision = $11
              RETURNING id, revision, contract_key, chat_link_id, surface, mode, model_id, model_version, mapping, max_rows,
-               true AS valid_scope`
+               conditions, true AS valid_scope`
           : `INSERT INTO template_fiche_data_bindings
                (organization_id, template_version_id, contract_key, chat_link_id, surface,
-                mode, model_id, model_version, mapping, max_rows, created_by, updated_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $11)
+                mode, model_id, model_version, mapping, max_rows, conditions, created_by, updated_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::jsonb, $12, $12)
              ON CONFLICT (organization_id, chat_link_id, surface, template_version_id, contract_key)
                WHERE chat_link_id IS NOT NULL
              DO UPDATE SET mode = EXCLUDED.mode, model_id = EXCLUDED.model_id,
                model_version = EXCLUDED.model_version, mapping = EXCLUDED.mapping,
-               max_rows = EXCLUDED.max_rows, updated_by = EXCLUDED.updated_by,
+               max_rows = EXCLUDED.max_rows, conditions = EXCLUDED.conditions,
+               updated_by = EXCLUDED.updated_by,
                updated_at = now(), revision = template_fiche_data_bindings.revision + 1
-             WHERE template_fiche_data_bindings.revision = $12
+             WHERE template_fiche_data_bindings.revision = $13
              RETURNING id, revision, contract_key, chat_link_id, surface, mode, model_id, model_version, mapping, max_rows,
-               true AS valid_scope`,
+               conditions, true AS valid_scope`,
         isDefault
           ? [
               scope.organizationId,
@@ -154,6 +160,7 @@ export function pgTemplateFicheBindingRepository(pool: Pool): TemplateFicheBindi
               input.modelVersion,
               json,
               input.maxRows,
+              conditions,
               input.actorId,
               input.expectedRevision ?? null,
             ]
@@ -168,6 +175,7 @@ export function pgTemplateFicheBindingRepository(pool: Pool): TemplateFicheBindi
               input.modelVersion,
               json,
               input.maxRows,
+              conditions,
               input.actorId,
               input.expectedRevision ?? null,
             ],
@@ -188,6 +196,45 @@ type ReadRow = {
   created_at: Date;
   oversized: boolean;
 };
+function buildConditionSql(conditions: TemplateFicheCondition[], params: unknown[]): string {
+  if (conditions.length === 0) return "";
+  const clauses = conditions.map((condition) => {
+    if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(condition.field))
+      throw new TemplateFicheError("DATA_CONTRACT_INVALID", "$", "Champ de condition invalide");
+    const field = `fiches.data->>'${condition.field}'`;
+    if (condition.operator === "empty") return `(${field} IS NULL OR ${field} = '')`;
+    if (condition.operator === "notEmpty") return `(${field} IS NOT NULL AND ${field} <> '')`;
+    params.push(condition.value);
+    const placeholder = `$${params.length}`;
+    switch (condition.operator) {
+      case "eq":
+        return `${field} = ${placeholder}::text`;
+      case "neq":
+        return `${field} IS DISTINCT FROM ${placeholder}::text`;
+      case "contains":
+        return `${field} ILIKE '%' || ${placeholder}::text || '%'`;
+      case "startsWith":
+        return `${field} ILIKE ${placeholder}::text || '%'`;
+      case "gt":
+      case "gte":
+      case "lt":
+      case "lte": {
+        const op =
+          condition.operator === "gt"
+            ? ">"
+            : condition.operator === "gte"
+              ? ">="
+              : condition.operator === "lt"
+                ? "<"
+                : "<=";
+        return `(CASE WHEN jsonb_typeof(fiches.data->'${condition.field}') = 'number' THEN (${field})::numeric ${op} (${placeholder})::numeric ELSE ${field} ${op} ${placeholder}::text END)`;
+      }
+      default:
+        throw new TemplateFicheError("DATA_CONTRACT_INVALID", "$", "Opérateur invalide");
+    }
+  });
+  return `AND ${clauses.join(" AND ")}`;
+}
 export function pgTemplateFicheReader(pool: Pool): TemplateFicheReader {
   return {
     async list(input) {
@@ -216,6 +263,14 @@ export function pgTemplateFicheReader(pool: Pool): TemplateFicheReader {
             "$",
             "Révision du modèle à revalider",
           );
+        const conditionParams: unknown[] = [
+          input.organizationId,
+          input.linkId,
+          input.modelId,
+          input.limit,
+          TEMPLATE_FICHE_LIMITS.readBytes,
+        ];
+        const conditionSql = buildConditionSql(input.conditions ?? [], conditionParams);
         // LIMIT avant lecture des gros JSON. Enveloppe cumulée bornée côté DB.
         const { rows } = await client.query<ReadRow>(
           `WITH selected AS MATERIALIZED (
@@ -224,6 +279,7 @@ export function pgTemplateFicheReader(pool: Pool): TemplateFicheReader {
             FROM fiches JOIN fiche_collectes m ON m.id = fiches.fiche_collecte_id
             WHERE fiches.organization_id = $1 AND m.organization_id = $1 AND m.id = $3
               AND fiches.archivee = false AND ${FICHE_RUNTIME_SCOPE_SQL}
+              ${conditionSql}
               AND EXISTS (SELECT 1 FROM chat_links l WHERE l.id = $2 AND l.organization_id = $1)
             ORDER BY fiches.created_at, fiches.id LIMIT $4
           ), sized AS (
@@ -232,13 +288,7 @@ export function pgTemplateFicheReader(pool: Pool): TemplateFicheReader {
             CASE WHEN oversized THEN NULL ELSE definition END AS definition,
             CASE WHEN oversized THEN NULL ELSE data END AS data
           FROM sized ORDER BY created_at, id`,
-          [
-            input.organizationId,
-            input.linkId,
-            input.modelId,
-            input.limit,
-            TEMPLATE_FICHE_LIMITS.readBytes,
-          ],
+          conditionParams,
         );
         if (rows.some((row) => row.oversized))
           throw new TemplateFicheError("DATA_LIMIT", "$", "Budget de lecture dépassé");

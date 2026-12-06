@@ -4,6 +4,7 @@ import type { ChatLinkRepository } from "@/application/ports/chat-link-repositor
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
 import type { TemplateFicheBindingRepository } from "@/application/ports/template-fiche-data-repository";
 import type { VisualTemplateRepository } from "@/application/ports/visual-template-repository";
+import { compileTemplateFicheConditions } from "@/domain/template-fiche-conditions";
 import type { TemplateFicheBinding, TemplateFicheBindingScope } from "@/domain/template-fiche-data";
 import { compileFicheMapping, TemplateFicheError } from "@/domain/template-fiche-mapping";
 import { appUrl } from "@/lib/env";
@@ -97,7 +98,9 @@ export async function previewTemplateFicheBinding(
   const maxRows = typeof body.maxRows === "number" ? body.maxRows : 100;
   const mapping = body.mapping;
   if (mapping === null || mapping === undefined) throw new ValidationError("Mapping requis");
+  let conditions: import("@/domain/template-fiche-conditions").TemplateFicheCondition[];
   try {
+    conditions = compileTemplateFicheConditions(root, body.conditions);
     compileFicheMapping({ contract, root, modelVersion: root.version, models, mapping, maxRows });
   } catch (error) {
     if (error instanceof TemplateFicheError) throw new ValidationError(error.message);
@@ -131,6 +134,7 @@ export async function previewTemplateFicheBinding(
         modelId: root.id,
         modelVersion: root.version,
         mapping,
+        conditions,
         maxRows,
       },
     },
@@ -219,7 +223,9 @@ export async function publishTemplateFicheBinding(
   const models = await deps.models.list(organizationId);
   const root = models.find((model) => model.id === modelId);
   if (root === undefined) throw new ValidationError("Modèle de fiches introuvable");
+  let conditions: import("@/domain/template-fiche-conditions").TemplateFicheCondition[];
   try {
+    conditions = compileTemplateFicheConditions(root, body.conditions);
     compileFicheMapping({
       contract,
       root,
@@ -238,6 +244,7 @@ export async function publishTemplateFicheBinding(
     modelId: root.id,
     modelVersion: root.version,
     mapping: body.mapping,
+    conditions,
     maxRows,
     actorId: actor.id,
     expectedRevision,

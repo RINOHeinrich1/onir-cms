@@ -1,3 +1,4 @@
+import type { TemplateFicheCondition } from "@/domain/template-fiche-conditions";
 import type { TemplateFicheBinding, TemplateFicheBindingScope } from "@/domain/template-fiche-data";
 import type { TemplateFicheRow } from "@/domain/template-fiche-mapping";
 export interface TemplateFicheBindingRepository {
@@ -14,6 +15,7 @@ export interface TemplateFicheBindingRepository {
     modelId: string | null;
     modelVersion: number | null;
     mapping: unknown;
+    conditions?: TemplateFicheCondition[];
     maxRows: number | null;
     actorId: string;
     expectedRevision?: number;
@@ -27,5 +29,6 @@ export interface TemplateFicheReader {
     modelId: string;
     modelVersion: number;
     limit: number;
+    conditions?: TemplateFicheCondition[];
   }): Promise<TemplateFicheRow[]>;
 }

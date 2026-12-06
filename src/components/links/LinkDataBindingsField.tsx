@@ -10,6 +10,10 @@ import type {
 } from "@/domain/data-contracts";
 import type { ChatLinkSurface } from "@/domain/entities/chat";
 import type { TemplateDataBinding } from "@/domain/template-data";
+import type {
+  TemplateFicheCondition,
+  TemplateFicheConditionOperator,
+} from "@/domain/template-fiche-conditions";
 
 type FicheBinding = {
   id: string;
@@ -20,6 +24,7 @@ type FicheBinding = {
   modelId?: string;
   modelVersion?: number;
   mapping?: unknown;
+  conditions?: TemplateFicheCondition[];
   maxRows?: number;
   revision: number;
 };
@@ -448,6 +453,164 @@ function MappingItemEditor({
   );
 }
 
+const CONDITION_LABELS: Record<TemplateFicheConditionOperator, string> = {
+  eq: "est égal à",
+  neq: "est différent de",
+  contains: "contient",
+  startsWith: "commence par",
+  gt: "est supérieur à",
+  gte: "est supérieur ou égal à",
+  lt: "est inférieur à",
+  lte: "est inférieur ou égal à",
+  empty: "est vide",
+  notEmpty: "n’est pas vide",
+};
+
+function operatorsFor(type: string): TemplateFicheConditionOperator[] {
+  if (type === "number" || type === "date")
+    return ["eq", "neq", "gt", "gte", "lt", "lte", "empty", "notEmpty"];
+  if (type === "select" || type === "multi" || type === "boolean")
+    return ["eq", "neq", "empty", "notEmpty"];
+  return ["eq", "neq", "contains", "startsWith", "empty", "notEmpty"];
+}
+
+function FicheConditionBuilder({
+  model,
+  conditions,
+  disabled,
+  onChange,
+}: {
+  model: FicheCollecteDto;
+  conditions: TemplateFicheCondition[];
+  disabled: boolean;
+  onChange: (next: TemplateFicheCondition[]) => void;
+}) {
+  const fields = model.fields.filter((field) =>
+    ["text", "textarea", "select", "url", "email", "date", "number", "multi"].includes(field.type),
+  );
+  function update(index: number, patch: Partial<TemplateFicheCondition>): void {
+    onChange(conditions.map((entry, i) => (i === index ? { ...entry, ...patch } : entry)));
+  }
+  return (
+    <div className="data-condition-builder">
+      <div className="data-condition-head">
+        <strong>Filtres des fiches</strong>
+        <span className="hint">
+          {conditions.length === 0
+            ? "Toutes les fiches du modèle seront utilisées."
+            : "Toutes les conditions doivent être vraies."}
+        </span>
+      </div>
+      {conditions.map((condition, index) => {
+        const field = fields.find((entry) => entry.name === condition.field);
+        const operators = operatorsFor(field?.type ?? "text");
+        const needsValue = condition.operator !== "empty" && condition.operator !== "notEmpty";
+        return (
+          <div
+            className="data-condition-row"
+            key={`${condition.field}:${condition.operator}:${String(condition.value ?? "")}`}
+          >
+            <select
+              aria-label="Champ du filtre"
+              value={condition.field}
+              disabled={disabled}
+              onChange={(event) => update(index, { field: event.target.value, value: "" })}
+            >
+              <option value="">— Champ —</option>
+              {fields.map((entry) => (
+                <option key={entry.name} value={entry.name}>
+                  {entry.label} ({entry.name})
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Opérateur du filtre"
+              value={condition.operator}
+              disabled={disabled}
+              onChange={(event) =>
+                update(index, {
+                  operator: event.target.value as TemplateFicheConditionOperator,
+                  value: "",
+                })
+              }
+            >
+              {operators.map((operator) => (
+                <option key={operator} value={operator}>
+                  {CONDITION_LABELS[operator]}
+                </option>
+              ))}
+            </select>
+            {needsValue ? (
+              field?.options?.length ? (
+                <select
+                  aria-label="Valeur du filtre"
+                  value={String(condition.value ?? "")}
+                  disabled={disabled}
+                  onChange={(event) => update(index, { value: event.target.value })}
+                >
+                  <option value="">— Valeur —</option>
+                  {field.options.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  aria-label="Valeur du filtre"
+                  type={
+                    field?.type === "number" ? "number" : field?.type === "date" ? "date" : "text"
+                  }
+                  value={String(condition.value ?? "")}
+                  disabled={disabled}
+                  onChange={(event) =>
+                    update(index, {
+                      value:
+                        field?.type === "number"
+                          ? event.target.value === ""
+                            ? ""
+                            : Number(event.target.value)
+                          : event.target.value,
+                    })
+                  }
+                  placeholder="Valeur"
+                />
+              )
+            ) : (
+              <span className="hint">Aucune valeur nécessaire</span>
+            )}
+            <button
+              type="button"
+              className="btn ghost small"
+              disabled={disabled}
+              onClick={() => onChange(conditions.filter((_, i) => i !== index))}
+            >
+              Retirer
+            </button>
+          </div>
+        );
+      })}
+      <button
+        type="button"
+        className="btn ghost small"
+        disabled={disabled || fields.length === 0 || conditions.length >= 20}
+        onClick={() =>
+          onChange([
+            ...conditions,
+            {
+              field: fields[0]?.name ?? "",
+              operator: "eq",
+              value: "",
+            },
+          ])
+        }
+      >
+        + Ajouter une condition
+      </button>
+    </div>
+  );
+}
+
 function FicheBindingEditor({
   templateId,
   templateVersion,
@@ -469,6 +632,7 @@ function FicheBindingEditor({
   const initial = initialMapping(contract, models, binding);
   const [mapping, setMapping] = useState<MappingDoc | null>(initial.mapping);
   const [modelId, setModelId] = useState(initial.modelId);
+  const [conditions, setConditions] = useState<TemplateFicheCondition[]>(binding?.conditions ?? []);
   const [maxRows, setMaxRows] = useState(initial.maxRows);
   const [advanced, setAdvanced] = useState(false);
   const [advancedText, setAdvancedText] = useState(
@@ -479,6 +643,13 @@ function FicheBindingEditor({
   const [conflict, setConflict] = useState(false);
   const [pending, setPending] = useState(false);
   const model = models.find((entry) => entry.id === modelId);
+  const conditionsIncomplete = conditions.some(
+    (condition) =>
+      condition.field === "" ||
+      (condition.operator !== "empty" &&
+        condition.operator !== "notEmpty" &&
+        (condition.value === undefined || condition.value === "")),
+  );
 
   function updateMapping(next: MappingDoc): void {
     setMapping(next);
@@ -487,6 +658,7 @@ function FicheBindingEditor({
 
   function selectModel(nextId: string): void {
     setModelId(nextId);
+    setConditions([]);
     const nextModel = models.find((entry) => entry.id === nextId);
     if (nextModel !== undefined && collection !== null) {
       updateMapping({
@@ -519,6 +691,7 @@ function FicheBindingEditor({
             surface,
             modelId: model.id,
             mapping: value,
+            conditions,
             maxRows,
           }),
         },
@@ -552,7 +725,13 @@ function FicheBindingEditor({
           surface,
           mode,
           ...(mode === "fiche_model" && model !== undefined
-            ? { modelId: model.id, modelVersion: model.version, mapping: value, maxRows }
+            ? {
+                modelId: model.id,
+                modelVersion: model.version,
+                mapping: value,
+                conditions,
+                maxRows,
+              }
             : {}),
         }),
       });
@@ -634,6 +813,15 @@ function FicheBindingEditor({
                 ))}
             </div>
           ) : null}
+          <FicheConditionBuilder
+            model={model}
+            conditions={conditions}
+            disabled={pending}
+            onChange={setConditions}
+          />
+          {conditionsIncomplete ? (
+            <p className="hint">Complétez chaque condition avant de prévisualiser ou publier.</p>
+          ) : null}
           {advanced ? (
             <label className="field">
               Mapping JSON avancé
@@ -658,7 +846,7 @@ function FicheBindingEditor({
               type="button"
               className="btn ghost small"
               onClick={() => void previewData()}
-              disabled={model === undefined || pending}
+              disabled={model === undefined || pending || conditionsIncomplete}
             >
               Prévisualiser
             </button>
@@ -686,7 +874,7 @@ function FicheBindingEditor({
           type="button"
           className="btn small"
           onClick={() => void publish("fiche_model")}
-          disabled={model === undefined || pending}
+          disabled={model === undefined || pending || conditionsIncomplete}
         >
           Publier la source fiches
         </button>
