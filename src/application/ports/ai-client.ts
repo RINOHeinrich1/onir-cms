@@ -46,6 +46,8 @@ export type AiCompletionInput = {
   reasoning?: "auto" | "enabled" | "disabled";
   /** Demande une sortie JSON structurée quand le fournisseur le supporte. */
   structured?: boolean;
+  /** Un seul envoi HTTP : pas de retry fournisseur, de compatibilité ni de fallback. */
+  singleAttempt?: boolean;
   /** Outils proposés au modèle ; absent ⇒ chemin sans outil inchangé. */
   tools?: AiToolDefinition[];
   /** `auto` (défaut) ou `none` pour interdire un appel d'outil. */

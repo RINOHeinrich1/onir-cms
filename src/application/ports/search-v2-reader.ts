@@ -69,6 +69,8 @@ export interface SearchV2Reader {
     identity: SearchTurnIdentity,
     approval?: SearchSampleApproval,
   ): Promise<SearchReadResult<SearchReadContext>>;
+  /** Relit les autorisations avant de transmettre à nouveau le catalogue au LLM. */
+  recheck(context: SearchReadContext): Promise<SearchReadResult<void>>;
   search(
     context: SearchReadContext,
     plan: ValidatedSearchPlan,

@@ -121,6 +121,20 @@ describe("Search V2: orchestration du lecteur (double DB, pas preuve d'isolation
     expect(hydration?.values.includes(200)).toBe(true);
     expect(hydration?.text.includes("fiches.id = ANY")).toBe(true);
   });
+  it("revérifie le catalogue avant la correction sans requête candidate", async () => {
+    const { reader, calls, authorization } = fixture();
+    const context = unwrap(await reader.observe(identity));
+    authorization.model_version++;
+    expect(await reader.recheck(context)).toEqual({ ok: false, code: "STALE_SCOPE" });
+    expect(calls.filter(({ text }) => text.includes("FROM organizations o")).length).toBe(2);
+    expect(calls.some(({ text }) => text.includes("WITH scored AS"))).toBe(false);
+  });
+  it("borne la revalidation préalable à une seule correction", async () => {
+    const { reader } = fixture();
+    const context = unwrap(await reader.observe(identity));
+    expect((await reader.recheck(context)).ok).toBe(true);
+    expect(await reader.recheck(context)).toEqual({ ok: false, code: "INVALID_BUDGET" });
+  });
   it("exclut une politique modifiée sans exécuter le SELECT candidat", async () => {
     const { reader, calls, authorization } = fixture();
     const context = unwrap(await reader.observe(identity));

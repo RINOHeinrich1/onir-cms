@@ -175,12 +175,14 @@ export function createAiClientFactory(deps: AiClientFactoryDependencies): AiClie
       capabilities: client.capabilities ?? resolved.capabilities,
       async complete(input) {
         await recorder.assertCanCall(context);
+        if (input.singleAttempt) input.signal?.throwIfAborted();
         return client.complete({ ...input, onUsage: forwardedUsage(input) });
       },
     };
     if (client.completeWithTools !== undefined) {
       wrapped.completeWithTools = async (input) => {
         await recorder.assertCanCall(context);
+        if (input.singleAttempt) input.signal?.throwIfAborted();
         return (
           client.completeWithTools?.({ ...input, onUsage: forwardedUsage(input) }) ?? {
             content: "",
@@ -200,12 +202,27 @@ export function createAiClientFactory(deps: AiClientFactoryDependencies): AiClie
       limiter === undefined || limiter === null ? task() : limiter.run(key, task);
     const wrapped: AiClient = {
       ...(client.capabilities === undefined ? {} : { capabilities: client.capabilities }),
-      complete: (input) => runWithProviderRetry(() => run(() => client.complete(input))),
+      complete: (input) =>
+        runWithProviderRetry(
+          () =>
+            run(() => {
+              if (input.singleAttempt) input.signal?.throwIfAborted();
+              return client.complete(input);
+            }),
+          input.singleAttempt ? { maxAttempts: 1 } : {},
+        ),
     };
     const withTools = client.completeWithTools;
     if (withTools !== undefined) {
       wrapped.completeWithTools = (input) =>
-        runWithProviderRetry(() => run(() => withTools(input)));
+        runWithProviderRetry(
+          () =>
+            run(() => {
+              if (input.singleAttempt) input.signal?.throwIfAborted();
+              return withTools(input);
+            }),
+          input.singleAttempt ? { maxAttempts: 1 } : {},
+        );
     }
     return wrapped;
   };
@@ -229,6 +246,7 @@ export function createAiClientFactory(deps: AiClientFactoryDependencies): AiClie
               ...(input.maxTokens === undefined ? {} : { maxTokens: input.maxTokens }),
               reasoning: input.reasoning ?? resolved.reasoningMode,
               structured: input.structured === true,
+              singleAttempt: input.singleAttempt === true,
               capabilities: resolved.capabilities,
               onUsage: input.onUsage,
               onFinishReason: input.onFinishReason,
@@ -246,6 +264,7 @@ export function createAiClientFactory(deps: AiClientFactoryDependencies): AiClie
               ...(input.maxTokens === undefined ? {} : { maxTokens: input.maxTokens }),
               reasoning: input.reasoning ?? resolved.reasoningMode,
               structured: input.structured === true,
+              singleAttempt: input.singleAttempt === true,
               ...(input.tools === undefined ? {} : { tools: input.tools }),
               ...(input.toolChoice === undefined ? {} : { toolChoice: input.toolChoice }),
               capabilities: resolved.capabilities,
@@ -295,6 +314,7 @@ export function createAiClientFactory(deps: AiClientFactoryDependencies): AiClie
             ...(input.maxTokens === undefined ? {} : { maxTokens: input.maxTokens }),
             reasoning: input.reasoning ?? resolved.reasoningMode,
             structured: input.structured === true,
+            singleAttempt: input.singleAttempt === true,
             capabilities: resolved.capabilities,
             onUsage: input.onUsage,
             onFinishReason: input.onFinishReason,
@@ -312,6 +332,7 @@ export function createAiClientFactory(deps: AiClientFactoryDependencies): AiClie
             ...(input.maxTokens === undefined ? {} : { maxTokens: input.maxTokens }),
             reasoning: input.reasoning ?? resolved.reasoningMode,
             structured: input.structured === true,
+            singleAttempt: input.singleAttempt === true,
             ...(input.tools === undefined ? {} : { tools: input.tools }),
             ...(input.toolChoice === undefined ? {} : { toolChoice: input.toolChoice }),
             capabilities: resolved.capabilities,

@@ -265,6 +265,7 @@ export function pgSearchV2Reader(pool: Pool, signal?: AbortSignal): SearchV2Read
     | { identity: SearchTurnIdentity; auth: Authorization; context: SearchReadContext }
     | undefined;
   let observed = false;
+  let rechecked = false;
   let calls = 0;
   let lockedFilters: string | undefined;
   const completedStrategies = new Set<string>();
@@ -312,6 +313,20 @@ export function pgSearchV2Reader(pool: Pool, signal?: AbortSignal): SearchV2Read
         });
         state = { identity: trusted, auth, context };
         return { ok: true, value: context };
+      } catch (error) {
+        terminal = true;
+        return failure(error);
+      }
+    },
+    async recheck(context): Promise<SearchReadResult<void>> {
+      try {
+        const { identity, auth } = getState(context);
+        if (rechecked) throw new SearchReadError("INVALID_BUDGET");
+        rechecked = true;
+        await budget.phase(0, (deadline) =>
+          read(identity, deadline, (tx) => reauthorize(tx, identity, auth)),
+        );
+        return { ok: true, value: undefined };
       } catch (error) {
         terminal = true;
         return failure(error);

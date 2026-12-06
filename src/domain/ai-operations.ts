@@ -40,6 +40,8 @@ export const AI_OPERATIONS = {
     phase: "unspecified",
   },
   fiche_detection: { label: "Détection de fiche", category: "collecte", phase: "immediate" },
+  search_v2_plan: { label: "Search V2 — planification", category: "recherche", phase: "immediate" },
+  search_v2_repair: { label: "Search V2 — correction", category: "recherche", phase: "immediate" },
   search_plan: { label: "Plan de recherche", category: "recherche", phase: "unspecified" },
   field_extraction: { label: "Extraction de champs", category: "collecte", phase: "unspecified" },
   fiche_extraction: { label: "Extraction de fiche", category: "collecte", phase: "unspecified" },

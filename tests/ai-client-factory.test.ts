@@ -241,3 +241,40 @@ describe("ai-client-factory — raisonnement", () => {
     expect(body.chat_template_kwargs).toEqual({ enable_thinking: false });
   });
 });
+
+it("singleAttempt désactive les retries fournisseur et conserve le contrôle de quota", async () => {
+  const providers = memoryAiProviderRepository();
+  const models = memoryAiModelRepository();
+  const deps = { providers: providers.repo, models: models.repo };
+  const provider = await createAiProvider(deps, testActor, {
+    label: "Infomaniak",
+    preset: "infomaniak",
+    productId: "42",
+    apiKey: "secret-key-1234",
+  });
+  await models.repo.create("org-1", provider.id, {
+    modelId: "Qwen/Qwen3.5",
+    source: "manual",
+    createdBy: null,
+  });
+  const recorder: AiUsageRecorder = {
+    assertCanCall: vi.fn(async () => undefined),
+    record: vi.fn(async () => undefined),
+  };
+  const client = await createAiClientFactory({ ...deps, usageRecorder: recorder }).forTarget({
+    organizationId: "org-1",
+    aiProviderId: provider.id,
+    aiModel: "Qwen/Qwen3.5",
+  });
+  for (const status of [400, 429, 503]) {
+    const fetchMock = vi.fn(
+      async () => new Response('{"error":"Unsupported parameter: max_tokens"}', { status }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(
+      client.complete({ system: "s", messages: [], singleAttempt: true }),
+    ).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  }
+  expect(recorder.assertCanCall).toHaveBeenCalledTimes(3);
+});

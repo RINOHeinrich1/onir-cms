@@ -343,6 +343,21 @@ describe("Search V2 B2 : lecteur PostgreSQL multitenant", () => {
       await configure(a, source);
     }
   });
+  it("refuse la correction IA après révocation du canal", async () => {
+    const { reader, context } = await observe();
+    await pool.query(
+      "UPDATE chat_link_channels SET enabled=false WHERE link_id=$1 AND channel='page'",
+      [a.linkId],
+    );
+    try {
+      expect(await reader.recheck(context)).toEqual({ ok: false, code: "UNAUTHORIZED" });
+    } finally {
+      await pool.query(
+        "UPDATE chat_link_channels SET enabled=true WHERE link_id=$1 AND channel='page'",
+        [a.linkId],
+      );
+    }
+  });
   it("revérifie les filtres et la portée au moment de l'hydratation", async () => {
     const { reader, context } = await observe();
     const batch = await search(reader, context);

@@ -12,6 +12,7 @@ export function fallbackAiClient(clients: readonly AiExtractionClient[]): AiClie
         try {
           return await entry.client.complete(input);
         } catch (error) {
+          if (input.singleAttempt) throw error;
           lastError = error;
         }
       }
@@ -28,6 +29,7 @@ export function fallbackAiClient(clients: readonly AiExtractionClient[]): AiClie
       try {
         return await entry.client.completeWithTools(input);
       } catch (error) {
+        if (input.singleAttempt) throw error;
         lastError = error;
       }
     }

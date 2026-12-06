@@ -175,7 +175,15 @@ function conditions(
  * Toute structure inattendue est refusée, y compris les clés prototype.
  * Une erreur de filtre ou d'identité de stratégie interdit toute exécution.
  */
-export function validateSearchPlan(json: string, catalog: SearchCatalog): SearchPlanValidation {
+export function validateSearchPlan(
+  json: string,
+  catalog: SearchCatalog,
+  onFilters?: (
+    filters: readonly SearchCondition[],
+    complete: boolean,
+    invalidCount: number,
+  ) => void,
+): SearchPlanValidation {
   const fail = (code: SearchErrorCode): SearchPlanValidation => ({
     ok: false,
     errors: [{ code, section: "plan" }],
@@ -189,6 +197,21 @@ export function validateSearchPlan(json: string, catalog: SearchCatalog): Search
     raw = JSON.parse(json);
   } catch {
     return fail("INVALID_JSON");
+  }
+  // Capture valid mandatory filters even if another part of a bounded envelope
+  // is invalid. The caller may lock them during the only repair.
+  if (
+    onFilters &&
+    object(raw) &&
+    Array.isArray(raw.filters) &&
+    raw.filters.length <= limits.filters
+  ) {
+    const partial = conditions(raw.filters, catalog, "filters");
+    onFilters(
+      canonicalConditions(partial.values),
+      partial.errors.length === 0,
+      partial.errors.length,
+    );
   }
   if (
     !object(raw) ||
@@ -204,8 +227,8 @@ export function validateSearchPlan(json: string, catalog: SearchCatalog): Search
     return fail("PLAN_TOO_COMPLEX");
   }
   const global = conditions(raw.filters, catalog, "filters");
-  if (global.errors.length) return { ok: false, errors: global.errors };
   const filters = canonicalConditions(global.values);
+  if (global.errors.length) return { ok: false, errors: global.errors };
   const ids = new Set<string>();
   for (const entry of raw.strategies) {
     if (!object(entry) || typeof entry.id !== "string" || !/^q[1-9][0-9]{0,2}$/.test(entry.id)) {

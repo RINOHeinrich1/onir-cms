@@ -30,6 +30,7 @@ export type ProviderChatInput = {
   maxTokens?: number;
   reasoning?: ReasoningMode | undefined;
   structured?: boolean | undefined;
+  singleAttempt?: boolean | undefined;
   /** Outils proposés au modèle (tool calling natif, ADR-0067 §7.1). */
   tools?: AiToolDefinition[] | undefined;
   toolChoice?: "auto" | "none" | undefined;
@@ -179,7 +180,7 @@ async function postWithRetry(
   }
 
   // OpenAI récent peut refuser `max_tokens` : une seule reprise compatible.
-  if (response.status === 400) {
+  if (response.status === 400 && !input.singleAttempt) {
     const detail = await response.text();
     if (/max_tokens|max_completion_tokens/i.test(detail)) {
       try {
