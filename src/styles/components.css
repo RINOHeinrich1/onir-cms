@@ -11904,6 +11904,11 @@ a.subtab {
   transform: translateY(-1px);
 }
 
+.data-model-card:has(.data-model-menu[open]),
+.data-model-card:focus-within {
+  z-index: 40;
+}
+
 .data-model-card-main {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
