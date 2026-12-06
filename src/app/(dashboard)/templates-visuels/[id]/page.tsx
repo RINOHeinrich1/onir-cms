@@ -238,12 +238,6 @@ export default async function VisualTemplatePage({ params, searchParams }: PageP
               </p>
 
               <div className="template-version-actions">
-                <Link
-                  className="btn small"
-                  href={`/templates-visuels/${template.id}/donnees?version=${encodeURIComponent(selected.version)}`}
-                >
-                  Configurer les données
-                </Link>
                 {selectedUsage === null ? null : (
                   <TemplateVersionActions
                     templateId={template.id}

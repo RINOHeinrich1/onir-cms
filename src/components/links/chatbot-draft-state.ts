@@ -30,7 +30,6 @@ export type ChatbotDraftState = {
   sources: ChatLinkSources;
   userStateEnabled: boolean;
   quota: LinkQuotaDraft;
-  dataBindings: Record<string, string>;
   ai: LinkAiValue;
   aiUsage: Partial<Record<AiLinkUsage, AiLinkTarget>>;
   dataDraft: ChatbotDataDraft;
@@ -85,7 +84,6 @@ export function defaultChatbotDraftState(defaultConfidentialiteId = ""): Chatbot
       tokenResetMode: "manual",
       tokenResetDays: "",
     },
-    dataBindings: {},
     ai: { aiProviderId: null, aiModel: null },
     aiUsage: {},
     dataDraft: { connaissances: [], liens: [], photos: [] },
@@ -169,15 +167,6 @@ function parseAiUsage(input: unknown): Partial<Record<AiLinkUsage, AiLinkTarget>
   return result;
 }
 
-function parseDataBindings(value: unknown): Record<string, string> {
-  const source = record(value);
-  const result: Record<string, string> = {};
-  for (const [key, entry] of Object.entries(source)) {
-    if (typeof entry === "string") result[key] = entry;
-  }
-  return result;
-}
-
 /**
  * Recharge un état de brouillon (JSONB) dans le wizard, en tolérant les
  * champs absents ou legacy. `fallback` porte les valeurs par défaut du wizard
@@ -214,7 +203,6 @@ export function hydrateChatbotDraftState(
     sources: parseLinkSources(source.sources ?? fallback.sources),
     userStateEnabled: bool(source.userStateEnabled, fallback.userStateEnabled),
     quota: parseQuota(source.quota),
-    dataBindings: parseDataBindings(source.dataBindings),
     ai: parseAi(source.ai),
     aiUsage: parseAiUsage(source.aiUsage),
     dataDraft: hydrateChatbotDataDraft(source.dataDraft),
@@ -236,7 +224,6 @@ export function serializeChatbotDraftState(state: ChatbotDraftState): Record<str
     sources: state.sources,
     userStateEnabled: state.userStateEnabled,
     quota: state.quota,
-    dataBindings: state.dataBindings,
     ai: state.ai,
     aiUsage: state.aiUsage,
     dataDraft: serializeChatbotDataDraft(state.dataDraft),
@@ -318,7 +305,6 @@ export function isChatbotDraftStateMeaningful(state: ChatbotDraftState): boolean
   ) {
     return true;
   }
-  if (Object.keys(state.dataBindings).length > 0) return true;
   if (state.ai.aiProviderId !== null || state.ai.aiModel !== null) return true;
   if (Object.keys(state.aiUsage).length > 0) return true;
   if (

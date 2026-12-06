@@ -16,10 +16,8 @@ import { pgChatbotProvisioningRepository } from "@/infrastructure/db/chatbot-pro
 import { pgConfidentialiteRepository } from "@/infrastructure/db/confidentialite-repository";
 import { pgCreatorNameRepository } from "@/infrastructure/db/creator-name-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
-import { pgLinkDataBindingRepository } from "@/infrastructure/db/link-data-binding-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
-import { pgTemplateDataBindingRepository } from "@/infrastructure/db/template-data-binding-repository";
 import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
 import { publicLinkBaseUrl } from "@/lib/env";
 import { errorResponse } from "../_lib/errors";
@@ -70,8 +68,6 @@ export async function POST(request: Request): Promise<NextResponse> {
         prospects: pgProspectRepository(pool),
         confidentialites: pgConfidentialiteRepository(pool),
         visualTemplates: pgVisualTemplateRepository(pool),
-        bindings: pgTemplateDataBindingRepository(pool),
-        linkDataBindings: pgLinkDataBindingRepository(pool),
         aiProviders: pgAiProviderRepository(pool),
         aiModels: pgAiProviderModelRepository(pool),
         configs: pgChatbotConfigRepository(pool),

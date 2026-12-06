@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { TemplateQueryError } from "@/application/ports/template-query-executor";
 import { loadTemplateSpec } from "@/application/use-cases/visual-templates/link-template";
 import {
   loadTemplateData,
@@ -108,24 +107,13 @@ export async function POST(request: Request): Promise<NextResponse> {
       );
     }
 
-    let deps: TemplateDataDependencies;
-    try {
-      deps = await templateDataDependencies(pool);
-    } catch (error) {
-      const message =
-        error instanceof TemplateQueryError ? error.message : "Fournisseur de données indisponible";
-      return NextResponse.json(
-        { status: "error", code: "DATA_PROVIDER_ERROR", message },
-        { status: 200 },
-      );
-    }
+    const deps: TemplateDataDependencies = await templateDataDependencies(pool);
 
     const result = await loadTemplateData(deps, {
       link,
       spec,
       contractKey: contract,
       inputs: body.inputs,
-      params: channel.visualTemplateParams,
     });
     return NextResponse.json(result, { status: 200 });
   } catch (error) {

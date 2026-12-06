@@ -74,7 +74,6 @@ describe("état de brouillon de chatbot", () => {
       tokenResetMode: "duration",
       tokenResetDays: "30",
     };
-    state.dataBindings = { "row-1": "id-1" };
     state.ai = { aiProviderId: "provider-1", aiModel: "model-1" };
     state.dataDraft = {
       connaissances: [{ id: "c1", titre: "Titre", contenu: "Contenu" }],
@@ -129,7 +128,6 @@ describe("état de brouillon de chatbot", () => {
       tokenResetMode: "duration",
       tokenResetDays: "30",
     });
-    expect(hydrated.dataBindings).toEqual({ "row-1": "id-1" });
     expect(hydrated.ai).toEqual({ aiProviderId: "provider-1", aiModel: "model-1" });
     expect(hydrated.dataDraft).toEqual(state.dataDraft);
   });

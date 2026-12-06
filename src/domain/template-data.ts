@@ -31,36 +31,3 @@ export type TemplateDataResult<T = unknown> =
       message: string;
       fieldErrors?: { path: string; message: string }[];
     };
-
-export type TemplateDataChildQuery = {
-  path: string;
-  queryText: string;
-  foreignKey: string;
-};
-
-export type TemplateDataQueryInput = {
-  index: number;
-  from: string;
-};
-
-export type TemplateDataInvalidation = "none" | "medias" | "connaissances" | "prospects";
-
-export type TemplateDataBinding = {
-  id: string;
-  name: string;
-  isDefault: boolean;
-  organizationId: string;
-  templateVersionId: string;
-  contractKey: string;
-  provider: "sql";
-  queryText: string;
-  rootPath: string;
-  rootKey: string;
-  children: TemplateDataChildQuery[];
-  queryInputs: TemplateDataQueryInput[];
-  invalidateOn: TemplateDataInvalidation;
-  cacheTtlSeconds: number;
-  maxRows: number;
-  enabled: boolean;
-  revision: number;
-};

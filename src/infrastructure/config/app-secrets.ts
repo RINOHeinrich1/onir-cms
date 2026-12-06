@@ -26,12 +26,9 @@ import { env } from "@/lib/env";
 import {
   openAiKeyWithKey,
   openLinkTokenWithKey,
-  openSecretBoxWithSecret,
   openWebhookSecretWithKey,
-  type SealedSecret,
   sealAiKeyWithKey,
   sealLinkTokenWithKey,
-  sealSecretBoxWithSecret,
   sealWebhookSecretWithKey,
 } from "@/lib/secret-codecs";
 
@@ -332,14 +329,12 @@ async function impactCounts(): Promise<AppSecretImpact> {
     invitations: string;
     providers: string;
     webhooks: string;
-    sealed: string;
   }>(
     `SELECT
        (SELECT count(*) FROM chat_links WHERE token_enc IS NOT NULL)::text AS links,
        (SELECT count(*) FROM organization_invitations)::text AS invitations,
        (SELECT count(*) FROM ai_providers)::text AS providers,
-       (SELECT count(*) FROM webhook_endpoints)::text AS webhooks,
-       (SELECT count(*) FROM template_reader_credentials)::text AS sealed`,
+       (SELECT count(*) FROM webhook_endpoints)::text AS webhooks`,
   );
   const row = rows[0];
   return {
@@ -347,7 +342,7 @@ async function impactCounts(): Promise<AppSecretImpact> {
     invitations: Number(row?.invitations ?? "0"),
     providers: Number(row?.providers ?? "0"),
     webhooks: Number(row?.webhooks ?? "0"),
-    sealedSecrets: Number(row?.sealed ?? "0"),
+    sealedSecrets: 0,
   };
 }
 
@@ -495,36 +490,6 @@ async function reencryptWebhooks(
   }
 }
 
-async function reencryptSealedSecrets(
-  client: PoolClient,
-  oldSecret: string,
-  newSecret: string,
-): Promise<void> {
-  const { rows } = await client.query<{
-    password_ciphertext: string;
-    password_iv: string;
-    password_tag: string;
-  }>(
-    `SELECT password_ciphertext, password_iv, password_tag
-       FROM template_reader_credentials WHERE id = true`,
-  );
-  const row = rows[0];
-  if (row === undefined) return;
-  const sealed: SealedSecret = {
-    ciphertext: row.password_ciphertext,
-    iv: row.password_iv,
-    tag: row.password_tag,
-  };
-  const plain = openSecretBoxWithSecret(sealed, oldSecret);
-  const next = sealSecretBoxWithSecret(plain, newSecret);
-  await client.query(
-    `UPDATE template_reader_credentials
-        SET password_ciphertext = $1, password_iv = $2, password_tag = $3
-      WHERE id = true`,
-    [next.ciphertext, next.iv, next.tag],
-  );
-}
-
 async function rotateInTransaction(
   key: AppSecretKey,
   oldValue: string,
@@ -547,7 +512,6 @@ async function rotateInTransaction(
     } else if (key === "WEBHOOK_SECRET_KEY") {
       await reencryptWebhooks(client, Buffer.from(oldValue, "hex"), Buffer.from(newValue, "hex"));
     } else {
-      await reencryptSealedSecrets(client, oldValue, newValue);
     }
     await client.query(
       `UPDATE app_secrets

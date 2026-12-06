@@ -114,8 +114,6 @@ export function ChatbotEditForm({
     tokenResetDays: initialQuota.tokenResetDays === null ? "" : String(initialQuota.tokenResetDays),
   });
   const [resetting, setResetting] = useState(false);
-  const [dataBindings, setDataBindings] = useState<Record<string, string>>({});
-  const [dataBindingsLoaded, setDataBindingsLoaded] = useState(false);
   const [ai] = useState<LinkAiValue>({
     aiProviderId: link.aiProviderId,
     aiModel: link.aiModel,
@@ -171,24 +169,6 @@ export function ChatbotEditForm({
       })
       .catch(() => toast.warning("La photo temporaire n'a pas pu être supprimée."));
   };
-
-  useEffect(() => {
-    let cancelled = false;
-    void fetch(`/api/links/${link.id}/data-bindings`)
-      .then(async (response) =>
-        response.ok ? ((await response.json()) as { dataBindings?: Record<string, string> }) : null,
-      )
-      .then((json) => {
-        if (!cancelled && json?.dataBindings !== undefined) {
-          setDataBindings(json.dataBindings);
-          setDataBindingsLoaded(true);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [link.id]);
 
   useEffect(() => {
     if (link.currentConfigId === null || link.currentConfigId === undefined) return;
@@ -339,7 +319,6 @@ export function ChatbotEditForm({
             page: channelApiPayload(channels.page),
             widget: channelApiPayload(channels.widget),
           },
-          ...(dataBindingsLoaded ? { dataBindings } : {}),
           ...(config === null
             ? {}
             : { config: chatbotConfigPayload(config, { publicLink, sources }) }),

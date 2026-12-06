@@ -7,7 +7,6 @@ import { AiProvidersPanel } from "@/components/ai/AiProvidersPanel";
 import type { AiProviderDto } from "@/components/ai/types";
 import { WebImportSettingsPanel } from "@/components/ai/WebImportSettingsPanel";
 import { AppSecretsPanel } from "@/components/app-secrets/AppSecretsPanel";
-import { DatabaseReaderAccount } from "@/components/database/DatabaseReaderAccount";
 import { ensureAppSecretsLoaded, getAppSecret } from "@/infrastructure/config/app-secrets";
 import { pgAiProviderRepository } from "@/infrastructure/db/ai-provider-repository";
 import { pgOrganizationWebImportSettingsRepository } from "@/infrastructure/db/organization-web-import-settings-repository";
@@ -21,14 +20,13 @@ export const metadata: Metadata = {
   title: "Configuration",
 };
 
-type ConfigurationTab = "ia" | "database" | "secrets";
+type ConfigurationTab = "ia" | "secrets";
 
 function selectedTab(
   requested: string | undefined,
   available: readonly ConfigurationTab[],
 ): ConfigurationTab {
-  const normalized =
-    requested === "technique" || requested === "base-de-donnees" ? "database" : requested;
+  const normalized = requested;
   return available.includes(normalized as ConfigurationTab)
     ? (normalized as ConfigurationTab)
     : (available[0] ?? "ia");
@@ -74,7 +72,7 @@ export default async function ConfigurationPage({
 
   const availableTabs: ConfigurationTab[] = [
     ...(canManageAi ? (["ia"] as const) : []),
-    ...(context.actor.isSuperAdmin ? (["database", "secrets"] as const) : []),
+    ...(context.actor.isSuperAdmin ? (["secrets"] as const) : []),
   ];
   const tab = selectedTab(params.tab, availableTabs);
 
@@ -96,16 +94,6 @@ export default async function ConfigurationPage({
             href="/configuration?tab=ia"
           >
             Intelligence artificielle
-          </a>
-        ) : null}
-        {context.actor.isSuperAdmin ? (
-          <a
-            className="channel-tab"
-            role="tab"
-            aria-selected={tab === "database"}
-            href="/configuration?tab=database"
-          >
-            Base de données
           </a>
         ) : null}
         {context.actor.isSuperAdmin ? (
@@ -155,46 +143,6 @@ export default async function ConfigurationPage({
               canManage={actorCan(context.actor, "ai:manage")}
             />
           )}
-        </section>
-      ) : null}
-
-      {tab === "database" && context.actor.isSuperAdmin ? (
-        <section>
-          <div className="page-head" style={{ marginBottom: "1rem" }}>
-            <div>
-              <h2 className="text-title" style={{ fontSize: "1.35rem" }}>
-                Base de données
-              </h2>
-              <p className="hint">
-                Compte PostgreSQL de lecture, partagé par les fonctionnalités qui lisent des
-                données.
-              </p>
-            </div>
-          </div>
-          <DatabaseReaderAccount />
-          <section className="card" style={{ marginTop: "1rem" }}>
-            <h2 className="text-title" style={{ fontSize: "1rem" }}>
-              Bon à savoir
-            </h2>
-            <ul className="hint" style={{ paddingLeft: "1.1rem" }}>
-              <li>
-                Le rôle <code>template_reader</code> (historique) reste le rôle porteur des droits :
-                <code>USAGE</code> uniquement sur <code>template_read</code> et <code>SELECT</code>{" "}
-                sur ses vues.
-              </li>
-              <li>
-                La rotation reconstruit la connexion au prochain chargement ; aucun redémarrage.
-              </li>
-              <li>
-                <code>TEMPLATE_DATABASE_URL</code> (si définie) reste prioritaire et désactive la
-                rotation depuis cette page.
-              </li>
-              <li>
-                La création des rôles nécessite que le compte applicatif ait <code>CREATEROLE</code>
-                (ou soit superutilisateur).
-              </li>
-            </ul>
-          </section>
         </section>
       ) : null}
 

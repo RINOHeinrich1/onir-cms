@@ -140,7 +140,6 @@ export function ChatbotCreateForm({
   const [sources, setSources] = useState<ChatLinkSources>(initial.sources);
   const [userStateEnabled, setUserStateEnabled] = useState(initial.userStateEnabled);
   const [quota, setQuota] = useState<LinkQuotaDraft>(initial.quota);
-  const [dataBindings, setDataBindings] = useState<Record<string, string>>(initial.dataBindings);
   const [dataDraft, setDataDraft] = useState<ChatbotDataDraft>(initial.dataDraft);
   const [globalDataCounts, setGlobalDataCounts] = useState({
     connaissances: 0,
@@ -181,7 +180,6 @@ export function ChatbotCreateForm({
       sources,
       userStateEnabled,
       quota,
-      dataBindings,
       ai,
       aiUsage,
       dataDraft,
@@ -198,7 +196,6 @@ export function ChatbotCreateForm({
       sources,
       userStateEnabled,
       quota,
-      dataBindings,
       ai,
       aiUsage,
       dataDraft,
@@ -571,7 +568,6 @@ export function ChatbotCreateForm({
             page: channelApiPayload(channels.page),
             widget: channelApiPayload(channels.widget),
           },
-          dataBindings,
         }),
       });
       const json = (await response.json()) as CreatedLink & { error?: string };
@@ -918,7 +914,6 @@ export function ChatbotCreateForm({
                 active={activeChannel}
                 onActiveChange={(channel) => {
                   setActiveChannel(channel);
-                  setDataBindings({});
                 }}
                 type={type}
                 visualTemplates={visualTemplates}

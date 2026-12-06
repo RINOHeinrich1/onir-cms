@@ -585,7 +585,6 @@ export function ChatbotBuilderDialog({ open, onClose }: { open: boolean; onClose
             page: channelApiPayload(state.channels.page),
             widget: channelApiPayload(state.channels.widget),
           },
-          dataBindings: state.dataBindings,
         }),
       });
       const json = (await response.json()) as CreatedLink & { error?: string };

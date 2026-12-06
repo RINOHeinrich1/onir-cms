@@ -5,8 +5,6 @@ import type { AiProviderRepository } from "@/application/ports/ai-provider-repos
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
-import type { LinkDataBindingRepository } from "@/application/ports/link-data-binding-repository";
-import type { TemplateDataBindingRepository } from "@/application/ports/template-data-binding-repository";
 import type { VisualTemplateRepository } from "@/application/ports/visual-template-repository";
 import { publishChatbotFiches } from "@/application/use-cases/fiches-collecte/manage-fiche-collectes";
 import {
@@ -14,10 +12,6 @@ import {
   parseAiAssignmentInput,
 } from "@/application/use-cases/links/link-ai-assignment";
 import { resolveLinkChannels } from "@/application/use-cases/links/link-channels";
-import {
-  applyDataBindings,
-  parseDataBindingSelections,
-} from "@/application/use-cases/links/link-data-bindings";
 import {
   parseExpiresAt,
   parseLabel,
@@ -48,8 +42,6 @@ export type ChatLinksDependencies = {
 
 export type ManageChatLinksDependencies = ChatLinksDependencies & {
   visualTemplates: VisualTemplateRepository;
-  bindings?: TemplateDataBindingRepository;
-  linkDataBindings?: LinkDataBindingRepository;
   aiProviders?: AiProviderRepository;
   aiModels?: AiProviderModelRepository;
   /** Configuration chatbot autonome (ADR-0049). */
@@ -173,7 +165,6 @@ export async function updateChatLinkForOrganization(
     !("visualTemplateParams" in source) &&
     !("widgetConfig" in source) &&
     !("channels" in source) &&
-    !("dataBindings" in source) &&
     !("aiProviderId" in source) &&
     !("aiModel" in source) &&
     !("maxFiches" in source) &&
@@ -191,7 +182,6 @@ export async function updateChatLinkForOrganization(
   }
   const existingChannels = channelsForLink(existing);
   const quotas = parseLinkQuotas(source, existing.quotas);
-  const dataBindings = parseDataBindingSelections(source.dataBindings);
   const aiAssignment = parseAiAssignmentInput(source, {
     aiProviderId: existing.aiProviderId,
     aiModel: existing.aiModel,
@@ -249,24 +239,6 @@ export async function updateChatLinkForOrganization(
     throw new NotFoundError("Lien introuvable");
   }
   const updated: ChatLink = { ...updatedRaw, channels };
-
-  const templateChanged =
-    updated.visualTemplateId !== existing.visualTemplateId ||
-    updated.visualTemplateVersion !== existing.visualTemplateVersion;
-  if (dataBindings !== null || templateChanged) {
-    if (deps.bindings === undefined || deps.linkDataBindings === undefined) {
-      throw new NotFoundError("Lien introuvable");
-    }
-    await applyDataBindings(
-      {
-        bindings: deps.bindings,
-        linkDataBindings: deps.linkDataBindings,
-        visualTemplates: deps.visualTemplates,
-      },
-      updated,
-      dataBindings ?? {},
-    );
-  }
 
   if (parsedConfig !== null) {
     if (configRepository === undefined) {

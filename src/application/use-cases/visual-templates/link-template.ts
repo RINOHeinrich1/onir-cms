@@ -262,7 +262,6 @@ export async function buildLinkContext(
           link,
           spec,
           contractKey: contract.key,
-          params: channel.visualTemplateParams,
         });
         if (result.status === "ok") data[contract.key] = result.data;
       }

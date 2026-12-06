@@ -85,31 +85,3 @@ export async function addMembership(
     [organizationId, userId, role],
   );
 }
-
-export const TEMPLATE_READER_PASSWORD = "reader-test";
-
-/**
- * Rôle de connexion dédié au fournisseur SQL (ADR-0026) : membre du rôle
- * `template_reader` créé par la migration 0029, sans privilège propre.
- */
-export async function provisionTemplateReader(pool: Pool): Promise<void> {
-  await pool.query(`
-    DO $$
-    BEGIN
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'template_reader_login') THEN
-        CREATE ROLE template_reader_login LOGIN;
-      END IF;
-    END
-    $$;
-  `);
-  await pool.query(`ALTER ROLE template_reader_login PASSWORD '${TEMPLATE_READER_PASSWORD}'`);
-  await pool.query("GRANT template_reader TO template_reader_login");
-}
-
-/** URL de connexion du rôle lecture seule (même base que TEST_DATABASE_URL). */
-export function templateReaderUrl(): string {
-  const url = new URL(testDatabaseUrl());
-  url.username = "template_reader_login";
-  url.password = TEMPLATE_READER_PASSWORD;
-  return url.toString();
-}

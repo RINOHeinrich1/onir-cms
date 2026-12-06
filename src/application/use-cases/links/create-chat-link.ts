@@ -10,9 +10,7 @@ import type {
 } from "@/application/ports/chatbot-provisioning-repository";
 import type { ConfidentialiteRepository } from "@/application/ports/confidentialite-repository";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
-import type { LinkDataBindingRepository } from "@/application/ports/link-data-binding-repository";
 import type { ProspectRepository } from "@/application/ports/prospect-repository";
-import type { TemplateDataBindingRepository } from "@/application/ports/template-data-binding-repository";
 import type { VisualTemplateRepository } from "@/application/ports/visual-template-repository";
 import { publishChatbotFiches } from "@/application/use-cases/fiches-collecte/manage-fiche-collectes";
 import {
@@ -20,10 +18,6 @@ import {
   parseAiAssignmentInput,
 } from "@/application/use-cases/links/link-ai-assignment";
 import { resolveLinkChannels } from "@/application/use-cases/links/link-channels";
-import {
-  applyDataBindings,
-  parseDataBindingSelections,
-} from "@/application/use-cases/links/link-data-bindings";
 import {
   parseExpiresAt,
   parseLabel,
@@ -53,9 +47,6 @@ export type CreateChatLinkDependencies = {
   prospects: ProspectRepository;
   confidentialites: ConfidentialiteRepository;
   visualTemplates: VisualTemplateRepository;
-  /** Sources de données (ADR-0026) — optionnel hors panneau. */
-  bindings?: TemplateDataBindingRepository;
-  linkDataBindings?: LinkDataBindingRepository;
   /** Fournisseurs IA (ADR-0029) — requis pour une affectation explicite. */
   aiProviders?: AiProviderRepository;
   aiModels?: AiProviderModelRepository;
@@ -168,7 +159,6 @@ export async function createChatLinkForOrganization(
   const sources = parseLinkSources(source.sources);
   const userStateEnabled = parseUserStateEnabled(source.userStateEnabled);
   const quotas = parseLinkQuotas(source);
-  const dataBindings = parseDataBindingSelections(source.dataBindings);
   const activeConfidentialites = await deps.confidentialites.listActives(organizationId);
   const channels = await resolveLinkChannels({
     type,
@@ -282,20 +272,6 @@ export async function createChatLinkForOrganization(
         error instanceof Error ? error.message : error,
       );
     }
-  }
-  if (dataBindings !== null) {
-    if (deps.bindings === undefined || deps.linkDataBindings === undefined) {
-      throw new ValidationError("Sources de données indisponibles");
-    }
-    await applyDataBindings(
-      {
-        bindings: deps.bindings,
-        linkDataBindings: deps.linkDataBindings,
-        visualTemplates: deps.visualTemplates,
-      },
-      link,
-      dataBindings,
-    );
   }
   return { link, token, ...(knowledgeResult === undefined ? {} : { knowledge: knowledgeResult }) };
 }

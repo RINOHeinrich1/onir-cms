@@ -17,13 +17,11 @@ import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-re
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { pgFicheSearchRepository } from "@/infrastructure/db/fiche-search-repository";
 import { pgFicheToolRepository } from "@/infrastructure/db/fiche-tool-repository";
-import { pgLinkDataBindingRepository } from "@/infrastructure/db/link-data-binding-repository";
 import { pgMediaRepository } from "@/infrastructure/db/media-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { pgPublicStatisticsRepository } from "@/infrastructure/db/public-statistics-repository";
-import { pgTemplateDataBindingRepository } from "@/infrastructure/db/template-data-binding-repository";
 import {
   pgUnifiedConnaissanceRepository,
   pgUnifiedMediaRepository,
@@ -87,8 +85,6 @@ export function chatbotWriteDeps() {
     prospects: pgProspectRepository(pool),
     confidentialites: pgConfidentialiteRepository(pool),
     visualTemplates: pgVisualTemplateRepository(pool),
-    bindings: pgTemplateDataBindingRepository(pool),
-    linkDataBindings: pgLinkDataBindingRepository(pool),
     aiProviders: pgAiProviderRepository(pool),
     aiModels: pgAiProviderModelRepository(pool),
   };

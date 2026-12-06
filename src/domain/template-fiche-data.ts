@@ -1,4 +1,3 @@
-import type { TemplateDataBinding } from "@/domain/template-data";
 import type { TemplateFicheCondition } from "@/domain/template-fiche-conditions";
 export type TemplateFicheSurface = "page" | "widget";
 export type TemplateFicheBindingScope = {
@@ -41,10 +40,6 @@ export type ResolvedTemplateDataBinding =
           mode: "fiche_model";
         }
       >;
-    }
-  | {
-      provider: "sql";
-      binding: TemplateDataBinding;
     }
   | {
       provider: "disabled";

@@ -437,7 +437,7 @@ export function pgVisualTemplateRepository(pool: Pool): VisualTemplateRepository
                  WHERE c.visual_template_id = $1 AND c.visual_template_version = $2
               ) usages) AS links,
            (SELECT count(*)::int
-              FROM template_data_bindings b
+              FROM template_fiche_data_bindings b
               JOIN visual_template_versions v ON v.id = b.template_version_id
              WHERE v.template_id = $1 AND v.version = $2) AS bindings,
            (SELECT count(*)::int
@@ -468,7 +468,7 @@ export function pgVisualTemplateRepository(pool: Pool): VisualTemplateRepository
       try {
         await client.query("BEGIN");
         await client.query(
-          "LOCK TABLE visual_template_versions, chat_links, chat_link_channels, template_data_bindings IN SHARE ROW EXCLUSIVE MODE",
+          "LOCK TABLE visual_template_versions, chat_links, chat_link_channels, template_fiche_data_bindings IN SHARE ROW EXCLUSIVE MODE",
         );
         const target = await client.query<{ id: string }>(
           `SELECT id FROM visual_template_versions
@@ -495,7 +495,7 @@ export function pgVisualTemplateRepository(pool: Pool): VisualTemplateRepository
                    WHERE c.visual_template_id = $1 AND c.visual_template_version = $2
                 ) usages) AS links,
              (SELECT count(*)::int
-                FROM template_data_bindings b
+                FROM template_fiche_data_bindings b
                 JOIN visual_template_versions v ON v.id = b.template_version_id
                WHERE v.template_id = $1 AND v.version = $2) AS bindings`,
           [templateId, version],

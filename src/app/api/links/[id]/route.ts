@@ -8,9 +8,7 @@ import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgCreatorNameRepository } from "@/infrastructure/db/creator-name-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
-import { pgLinkDataBindingRepository } from "@/infrastructure/db/link-data-binding-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { pgTemplateDataBindingRepository } from "@/infrastructure/db/template-data-binding-repository";
 import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
 import { errorResponse } from "../../_lib/errors";
 import { readJsonObject } from "../../_lib/http";
@@ -35,8 +33,6 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Ne
       {
         links: repository,
         visualTemplates: pgVisualTemplateRepository(pool),
-        bindings: pgTemplateDataBindingRepository(pool),
-        linkDataBindings: pgLinkDataBindingRepository(pool),
         aiProviders: pgAiProviderRepository(pool),
         aiModels: pgAiProviderModelRepository(pool),
         configs: pgChatbotConfigRepository(pool),
