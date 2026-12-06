@@ -14,6 +14,7 @@ import {
   FICHE_MODEL_BUNDLE_VERSION,
   type FicheModelBundle,
 } from "@/domain/fiche-model-bundle";
+import { isSearchFieldType } from "@/domain/search-v2/search-operators";
 
 export type ImportFicheModelDependencies = {
   fiches: Pick<FicheCollecteRepository, "list"> & FicheModelBundleWriter;
@@ -123,6 +124,17 @@ export async function importFicheModel(
       )
     )
       throw new ValidationError(`Stratégie de récupération invalide : ${key}`);
+    if (
+      retrieval?.mode === "search_v2" &&
+      retrieval.indexFields.some(
+        (indexed) =>
+          !entry.input.fields.some(
+            (field) => field.name === indexed.name && isSearchFieldType(field.type),
+          ),
+      )
+    ) {
+      throw new ValidationError(`Champs Search V2 invalides : ${key}`);
+    }
     const scope: unknown = entry.model.defaultScopeMode;
     if (scope !== undefined && scope !== "global" && scope !== "none" && scope !== "restricted")
       throw new ValidationError(`Portée invalide : ${key}`);

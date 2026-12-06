@@ -1,0 +1,89 @@
+import type { AiClient } from "@/application/ports/ai-client";
+import type { SearchV2Reader } from "@/application/ports/search-v2-reader";
+import type { RecordAiUsage } from "@/application/use-cases/ai/with-ai-usage";
+import {
+  executeSearchV2,
+  type SearchV2Result,
+} from "@/application/use-cases/fiches/retrieval/search-v2/execute-search-v2";
+import type { Conversation } from "@/domain/entities/chat";
+import type { ChatbotDataSource } from "@/domain/entities/chatbot-information";
+import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
+
+export type SearchV2Turn = {
+  run(model: FicheCollecte, source: ChatbotDataSource): Promise<SearchV2Result>;
+};
+
+/** Server-only capability. Construct once after public chat guards, never from a
+ * request body. Claim synchronously before any await (including parallel plans). */
+export function createSearchV2Turn(input: {
+  conversation: Conversation;
+  configId: string;
+  question: string;
+  createReader: (signal: AbortSignal) => SearchV2Reader;
+  ai: AiClient;
+  recordUsage: RecordAiUsage;
+  signal?: AbortSignal;
+}): SearchV2Turn {
+  let claimed = false;
+  const conversation = input.conversation;
+  return {
+    async run(model, source) {
+      const channelId = conversation.channel;
+      if (
+        claimed ||
+        conversation.accessMode !== "public" ||
+        conversation.archivee === true ||
+        conversation.interventionMode !== "ai" ||
+        (channelId !== "page" && channelId !== "widget") ||
+        model.organizationId !== conversation.organizationId ||
+        model.retrieval?.mode !== "search_v2" ||
+        !source.enabled ||
+        source.retrievalTiming === "deferred"
+      )
+        return { status: "failed", records: [], aiCalls: 0, code: "UNAUTHORIZED" };
+      claimed = true;
+      return executeSearchV2(
+        {
+          ai: input.ai,
+          createReader: input.createReader,
+          onUsage: async (operation, usage) => {
+            try {
+              await input.recordUsage(operation, usage);
+            } catch {
+              console.error("[searchV2] usage not recorded");
+            }
+          },
+        },
+        {
+          identity: {
+            organizationId: conversation.organizationId,
+            linkId: conversation.linkId,
+            conversationId: conversation.id,
+            configId: input.configId,
+            channelId,
+            modelId: model.id,
+            expectedModelVersion: model.version,
+            expectedSource: structuredClone(source),
+          },
+          question: input.question,
+          ...(input.signal === undefined ? {} : { signal: input.signal }),
+        },
+      );
+    },
+  };
+}
+
+/** Deployment opt-in is independent from the persisted model mode. Empty
+ * allowlist never enables all tenants. Only the authenticated HTTP composition
+ * root supplies the reader; internal and standalone entrypoints cannot opt in. */
+export function searchV2PilotEnabled(
+  organizationId: string,
+  enabled: string | undefined,
+  organizations: string | undefined,
+): boolean {
+  return (
+    organizationId !== "" &&
+    enabled === "1" &&
+    (organizations ?? "").split(",").some((id) => id.trim() === organizationId)
+  );
+}

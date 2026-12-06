@@ -6,9 +6,17 @@ import type {
   SearchTurnIdentity,
   SearchV2Reader,
 } from "@/application/ports/search-v2-reader";
+import { createSearchV2Turn } from "@/application/use-cases/chat/search-v2-turn";
+import { executeUnifiedDataSources } from "@/application/use-cases/chat/unified-data-sources";
+import type { ChatLink, Conversation } from "@/domain/entities/chat";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
-import type { ChatbotDataSource } from "@/domain/entities/chatbot-information";
+import type { ChatbotConfig } from "@/domain/entities/chatbot-config";
+import {
+  type ChatbotDataSource,
+  parseChatbotInformationSources,
+} from "@/domain/entities/chatbot-information";
 import { validateSearchPlan } from "@/domain/search-v2/search-plan-validator";
+import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import {
   safeReadError,
@@ -43,7 +51,7 @@ const source: ChatbotDataSource = {
 const info = (s: ChatbotDataSource) =>
   JSON.stringify({ dataSources: { models: { [definition.key]: s } } });
 const retrieval = JSON.stringify({
-  mode: "search",
+  mode: "search_v2",
   indexFields: definition.fields.map(({ name }) => ({ name })),
   maxCandidates: 40,
   maxResults: 5,
@@ -294,7 +302,7 @@ describe("Search V2 B2 : lecteur PostgreSQL multitenant", () => {
       });
       await configure(a, source);
       await pool.query("UPDATE fiche_collectes SET retrieval=$1::jsonb WHERE id=$2", [
-        JSON.stringify({ mode: "search", indexFields: [] }),
+        JSON.stringify({ mode: "search_v2", indexFields: [] }),
         a.modelId,
       ]);
       expect(await pgSearchV2Reader(pool).observe(a)).toEqual({
@@ -557,5 +565,143 @@ describe("Search V2 B2 : lecteur PostgreSQL multitenant", () => {
     }
     expect(code).toBe("TIMEOUT");
     expect((await pool.query("SELECT 1 AS ok")).rows).toEqual([{ ok: 1 }]);
+  });
+  it("D1 : le runtime utilise le lecteur réel sans charger toutes les fiches", async () => {
+    const parsed = parseChatbotInformationSources(JSON.parse(info(source)));
+    if (!parsed.ok) throw new Error("Invalid fixture");
+    const config = { id: a.configId, informationSources: parsed.value } as ChatbotConfig;
+    const conversation = {
+      id: a.conversationId,
+      organizationId: a.organizationId,
+      linkId: a.linkId,
+      channel: a.channelId,
+      accessMode: "public",
+      interventionMode: "ai",
+    } as Conversation;
+    let aiCalls = 0;
+    let globalReads = 0;
+    const ai = {
+      async complete() {
+        aiCalls++;
+        return JSON.stringify({
+          version: 1,
+          filters: [filter],
+          strategies: [{ id: "q1", priority: 3, all: [match()] }],
+        });
+      },
+    };
+    const recordUsage = () => {};
+    const searchV2Turn = createSearchV2Turn({
+      conversation,
+      configId: a.configId,
+      question: "basket à moins de 200",
+      ai,
+      recordUsage,
+      createReader: (signal: AbortSignal) => pgSearchV2Reader(pool, signal),
+    });
+    const result = await executeUnifiedDataSources({
+      deps: {
+        ficheCollectes: pgFicheCollecteRepository(pool),
+        fiches: {
+          async listForModelRuntime() {
+            globalReads++;
+            throw new Error("forbidden global read");
+          },
+        },
+      },
+      organizationId: a.organizationId,
+      link: { id: a.linkId } as ChatLink,
+      config,
+      conversationId: a.conversationId,
+      question: "basket",
+      ai,
+      recordUsage,
+      searchV2Turn,
+    });
+    expect(globalReads).toBe(0);
+    expect(aiCalls).toBe(1);
+    expect(result.degraded).toBe(false);
+    expect(
+      sorted(result.retrieved.map((entry: { fiche: { id: string } }) => entry.fiche.id)),
+    ).toEqual(visible());
+    expect(result.context).not.toContain("tenant B");
+    expect(result.context).not.toContain("interne");
+  });
+  it("D1 : vérifie la version et la politique de projection courantes", async () => {
+    expect(await pgSearchV2Reader(pool).observe({ ...a, expectedModelVersion: 999 })).toEqual({
+      ok: false,
+      code: "STALE_SCOPE",
+    });
+    expect(
+      await pgSearchV2Reader(pool).observe({
+        ...a,
+        expectedSource: { ...source, fieldUsage: { nom: "context_and_source" } },
+      }),
+    ).toEqual({ ok: false, code: "STALE_SCOPE" });
+  });
+  it("D1 : révoque le lecteur si le modèle quitte explicitement V2", async () => {
+    const { reader, context } = await observe();
+    try {
+      await pool.query("UPDATE fiche_collectes SET retrieval=$1::jsonb WHERE id=$2", [
+        JSON.stringify({ mode: "search", indexFields: [{ name: "nom" }] }),
+        a.modelId,
+      ]);
+      expect(await pgSearchV2Reader(pool).observe(a)).toEqual({ ok: false, code: "UNAUTHORIZED" });
+      expect(await reader.search(context, plan(context))).toEqual({
+        ok: false,
+        code: "UNAUTHORIZED",
+      });
+    } finally {
+      await pool.query("UPDATE fiche_collectes SET retrieval=$1::jsonb WHERE id=$2", [
+        retrieval,
+        a.modelId,
+      ]);
+    }
+  });
+  it("D1 : refuse la reprise humaine survenue après observation", async () => {
+    const { reader, context } = await observe();
+    try {
+      await pool.query("UPDATE conversations SET intervention_mode='human' WHERE id=$1", [
+        a.conversationId,
+      ]);
+      expect(await reader.recheck(context)).toEqual({ ok: false, code: "UNAUTHORIZED" });
+    } finally {
+      await pool.query("UPDATE conversations SET intervention_mode='ai' WHERE id=$1", [
+        a.conversationId,
+      ]);
+    }
+  });
+  it("D1 : refuse une conversation sans consentement ou OTP requis", async () => {
+    const privacyId = "00000000-0000-0000-0000-000000000001";
+    try {
+      await pool.query(
+        "UPDATE chat_link_channels SET confidentialite_id=$1 WHERE link_id=$2 AND channel='page'",
+        [privacyId, a.linkId],
+      );
+      expect(await pgSearchV2Reader(pool).observe(a)).toEqual({ ok: false, code: "UNAUTHORIZED" });
+      await pool.query(
+        "UPDATE conversations SET consentement_at=now(), confidentialite_id=$1 WHERE id=$2",
+        [privacyId, a.conversationId],
+      );
+      expect((await pgSearchV2Reader(pool).observe(a)).ok).toBe(true);
+      await pool.query(
+        "UPDATE chat_link_channels SET identification_mode='otp' WHERE link_id=$1 AND channel='page'",
+        [a.linkId],
+      );
+      expect(await pgSearchV2Reader(pool).observe(a)).toEqual({ ok: false, code: "UNAUTHORIZED" });
+      await pool.query("UPDATE conversations SET visitor_email_verified_at=now() WHERE id=$1", [
+        a.conversationId,
+      ]);
+      expect((await pgSearchV2Reader(pool).observe(a)).ok).toBe(true);
+    } finally {
+      await pool.query(
+        "UPDATE chat_link_channels SET identification_mode='anonymous', confidentialite_id=NULL WHERE link_id=$1 AND channel='page'",
+        [a.linkId],
+      );
+      await pool.query(
+        "UPDATE conversations SET consentement_at=NULL, confidentialite_id=NULL, visitor_email_verified_at=NULL WHERE id=$1",
+        [a.conversationId],
+      );
+    }
   });
 });

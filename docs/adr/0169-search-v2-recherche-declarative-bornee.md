@@ -421,3 +421,13 @@ de résultats, fallback massif, index persistants/embeddings/cache obligatoires.
 Évolutions ultérieures sur preuve : index ciblés, types supplémentaires, véritable
 reclassement IA borné, optimisation de l'échantillonnage. Le contrat déclaratif est
 versionné afin de permettre ces évolutions sans modifier le cœur conversationnel.
+
+### Complément d'implémentation 09.D1
+
+Voir `docs/runtime-unifie/SEARCH-V2-09D1.md` : activation serveur doublement
+explicite (`ONIR_SEARCH_V2_ENABLED` et allowlist d'organisations), une capacité
+par tour public, contrôle du consentement et de l'OTP persistés, refus du mode
+historique par le lecteur V2, et contrôle du modèle racine et de la politique
+utilisés pour la projection. Le pilote n'active ni la recherche ni la
+publication différée V2. Les modes historiques restent disponibles comme
+choix administratifs, jamais comme fallback automatique de V2.

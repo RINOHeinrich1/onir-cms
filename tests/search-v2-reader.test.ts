@@ -32,7 +32,7 @@ function fixture() {
       { name: "secret", type: "text", label: "Secret" },
     ],
     retrieval: {
-      mode: "search",
+      mode: "search_v2",
       indexFields: [{ name: "nom" }, { name: "prix" }, { name: "secret" }],
       maxResults: 5,
       maxCandidates: 40,

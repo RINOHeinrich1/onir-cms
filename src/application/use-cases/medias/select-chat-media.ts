@@ -134,8 +134,16 @@ export async function selectChatMedia(
     1,
     Math.min(MAX_MEDIA_RESULTS, config?.informationSources?.medias?.maxResults ?? 3),
   );
-  const load = (type: "photo" | "lien"): Promise<Media[]> =>
-    listRuntimeMedias(deps, organizationId, link, type, config);
+  const load = async (type: "photo" | "lien"): Promise<Media[]> => {
+    const retrieval = await loadLegacyModelRetrieval(
+      deps,
+      organizationId,
+      type === "photo" ? "photos" : "liens",
+    );
+    return retrieval.mode === "search_v2"
+      ? []
+      : listRuntimeMedias(deps, organizationId, link, type, config);
+  };
   const [photos, liens] = await Promise.all([
     wantsPhotos ? load("photo") : Promise.resolve([]),
     wantsLiens ? load("lien") : Promise.resolve([]),

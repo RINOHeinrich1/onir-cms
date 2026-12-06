@@ -37,6 +37,13 @@ export function parseRetrieval(value: unknown): FicheRetrievalConfig | null {
       })
     : [];
   if (fields.length === 0) return null;
+  if (
+    record.mode === "search_v2" &&
+    (!Array.isArray(record.indexFields) ||
+      fields.length !== record.indexFields.length ||
+      new Set(fields.map((entry) => entry.name)).size !== fields.length)
+  )
+    return null;
   return {
     mode: record.mode as FicheRetrievalConfig["mode"],
     indexFields: fields,
@@ -54,5 +61,11 @@ export function parseRetrieval(value: unknown): FicheRetrievalConfig | null {
 export function resolveModelRetrieval(
   model: Pick<FicheCollecte, "fields" | "retrieval">,
 ): FicheRetrievalConfig {
-  return parseRetrieval(model.retrieval) ?? defaultModelRetrieval(model.fields);
+  const parsed = parseRetrieval(model.retrieval);
+  if (parsed !== null) return parsed;
+  if (model.retrieval?.mode === "search_v2") return { mode: "search_v2", indexFields: [] };
+  if (model.retrieval != null && !FICHE_RETRIEVAL_MODES.includes(model.retrieval.mode)) {
+    throw new Error("unsupported_retrieval_mode");
+  }
+  return defaultModelRetrieval(model.fields);
 }

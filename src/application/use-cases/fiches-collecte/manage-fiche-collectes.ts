@@ -17,6 +17,7 @@ import {
   validateFicheCollecte,
 } from "@/domain/entities/fiche-collecte";
 import { type FicheRetrievalConfig, isIndexableFicheField } from "@/domain/fiche-retrieval";
+import { isSearchFieldType } from "@/domain/search-v2/search-operators";
 
 export type ManageFicheCollectesDependencies = {
   fiches: FicheCollecteRepository;
@@ -268,7 +269,13 @@ export async function updateFicheRetrieval(
     throw new ValidationError("Stratégie de récupération invalide");
   }
   const indexable = new Set(
-    current.fields.filter((field) => isIndexableFicheField(field.type)).map((field) => field.name),
+    current.fields
+      .filter((field) =>
+        parsed.mode === "search_v2"
+          ? isSearchFieldType(field.type)
+          : isIndexableFicheField(field.type),
+      )
+      .map((field) => field.name),
   );
   const unsupported = parsed.indexFields.filter((field) => !indexable.has(field.name));
   if (unsupported.length > 0) {

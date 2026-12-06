@@ -34,6 +34,7 @@ import type { ProjectedReplyCandidate } from "./conversation-reply-projection";
 import type { SourcePlan } from "./intent-analysis";
 import type { LegacyMedia } from "./legacy-source-projection";
 import type { InformationSourceKey } from "./runtime-plan";
+import type { SearchV2Turn } from "./search-v2-turn";
 import { hasUnifiedDataConfiguration, resolveUnifiedDataSources } from "./unified-data-sources";
 
 export type MissionSourceDependencies = {
@@ -169,16 +170,26 @@ async function executeConnaissancesSource(input: {
     ...input.config,
     dataSelection: selection(source.selection, "connaissances"),
   };
+  const retrieval = await loadLegacyModelRetrieval(
+    input.deps,
+    input.organizationId,
+    "connaissances",
+  );
+  if (retrieval.mode === "search_v2")
+    return {
+      key: "connaissances",
+      label: "Connaissances",
+      context: "",
+      blocks: [],
+      connaissances: [],
+      medias: [],
+      error: "Recherche V2 indisponible sur le parcours historique",
+    };
   const actives = await listRuntimeConnaissances(
     input.deps,
     input.organizationId,
     input.link,
     config,
-  );
-  const retrieval = await loadLegacyModelRetrieval(
-    input.deps,
-    input.organizationId,
-    "connaissances",
   );
   const candidates = actives.map((entry) => ({
     id: entry.id,
@@ -243,19 +254,24 @@ async function executeMediasSource(input: {
     dataSelection: selection(source.selection, "medias"),
   };
   const types = source.types.length > 0 ? source.types : (["photo", "lien"] as const);
+  let unsupported = false;
   const groups = await Promise.all(
     types.map(async (type) => {
+      const retrieval = await loadLegacyModelRetrieval(
+        input.deps,
+        input.organizationId,
+        type === "photo" ? "photos" : "liens",
+      );
+      if (retrieval.mode === "search_v2") {
+        unsupported = true;
+        return [];
+      }
       const all = await listRuntimeMedias(
         input.deps,
         input.organizationId,
         input.link,
         type,
         config,
-      );
-      const retrieval = await loadLegacyModelRetrieval(
-        input.deps,
-        input.organizationId,
-        type === "photo" ? "photos" : "liens",
       );
       const question = requestedQuery(input.plan, input.content);
       const candidates = all.map((media) => ({
@@ -302,11 +318,13 @@ async function executeMediasSource(input: {
     blocks: [],
     connaissances: [],
     medias,
+    ...(unsupported ? { error: "Recherche V2 indisponible sur le parcours historique" } : {}),
   };
 }
 
 export async function executeMissionSource(input: {
   modelKeys?: readonly string[];
+  searchV2Turn?: SearchV2Turn;
   deps: MissionSourceDependencies;
   organizationId: string;
   link: ChatLink;
@@ -333,6 +351,7 @@ export async function executeMissionSource(input: {
       question: requestedQuery(input.plan, input.content),
       ...(input.modelKeys === undefined ? {} : { modelKeys: input.modelKeys }),
       conversationId: input.conversationId,
+      ...(input.searchV2Turn === undefined ? {} : { searchV2Turn: input.searchV2Turn }),
       ai: input.ai,
       recordUsage: input.recordUsage,
     });

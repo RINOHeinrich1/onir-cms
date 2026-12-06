@@ -5,6 +5,7 @@ import {
   BadGatewayError,
 } from "@/application/errors";
 import { toPublicChatMessage } from "@/application/use-cases/attachments/attachment-dto";
+import { searchV2PilotEnabled } from "@/application/use-cases/chat/search-v2-turn";
 import { sendMessage } from "@/application/use-cases/chat/send-message";
 import { recordConversationIncident } from "@/application/use-cases/conversations/conversation-incidents";
 import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
@@ -25,6 +26,7 @@ import { pgOrganizationAiQuotaRepository } from "@/infrastructure/db/organizatio
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
+import { pgSearchV2Reader } from "@/infrastructure/db/search-v2/reader";
 import {
   pgUnifiedConnaissanceRepository,
   pgUnifiedMediaRepository,
@@ -58,7 +60,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       return NextResponse.json({ error: "Conversation manquante" }, { status: 400 });
     }
     conversationId = parsedConversationId;
-    await requireConversationAccess(conversationId);
+    const authorizedConversation = await requireConversationAccess(conversationId);
 
     const limit = chatMessageLimiter(`${clientIp(request)}:${conversationId}`);
     if (limit.limited) {
@@ -92,6 +94,14 @@ export async function POST(request: Request): Promise<NextResponse> {
         ficheTools,
         ficheCollectes: pgFicheCollecteRepository(pool),
         fiches: pgFicheRepository(pool),
+        ...(authorizedConversation.accessMode === "public" &&
+        searchV2PilotEnabled(
+          authorizedConversation.organizationId,
+          process.env.ONIR_SEARCH_V2_ENABLED,
+          process.env.ONIR_SEARCH_V2_ORGANIZATIONS,
+        )
+          ? { createSearchV2Reader: (signal: AbortSignal) => pgSearchV2Reader(pool, signal) }
+          : {}),
         searchSessions: pgChatSearchSessionRepository(pool),
         ficheRuntimeContext: pgFicheRuntimeContextRepository(pool),
       },
@@ -100,6 +110,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         content: body.content,
         attachmentIds: body.attachmentIds,
         deferSources: body.deferSources === true,
+        signal: request.signal,
       },
     );
     publishChatEvent(conversationId, { type: "message", message: result.userMessage });

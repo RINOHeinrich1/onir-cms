@@ -255,6 +255,7 @@ export async function completeSourceEnrichment(
           : undefined;
       if (
         model === undefined ||
+        model.retrieval?.mode === "search_v2" ||
         policy?.enabled !== true ||
         policy.fieldUsage === undefined ||
         policy.restitutionTiming !== "deferred"

@@ -15,6 +15,9 @@ export type SearchTurnIdentity = Readonly<{
   configId: string;
   channelId: "page" | "widget";
   modelId: string;
+  /** Snapshot used by the conversation projection; mismatch fails closed. */
+  expectedModelVersion?: number;
+  expectedSource?: import("@/domain/entities/chatbot-information").ChatbotDataSource;
 }>;
 
 export type SearchReadErrorCode =

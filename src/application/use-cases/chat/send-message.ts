@@ -23,6 +23,7 @@ import type { MediaRepository } from "@/application/ports/media-repository";
 import type { OrganizationAiQuotaRepository } from "@/application/ports/organization-ai-quota-repository";
 import type { OrganizationRepository } from "@/application/ports/organization-repository";
 import type { ProspectRepository } from "@/application/ports/prospect-repository";
+import type { SearchV2Reader } from "@/application/ports/search-v2-reader";
 import { withAiUsage } from "@/application/use-cases/ai/with-ai-usage";
 import { fallbackAiClient } from "@/application/use-cases/ai/with-fallback";
 import { buildAttachmentPromptContext } from "@/application/use-cases/attachments/attachment-prompt";
@@ -98,6 +99,7 @@ import { languageReminder } from "@/domain/template-settings";
 import { buildServerVariables } from "@/domain/template-variables";
 import type { MessageBlock } from "@/domain/tool-blocks";
 import { buildSystemPromptFromTemplate } from "@/infrastructure/ai/system-prompt";
+import { createSearchV2Turn } from "./search-v2-turn";
 
 export type SendMessageDependencies = {
   organizations: OrganizationRepository;
@@ -122,6 +124,8 @@ export type SendMessageDependencies = {
   /** Toutes les fiches de collecte de l'organisation (portée de recherche). */
   ficheCollectes?: FicheCollecteRepository;
   fiches?: FicheRepository;
+  /** Only the guarded public pilot composition root may supply this port. */
+  createSearchV2Reader?: (signal: AbortSignal) => SearchV2Reader;
   ficheRuntimeContext?: import("@/application/ports/fiche-runtime-context-repository").FicheRuntimeContextRepository;
 };
 
@@ -172,13 +176,19 @@ async function hasEligibleMedia(
   const wantsPhotos = link.sources.phototheque;
   const wantsLiens = link.sources.lien;
   if (!wantsPhotos && !wantsLiens) return false;
+  const load = async (type: "photo" | "lien") => {
+    const retrieval = await loadLegacyModelRetrieval(
+      deps,
+      organizationId,
+      type === "photo" ? "photos" : "liens",
+    );
+    return retrieval.mode === "search_v2"
+      ? []
+      : listRuntimeMedias(deps, organizationId, link, type, config);
+  };
   const [photos, liens] = await Promise.all([
-    wantsPhotos
-      ? listRuntimeMedias(deps, organizationId, link, "photo", config)
-      : Promise.resolve([]),
-    wantsLiens
-      ? listRuntimeMedias(deps, organizationId, link, "lien", config)
-      : Promise.resolve([]),
+    wantsPhotos ? load("photo") : Promise.resolve([]),
+    wantsLiens ? load("lien") : Promise.resolve([]),
   ]);
   return photos.length > 0 || liens.length > 0;
 }
@@ -243,6 +253,7 @@ export async function sendMessage(
     content: unknown;
     attachmentIds?: unknown;
     deferSources?: boolean;
+    signal?: AbortSignal;
   },
 ): Promise<SendMessageResult> {
   const content = typeof input.content === "string" ? input.content.trim() : "";
@@ -410,6 +421,18 @@ export async function sendMessage(
       code: config.mission === undefined ? "legacy_reply_unified_data" : config.mission,
     });
   }
+  const searchV2Turn =
+    deps.createSearchV2Reader === undefined
+      ? undefined
+      : createSearchV2Turn({
+          conversation,
+          configId: config.id,
+          question: content,
+          createReader: deps.createSearchV2Reader,
+          ai,
+          recordUsage,
+          ...(input.signal === undefined ? {} : { signal: input.signal }),
+        });
   if (config.mission !== undefined && config.informationSources !== undefined) {
     const missionResult = await runMissionReply({
       deps,
@@ -421,6 +444,7 @@ export async function sendMessage(
       history: safeHistory,
       ai,
       recordUsage,
+      ...(searchV2Turn === undefined ? {} : { searchV2Turn }),
       activeInstance,
       runtimeContext,
       deferSources: input.deferSources === true,
@@ -506,6 +530,7 @@ ${attachmentContext}`;
       ai,
       recordUsage,
       conversationId: conversation.id,
+      ...(searchV2Turn === undefined ? {} : { searchV2Turn }),
     });
     if (unified.context !== "") systemEnrichi = `${systemEnrichi}\n\n${unified.context}`;
     if (unified.degraded) systemEnrichi = `${systemEnrichi}\n\n${DEGRADED_DATA_SOURCE_CONTEXT}`;
@@ -513,8 +538,12 @@ ${attachmentContext}`;
     const refreshed = await deps.links.findById(organizationId, link.id);
     if (refreshed !== null) assertChatLinkAvailable(refreshed);
   } else if (link.sources.connaissances) {
-    const actives = await listRuntimeConnaissances(deps, organizationId, link, config);
     const retrieval = await loadLegacyModelRetrieval(deps, organizationId, "connaissances");
+    const actives =
+      retrieval.mode === "search_v2"
+        ? []
+        : await listRuntimeConnaissances(deps, organizationId, link, config);
+    if (retrieval.mode === "search_v2") systemEnrichi += `\n\n${DEGRADED_DATA_SOURCE_CONTEXT}`;
     const candidates = actives.map((entry) => ({
       id: entry.id,
       values: { titre: [entry.titre], contenu: [entry.contenu] },

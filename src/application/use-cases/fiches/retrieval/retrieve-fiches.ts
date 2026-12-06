@@ -72,6 +72,10 @@ export async function retrieveFicheIds(
     return { ids: await runSearch(input), strategy: "search", fallbackUsed: false };
   }
 
+  if (input.mode !== "hybrid") {
+    input.onFailure?.("search_failed");
+    return { ids: [], strategy: input.mode, fallbackUsed: false };
+  }
   const searched = await runSearch(input);
   if (searched.length > 0) {
     return { ids: searched, strategy: "hybrid", fallbackUsed: false };

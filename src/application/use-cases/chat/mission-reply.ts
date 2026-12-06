@@ -53,6 +53,7 @@ import {
   deferredModelsForIntent,
   eligibleDeferredModels,
 } from "./deferred-retrieval-plan";
+import type { SearchV2Turn } from "./search-v2-turn";
 
 export type MissionReplyDependencies = MissionSourceDependencies & {
   organizations: OrganizationRepository;
@@ -76,6 +77,7 @@ export type MissionReplyInput = {
   activeInstance: ConversationFicheInstance | null;
   runtimeContext?: string;
   deferSources?: boolean;
+  searchV2Turn?: SearchV2Turn;
 };
 
 export type MissionReplyResult = {
@@ -267,6 +269,7 @@ async function runInform(
               organizationId: input.organizationId,
               link: input.link,
               conversationId: input.conversation.id,
+              ...(input.searchV2Turn === undefined ? {} : { searchV2Turn: input.searchV2Turn }),
               config: input.config,
               sources,
               plan,
@@ -464,10 +467,27 @@ export async function runMissionReply(
   const sources = input.config.informationSources;
   if (sources === undefined) throw new UnprocessableError("Sources d'information indisponibles");
 
-  const eligible =
+  let eligible =
     input.deferSources === true && input.activeInstance === null
       ? eligibleDeferredModels(sources)
       : [];
+  // Deferred fallback can replay the entire source plan. Keep V2 pilot turns
+  // synchronous, without changing deferred routing of other turns.
+  if (eligible.length > 0 && input.deps.ficheCollectes !== undefined) {
+    try {
+      const models = await input.deps.ficheCollectes.list(input.organizationId);
+      if (
+        models.some(
+          (model) =>
+            model.retrieval?.mode === "search_v2" &&
+            sources.dataSources?.models[model.key]?.enabled,
+        )
+      )
+        eligible = [];
+    } catch {
+      eligible = [];
+    }
+  }
   if (plan.kind === "inform" && !plan.analyzer && eligible.length === 0) {
     return runInform(
       input,

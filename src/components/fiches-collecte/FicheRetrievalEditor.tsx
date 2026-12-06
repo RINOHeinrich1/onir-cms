@@ -16,6 +16,7 @@ const RETRIEVAL_HELP: Record<FicheRetrievalMode, string> = {
     "L’IA choisit directement les fiches à partir des champs d’index. Plus précis, mais plus coûteux.",
   search:
     "Recherche lexicale dans les champs d’index, insensible à la casse et aux accents. Rapide et économique, mais moins tolérante aux formulations et aux fautes.",
+  search_v2: "Recherche SQL assistée par IA (pilote serveur ; recherche immédiate uniquement).",
   hybrid:
     "Recherche V1 d’abord ; si aucun résultat, bascule sur l’index IA. Bon compromis entre coût et précision.",
 };
@@ -89,8 +90,8 @@ export function FicheRetrievalEditor({ fiche }: { fiche: FicheCollecteDto }) {
             <option value="index">Index</option>
             <option value="search">Recherche V1</option>
             <option value="hybrid">Hybride</option>
-            <option value="search_v2" disabled>
-              Recherche V2 — bientôt disponible
+            <option value="search_v2" disabled={value.mode !== "search_v2"}>
+              Recherche V2 — pilote serveur
             </option>
           </select>
           <span className="hint">{RETRIEVAL_HELP[value.mode]}</span>
@@ -105,7 +106,9 @@ export function FicheRetrievalEditor({ fiche }: { fiche: FicheCollecteDto }) {
           />
         </label>
       </div>
-      <p className="hint">Recherche V2 : bientôt disponible.</p>
+      <p className="hint">
+        Recherche V2 : activation pilote côté serveur. Administration complète au lot 09.D2.
+      </p>
       <div className="field-row">
         <label className="field">
           Candidats max

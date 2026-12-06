@@ -1,7 +1,7 @@
 import type { TemplateField, TemplateFieldType } from "@/domain/entities/chat-template";
 
 /** Stratégies de récupération des fiches (ADR-0141). */
-export const FICHE_RETRIEVAL_MODES = ["index", "search", "hybrid"] as const;
+export const FICHE_RETRIEVAL_MODES = ["index", "search", "hybrid", "search_v2"] as const;
 export type FicheRetrievalMode = (typeof FICHE_RETRIEVAL_MODES)[number];
 
 export type FicheIndexField = {

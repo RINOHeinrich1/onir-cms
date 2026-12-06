@@ -17,7 +17,6 @@ import {
   resolveFieldUsage,
 } from "@/domain/entities/chatbot-information";
 import type { Fiche } from "@/domain/entities/fiche";
-import { defaultModelRetrieval } from "@/domain/fiche-retrieval";
 import { mergeSearchCandidates } from "@/domain/search-v2/candidate-merger";
 import type { SearchCandidate, SearchStrategyHit } from "@/domain/search-v2/search-candidate";
 import {
@@ -49,6 +48,20 @@ function record(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
+}
+
+/** Compare semantic JSON independently of JSONB object-key order. */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) => {
+    const object = record(item);
+    return object === null
+      ? item
+      : Object.fromEntries(
+          Object.keys(object)
+            .sort()
+            .map((key) => [key, object[key]]),
+        );
+  });
 }
 
 type AuthorizationRow = {
@@ -93,7 +106,10 @@ async function authorize(
     WHERE o.id = $1 AND o.suspended_at IS NULL AND l.actif = true
       AND (l.expires_at IS NULL OR l.expires_at > clock_timestamp())
       AND ch.enabled = true AND ch.identification_mode <> 'internal'
-      AND cv.access_mode = 'public' AND cv.archivee = false
+      AND (ch.identification_mode <> 'otp' OR cv.visitor_email_verified_at IS NOT NULL)
+      AND cv.access_mode = 'public' AND cv.archivee = false AND cv.intervention_mode = 'ai'
+      AND (ch.confidentialite_id IS NULL OR
+        (cv.consentement_at IS NOT NULL AND cv.confidentialite_id = ch.confidentialite_id))
       AND octet_length(m.fields::text) <= 262144
       AND octet_length(c.information_sources::text) <= 524288
       AND (m.retrieval IS NULL OR octet_length(m.retrieval::text) <= 262144)`,
@@ -108,12 +124,23 @@ async function authorize(
   );
   const row = rows[0];
   if (rows.length !== 1 || !row) throw new SearchReadError("UNAUTHORIZED");
+  if (
+    identity.expectedModelVersion !== undefined &&
+    row.model_version !== identity.expectedModelVersion
+  )
+    throw new SearchReadError("STALE_SCOPE");
   const parsed = parseChatbotInformationSources(row.information_sources);
   if (!parsed.ok) throw new SearchReadError("UNAUTHORIZED");
   const models = parsed.value.dataSources?.models;
   const source = models && Object.hasOwn(models, row.model_key) ? models[row.model_key] : undefined;
   if (!source?.enabled || source.retrievalTiming === "deferred")
     throw new SearchReadError("UNAUTHORIZED");
+  if (
+    identity.expectedSource !== undefined &&
+    canonicalJson(source) !== canonicalJson(identity.expectedSource)
+  ) {
+    throw new SearchReadError("STALE_SCOPE");
+  }
   if (source.mode === "selected" && (!source.ficheIds.length || !source.ficheIds.every(validId))) {
     throw new SearchReadError("NO_SEARCH_FIELDS");
   }
@@ -132,15 +159,8 @@ async function authorize(
     throw new SearchReadError("UNAUTHORIZED");
   const fields = row.fields as TemplateField[];
   const raw = record(row.retrieval);
-  // Explicit invalid/empty retrieval is never converted into an automatic index.
-  // B2 does not activate the future mode; accept its persisted shape in advance
-  // solely for deriving the same historical field/limit contract.
-  const retrieval =
-    row.retrieval === null
-      ? defaultModelRetrieval(fields)
-      : raw
-        ? parseRetrieval(raw.mode === "search_v2" ? { ...raw, mode: "search" } : raw)
-        : null;
+  if (raw?.mode !== "search_v2") throw new SearchReadError("UNAUTHORIZED");
+  const retrieval = parseRetrieval(raw);
   if (!retrieval) throw new SearchReadError("NO_SEARCH_FIELDS");
   const catalog = buildSearchCatalog(fields, retrieval.indexFields, source);
   if (!catalog.length) throw new SearchReadError("NO_SEARCH_FIELDS");

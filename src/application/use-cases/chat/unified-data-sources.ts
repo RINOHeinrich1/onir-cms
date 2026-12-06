@@ -34,6 +34,7 @@ import {
   traceDataSource,
 } from "./data-source-diagnostics";
 import { projectLegacySources } from "./legacy-source-projection";
+import type { SearchV2Turn } from "./search-v2-turn";
 
 type RuntimeFicheRepository = Required<Pick<FicheRepository, "listForModelRuntime">>;
 export type UnifiedDataSourceDependencies = {
@@ -80,6 +81,7 @@ type UnifiedInput = {
   conversationId?: string;
   modelKeys?: readonly string[];
   phase?: "immediate" | "deferred";
+  searchV2Turn?: SearchV2Turn;
 };
 
 function traceBase(input: Omit<UnifiedInput, "deps">) {
@@ -266,124 +268,173 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
       });
       continue;
     }
-    const repositoryStartedAt = performance.now();
-    let fiches: Fiche[];
+    let retrieval: ReturnType<typeof resolveModelRetrieval>;
     try {
-      fiches = await input.deps.fiches.listForModelRuntime(
-        input.organizationId,
-        input.link.id,
-        model.key,
-        ficheIds,
-      );
-    } catch (error) {
+      retrieval = resolveModelRetrieval(model);
+    } catch {
       degraded = true;
+      traceDataSource({
+        ...modelTrace,
+        stage: "retrieval",
+        status: "failed",
+        code: "unsupported_retrieval_mode",
+      });
+      continue;
+    }
+    let useful: readonly Fiche[];
+    if (retrieval.mode === "search_v2") {
+      // No global listing, including failures, disabled pilot or deferred paths.
+      if (
+        input.searchV2Turn === undefined ||
+        input.phase === "deferred" ||
+        source.retrievalTiming === "deferred" ||
+        retrieval.indexFields.length === 0
+      ) {
+        degraded = true;
+        traceDataSource({
+          ...modelTrace,
+          stage: "retrieval",
+          strategy: "search_v2",
+          status: "failed",
+          code: "search_v2_unavailable",
+        });
+        continue;
+      }
+      const began = performance.now();
+      const result = await input.searchV2Turn.run(model, source);
+      const failed = result.status === "failed" || result.status === "degraded";
+      degraded ||= failed;
+      traceDataSource({
+        ...modelTrace,
+        stage: "retrieval",
+        strategy: "search_v2",
+        status: failed ? "failed" : result.status === "ok" ? "ok" : "empty",
+        count: result.records.length,
+        durationMs: sourceElapsedMs(began),
+        ...(result.code === undefined ? {} : { code: result.code }),
+      });
+      useful = result.status === "failed" ? [] : result.records;
+    } else {
+      const repositoryStartedAt = performance.now();
+      let fiches: Fiche[];
+      try {
+        fiches = await input.deps.fiches.listForModelRuntime(
+          input.organizationId,
+          input.link.id,
+          model.key,
+          ficheIds,
+        );
+      } catch (error) {
+        degraded = true;
+        traceDataSource({
+          ...modelTrace,
+          stage: "repository",
+          durationMs: sourceElapsedMs(repositoryStartedAt),
+          status: "failed",
+          code: safeSourceErrorCode(error),
+        });
+        continue;
+      }
       traceDataSource({
         ...modelTrace,
         stage: "repository",
         durationMs: sourceElapsedMs(repositoryStartedAt),
-        status: "failed",
-        code: safeSourceErrorCode(error),
+        status: fiches.length === 0 ? "empty" : "ok",
+        count: fiches.length,
       });
-      continue;
-    }
-    traceDataSource({
-      ...modelTrace,
-      stage: "repository",
-      durationMs: sourceElapsedMs(repositoryStartedAt),
-      status: fiches.length === 0 ? "empty" : "ok",
-      count: fiches.length,
-    });
-    if (fiches.length === 0) continue;
-    const retrieval = resolveModelRetrieval(model);
-    const allowedIndexFields = retrieval.indexFields.filter((field) =>
-      allowedNames.has(field.name),
-    );
-    if (
-      source.fieldUsage !== undefined &&
-      retrieval.indexFields.length > 0 &&
-      allowedIndexFields.length === 0
-    ) {
-      traceDataSource({
-        ...modelTrace,
-        stage: "retrieval",
-        status: "empty",
-        code: "no_allowed_index_fields",
-      });
-      continue;
-    }
-    const indexableNames = new Set(
-      allowedFields.filter((field) => isIndexableFicheField(field.type)).map((field) => field.name),
-    );
-    const indexFields = allowedIndexFields.filter((field) => indexableNames.has(field.name));
-    if (indexFields.length === 0) {
-      traceDataSource({
-        ...modelTrace,
-        stage: "retrieval",
-        status: "empty",
-        code: "no_indexable_index_fields",
-      });
-      continue;
-    }
-    const question = input.question.trim();
-    const candidates = fiches
-      .map((fiche) => ({ id: fiche.id, values: valuesFor(fiche, contextModel) }))
-      .filter((candidate) => hasIndexableCandidateValues(candidate, indexFields));
-    if (candidates.length === 0) {
-      traceDataSource({
-        ...modelTrace,
-        stage: "retrieval",
-        status: "empty",
-        code: "no_indexable_candidate_values",
-      });
-      continue;
-    }
-    const retrievalStartedAt = performance.now();
-    let retrievalFailed = false;
-    const result = await retrieveFicheIds({
-      mode: retrieval.mode,
-      onFailure: (code) => {
-        retrievalFailed = true;
+      if (fiches.length === 0) continue;
+      const allowedIndexFields = retrieval.indexFields.filter((field) =>
+        allowedNames.has(field.name),
+      );
+      if (
+        source.fieldUsage !== undefined &&
+        retrieval.indexFields.length > 0 &&
+        allowedIndexFields.length === 0
+      ) {
         traceDataSource({
           ...modelTrace,
           stage: "retrieval",
-          durationMs: sourceElapsedMs(retrievalStartedAt),
-          status: "failed",
-          code,
-          strategy: retrieval.mode,
+          status: "empty",
+          code: "no_allowed_index_fields",
         });
-      },
-      search: async () =>
-        searchFicheIdsByIndex({
+        continue;
+      }
+      const indexableNames = new Set(
+        allowedFields
+          .filter((field) => isIndexableFicheField(field.type))
+          .map((field) => field.name),
+      );
+      const indexFields = allowedIndexFields.filter((field) => indexableNames.has(field.name));
+      if (indexFields.length === 0) {
+        traceDataSource({
+          ...modelTrace,
+          stage: "retrieval",
+          status: "empty",
+          code: "no_indexable_index_fields",
+        });
+        continue;
+      }
+      const question = input.question.trim();
+      const candidates = fiches
+        .map((fiche) => ({ id: fiche.id, values: valuesFor(fiche, contextModel) }))
+        .filter((candidate) => hasIndexableCandidateValues(candidate, indexFields));
+      if (candidates.length === 0) {
+        traceDataSource({
+          ...modelTrace,
+          stage: "retrieval",
+          status: "empty",
+          code: "no_indexable_candidate_values",
+        });
+        continue;
+      }
+      const retrievalStartedAt = performance.now();
+      let retrievalFailed = false;
+      const result = await retrieveFicheIds({
+        mode: retrieval.mode,
+        onFailure: (code) => {
+          retrievalFailed = true;
+          traceDataSource({
+            ...modelTrace,
+            stage: "retrieval",
+            durationMs: sourceElapsedMs(retrievalStartedAt),
+            status: "failed",
+            code,
+            strategy: retrieval.mode,
+          });
+        },
+        search: async () =>
+          searchFicheIdsByIndex({
+            question,
+            candidates,
+            fields: indexFields,
+            maxCandidates: retrieval.maxCandidates ?? 40,
+            maxResults: retrieval.maxResults ?? 5,
+          }),
+        index: {
+          ai: withAiUsage(
+            input.ai,
+            input.recordUsage,
+            dataSourceSelectionOperation(input.phase ?? "immediate"),
+          ),
           question,
           candidates,
           fields: indexFields,
           maxCandidates: retrieval.maxCandidates ?? 40,
           maxResults: retrieval.maxResults ?? 5,
-        }),
-      index: {
-        ai: withAiUsage(
-          input.ai,
-          input.recordUsage,
-          dataSourceSelectionOperation(input.phase ?? "immediate"),
-        ),
-        question,
-        candidates,
-        fields: indexFields,
-        maxCandidates: retrieval.maxCandidates ?? 40,
-        maxResults: retrieval.maxResults ?? 5,
-      },
-    });
-    if (retrievalFailed && result.ids.length === 0) degraded = true;
-    traceDataSource({
-      ...modelTrace,
-      stage: "retrieval",
-      durationMs: sourceElapsedMs(retrievalStartedAt),
-      status: result.ids.length > 0 ? "ok" : retrievalFailed ? "failed" : "empty",
-      count: result.ids.length,
-      strategy: result.strategy,
-    });
-    const byId = new Map(fiches.map((fiche) => [fiche.id, fiche]));
-    const useful = result.ids.flatMap((id) => byId.get(id) ?? []);
+        },
+      });
+      if (retrievalFailed && result.ids.length === 0) degraded = true;
+      traceDataSource({
+        ...modelTrace,
+        stage: "retrieval",
+        durationMs: sourceElapsedMs(retrievalStartedAt),
+        status: result.ids.length > 0 ? "ok" : retrievalFailed ? "failed" : "empty",
+        count: result.ids.length,
+        strategy: result.strategy,
+      });
+      const byId = new Map(fiches.map((fiche) => [fiche.id, fiche]));
+      useful = result.ids.flatMap((id) => byId.get(id) ?? []);
+    }
     for (const fiche of useful) {
       if (retrieved.length >= MAX_CONVERSATION_SOURCES) break;
       const projected = projectConversationSource(fiche, contextModel, input.link.id, {
@@ -399,7 +450,9 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
         publicSource,
         fiche,
         model: contextModel,
-        ...(source.restitutionTiming === "deferred" && source.fieldUsage !== undefined
+        ...(retrieval.mode !== "search_v2" &&
+        source.restitutionTiming === "deferred" &&
+        source.fieldUsage !== undefined
           ? { allowDeferred: true }
           : {}),
         ...(source.fieldUsage === undefined && source.publicFields === undefined
