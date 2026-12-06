@@ -117,72 +117,42 @@ export function pgTemplateFicheBindingRepository(pool: Pool): TemplateFicheBindi
 
     async upsert(input) {
       const { scope } = input;
-      const isDefault = scope.linkId === null;
-      const json = input.mapping === null ? null : JSON.stringify(input.mapping);
-      const conditions = JSON.stringify(input.conditions ?? []);
+      const expectedRevision = input.expectedRevision ?? 0;
+      const params = [
+        scope.organizationId,
+        scope.templateVersionId,
+        scope.contractKey,
+        scope.linkId,
+        scope.surface,
+        input.mode,
+        input.modelId,
+        input.modelVersion,
+        input.mapping === null ? null : JSON.stringify(input.mapping),
+        input.maxRows,
+        JSON.stringify(input.conditions ?? []),
+        input.actorId,
+      ];
+      const returning = `RETURNING id, revision, contract_key, chat_link_id, surface,
+        mode, model_id, model_version, mapping, max_rows, conditions, true AS valid_scope`;
       const { rows } = await pool.query<BindingRow>(
-        isDefault
+        expectedRevision === 0
           ? `INSERT INTO template_fiche_data_bindings
                (organization_id, template_version_id, contract_key, chat_link_id, surface,
                 mode, model_id, model_version, mapping, max_rows, conditions, created_by, updated_by)
-             VALUES ($1, $2, $3, NULL, NULL, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10, $10)
-             ON CONFLICT (organization_id, template_version_id, contract_key)
-               WHERE chat_link_id IS NULL
-             DO UPDATE SET mode = EXCLUDED.mode, model_id = EXCLUDED.model_id,
-               model_version = EXCLUDED.model_version, mapping = EXCLUDED.mapping,
-               max_rows = EXCLUDED.max_rows, conditions = EXCLUDED.conditions,
-               updated_by = EXCLUDED.updated_by,
-               updated_at = now(), revision = template_fiche_data_bindings.revision + 1
-             WHERE template_fiche_data_bindings.revision = $11
-             RETURNING id, revision, contract_key, chat_link_id, surface, mode, model_id, model_version, mapping, max_rows,
-               conditions, true AS valid_scope`
-          : `INSERT INTO template_fiche_data_bindings
-               (organization_id, template_version_id, contract_key, chat_link_id, surface,
-                mode, model_id, model_version, mapping, max_rows, conditions, created_by, updated_by)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::jsonb, $12, $12)
-             ON CONFLICT (organization_id, chat_link_id, surface, template_version_id, contract_key)
-               WHERE chat_link_id IS NOT NULL
-             DO UPDATE SET mode = EXCLUDED.mode, model_id = EXCLUDED.model_id,
-               model_version = EXCLUDED.model_version, mapping = EXCLUDED.mapping,
-               max_rows = EXCLUDED.max_rows, conditions = EXCLUDED.conditions,
-               updated_by = EXCLUDED.updated_by,
-               updated_at = now(), revision = template_fiche_data_bindings.revision + 1
-             WHERE template_fiche_data_bindings.revision = $13
-             RETURNING id, revision, contract_key, chat_link_id, surface, mode, model_id, model_version, mapping, max_rows,
-               conditions, true AS valid_scope`,
-        isDefault
-          ? [
-              scope.organizationId,
-              scope.templateVersionId,
-              scope.contractKey,
-              input.mode,
-              input.modelId,
-              input.modelVersion,
-              json,
-              input.maxRows,
-              conditions,
-              input.actorId,
-              input.expectedRevision ?? null,
-            ]
-          : [
-              scope.organizationId,
-              scope.templateVersionId,
-              scope.contractKey,
-              scope.linkId,
-              scope.surface,
-              input.mode,
-              input.modelId,
-              input.modelVersion,
-              json,
-              input.maxRows,
-              conditions,
-              input.actorId,
-              input.expectedRevision ?? null,
-            ],
+             ON CONFLICT DO NOTHING ${returning}`
+          : `UPDATE template_fiche_data_bindings SET
+               mode = $6, model_id = $7, model_version = $8, mapping = $9::jsonb,
+               max_rows = $10, conditions = $11::jsonb, updated_by = $12,
+               updated_at = now(), revision = revision + 1
+             WHERE organization_id = $1 AND template_version_id = $2 AND contract_key = $3
+               AND chat_link_id IS NOT DISTINCT FROM $4::uuid
+               AND surface IS NOT DISTINCT FROM $5::text AND revision = $13
+             ${returning}`,
+        expectedRevision === 0 ? params : [...params, expectedRevision],
       );
       const row = rows[0];
-      if (!row)
-        throw new TemplateFicheError("DATA_PROVIDER_ERROR", "$", "Configuration non enregistrée");
+      if (!row) throw new Error("TEMPLATE_FICHE_REVISION_CONFLICT");
       return toBinding(row, scope);
     },
   };

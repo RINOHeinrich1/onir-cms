@@ -186,3 +186,22 @@ L’aperçu affiche :
 - un export par modèle ;
 - un import atomique avec aperçu ;
 - tests de round-trip, conflits, dépendances et permissions.
+
+## Complément de stabilisation (06 décembre 2026)
+
+Les portées restreintes (modèle ou permission par défaut) sont exportées en
+`none` et assorties d'un avertissement, sans identifiants de chatbots. À l'import,
+seule une portée `global` explicitement déclarée autorise les nouvelles fiches
+par défaut ; `none`, `restricted` ou l'absence de valeur sont ramenées à `none`,
+avec avertissement visible dans l'aperçu. Cela ne réattribue pas automatiquement
+les droits de l'organisation source et n'importe aucune instance. Les modèles
+existants ne sont pas modifiés.
+
+Le graphe est validé avant écriture, y compris pendant le dry-run : clés
+canoniques, dépendances présentes, cycles interdits et limite de 20 modèles.
+La création utilise un port `createBundle` exécuté par PostgreSQL dans une seule
+transaction pour les modèles, leurs versions et leurs réglages. Les conflits de
+clé concurrents provoquent le rollback complet. La limite d'import de 1 Mio
+est calculée en octets UTF-8. La configuration de récupération par défaut
+historique (index vide) reste un défaut ; les réglages exploitables sont
+normalisés avant écriture. Le résultat contient les entités après configuration.

@@ -43,3 +43,11 @@ suppression de ligne. Le JSON reste un mode avancé, jamais le parcours normal.
 - les conditions sont stockées dans `template_fiche_data_bindings.conditions`
   (migration `0121`) ;
 - aucune donnée n'est filtrée côté navigateur.
+
+## Complément de stabilisation (06 décembre 2026)
+
+La projection recompile les conditions du binding contre le modèle racine et
+les transmet au port de lecture. Le filtre SQL intervient avant le LIMIT, pour
+l'aperçu, le chargement public et la revalidation des ressources signées. Une
+condition invalide échoue sans repli sur une lecture non filtrée. Les opérateurs
+existants et leurs sémantiques ne sont pas redéfinis par ce correctif.

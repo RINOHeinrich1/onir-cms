@@ -85,7 +85,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     const channelKind =
       surface !== undefined && isChatLinkSurface(surface) ? surface : link.surface;
     const channel = channelsForLink(link)[channelKind];
-    if (!channel.enabled) {
+    if (!channel.enabled || channel.identificationMode === "internal") {
       return NextResponse.json(
         { status: "error", code: "DATA_UNAUTHORIZED", message: "Canal de diffusion désactivé" },
         { status: 404 },
@@ -113,6 +113,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       link,
       spec,
       contractKey: contract,
+      surface: channelKind,
       inputs: body.inputs,
     });
     return NextResponse.json(result, { status: 200 });

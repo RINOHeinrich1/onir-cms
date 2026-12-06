@@ -1,18 +1,22 @@
 import { ficheResourceResponse } from "@/app/api/_lib/fiche-resource-response";
 import { readFicheResource } from "@/application/use-cases/fiches/resources/read-fiche-resource";
-import { ficheResourceForField } from "@/domain/fiche-resource";
-import { resolveResourceLocation } from "@/domain/source-resource-locator";
+import { loadTemplateSpec } from "@/application/use-cases/visual-templates/link-template";
+import { resolveTemplateFicheBinding } from "@/application/use-cases/visual-templates/resolve-template-fiche-binding";
+import { resolveProjectedTemplateResource } from "@/application/use-cases/visual-templates/template-fiche-resource";
+import { channelsForLink } from "@/domain/entities/chat";
 import { TemplateFicheError } from "@/domain/template-fiche-mapping";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheResourceRepository } from "@/infrastructure/db/fiche-resource-repository";
+import { pgMediaRepository } from "@/infrastructure/db/media-repository";
+import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import {
   pgTemplateFicheBindingRepository,
   pgTemplateFicheReader,
 } from "@/infrastructure/db/template-fiche-data-repository";
+import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
 import { mediaStorage } from "@/infrastructure/storage";
-import { sourceResourceDigest } from "@/lib/source-resource-digest";
 import {
   type TemplateResourceAccess,
   verifyTemplateResourceAccess,
@@ -40,6 +44,7 @@ export async function GET(request: Request): Promise<Response> {
       ficheId: params.get("ficheId") ?? "",
       locator: params.get("locator") ?? "",
       digest: params.get("digest") ?? "",
+      bindingId: params.get("bindingId") ?? "",
       bindingRevision: Number(params.get("bindingRevision") ?? "0"),
     };
     if (
@@ -49,12 +54,15 @@ export async function GET(request: Request): Promise<Response> {
         access.templateVersionId,
         access.modelId,
         access.ficheId,
+        access.bindingId,
       ].every((value) => UUID.test(value)) ||
       !/^[a-z][a-z0-9_]{1,40}$/.test(access.contractKey) ||
       !/^[0-9a-f]{64}$/.test(access.digest) ||
       !Number.isSafeInteger(access.bindingRevision) ||
       access.bindingRevision < 1 ||
       access.locator.length === 0 ||
+      access.locator.length > 2048 ||
+      params.get("surface") !== access.surface ||
       !verifyTemplateResourceAccess(access, params.get("t") ?? "")
     )
       return notFound();
@@ -67,49 +75,57 @@ export async function GET(request: Request): Promise<Response> {
       (link.expiresAt !== null && Date.parse(link.expiresAt) <= Date.now())
     )
       return notFound();
-    const binding = await pgTemplateFicheBindingRepository(pool).findPublished({
-      organizationId: access.organizationId,
-      templateVersionId: access.templateVersionId,
-      contractKey: access.contractKey,
-      linkId: access.linkId,
-      surface: access.surface,
-    });
+    const organization = await pgOrganizationRepository(pool).findById(access.organizationId);
+    if (organization === null || organization.suspendedAt !== null) return notFound();
+    const channel = channelsForLink(link)[access.surface];
+    // Le parcours public ne doit jamais autoriser un assistant interne.
+    if (!channel.enabled || channel.identificationMode === "internal") return notFound();
+    const spec = await loadTemplateSpec(
+      { visualTemplates: pgVisualTemplateRepository(pool), medias: pgMediaRepository(pool) },
+      link,
+      access.surface,
+      channel,
+    );
+    const contract = spec?.dataContracts.find((entry) => entry.key === access.contractKey);
+    if (spec?.versionId !== access.templateVersionId || contract === undefined) return notFound();
+    const resolved = await resolveTemplateFicheBinding(
+      { fiches: pgTemplateFicheBindingRepository(pool) },
+      {
+        organizationId: access.organizationId,
+        linkId: access.linkId,
+        templateVersionId: access.templateVersionId,
+        contractKey: access.contractKey,
+        surface: access.surface,
+      },
+    );
+    if (resolved.provider !== "fiche_model") return notFound();
+    const binding = resolved.binding;
     if (
-      binding === null ||
-      binding.mode !== "fiche_model" ||
+      binding.id !== access.bindingId ||
       binding.revision !== access.bindingRevision ||
       binding.modelId !== access.modelId
     )
       return notFound();
-    const reader = pgTemplateFicheReader(pool);
-    const rows = await reader.list({
-      organizationId: access.organizationId,
-      linkId: access.linkId,
-      modelId: access.modelId,
-      modelVersion: binding.modelVersion,
-      limit: binding.maxRows + 1,
-    });
-    const row = rows.find((entry) => entry.id === access.ficheId);
-    if (row === undefined) return notFound();
-    const models = await pgFicheCollecteRepository(pool).list(access.organizationId);
-    const model = models.find((entry) => entry.id === access.modelId);
-    if (model === undefined) return notFound();
-    const location = resolveResourceLocation(model, row.data, models, access.locator);
-    if (location === null) return notFound();
-    const resource = ficheResourceForField(
-      location.raw,
-      access.organizationId,
-      location.field.type,
+    const key = await resolveProjectedTemplateResource(
+      { models: pgFicheCollecteRepository(pool), reader: pgTemplateFicheReader(pool) },
+      {
+        organizationId: access.organizationId,
+        linkId: access.linkId,
+        templateVersionId: access.templateVersionId,
+        surface: access.surface,
+        contract,
+        binding,
+      },
+      access,
     );
-    if (resource === null || sourceResourceDigest(resource.key) !== access.digest)
-      return notFound();
+    if (key === null) return notFound();
     const file = await readFicheResource(
       {
         storage: mediaStorage(access.organizationId),
         registry: pgFicheResourceRepository(pool),
       },
       access.organizationId,
-      resource.key,
+      key,
     );
     if (file === null) return notFound();
     return ficheResourceResponse(file, request.headers.get("range"), true);

@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { it } from "vitest";
+
+function required<T>(value: T | undefined, label: string): T {
+  if (value === undefined) throw new Error(`Fixture incomplète : ${label}`);
+  return value;
+}
+
 import { projectTemplateFicheData } from "@/application/use-cases/visual-templates/project-template-fiche-data";
 import type { TemplateDataContract } from "@/domain/data-contracts";
 import type { TemplateDefinition, TemplateField } from "@/domain/entities/chat-template";
@@ -18,8 +24,14 @@ const manifest = JSON.parse(
 );
 // La fixture utilise les schémas réellement distribués par Immersive, sans approximation.
 const contracts: TemplateDataContract[] = manifest.data.contracts;
-const library = contracts.find((c) => c.key === "library")!;
-const album = contracts.find((c) => c.key === "album")!;
+const library = required(
+  contracts.find((c) => c.key === "library"),
+  "library",
+);
+const album = required(
+  contracts.find((c) => c.key === "album"),
+  "album",
+);
 const org = "11111111-1111-4111-8111-111111111111";
 function model(id: string, key: string, fields: TemplateField[]): FicheCollecte {
   return {
@@ -222,7 +234,13 @@ it("refuse une valeur historique incompatible, une sous-fiche absente et un mod�
         {
           ...row,
           definition: snapshot(
-            { ...books, fields: [f("nom_publication", "number"), books.fields[1]!] },
+            {
+              ...books,
+              fields: [
+                f("nom_publication", "number"),
+                required(books.fields[1], "books.fields[1]"),
+              ],
+            },
             [snapshot(pages)],
           ),
         },
@@ -535,4 +553,122 @@ it("accepte une image externe et omet seulement une image optionnelle invalide",
   assert.equal(projected.data.books.length, 1);
   assert.equal(projected.data.books[0].pages[0].image, "https://images.example.test/photo.jpg");
   assert.equal(projected.data.books[0].pages[1].image, undefined);
+});
+
+it("applique les conditions aux lectures et aux ressources projetées", async () => {
+  const { resolveProjectedTemplateResource, projectTemplateResource } = await import(
+    "@/application/use-cases/visual-templates/template-fiche-resource"
+  );
+  const previous = process.env.SESSION_SECRET;
+  process.env.SESSION_SECRET = "template-resource-test-secret";
+  try {
+    const key = `orgs/${org}/fiche-resources/44444444-4444-4444-8444-444444444444.png`;
+    const published = {
+      ...row,
+      data: { ...row.data, chapitres: [{ numero: 0, texte: "Page", illustration: key }] },
+    };
+    const binding = {
+      id: "binding",
+      organizationId: org,
+      templateVersionId: "version",
+      contractKey: library.key,
+      linkId: null,
+      surface: null,
+      mode: "fiche_model",
+      modelId: books.id,
+      modelVersion: 1,
+      revision: 1,
+      maxRows: 1,
+      mapping,
+      conditions: [{ field: "nom_publication", operator: "eq", value: "Livre" }],
+    } as const;
+    // Le tableau est mutable dans le contrat de persistance.
+    const input = {
+      organizationId: org,
+      linkId: "link",
+      templateVersionId: "version",
+      surface: "widget" as const,
+      contract: library,
+      binding: { ...binding, conditions: [...binding.conditions] },
+    };
+    const scope = {
+      organizationId: org,
+      linkId: "link",
+      templateVersionId: "version",
+      surface: "widget" as const,
+      contractKey: library.key,
+      modelId: books.id,
+      bindingId: binding.id,
+      bindingRevision: binding.revision,
+    };
+    const access = projectTemplateResource(scope, {
+      row: published,
+      field: required(pages.fields[2], "pages.fields[2]"),
+      path: ["chapitres", 0, "illustration"],
+      reference: key,
+    }).access;
+    let rows = [published];
+    const deps = {
+      models: {
+        findById: async (_org: string, id: string) =>
+          [books, pages].find((m) => m.id === id) ?? null,
+      },
+      reader: {
+        list: async (
+          query: Parameters<
+            import("@/application/ports/template-fiche-data-repository").TemplateFicheReader["list"]
+          >[0],
+        ) => {
+          assert.deepEqual(query.conditions, binding.conditions);
+          assert.equal(query.limit, 2);
+          return rows;
+        },
+      },
+    };
+    assert.equal(await resolveProjectedTemplateResource(deps, input, access), key);
+    assert.equal(
+      await resolveProjectedTemplateResource(deps, input, { ...access, bindingId: "other" }),
+      null,
+    );
+    assert.equal(
+      await resolveProjectedTemplateResource(deps, input, { ...access, surface: "page" }),
+      null,
+    );
+    rows = [];
+    assert.equal(await resolveProjectedTemplateResource(deps, input, access), null);
+    rows = [{ ...published, id: "first" }, published];
+    assert.equal(await resolveProjectedTemplateResource(deps, input, access), null);
+    rows = [published];
+    const unmapped = {
+      ...mapping,
+      item: {
+        ...mapping.item,
+        pages: {
+          ...mapping.item.pages,
+          item: { index: mapping.item.pages.item.index, text: mapping.item.pages.item.text },
+        },
+      },
+    };
+    assert.equal(
+      await resolveProjectedTemplateResource(
+        deps,
+        { ...input, binding: { ...input.binding, mapping: unmapped } },
+        access,
+      ),
+      null,
+    );
+    await assert.rejects(
+      projectTemplateFicheData(deps, {
+        ...input,
+        binding: {
+          ...input.binding,
+          conditions: [{ field: "absent", operator: "eq", value: "x" }],
+        },
+      }),
+      error("DATA_CONTRACT_INVALID"),
+    );
+  } finally {
+    if (previous === undefined) delete process.env.SESSION_SECRET;
+    else process.env.SESSION_SECRET = previous;
+  }
 });

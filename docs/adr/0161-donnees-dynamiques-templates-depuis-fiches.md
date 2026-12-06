@@ -302,3 +302,33 @@ Le socle est livré sans branchement au Host, sans API d'administration et sans 
 - Le compilateur refuse les contrats avec inputs, les cibles inconnues, les métadonnées non autorisées, les cycles de modèle et les champs de types incompatibles. Ressources : URI absolue HTTP(S) uniquement, résolveur injecté obligatoire pour `image`/`file`. Aucun jeton visuel ni endpoint binaire nouveau avant B2. Une valeur absente est omise, `null` explicite est invalide. Plafonds : 3 niveaux enfants, 500 nœuds de mapping, 32 modèles enfants distincts, 20 000 nœuds de sortie, 1 Mio lazy / 64 Kio eager. Comptage intermédiaire conservateur, puis validation exacte du JSON final. Aucune IA, aucun cache, aucun filtrage métier en mémoire.
 - Les anciennes surcharges SQL sont prioritaires sur le nouveau défaut, comme prévu. Une surcharge sélectionnée mais invalide échoue fermée ; aucune réactivation implicite d'un défaut SQL. Les autorisations de contexte du lien et de la surface sont un prérequis du futur appel B2 ; le port seul ne constitue pas une API publique. La résolution effective doit être revalidée avant chaque accès public et avant chaque GET binaire.
 - Les tests PostgreSQL de la migration et des contraintes sont ajoutés mais restent à exécuter. Le test local utilise les vrais schémas d'Immersive et un résolveur factice, sans requête réseau. La revue de la concurrence, le parcours des canaux non anonymes et les tests de charge sont des gates de B2/C. Aucune promesse de fonctionnement end-to-end à ce stade.
+
+### Complément de stabilisation (06 décembre 2026)
+
+La surface effective (page/widget) choisie par le Host est propagée à la résolution
+lazy et eager ainsi qu'aux signatures des ressources. La lecture d'une ressource
+réutilise le résolveur de binding effectif (surcharge, désactivation, défaut),
+contrôle le lien actif/non expiré, l'organisation non suspendue, le canal public
+actif, la version courante et le contrat. Les endpoints publics refusent les
+canaux `internal` : le parcours d'assistant interne fournit actuellement un
+jeton vide et nécessitera une API authentifiée distincte pour les données
+visuelles. Ne pas contourner cette protection avec un jeton public.
+
+Les signatures `template-resource-v2` incluent l'identité et la révision du
+binding ; les anciennes capacités v1 deviennent invalides au déploiement. Un
+rechargement du template les renouvelle. Aucun changement du SDK ni des autres
+familles de signatures. La restitution revalide la projection complète, y
+compris les conditions et la limite effective (sans la fiche sentinelle
+`limit+1`). Un fichier n'est autorisé que si sa référence exacte apparaît dans
+le JSON final. Ce choix conservateur conserve une lecture bornée par requête de
+ressource, y compris pour Range ; il ne constitue pas une optimisation du coût
+DB ou CPU. Mesurer le coût sur des bibliothèques et albums réels avant de concevoir
+une lecture ciblée équivalente. La révocation concurrente au milieu d'une requête
+n'est pas atomique avec l'envoi des octets ; une requête ultérieure revalide les
+autorisations. Les règles de transport HTTP et CORS restent inchangées.
+
+L'API `fiche-data-bindings` fournit également les contrats. L'éditeur ne consulte
+plus l'API SQL supprimée. Les republications transmettent la révision de la
+surcharge exacte (0 si héritée ou absente), puis actualisent la révision locale ;
+un conflit est signalé par HTTP 409. L'éditeur ne réutilise pas les valeurs d'une
+autre surface/version pendant un changement de sélection.

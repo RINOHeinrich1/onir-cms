@@ -11,12 +11,29 @@ export type TemplateResourceAccess = {
   ficheId: string;
   locator: string;
   digest: string;
+  bindingId: string;
   bindingRevision: number;
 };
 
 function signature(access: TemplateResourceAccess, expires: number): string {
   return createHmac("sha256", sessionSecret())
-    .update(JSON.stringify(["template-resource-v1", ...Object.values(access), expires]))
+    .update(
+      JSON.stringify([
+        "template-resource-v2",
+        access.organizationId,
+        access.linkId,
+        access.templateVersionId,
+        access.contractKey,
+        access.surface,
+        access.modelId,
+        access.ficheId,
+        access.locator,
+        access.digest,
+        access.bindingId,
+        access.bindingRevision,
+        expires,
+      ]),
+    )
     .digest("base64url");
 }
 
@@ -32,6 +49,7 @@ export function signedTemplateResourceUrl(access: TemplateResourceAccess): strin
     ficheId: access.ficheId,
     locator: access.locator,
     digest: access.digest,
+    bindingId: access.bindingId,
     bindingRevision: String(access.bindingRevision),
     t: `${expires}.${signature(access, expires)}`,
   });

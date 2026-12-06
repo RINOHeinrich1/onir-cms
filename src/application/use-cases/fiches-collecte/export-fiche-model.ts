@@ -10,7 +10,9 @@ import {
   type FicheModelBundle,
 } from "@/domain/fiche-model-bundle";
 
-export type ExportFicheModelDependencies = { fiches: FicheCollecteRepository };
+export type ExportFicheModelDependencies = {
+  fiches: Pick<FicheCollecteRepository, "list" | "findById">;
+};
 
 function dependencies(input: FicheCollecteInput): string[] {
   return input.fields
@@ -32,13 +34,23 @@ export async function exportFicheModel(
   const byKey = new Map(all.map((model) => [model.key, model]));
   const ordered: ExportedFicheModel[] = [];
   const seen = new Set<string>();
+  const visiting = new Set<string>();
+  const warnings: string[] = [];
   const visit = (model: FicheCollecte): void => {
+    if (visiting.has(model.key)) throw new ValidationError(`Cycle de modèles : ${model.key}`);
     if (seen.has(model.key)) return;
-    seen.add(model.key);
+    if (seen.size + visiting.size >= 20)
+      throw new ValidationError("Trop de modèles dans le bundle");
+    visiting.add(model.key);
     for (const key of dependencies(model)) {
       const child = byKey.get(key);
-      if (child !== undefined) visit(child);
+      if (child === undefined) throw new ValidationError(`Sous-modèle manquant : ${key}`);
+      visit(child);
     }
+    visiting.delete(model.key);
+    seen.add(model.key);
+    if (model.scopeMode === "restricted" || model.defaultScopeMode === "restricted")
+      warnings.push(`${model.key} : portée restreinte non portable, exportée en none.`);
     ordered.push(exportedModel(model));
   };
   visit(root);
@@ -49,5 +61,6 @@ export async function exportFicheModel(
     exportedAt: new Date().toISOString(),
     rootKey: root.key,
     models: ordered,
+    ...(warnings.length ? { warnings } : {}),
   };
 }

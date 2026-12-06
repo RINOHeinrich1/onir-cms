@@ -6,7 +6,7 @@ import type { TemplateFicheBindingRepository } from "@/application/ports/templat
 import type { VisualTemplateRepository } from "@/application/ports/visual-template-repository";
 import { compileTemplateFicheConditions } from "@/domain/template-fiche-conditions";
 import type { TemplateFicheBinding, TemplateFicheBindingScope } from "@/domain/template-fiche-data";
-import { compileFicheMapping, TemplateFicheError } from "@/domain/template-fiche-mapping";
+import { compileFicheMapping } from "@/domain/template-fiche-mapping";
 import { appUrl } from "@/lib/env";
 import { ficheDashboardResourceUrl } from "@/lib/fiche-image";
 import { projectTemplateFicheData } from "./project-template-fiche-data";
@@ -30,6 +30,7 @@ export async function listTemplateFicheBindings(
   linkId: string | null,
   surface: unknown,
 ): Promise<{
+  contracts: import("@/domain/data-contracts").TemplateDataContract[];
   models: unknown[];
   bindings: TemplateFicheBinding[];
   surface: "page" | "widget" | null;
@@ -49,7 +50,12 @@ export async function listTemplateFicheBindings(
     linkId,
     surfaceOf(surface),
   );
-  return { models, bindings, surface: surfaceOf(surface) };
+  return {
+    contracts: templateVersion.manifest.dataContracts ?? [],
+    models,
+    bindings,
+    surface: surfaceOf(surface),
+  };
 }
 
 export async function previewTemplateFicheBinding(
@@ -103,7 +109,7 @@ export async function previewTemplateFicheBinding(
     conditions = compileTemplateFicheConditions(root, body.conditions);
     compileFicheMapping({ contract, root, modelVersion: root.version, models, mapping, maxRows });
   } catch (error) {
-    if (error instanceof TemplateFicheError) throw new ValidationError(error.message);
+    if (error instanceof Error) throw new ValidationError(error.message);
     throw error;
   }
   const result = await projectTemplateFicheData(
@@ -235,7 +241,7 @@ export async function publishTemplateFicheBinding(
       maxRows,
     });
   } catch (error) {
-    if (error instanceof TemplateFicheError) throw new ValidationError(error.message);
+    if (error instanceof Error) throw new ValidationError(error.message);
     throw error;
   }
   return saveBinding(deps.fiches, {

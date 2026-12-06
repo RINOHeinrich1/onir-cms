@@ -44,3 +44,17 @@ export interface FicheCollecteRepository {
   ): Promise<FicheCollecteVersion | null>;
   delete(organizationId: string, id: string): Promise<boolean>;
 }
+
+/** Un bundle est créé dans une transaction unique, versions et réglages compris. */
+export type FicheModelImportEntry = {
+  input: FicheCollecteInput;
+  retrieval: FicheCollecte["retrieval"] | null;
+  defaultScopeMode: "global" | "none";
+};
+export interface FicheModelBundleWriter {
+  createBundle(
+    organizationId: string,
+    entries: FicheModelImportEntry[],
+    createdBy: string,
+  ): Promise<FicheCollecte[]>;
+}

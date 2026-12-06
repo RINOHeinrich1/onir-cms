@@ -1,6 +1,10 @@
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { ConflictError, ValidationError } from "@/application/errors";
-import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
+import type {
+  FicheCollecteRepository,
+  FicheModelBundleWriter,
+  FicheModelImportEntry,
+} from "@/application/ports/fiche-collecte-repository";
 import { parseRetrieval } from "@/application/use-cases/fiches/retrieval/model-retrieval";
 import type { FicheCollecte, FicheCollecteInput } from "@/domain/entities/fiche-collecte";
 import { validateFicheCollecte } from "@/domain/entities/fiche-collecte";
@@ -11,12 +15,15 @@ import {
   type FicheModelBundle,
 } from "@/domain/fiche-model-bundle";
 
-export type ImportFicheModelDependencies = { fiches: FicheCollecteRepository };
+export type ImportFicheModelDependencies = {
+  fiches: Pick<FicheCollecteRepository, "list"> & FicheModelBundleWriter;
+};
 export type ImportFicheModelResult = {
   dryRun: boolean;
   rootKey: string;
   models: Array<{ key: string; label: string; exists: boolean }>;
   created: FicheCollecte[];
+  warnings: string[];
 };
 
 const MAX_MODELS = 20;
@@ -37,7 +44,8 @@ function parseBundle(value: unknown): FicheModelBundle {
   ) {
     throw new ValidationError("Format de bundle non supporté");
   }
-  if (JSON.stringify(raw).length > MAX_BYTES) throw new ValidationError("Bundle trop volumineux");
+  if (Buffer.byteLength(JSON.stringify(raw), "utf8") > MAX_BYTES)
+    throw new ValidationError("Bundle trop volumineux");
   if (!Array.isArray(raw.models) || raw.models.length === 0 || raw.models.length > MAX_MODELS) {
     throw new ValidationError("Nombre de modèles invalide");
   }
@@ -48,7 +56,7 @@ function parseBundle(value: unknown): FicheModelBundle {
     formatVersion: FICHE_MODEL_BUNDLE_VERSION,
     exportedAt: typeof raw.exportedAt === "string" ? raw.exportedAt : new Date().toISOString(),
     rootKey,
-    models: raw.models as ExportedFicheModel[],
+    models: raw.models.map((entry) => object(entry) as unknown as ExportedFicheModel),
   };
 }
 
@@ -79,6 +87,7 @@ export async function importFicheModel(
     keys.add(model.key);
     const result = validateFicheCollecte(model);
     if (!result.ok) throw new ValidationError(result.errors.join(" ; "));
+    if (result.value.key !== model.key) throw new ValidationError("Clé de modèle non canonique");
     validated.push({ model, input: result.value });
   }
   if (!keys.has(bundle.rootKey)) throw new ValidationError("rootKey absent du bundle");
@@ -87,6 +96,44 @@ export async function importFicheModel(
       if (!keys.has(key)) throw new ValidationError(`Sous-modèle manquant : ${key}`);
     }
   }
+  const byKey = new Map(validated.map((entry) => [entry.input.key, entry]));
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  const entries: FicheModelImportEntry[] = [];
+  const warnings: string[] = [];
+  function visit(key: string): void {
+    if (visiting.has(key)) throw new ValidationError(`Cycle de modèles : ${key}`);
+    if (visited.has(key)) return;
+    const entry = byKey.get(key);
+    if (entry === undefined) throw new ValidationError(`Sous-modèle manquant : ${key}`);
+    visiting.add(key);
+    for (const child of dependencies(entry.input)) visit(child);
+    visiting.delete(key);
+    visited.add(key);
+    const retrieval = parseRetrieval(entry.model.retrieval);
+    // Le défaut historique (indexFields vide) est valide et reste un défaut.
+    if (
+      entry.model.retrieval !== undefined &&
+      retrieval === null &&
+      !(
+        entry.model.retrieval &&
+        ["index", "search", "hybrid"].includes(entry.model.retrieval.mode) &&
+        Array.isArray(entry.model.retrieval.indexFields) &&
+        entry.model.retrieval.indexFields.length === 0
+      )
+    )
+      throw new ValidationError(`Stratégie de récupération invalide : ${key}`);
+    const scope: unknown = entry.model.defaultScopeMode;
+    if (scope !== undefined && scope !== "global" && scope !== "none" && scope !== "restricted")
+      throw new ValidationError(`Portée invalide : ${key}`);
+    // Un bundle externe ne peut pas transporter les autorisations de l'organisation source.
+    const defaultScopeMode = scope === "global" ? "global" : "none";
+    if (defaultScopeMode === "none")
+      warnings.push(`${key} : aucune autorisation par défaut ; à configurer après import.`);
+    entries.push({ input: entry.input, retrieval, defaultScopeMode });
+  }
+  visit(bundle.rootKey);
+  for (const key of keys) visit(key);
   const conflicts = validated.filter(({ model }) => existingKeys.has(model.key));
   const report = validated.map(({ model }) => ({
     key: model.key,
@@ -94,22 +141,13 @@ export async function importFicheModel(
     exists: existingKeys.has(model.key),
   }));
   if (dryRun) {
-    return { dryRun: true, rootKey: bundle.rootKey, models: report, created: [] };
+    return { dryRun: true, rootKey: bundle.rootKey, models: report, created: [], warnings };
   }
   if (conflicts.length > 0) {
     throw new ConflictError(
       `Modèle déjà existant : ${conflicts.map(({ model }) => model.key).join(", ")}`,
     );
   }
-  const created: FicheCollecte[] = [];
-  for (const { model, input: validatedInput } of validated) {
-    const fiche = await deps.fiches.create(organizationId, validatedInput, actor.id);
-    const retrieval = parseRetrieval(model.retrieval);
-    if (retrieval !== null) await deps.fiches.setRetrieval(organizationId, fiche.id, retrieval);
-    if (model.defaultScopeMode === "none") {
-      await deps.fiches.setDefaultScope(organizationId, fiche.id, "none", []);
-    }
-    created.push(fiche);
-  }
-  return { dryRun: false, rootKey: bundle.rootKey, models: report, created };
+  const created = await deps.fiches.createBundle(organizationId, entries, actor.id);
+  return { dryRun: false, rootKey: bundle.rootKey, models: report, created, warnings };
 }

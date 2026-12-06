@@ -1,7 +1,9 @@
 import type { Pool, PoolClient } from "pg";
+import { ConflictError } from "@/application/errors";
 import type {
   FicheCollecteRepository,
   FicheCollecteVersion,
+  FicheModelBundleWriter,
 } from "@/application/ports/fiche-collecte-repository";
 import type { TemplateField } from "@/domain/entities/chat-template";
 import type { FicheCollecte, FicheCollecteInput } from "@/domain/entities/fiche-collecte";
@@ -135,8 +137,41 @@ async function insertVersion(
   );
 }
 
+async function insertModel(
+  client: PoolClient,
+  organizationId: string,
+  input: FicheCollecteInput,
+  createdBy: string | null,
+): Promise<Row> {
+  const inserted = await client.query<Row>(
+    `INSERT INTO fiche_collectes
+       (organization_id, key, label, description, intent, fields,
+        statuses, render_template, instructions, version, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9, 1, $10)
+     RETURNING ${COLUMNS}`,
+    [
+      organizationId,
+      input.key,
+      input.label,
+      input.description,
+      input.intent,
+      JSON.stringify(input.fields),
+      JSON.stringify(input.statuses),
+      input.renderTemplate,
+      input.instructions,
+      createdBy,
+    ],
+  );
+  const row = inserted.rows[0];
+  if (!row) throw new Error("Échec de création de la fiche de collecte");
+  await insertVersion(client, row.id, 1, input, createdBy);
+  return row;
+}
+
 /** Adapter PostgreSQL des fiches de collecte réutilisables (ADR-0049). */
-export function pgFicheCollecteRepository(pool: Pool): FicheCollecteRepository {
+export function pgFicheCollecteRepository(
+  pool: Pool,
+): FicheCollecteRepository & FicheModelBundleWriter {
   return {
     async list(organizationId) {
       const { rows } = await pool.query<Row>(
@@ -170,32 +205,46 @@ export function pgFicheCollecteRepository(pool: Pool): FicheCollecteRepository {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
-        const inserted = await client.query<Row>(
-          `INSERT INTO fiche_collectes
-             (organization_id, key, label, description, intent, fields,
-              statuses, render_template, instructions, version, created_by)
-           VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9, 1, $10)
-           RETURNING ${COLUMNS}`,
-          [
-            organizationId,
-            input.key,
-            input.label,
-            input.description,
-            input.intent,
-            JSON.stringify(input.fields),
-            JSON.stringify(input.statuses),
-            input.renderTemplate,
-            input.instructions,
-            createdBy,
-          ],
-        );
-        const row = inserted.rows[0];
-        if (!row) throw new Error("Échec de création de la fiche de collecte");
-        await insertVersion(client, row.id, 1, input, createdBy);
+        const row = await insertModel(client, organizationId, input, createdBy);
         await client.query("COMMIT");
         return toEntity(row);
       } catch (error) {
         await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+
+    async createBundle(organizationId, entries, createdBy) {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const created: FicheCollecte[] = [];
+        for (const entry of entries) {
+          const row = await insertModel(client, organizationId, entry.input, createdBy);
+          const { rows } = await client.query<Row>(
+            `UPDATE fiche_collectes SET retrieval = coalesce($3::jsonb, retrieval), default_scope_mode = $4,
+                default_chat_link_ids = '{}'::uuid[], updated_at = now()
+             WHERE organization_id = $1 AND id = $2 RETURNING ${COLUMNS}`,
+            [
+              organizationId,
+              row.id,
+              entry.retrieval === null || entry.retrieval === undefined
+                ? null
+                : JSON.stringify(entry.retrieval),
+              entry.defaultScopeMode,
+            ],
+          );
+          if (!rows[0]) throw new Error("Échec de configuration du modèle importé");
+          created.push(toEntity(rows[0]));
+        }
+        await client.query("COMMIT");
+        return created;
+      } catch (error) {
+        await client.query("ROLLBACK");
+        if (error && typeof error === "object" && "code" in error && error.code === "23505")
+          throw new ConflictError("Une clé de modèle existe déjà ; aucun modèle importé");
         throw error;
       } finally {
         client.release();

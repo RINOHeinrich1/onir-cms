@@ -8,17 +8,14 @@ import type {
   TemplateFicheBindingRepository,
   TemplateFicheReader,
 } from "@/application/ports/template-fiche-data-repository";
-import type { ChatLink } from "@/domain/entities/chat";
-import { ficheResourceForField } from "@/domain/fiche-resource";
+import type { ChatLink, ChatLinkSurface } from "@/domain/entities/chat";
 import type { TemplateSpec } from "@/domain/template-contract";
 import type { TemplateDataErrorCode, TemplateDataResult } from "@/domain/template-data";
 import type { FicheResourceProjection } from "@/domain/template-fiche-mapping";
 import { TemplateFicheError } from "@/domain/template-fiche-mapping";
-import { appUrl } from "@/lib/env";
-import { sourceResourceDigest } from "@/lib/source-resource-digest";
-import { signedTemplateResourceUrl } from "@/lib/template-resource-token";
 import { projectTemplateFicheData } from "./project-template-fiche-data";
 import { resolveTemplateFicheBinding } from "./resolve-template-fiche-binding";
+import { projectTemplateResource } from "./template-fiche-resource";
 
 export type TemplateDataFicheDependencies = {
   bindings: TemplateFicheBindingRepository;
@@ -36,6 +33,7 @@ export type LoadTemplateDataInput = {
   link: ChatLink;
   spec: TemplateSpec;
   contractKey: string;
+  surface?: ChatLinkSurface;
   inputs?: unknown;
   preview?: boolean;
   skipAudit?: boolean;
@@ -47,6 +45,7 @@ export async function loadTemplateData(
 ): Promise<TemplateDataResult> {
   const started = performance.now();
   const { link, spec, contractKey } = input;
+  const surface = input.surface ?? link.surface;
   const contract = spec.dataContracts.find((entry) => entry.key === contractKey);
   async function record(
     binding: { id: string; revision: number } | null,
@@ -96,7 +95,7 @@ export async function loadTemplateData(
         templateVersionId: spec.versionId,
         contractKey,
         linkId: link.id,
-        surface: link.surface,
+        surface,
       },
     );
     if (resolved.provider === "unbound") {
@@ -124,46 +123,26 @@ export async function loadTemplateData(
       {
         models: deps.fiches.models,
         reader: deps.fiches.reader,
-        resolveResource: async (resource) => {
-          const resourceInfo = ficheResourceForField(
-            resource.reference,
-            link.organizationId,
-            resource.field.type,
-          );
-          if (resourceInfo === null) {
-            throw new TemplateFicheError(
-              "DATA_CONTRACT_INVALID",
-              "$",
-              "Référence de ressource invalide",
-            );
-          }
-          const locator = resource.path
-            .map((part, index) =>
-              typeof part === "number" ? `[${part}]` : `${index === 0 ? "" : "."}${part}`,
-            )
-            .join("");
-          return new URL(
-            signedTemplateResourceUrl({
+        resolveResource: async (resource) =>
+          projectTemplateResource(
+            {
               organizationId: link.organizationId,
               linkId: link.id,
               templateVersionId: spec.versionId,
               contractKey,
-              surface: link.surface,
+              surface,
               modelId: fiche.modelId,
-              ficheId: resource.row.id,
-              locator,
-              digest: sourceResourceDigest(resourceInfo.key),
+              bindingId: fiche.id,
               bindingRevision: fiche.revision,
-            }),
-            appUrl(),
-          ).toString();
-        },
+            },
+            resource,
+          ).url,
       },
       {
         organizationId: link.organizationId,
         linkId: link.id,
         templateVersionId: spec.versionId,
-        surface: link.surface,
+        surface,
         contract,
         binding: fiche,
       },

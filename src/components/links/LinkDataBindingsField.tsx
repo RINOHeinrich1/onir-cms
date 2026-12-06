@@ -64,65 +64,46 @@ export function LinkDataBindingsField({
   const [models, setModels] = useState<FicheCollecteDto[]>([]);
   const [ficheBindings, setFicheBindings] = useState<FicheBinding[]>([]);
   const [loading, setLoading] = useState(false);
-  const [ficheLoading, setFicheLoading] = useState(linkId != null && surface != null);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
+    setContracts([]);
+    setModels([]);
+    setFicheBindings([]);
+    setLoadError(false);
     if (templateId === null || templateVersion === null) {
-      setContracts([]);
+      setLoading(false);
       return;
     }
     let cancelled = false;
     setLoading(true);
-    void fetch(
-      `/api/visual-templates/${templateId}/data-bindings?version=${encodeURIComponent(templateVersion)}`,
-    )
+    const query = new URLSearchParams({ version: templateVersion });
+    if (linkId !== null && surface !== null) {
+      query.set("linkId", linkId);
+      query.set("surface", surface);
+    }
+    void fetch(`/api/visual-templates/${templateId}/fiche-data-bindings?${query}`, {
+      cache: "no-store",
+    })
       .then(async (response) => {
-        if (!response.ok) return null;
+        if (!response.ok) throw new Error("Chargement impossible");
         return (await response.json()) as {
-          contracts?: TemplateDataContract[];
+          contracts: TemplateDataContract[];
+          models: FicheCollecteDto[];
+          bindings: FicheBinding[];
         };
       })
       .then((json) => {
-        if (cancelled || json === null) return;
+        if (cancelled) return;
         setContracts(json.contracts ?? []);
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [templateId, templateVersion]);
-
-  useEffect(() => {
-    if (templateId === null || templateVersion === null || linkId == null || surface == null) {
-      setModels([]);
-      setFicheBindings([]);
-      setFicheLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setFicheLoading(true);
-    void fetch(
-      `/api/visual-templates/${templateId}/fiche-data-bindings?version=${encodeURIComponent(
-        templateVersion,
-      )}&linkId=${encodeURIComponent(linkId)}&surface=${encodeURIComponent(surface)}`,
-      { cache: "no-store" },
-    )
-      .then(async (response) =>
-        response.ok
-          ? ((await response.json()) as { models?: FicheCollecteDto[]; bindings?: FicheBinding[] })
-          : null,
-      )
-      .then((json) => {
-        if (cancelled || json === null) return;
         setModels(json.models ?? []);
         setFicheBindings(json.bindings ?? []);
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (!cancelled) setLoadError(true);
+      })
       .finally(() => {
-        if (!cancelled) setFicheLoading(false);
+        if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
@@ -131,9 +112,9 @@ export function LinkDataBindingsField({
 
   if (templateId === null || templateVersion === null) return null;
   if (loading) return <p className="hint">Chargement des sources de fiches…</p>;
+  if (loadError) return <p className="alert error">Impossible de charger les sources de fiches.</p>;
   if (contracts.length === 0)
     return <p className="hint">Ce template ne déclare aucune source de fiches.</p>;
-  if (ficheLoading) return <p className="hint">Chargement des configurations de fiches…</p>;
 
   return (
     <div>
@@ -159,7 +140,7 @@ export function LinkDataBindingsField({
             );
           return (
             <FicheBindingEditor
-              key={`fiche-${contract.key}`}
+              key={`${templateId}-${templateVersion}-${linkId}-${surface}-${contract.key}`}
               templateId={templateId}
               templateVersion={templateVersion}
               contract={contract}
@@ -602,6 +583,11 @@ function FicheBindingEditor({
     (binding?.conditions ?? []).map(editableCondition),
   );
   const [maxRows, setMaxRows] = useState(initial.maxRows);
+  const [revision, setRevision] = useState(
+    binding !== undefined && binding.linkId === linkId && binding.surface === surface
+      ? binding.revision
+      : 0,
+  );
   const [advanced, setAdvanced] = useState(false);
   const [advancedText, setAdvancedText] = useState(
     initial.mapping === null ? "" : JSON.stringify(initial.mapping, null, 2),
@@ -659,7 +645,7 @@ function FicheBindingEditor({
             surface,
             modelId: model.id,
             mapping: value,
-            conditions,
+            conditions: conditions.map(({ key: _key, ...condition }) => condition),
             maxRows,
           }),
         },
@@ -692,22 +678,24 @@ function FicheBindingEditor({
           linkId,
           surface,
           mode,
+          expectedRevision: revision,
           ...(mode === "fiche_model" && model !== undefined
             ? {
                 modelId: model.id,
                 modelVersion: model.version,
                 mapping: value,
-                conditions,
+                conditions: conditions.map(({ key: _key, ...condition }) => condition),
                 maxRows,
               }
             : {}),
         }),
       });
-      const json = (await response.json()) as { error?: string };
+      const json = (await response.json()) as { error?: string; binding?: FicheBinding };
       if (!response.ok) {
         if (response.status === 409) setConflict(true);
         throw new Error(json.error ?? "Publication impossible");
       }
+      if (json.binding !== undefined) setRevision(json.binding.revision);
       toast.success(mode === "disabled" ? "Source fiches désactivée." : "Source fiches publiée.");
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : "Publication impossible");

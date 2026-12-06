@@ -14,6 +14,7 @@ const ACCESS = {
   ficheId: "00000000-0000-4000-8000-000000000005",
   locator: "pages[0].image",
   digest: "a".repeat(64),
+  bindingId: "00000000-0000-4000-8000-000000000006",
   bindingRevision: 3,
 };
 
@@ -26,6 +27,14 @@ describe("template resource token", () => {
     const url = signedTemplateResourceUrl(ACCESS);
     const token = new URL(url, "https://onir.test").searchParams.get("t") ?? "";
     expect(verifyTemplateResourceAccess(ACCESS, token)).toBe(true);
+  });
+
+  it("refuse un binding différent à révision identique", () => {
+    const token =
+      new URL(signedTemplateResourceUrl(ACCESS), "https://onir.test").searchParams.get("t") ?? "";
+    expect(verifyTemplateResourceAccess({ ...ACCESS, bindingId: ACCESS.modelId }, token)).toBe(
+      false,
+    );
   });
 
   it("refuse une altération du locator", () => {

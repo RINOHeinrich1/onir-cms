@@ -2,6 +2,7 @@ import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte
 import type { TemplateFicheReader } from "@/application/ports/template-fiche-data-repository";
 import type { TemplateDataContract } from "@/domain/data-contracts";
 import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
+import { compileTemplateFicheConditions } from "@/domain/template-fiche-conditions";
 import type { TemplateFicheBinding } from "@/domain/template-fiche-data";
 import {
   compileFicheMapping,
@@ -75,12 +76,23 @@ export async function projectTemplateFicheData(
     mapping: binding.mapping,
     maxRows: binding.maxRows,
   });
+  let conditions: ReturnType<typeof compileTemplateFicheConditions>;
+  try {
+    conditions = compileTemplateFicheConditions(root, binding.conditions);
+  } catch (error) {
+    throw new TemplateFicheError(
+      "DATA_CONTRACT_INVALID",
+      "$",
+      error instanceof Error ? error.message : "Conditions invalides",
+    );
+  }
   const rows = await deps.reader.list({
     organizationId: input.organizationId,
     linkId: input.linkId,
     modelId: root.id,
     modelVersion: root.version,
     limit: compiled.maxRows + 1,
+    conditions,
   });
   return projectFicheMapping(compiled, rows, deps.resolveResource);
 }

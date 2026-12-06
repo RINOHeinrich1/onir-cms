@@ -15,6 +15,7 @@ export type FicheModelBundle = {
   exportedAt: string;
   rootKey: string;
   models: ExportedFicheModel[];
+  warnings?: string[];
 };
 
 export function exportedModel(fiche: FicheCollecte): ExportedFicheModel {
@@ -28,6 +29,11 @@ export function exportedModel(fiche: FicheCollecte): ExportedFicheModel {
     renderTemplate: fiche.renderTemplate,
     instructions: fiche.instructions,
     ...(fiche.retrieval === undefined ? {} : { retrieval: fiche.retrieval }),
-    defaultScopeMode: fiche.defaultScopeMode === "none" ? "none" : "global",
+    defaultScopeMode:
+      fiche.defaultScopeMode === "none" ||
+      fiche.defaultScopeMode === "restricted" ||
+      fiche.scopeMode === "restricted"
+        ? "none"
+        : "global",
   };
 }

@@ -8,6 +8,7 @@ import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
 type Preview = {
   dryRun: boolean;
   rootKey: string;
+  warnings?: string[];
   models: Array<{ key: string; label: string; exists: boolean }>;
 };
 
@@ -96,6 +97,11 @@ export function ImportModelDialog() {
                     </li>
                   ))}
                 </ul>
+                {preview.warnings?.map((warning) => (
+                  <p className="hint" key={warning}>
+                    {warning}
+                  </p>
+                ))}
                 {preview.models.some((model) => model.exists) ? (
                   <p className="alert error">
                     Import refusé : une ou plusieurs clés existent déjà.

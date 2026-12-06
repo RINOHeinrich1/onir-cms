@@ -6,7 +6,7 @@ import {
   pgTemplateFicheBindingRepository,
   pgTemplateFicheReader,
 } from "@/infrastructure/db/template-fiche-data-repository";
-import { makeOrganization, setupDb } from "./helpers/db";
+import { makeOrganization, makeUser, setupDb } from "./helpers/db";
 
 let pool: Pool;
 let org: string;
@@ -119,6 +119,15 @@ describe("ADR 0161 : stockage et lecture bornée", () => {
     expect((await reader.list({ ...input, limit: 4 })).map((r) => r.id)).toEqual(
       historical?.map((r) => r.id),
     );
+    expect(
+      (
+        await reader.list({
+          ...input,
+          limit: 1,
+          conditions: [{ field: "titre", operator: "eq", value: "restreint" }],
+        })
+      ).map((r) => r.data.titre),
+    ).toEqual(["restreint"]);
     await expect(reader.list({ ...input, linkId: foreignLink })).rejects.toMatchObject({
       code: "DATA_UNAUTHORIZED",
     });
@@ -128,6 +137,37 @@ describe("ADR 0161 : stockage et lecture bornée", () => {
     await expect(reader.list({ ...input, modelVersion: 99 })).rejects.toMatchObject({
       code: "DATA_CONTRACT_INVALID",
     });
+  });
+  it("publie avec compare-and-swap sans recréer une configuration disparue", async () => {
+    const repo = pgTemplateFicheBindingRepository(pool);
+    const actorId = await makeUser(pool, "template-revision@example.test");
+    const scope = {
+      organizationId: org,
+      templateVersionId: version,
+      contractKey: "revision_test",
+      linkId: null,
+      surface: null,
+    } as const;
+    const input = {
+      scope,
+      mode: "disabled" as const,
+      modelId: null,
+      modelVersion: null,
+      mapping: null,
+      maxRows: null,
+      actorId,
+    };
+    await expect(repo.upsert({ ...input, expectedRevision: 2 })).rejects.toThrow(
+      "TEMPLATE_FICHE_REVISION_CONFLICT",
+    );
+    expect((await repo.upsert({ ...input, expectedRevision: 0 })).revision).toBe(1);
+    await expect(repo.upsert({ ...input, expectedRevision: 0 })).rejects.toThrow(
+      "TEMPLATE_FICHE_REVISION_CONFLICT",
+    );
+    expect((await repo.upsert({ ...input, expectedRevision: 1 })).revision).toBe(2);
+    await expect(repo.upsert({ ...input, expectedRevision: 1 })).rejects.toThrow(
+      "TEMPLATE_FICHE_REVISION_CONFLICT",
+    );
   });
   it("interdit un binding inter-tenant et distingue défaut, surcharge et surface", async () => {
     const repo = pgTemplateFicheBindingRepository(pool);

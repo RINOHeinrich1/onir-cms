@@ -262,6 +262,7 @@ export async function buildLinkContext(
           link,
           spec,
           contractKey: contract.key,
+          surface,
         });
         if (result.status === "ok") data[contract.key] = result.data;
       }

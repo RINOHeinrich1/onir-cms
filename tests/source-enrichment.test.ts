@@ -1,4 +1,10 @@
 import { describe, expect, it } from "vitest";
+
+function required<T>(value: T | undefined, label: string): T {
+  if (value === undefined) throw new Error(`Fixture incomplète : ${label}`);
+  return value;
+}
+
 import { fixedAiClientFactory } from "@/application/ports/ai-client-factory";
 import {
   completeSourceEnrichment,
@@ -370,12 +376,13 @@ function searchPlan(expiresAt = Date.now() + 60_000): PendingSourceEnrichment {
 }
 
 describe("recherche différée 05.B", () => {
-  const base = fixture(searchPlan()).config.informationSources!;
+  const base = required(fixture(searchPlan()).config.informationSources, "informationSources");
+  const dataSources = required(base.dataSources, "dataSources");
   const sources = {
     ...base,
     dataSources: {
       models: {
-        ...base.dataSources!.models,
+        ...dataSources.models,
         principal: { ...policy, restitutionTiming: "immediate" as const },
       },
     },
@@ -457,12 +464,13 @@ describe("recherche différée 05.B", () => {
     expect(f.counts().commits).toBe(1);
   });
   it("expire une tâche non commencée ou réservée sans relancer l'IA", async () => {
+    const expired = searchPlan(Date.now() - 1);
     for (const plan of [
-      searchPlan(Date.now() - 1),
+      expired,
       {
-        ...searchPlan(Date.now() - 1),
+        ...expired,
         search: {
-          ...searchPlan(Date.now() - 1).search!,
+          ...required(expired.search, "expired.search"),
           claim: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
         },
       },
@@ -482,7 +490,10 @@ describe("recherche différée 05.B", () => {
     const plan = searchPlan();
     const f = fixture({
       ...plan,
-      search: { ...plan.search!, claim: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" },
+      search: {
+        ...required(plan.search, "plan.search"),
+        claim: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      },
     });
     expect(conversationSourcePayload((await f.run()).blocks).sourceEnrichment).toBe("pending");
     expect(f.searchCounts()).toEqual({ claims: 0, aiCalls: 0 });
