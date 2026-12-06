@@ -240,8 +240,7 @@ async function sample(
   approval: SearchSampleApproval | undefined,
 ): Promise<readonly SearchSample[]> {
   if (
-    !approval ||
-    approval.providerApproved !== true ||
+    approval?.providerApproved !== true ||
     approval.organizationId !== auth.scope.organizationId ||
     approval.modelId !== auth.scope.modelId
   )

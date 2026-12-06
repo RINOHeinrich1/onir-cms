@@ -504,7 +504,12 @@ export function ChatWindow({
         error?: string;
       };
       if (!response.ok) {
-        if ([409, 502, 503].includes(response.status) && (await loadFallbackMenu(activeId))) {
+        const fallbackAvailable = response.headers.get("x-chat-fallback") === "1";
+        if (
+          fallbackAvailable &&
+          [409, 502, 503].includes(response.status) &&
+          (await loadFallbackMenu(activeId))
+        ) {
           setError(null);
           return;
         }

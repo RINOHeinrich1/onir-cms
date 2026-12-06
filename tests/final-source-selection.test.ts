@@ -160,8 +160,9 @@ describe("sélection finale des sources — 02.B", () => {
 
   it("ne publie ni JSON brut ni sources si les deux tentatives sont inexploitables", async () => {
     const complete = vi.fn(async () => '{"content":"incomplet');
-    await expect(completeWithFinalSourceSelection(completeInput(complete))).rejects.toThrow(
-      "inexploitable",
+    const reply = await completeWithFinalSourceSelection(completeInput(complete));
+    expect(reply.answer).toBe(
+      "Je n’ai pas pu formuler une réponse fiable pour le moment. Reformulez votre demande ou réessayez.",
     );
     expect(complete).toHaveBeenCalledTimes(2);
   });
@@ -174,7 +175,7 @@ describe("sélection finale des sources — 02.B", () => {
     const reply = await completeWithFinalSourceSelection(completeInput(complete));
     expect(reply.used).toEqual([]);
     expect(reply.presented).toEqual([]);
-    expect(reply.answer).toContain("Réponse interrompue");
+    expect(reply.answer).toContain("Je n’ai pas pu formuler une réponse fiable");
     expect(complete).toHaveBeenCalledTimes(2);
   });
 });

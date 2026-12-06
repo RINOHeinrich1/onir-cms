@@ -1,8 +1,6 @@
-import { BadGatewayError } from "@/application/errors";
 import type { AiClient, AiMessage } from "@/application/ports/ai-client";
 import { MAX_CONVERSATION_SOURCES } from "@/domain/conversation-sources";
 import { type DataSourceTrace, sourceElapsedMs, traceDataSource } from "./data-source-diagnostics";
-import { interruptedAnswerMarker } from "./reply-length";
 
 /** Référence locale à une complétion, jamais un identifiant fourni par le visiteur. */
 export type ReplySourceCandidate = {
@@ -151,6 +149,9 @@ export type FinalSourceReply<T extends ReplySourceCandidate> = {
   deferred?: T[];
 };
 
+export const SAFE_FINAL_RESPONSE =
+  "Je n’ai pas pu formuler une réponse fiable pour le moment. Reformulez votre demande ou réessayez.";
+
 /** Une complétion normale ; un seul retry de réparation en cas de sortie inexploitable. */
 export async function completeWithFinalSourceSelection<T extends ReplySourceCandidate>(input: {
   ai: AiClient;
@@ -225,20 +226,21 @@ export async function completeWithFinalSourceSelection<T extends ReplySourceCand
           : {}),
       };
     }
-    if (reply.content !== null && (previousContent === null || !truncated || previousTruncated)) {
+    if (!truncated && reply.content !== null && previousContent === null) {
       previousContent = reply.content;
-      previousTruncated = truncated;
+      previousTruncated = false;
     }
   }
-  // Dégradation sûre : conserver seulement un texte exploitable, jamais toutes les fiches.
-  if (previousContent !== null) {
-    return {
-      answer: previousTruncated
-        ? `${previousContent}${interruptedAnswerMarker()}`
-        : previousContent,
-      used: [],
-      presented: [],
-    };
+  // Dégradation sûre : jamais de contenu partiel, jamais de marqueur technique.
+  if (previousContent !== null && !previousTruncated) {
+    return { answer: previousContent, used: [], presented: [] };
   }
-  throw new BadGatewayError("Réponse IA momentanément inexploitable, réessayez");
+  traceDataSource({
+    phase: "immediate",
+    ...input.trace,
+    stage: "final_selection",
+    status: "failed",
+    code: "safe_final_response",
+  });
+  return { answer: SAFE_FINAL_RESPONSE, used: [], presented: [] };
 }

@@ -12,14 +12,20 @@ export async function assertSearchV2SourcePolicies(
 ): Promise<void> {
   const sources = config.informationSources?.dataSources?.models ?? {};
   const deferredKeys = Object.entries(sources)
-    .filter(([, source]) => source.enabled &&
-      (source.retrievalTiming === "deferred" || source.restitutionTiming === "deferred"))
+    .filter(
+      ([, source]) =>
+        source.enabled &&
+        (source.retrievalTiming === "deferred" || source.restitutionTiming === "deferred"),
+    )
     .map(([key]) => key);
   if (deferredKeys.length === 0) return;
-  if (repository === undefined) throw new ValidationError("Validation des modèles de données indisponible");
+  if (repository === undefined)
+    throw new ValidationError("Validation des modèles de données indisponible");
   for (const key of deferredKeys) {
     const model = await repository.findByKey(organizationId, key);
     if (model?.retrieval?.mode === "search_v2")
-      throw new ValidationError(`Search V2 (${key}) : recherche et restitution immédiates requises`);
+      throw new ValidationError(
+        `Search V2 (${key}) : recherche et restitution immédiates requises`,
+      );
   }
 }

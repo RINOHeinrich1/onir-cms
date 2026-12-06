@@ -1,7 +1,10 @@
 import type { AiClient } from "@/application/ports/ai-client";
 import type { SearchV2Reader } from "@/application/ports/search-v2-reader";
 import type { RecordAiUsage } from "@/application/use-cases/ai/with-ai-usage";
-import { executeSearchV2, type SearchV2Result } from "@/application/use-cases/fiches/retrieval/search-v2/execute-search-v2";
+import {
+  executeSearchV2,
+  type SearchV2Result,
+} from "@/application/use-cases/fiches/retrieval/search-v2/execute-search-v2";
 import type { Conversation } from "@/domain/entities/chat";
 import type { ChatbotDataSource } from "@/domain/entities/chatbot-information";
 import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
@@ -45,6 +48,19 @@ export function createSearchV2Turn(input: {
         {
           ai: input.ai,
           createReader: input.createReader,
+          onPhase: (trace) =>
+            traceDataSource({
+              organizationId: conversation.organizationId,
+              linkId: conversation.linkId,
+              configId: input.configId,
+              conversationId: conversation.id,
+              modelKey: model.key,
+              phase: "immediate",
+              strategy: "search_v2",
+              stage: `search_v2_${trace.phase}`,
+              durationMs: trace.durationMs,
+              status: trace.status,
+            }),
           onUsage: async (operation, usage) => {
             try {
               await input.recordUsage(operation, usage);

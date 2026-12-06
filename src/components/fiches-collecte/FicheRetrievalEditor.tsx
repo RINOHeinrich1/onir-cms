@@ -113,19 +113,17 @@ export function FicheRetrievalEditor({
             </span>
           ) : null}
         </label>
-        <label className="field">
-          <IndexFieldTagInput
-            options={compatible.map((field) => ({
-              key: field.name,
-              label: field.label,
-              type: field.type,
-            }))}
-            value={names}
-            onChange={setNames}
-            max={isV2 ? SEARCH_V2_LIMITS.fields : undefined}
-            disabled={pending}
-          />
-        </label>
+        <IndexFieldTagInput
+          options={compatible.map((field) => ({
+            key: field.name,
+            label: field.label,
+            type: field.type,
+          }))}
+          value={names}
+          onChange={setNames}
+          max={isV2 ? SEARCH_V2_LIMITS.fields : undefined}
+          disabled={pending}
+        />
       </div>
       <p className="hint">
         Recherche V2 expérimentale : pilote {pilotEnabled ? "autorisé" : "désactivé"} pour cette
