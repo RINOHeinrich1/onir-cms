@@ -16,6 +16,7 @@ export interface TemplateFicheBindingRepository {
     mapping: unknown;
     maxRows: number | null;
     actorId: string;
+    expectedRevision?: number;
   }): Promise<TemplateFicheBinding>;
 }
 /** Port en lecture seule : ID stable, tenant, lien autorisé et limite en base. */

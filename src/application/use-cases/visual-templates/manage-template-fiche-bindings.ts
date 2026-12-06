@@ -1,5 +1,5 @@
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
-import { NotFoundError, ValidationError } from "@/application/errors";
+import { ConflictError, NotFoundError, ValidationError } from "@/application/errors";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
 import type { TemplateFicheBindingRepository } from "@/application/ports/template-fiche-data-repository";
@@ -162,6 +162,12 @@ export async function publishTemplateFicheBinding(
   if ((linkId === null) !== (surface === null)) {
     throw new ValidationError("Lien et surface doivent être fournis ensemble");
   }
+  const expectedRevision =
+    typeof body.expectedRevision === "number" &&
+    Number.isInteger(body.expectedRevision) &&
+    body.expectedRevision >= 0
+      ? body.expectedRevision
+      : 0;
   if (linkId !== null) {
     const link = await deps.links.findById(organizationId, linkId);
     if (link === null) throw new NotFoundError("Chatbot introuvable");
@@ -196,7 +202,7 @@ export async function publishTemplateFicheBinding(
     };
   }
   if (mode === "disabled") {
-    return deps.fiches.upsert({
+    return saveBinding(deps.fiches, {
       scope,
       mode,
       modelId: null,
@@ -204,6 +210,7 @@ export async function publishTemplateFicheBinding(
       mapping: null,
       maxRows: null,
       actorId: actor.id,
+      expectedRevision,
     });
   }
   const modelId = typeof body.modelId === "string" ? body.modelId : "";
@@ -225,7 +232,7 @@ export async function publishTemplateFicheBinding(
     if (error instanceof TemplateFicheError) throw new ValidationError(error.message);
     throw error;
   }
-  return deps.fiches.upsert({
+  return saveBinding(deps.fiches, {
     scope,
     mode,
     modelId: root.id,
@@ -233,5 +240,20 @@ export async function publishTemplateFicheBinding(
     mapping: body.mapping,
     maxRows,
     actorId: actor.id,
+    expectedRevision,
   });
+}
+
+async function saveBinding(
+  repository: TemplateFicheBindingRepository,
+  input: Parameters<TemplateFicheBindingRepository["upsert"]>[0],
+): Promise<TemplateFicheBinding> {
+  try {
+    return await repository.upsert(input);
+  } catch (error) {
+    if (error instanceof Error && error.message === "TEMPLATE_FICHE_REVISION_CONFLICT") {
+      throw new ConflictError("Cette configuration a été modifiée entre-temps. Rechargez-la.");
+    }
+    throw error;
+  }
 }

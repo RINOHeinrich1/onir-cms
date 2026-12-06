@@ -128,6 +128,7 @@ export function pgTemplateFicheBindingRepository(pool: Pool): TemplateFicheBindi
                model_version = EXCLUDED.model_version, mapping = EXCLUDED.mapping,
                max_rows = EXCLUDED.max_rows, updated_by = EXCLUDED.updated_by,
                updated_at = now(), revision = template_fiche_data_bindings.revision + 1
+             WHERE template_fiche_data_bindings.revision = $10
              RETURNING id, revision, contract_key, chat_link_id, surface, mode, model_id, model_version, mapping, max_rows,
                true AS valid_scope`
           : `INSERT INTO template_fiche_data_bindings
@@ -140,6 +141,7 @@ export function pgTemplateFicheBindingRepository(pool: Pool): TemplateFicheBindi
                model_version = EXCLUDED.model_version, mapping = EXCLUDED.mapping,
                max_rows = EXCLUDED.max_rows, updated_by = EXCLUDED.updated_by,
                updated_at = now(), revision = template_fiche_data_bindings.revision + 1
+             WHERE template_fiche_data_bindings.revision = $12
              RETURNING id, revision, contract_key, chat_link_id, surface, mode, model_id, model_version, mapping, max_rows,
                true AS valid_scope`,
         isDefault
