@@ -70,6 +70,7 @@ export function LinkDataBindingsField({
   const [models, setModels] = useState<FicheCollecteDto[]>([]);
   const [ficheBindings, setFicheBindings] = useState<FicheBinding[]>([]);
   const [loading, setLoading] = useState(false);
+  const [ficheLoading, setFicheLoading] = useState(linkId != null && surface != null);
 
   useEffect(() => {
     if (templateId === null || templateVersion === null) {
@@ -107,9 +108,11 @@ export function LinkDataBindingsField({
     if (templateId === null || templateVersion === null || linkId == null || surface == null) {
       setModels([]);
       setFicheBindings([]);
+      setFicheLoading(false);
       return;
     }
     let cancelled = false;
+    setFicheLoading(true);
     void fetch(
       `/api/visual-templates/${templateId}/fiche-data-bindings?version=${encodeURIComponent(
         templateVersion,
@@ -126,7 +129,10 @@ export function LinkDataBindingsField({
         setModels(json.models ?? []);
         setFicheBindings(json.bindings ?? []);
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setFicheLoading(false);
+      });
     return () => {
       cancelled = true;
     };
@@ -136,6 +142,7 @@ export function LinkDataBindingsField({
   if (loading) return <p className="hint">Chargement des sources de données…</p>;
   if (contracts.length === 0)
     return <p className="hint">Ce template ne déclare aucune ressource de données.</p>;
+  if (ficheLoading) return <p className="hint">Chargement des configurations de fiches…</p>;
 
   return (
     <div>
