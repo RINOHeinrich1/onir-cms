@@ -517,10 +517,7 @@ function FicheConditionBuilder({
         const operators = operatorsFor(field?.type ?? "text");
         const needsValue = condition.operator !== "empty" && condition.operator !== "notEmpty";
         return (
-          <div
-            className="data-condition-row"
-            key={`${condition.field}:${condition.operator}:${String(condition.value ?? "")}`}
-          >
+          <div className="data-condition-row" key={condition.key}>
             <select
               aria-label="Champ du filtre"
               value={condition.field}
