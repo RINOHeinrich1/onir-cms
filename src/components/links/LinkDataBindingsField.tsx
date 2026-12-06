@@ -2,7 +2,11 @@
 
 import { useEffect, useState } from "react";
 import type { FicheCollecteDto } from "@/components/fiches-collecte/types";
-import type { JsonSchemaNode, TemplateDataContract } from "@/domain/data-contracts";
+import type {
+  JsonSchemaNode,
+  JsonSchemaValue,
+  TemplateDataContract,
+} from "@/domain/data-contracts";
 import type { ChatLinkSurface } from "@/domain/entities/chat";
 import type { TemplateDataBinding } from "@/domain/template-data";
 
@@ -23,15 +27,26 @@ type Props = {
   templateVersion: string | null;
   linkId?: string | null;
   surface?: ChatLinkSurface | null;
-  /** `{ contractKey: bindingId }` — uniquement les surcharges du lien. */
   value: Record<string, string>;
   onChange: (next: Record<string, string>) => void;
 };
+type MappingNode =
+  | { kind: "field"; field: string }
+  | { kind: "meta"; key: "id" }
+  | { kind: "constant"; value: JsonSchemaValue }
+  | {
+      kind: "object" | "array";
+      field: string;
+      modelId: string;
+      modelVersion: number;
+      item: Record<string, MappingNode>;
+    };
+type MappingDoc = {
+  collection: string;
+  constants?: Record<string, JsonSchemaValue>;
+  item: Record<string, MappingNode>;
+};
 
-/**
- * Choix, par contrat exposé par le template, de la source de données du lien.
- * « Défaut » = binding par défaut de la version ; sinon une variante.
- */
 export function LinkDataBindingsField({
   templateId,
   templateVersion,
@@ -108,13 +123,9 @@ export function LinkDataBindingsField({
   }, [templateId, templateVersion, linkId, surface]);
 
   if (templateId === null || templateVersion === null) return null;
-
-  if (loading) {
-    return <p className="hint">Chargement des sources de données…</p>;
-  }
-  if (contracts.length === 0) {
+  if (loading) return <p className="hint">Chargement des sources de données…</p>;
+  if (contracts.length === 0)
     return <p className="hint">Ce template ne déclare aucune ressource de données.</p>;
-  }
 
   return (
     <div>
@@ -190,32 +201,50 @@ export function LinkDataBindingsField({
   );
 }
 
-function collectionSchema(contract: TemplateDataContract): {
-  name: string;
-  item: JsonSchemaNode;
-} | null {
+function collectionSchema(
+  contract: TemplateDataContract,
+): { name: string; item: JsonSchemaNode } | null {
   for (const [name, node] of Object.entries(contract.schema.properties ?? {})) {
     if (node.type === "array" && node.items?.type === "object") return { name, item: node.items };
   }
   return null;
 }
 
+function compatibleField(
+  field: FicheCollecteDto["fields"][number],
+  target: JsonSchemaNode,
+): boolean {
+  if (target.type === "object") return field.type === "fiche";
+  if (target.type === "array") return field.type === "tableau_de_fiches" || field.type === "multi";
+  if (target.format === "uri") return field.type === "image" || field.type === "file";
+  return ["text", "textarea", "select", "url", "email", "date"].includes(field.type);
+}
+
+function childModel(
+  field: FicheCollecteDto["fields"][number],
+  models: readonly FicheCollecteDto[],
+): FicheCollecteDto | undefined {
+  return field.ficheKey === undefined
+    ? undefined
+    : models.find((model) => model.key === field.ficheKey);
+}
+
 function autoItem(
   target: JsonSchemaNode,
   model: FicheCollecteDto,
-  models: FicheCollecteDto[],
-): Record<string, unknown> {
-  const result: Record<string, unknown> = {};
+  models: readonly FicheCollecteDto[],
+): Record<string, MappingNode> {
+  const result: Record<string, MappingNode> = {};
   for (const [key, node] of Object.entries(target.properties ?? {})) {
     if (key === "id" && node.type === "string") {
       result[key] = { kind: "meta", key: "id" };
       continue;
     }
     const field = model.fields.find((entry) => entry.name === key);
-    if (!field) continue;
+    if (field === undefined) continue;
     if (node.type === "object" && field.type === "fiche") {
-      const child = models.find((entry) => entry.key === field.ficheKey);
-      if (child) {
+      const child = childModel(field, models);
+      if (child !== undefined) {
         result[key] = {
           kind: "object",
           field: field.name,
@@ -225,8 +254,8 @@ function autoItem(
         };
       }
     } else if (node.type === "array" && field.type === "tableau_de_fiches") {
-      const child = models.find((entry) => entry.key === field.ficheKey);
-      if (child && node.items?.type === "object") {
+      const child = childModel(field, models);
+      if (child !== undefined && node.items?.type === "object") {
         result[key] = {
           kind: "array",
           field: field.name,
@@ -235,11 +264,180 @@ function autoItem(
           item: autoItem(node.items, child, models),
         };
       }
-    } else {
+    } else if (compatibleField(field, node)) {
       result[key] = { kind: "field", field: field.name };
     }
   }
   return result;
+}
+
+function initialMapping(
+  contract: TemplateDataContract,
+  models: readonly FicheCollecteDto[],
+  binding: FicheBinding | undefined,
+): { mapping: MappingDoc | null; modelId: string; maxRows: number } {
+  const collection = collectionSchema(contract);
+  if (collection === null)
+    return { mapping: null, modelId: binding?.modelId ?? "", maxRows: binding?.maxRows ?? 100 };
+  const modelId = binding?.modelId ?? "";
+  const model = models.find((entry) => entry.id === modelId);
+  if (
+    binding?.mapping !== undefined &&
+    binding.mapping !== null &&
+    typeof binding.mapping === "object"
+  ) {
+    return {
+      mapping: binding.mapping as MappingDoc,
+      modelId,
+      maxRows: binding.maxRows ?? 100,
+    };
+  }
+  return {
+    mapping:
+      model === undefined
+        ? { collection: collection.name, item: {} }
+        : {
+            collection: collection.name,
+            item: autoItem(collection.item, model, models),
+          },
+    modelId,
+    maxRows: binding?.maxRows ?? 100,
+  };
+}
+
+function MappingFieldSelect({
+  target,
+  field,
+  model,
+  models,
+  onChange,
+}: {
+  target: JsonSchemaNode;
+  field: MappingNode | undefined;
+  model: FicheCollecteDto;
+  models: readonly FicheCollecteDto[];
+  onChange: (next: MappingNode | undefined) => void;
+}) {
+  const options = model.fields.filter((entry) => compatibleField(entry, target));
+  return (
+    <select
+      value={
+        field?.kind === "field"
+          ? field.field
+          : field?.kind === "object" || field?.kind === "array"
+            ? field.field
+            : field?.kind === "meta"
+              ? "__id"
+              : ""
+      }
+      onChange={(event) => {
+        const name = event.target.value;
+        if (name === "") return onChange(undefined);
+        if (name === "__id") return onChange({ kind: "meta", key: "id" });
+        const source = model.fields.find((entry) => entry.name === name);
+        if (source === undefined) return;
+        if (target.type === "object") {
+          const child = childModel(source, models);
+          if (child !== undefined) {
+            onChange({
+              kind: "object",
+              field: source.name,
+              modelId: child.id,
+              modelVersion: child.version,
+              item: autoItem(target, child, models),
+            });
+          }
+          return;
+        }
+        if (target.type === "array" && target.items?.type === "object") {
+          const child = childModel(source, models);
+          if (child !== undefined) {
+            onChange({
+              kind: "array",
+              field: source.name,
+              modelId: child.id,
+              modelVersion: child.version,
+              item: autoItem(target.items, child, models),
+            });
+          }
+          return;
+        }
+        onChange({ kind: "field", field: source.name });
+      }}
+    >
+      <option value="">— Non mappé —</option>
+      {target.type === "string" && !target.format ? (
+        <option value="__id">Identifiant de la fiche</option>
+      ) : null}
+      {options.map((entry) => (
+        <option key={entry.name} value={entry.name}>
+          {entry.label} ({entry.name})
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function MappingItemEditor({
+  target,
+  model,
+  models,
+  item,
+  onChange,
+}: {
+  target: JsonSchemaNode;
+  model: FicheCollecteDto;
+  models: readonly FicheCollecteDto[];
+  item: Record<string, MappingNode>;
+  onChange: (next: Record<string, MappingNode>) => void;
+}) {
+  return (
+    <div className="data-mapping-tree">
+      {Object.entries(target.properties ?? {}).map(([key, node]) => {
+        const current = item[key];
+        const sourceModel =
+          current?.kind === "object" || current?.kind === "array"
+            ? models.find((entry) => entry.id === current.modelId)
+            : undefined;
+        return (
+          <div className="data-mapping-row" key={key}>
+            <span className="data-mapping-target">
+              {key}
+              {target.required?.includes(key) ? " *" : ""}
+            </span>
+            <MappingFieldSelect
+              target={node}
+              field={current}
+              model={model}
+              models={models}
+              onChange={(next) => {
+                const copy = { ...item };
+                if (next === undefined) delete copy[key];
+                else copy[key] = next;
+                onChange(copy);
+              }}
+            />
+            {sourceModel !== undefined &&
+            (current?.kind === "object" || current?.kind === "array") ? (
+              <div className="data-mapping-children">
+                <MappingItemEditor
+                  target={current.kind === "array" ? (node.items ?? node) : node}
+                  model={sourceModel}
+                  models={models}
+                  item={current.item}
+                  onChange={(child) => {
+                    const copy = { ...item };
+                    copy[key] = { ...current, item: child };
+                    onChange(copy);
+                  }}
+                />
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 function FicheBindingEditor({
@@ -260,25 +458,32 @@ function FicheBindingEditor({
   surface: ChatLinkSurface;
 }) {
   const collection = collectionSchema(contract);
-  const initialModel = binding?.modelId ?? "";
-  const [modelId, setModelId] = useState(initialModel);
-  const [maxRows, setMaxRows] = useState(binding?.maxRows ?? 100);
-  const [mapping, setMapping] = useState(() =>
-    binding?.mapping === undefined ? "" : JSON.stringify(binding.mapping, null, 2),
+  const initial = initialMapping(contract, models, binding);
+  const [mapping, setMapping] = useState<MappingDoc | null>(initial.mapping);
+  const [modelId, setModelId] = useState(initial.modelId);
+  const [maxRows, setMaxRows] = useState(initial.maxRows);
+  const [advanced, setAdvanced] = useState(false);
+  const [advancedText, setAdvancedText] = useState(
+    initial.mapping === null ? "" : JSON.stringify(initial.mapping, null, 2),
   );
   const [status, setStatus] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const model = models.find((entry) => entry.id === modelId);
 
-  function generate(): void {
-    if (!model || !collection) return;
-    setMapping(
-      JSON.stringify(
-        { collection: collection.name, item: autoItem(collection.item, model, models) },
-        null,
-        2,
-      ),
-    );
+  function updateMapping(next: MappingDoc): void {
+    setMapping(next);
+    setAdvancedText(JSON.stringify(next, null, 2));
+  }
+
+  function selectModel(nextId: string): void {
+    setModelId(nextId);
+    const nextModel = models.find((entry) => entry.id === nextId);
+    if (nextModel !== undefined && collection !== null) {
+      updateMapping({
+        collection: collection.name,
+        item: autoItem(collection.item, nextModel, models),
+      });
+    }
   }
 
   async function publish(mode: "fiche_model" | "disabled"): Promise<void> {
@@ -286,7 +491,10 @@ function FicheBindingEditor({
     setPending(true);
     setStatus(null);
     try {
-      const parsed = mode === "disabled" ? null : (JSON.parse(mapping) as unknown);
+      let value: MappingDoc | null = mapping;
+      if (advanced)
+        value = advancedText.trim() === "" ? null : (JSON.parse(advancedText) as MappingDoc);
+      if (mode === "fiche_model" && value === null) throw new Error("Mapping obligatoire");
       const response = await fetch(`/api/visual-templates/${templateId}/fiche-data-bindings`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -297,12 +505,7 @@ function FicheBindingEditor({
           surface,
           mode,
           ...(mode === "fiche_model" && model !== undefined
-            ? {
-                modelId: model.id,
-                modelVersion: model.version,
-                mapping: parsed,
-                maxRows,
-              }
+            ? { modelId: model.id, modelVersion: model.version, mapping: value, maxRows }
             : {}),
         }),
       });
@@ -316,15 +519,22 @@ function FicheBindingEditor({
     }
   }
 
+  if (collection === null) {
+    return <p className="hint">{contract.label} : contrat sans collection compatible.</p>;
+  }
+
   return (
     <section className="card" style={{ marginTop: "0.75rem" }}>
       <h4 style={{ margin: 0 }}>{contract.label} — source de fiches</h4>
-      <p className="hint">Sélectionnez un modèle puis générez ou ajustez le mapping.</p>
+      <p className="hint">
+        Le contrat attend une collection <code>{collection.name}</code>. Choisissez les champs
+        source.
+      </p>
       <label className="field">
         Modèle
         <select
           value={modelId}
-          onChange={(event) => setModelId(event.target.value)}
+          onChange={(event) => selectModel(event.target.value)}
           disabled={pending}
         >
           <option value="">— Choisir —</option>
@@ -335,36 +545,90 @@ function FicheBindingEditor({
           ))}
         </select>
       </label>
-      <label className="field">
-        Limite de fiches
-        <input
-          type="number"
-          min={1}
-          max={1000}
-          value={maxRows}
-          onChange={(event) => setMaxRows(Number(event.target.value))}
-          disabled={pending}
-        />
-      </label>
-      <label className="field">
-        Mapping JSON
-        <textarea
-          rows={8}
-          value={mapping}
-          onChange={(event) => setMapping(event.target.value)}
-          disabled={pending}
-          placeholder="Générez le mapping ou saisissez-le."
-        />
-      </label>
+      {model !== undefined && mapping !== null ? (
+        <>
+          <label className="field">
+            Limite de fiches
+            <input
+              type="number"
+              min={1}
+              max={1000}
+              value={maxRows}
+              onChange={(event) => setMaxRows(Number(event.target.value))}
+              disabled={pending}
+            />
+          </label>
+          {Object.keys(contract.schema.properties ?? {}).length > 1 ? (
+            <div className="data-mapping-constants">
+              {Object.entries(contract.schema.properties ?? {})
+                .filter(
+                  ([key]) => key !== collection.name && contract.schema.required?.includes(key),
+                )
+                .map(([key, node]) => (
+                  <label className="field" key={key}>
+                    {key} (constante)
+                    <input
+                      type={node.type === "number" ? "number" : "text"}
+                      value={String(mapping.constants?.[key] ?? "")}
+                      onChange={(event) => {
+                        const raw = event.target.value;
+                        const value = node.type === "number" ? Number(raw) : raw;
+                        updateMapping({
+                          ...mapping,
+                          constants: { ...mapping.constants, [key]: value },
+                        });
+                      }}
+                      disabled={pending}
+                    />
+                  </label>
+                ))}
+            </div>
+          ) : null}
+          {advanced ? (
+            <label className="field">
+              Mapping JSON avancé
+              <textarea
+                rows={10}
+                value={advancedText}
+                onChange={(event) => setAdvancedText(event.target.value)}
+                disabled={pending}
+              />
+            </label>
+          ) : (
+            <MappingItemEditor
+              target={collection.item}
+              model={model}
+              models={models}
+              item={mapping.item}
+              onChange={(item) => updateMapping({ ...mapping, item })}
+            />
+          )}
+          <div className="actions">
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={() => setAdvanced(!advanced)}
+              disabled={pending}
+            >
+              {advanced ? "Revenir au formulaire" : "Mode avancé JSON"}
+            </button>
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={() => setMapping(null)}
+              disabled={pending}
+            >
+              Vider
+            </button>
+          </div>
+        </>
+      ) : null}
       <div className="actions">
-        <button type="button" className="btn ghost small" onClick={generate} disabled={!model}>
-          Générer le mapping
-        </button>
         <button
           type="button"
           className="btn small"
           onClick={() => void publish("fiche_model")}
-          disabled={model === undefined || pending || mapping.trim() === ""}
+          disabled={model === undefined || pending}
         >
           Publier la source fiches
         </button>
@@ -378,7 +642,6 @@ function FicheBindingEditor({
         </button>
       </div>
       {status === null ? null : <p className="hint">{status}</p>}
-      <input type="hidden" value={linkId} readOnly data-surface={surface} />
     </section>
   );
 }

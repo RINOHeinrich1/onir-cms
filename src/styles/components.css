@@ -12871,3 +12871,56 @@ a.subtab {
   cursor: wait;
   opacity: 0.6;
 }
+
+/* Éditeur visuel de mapping de données de template. */
+.data-mapping-tree {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+
+.data-mapping-row {
+  display: grid;
+  grid-template-columns: minmax(9rem, 0.8fr) minmax(0, 1.2fr);
+  gap: 0.45rem 0.75rem;
+  min-width: 0;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px dashed var(--border);
+}
+
+.data-mapping-target {
+  align-self: center;
+  min-width: 0;
+  color: var(--fg-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.data-mapping-row select {
+  width: 100%;
+  min-width: 0;
+}
+
+.data-mapping-children {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin-left: 0.75rem;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--border);
+}
+
+.data-mapping-constants {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.65rem;
+}
+
+@media (max-width: 600px) {
+  .data-mapping-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
