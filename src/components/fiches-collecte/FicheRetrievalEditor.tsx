@@ -9,6 +9,8 @@ import {
   type FicheRetrievalMode,
   isIndexableFicheField,
 } from "@/domain/fiche-retrieval";
+import { isSearchFieldType, SEARCH_V2_LIMITS } from "@/domain/search-v2/search-operators";
+import { IndexFieldTagInput } from "./IndexFieldTagInput";
 import type { FicheCollecteDto } from "./types";
 
 const RETRIEVAL_HELP: Record<FicheRetrievalMode, string> = {
@@ -35,23 +37,31 @@ export function FicheRetrievalEditor({
   const router = useRouter();
   const toast = useToast();
   const [value, setValue] = useState(initial(fiche));
-  const [fields, setFields] = useState(
-    initial(fiche)
-      .indexFields.map((field) => field.name)
-      .join(", "),
-  );
+  const [names, setNames] = useState(() => [
+    ...new Set(initial(fiche).indexFields.map((field) => field.name)),
+  ]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useToastOnMessage(error);
-  const names = fields
-    .split(",")
-    .map((name) => name.trim())
-    .filter(Boolean);
-  const invalid = names.filter(
-    (name) =>
-      !fiche.fields.some((field) => field.name === name && isIndexableFicheField(field.type)),
+  const isV2 = value.mode === "search_v2";
+  const compatible = fiche.fields.filter((field) =>
+    isV2 ? isSearchFieldType(field.type) : isIndexableFicheField(field.type),
   );
-  const canSave = names.length > 0 && invalid.length === 0;
+  const invalid = names.filter((name) => !compatible.some((field) => field.name === name));
+  const validLimits =
+    Number.isInteger(value.maxCandidates ?? 40) &&
+    (value.maxCandidates ?? 40) >= 1 &&
+    (value.maxCandidates ?? 40) <= 40 &&
+    Number.isInteger(value.maxResults ?? 5) &&
+    (value.maxResults ?? 5) >= 1 &&
+    (value.maxResults ?? 5) <= 50;
+  const canSave =
+    names.length > 0 &&
+    invalid.length === 0 &&
+    (!isV2 ||
+      (names.length <= SEARCH_V2_LIMITS.fields &&
+        new Set(names).size === names.length &&
+        validLimits));
 
   async function save(): Promise<void> {
     if (!canSave) return;
@@ -63,11 +73,9 @@ export function FicheRetrievalEditor({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...value,
-          indexFields: fields
-            .split(",")
-            .map((name) => name.trim())
-            .filter((name) => name !== "")
-            .map((name) => ({ name })),
+          indexFields: names.map(
+            (name) => value.indexFields.find((field) => field.name === name) ?? { name },
+          ),
         }),
       });
       const json = (await response.json()) as { error?: string };
@@ -106,17 +114,22 @@ export function FicheRetrievalEditor({
           ) : null}
         </label>
         <label className="field">
-          Champs d’index
-          <input
-            type="text"
-            value={fields}
-            placeholder="titre, categorie"
-            onChange={(event) => setFields(event.target.value)}
+          <IndexFieldTagInput
+            options={compatible.map((field) => ({
+              key: field.name,
+              label: field.label,
+              type: field.type,
+            }))}
+            value={names}
+            onChange={setNames}
+            max={isV2 ? SEARCH_V2_LIMITS.fields : undefined}
+            disabled={pending}
           />
         </label>
       </div>
       <p className="hint">
-        Recherche V2 : activation pilote côté serveur. Administration complète au lot 09.D2.
+        Recherche V2 expérimentale : pilote {pilotEnabled ? "autorisé" : "désactivé"} pour cette
+        organisation. L’enregistrement ne modifie pas le pilote.
       </p>
       <div className="field-row">
         <label className="field">
