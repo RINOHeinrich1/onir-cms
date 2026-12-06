@@ -21,6 +21,13 @@ export type SearchField = Readonly<{
 export type SearchCatalog = readonly SearchField[];
 export type SearchObservedField = Omit<SearchField, "name">;
 
+const builtCatalogs = new WeakSet<SearchCatalog>();
+
+/** Provenance locale, pas une preuve d'autorisation de la portée DB. */
+export function isBuiltSearchCatalog(catalog: SearchCatalog): boolean {
+  return builtCatalogs.has(catalog);
+}
+
 /** Contexte serveur uniquement. Les IDs ne font jamais partie du plan IA.
  * La construction et vérification de la portée effective relèvent du lot B2.
  */
@@ -69,7 +76,9 @@ export function buildSearchCatalog(
       }),
     );
   }
-  return Object.freeze(catalog);
+  const immutable = Object.freeze(catalog);
+  builtCatalogs.add(immutable);
+  return immutable;
 }
 
 /** Projection explicite, sans clé technique, exemple ni valeur de fiche. */

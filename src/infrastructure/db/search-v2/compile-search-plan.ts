@@ -1,0 +1,285 @@
+import {
+  isBuiltSearchCatalog,
+  type SearchCatalog,
+  type SearchScope,
+} from "@/domain/search-v2/search-catalog";
+import type { SearchPlanError } from "@/domain/search-v2/search-errors";
+import { SEARCH_V2_LIMITS } from "@/domain/search-v2/search-operators";
+import type {
+  SearchCondition,
+  SearchStrategy,
+  ValidatedSearchPlan,
+} from "@/domain/search-v2/search-plan";
+import { isValidatedForCatalog } from "@/domain/search-v2/search-plan-validator";
+import { FICHE_RUNTIME_SCOPE_SQL } from "@/infrastructure/db/fiche-runtime-scope";
+import { buildSearchTextPattern } from "./build-text-pattern";
+
+export type SearchSqlMode = "combined" | "separate";
+export type CompiledSearchQuery = Readonly<{
+  text: string;
+  values: readonly unknown[];
+  /** Local metadata only; never a SQL identifier. */
+  strategyId?: string;
+}>;
+export type SearchCompilation =
+  | { ok: true; mode: SearchSqlMode; queries: readonly CompiledSearchQuery[] }
+  | { ok: false; errors: readonly SearchPlanError[] };
+
+// B2 must resolve the effective authorization (including channel/session and
+// field policy) BEFORE calling this compiler, and verify it again at hydration.
+// These fixed predicates add defense in depth, not a substitute for that guard.
+const SCOPED_FROM = `FROM fiches
+  JOIN fiche_collectes m ON m.id = fiches.fiche_collecte_id
+ WHERE fiches.organization_id = $1
+   AND m.organization_id = fiches.organization_id
+   AND m.id = $3
+   AND m.version = $5::integer
+   AND fiches.archivee = false
+   AND EXISTS (SELECT 1 FROM chat_links l WHERE l.id = $2 AND l.organization_id = $1)
+   AND ${FICHE_RUNTIME_SCOPE_SQL}
+   AND ($4::text[] IS NULL
+        OR fiches.id::text = ANY($4::text[])
+        OR fiches.legacy_id::text = ANY($4::text[]))`;
+
+function fail(): SearchCompilation {
+  return { ok: false, errors: [{ code: "COMPILATION_ERROR", section: "plan" }] };
+}
+
+function validScope(scope: SearchScope): boolean {
+  // UUIDs are canonical DB identities; selection can also contain legacy IDs.
+  const uuid = (id: unknown) =>
+    typeof id === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+  return (
+    uuid(scope.organizationId) &&
+    uuid(scope.linkId) &&
+    uuid(scope.modelId) &&
+    typeof scope.channelId === "string" &&
+    scope.channelId.length > 0 &&
+    Number.isInteger(scope.modelVersion) &&
+    scope.modelVersion > 0 &&
+    scope.modelVersion <= 2147483647 &&
+    (scope.selection.mode === "all" ||
+      (scope.selection.mode === "selected" &&
+        Array.isArray(scope.selection.ids) &&
+        scope.selection.ids.every(uuid)))
+  );
+}
+
+/** Private allocator. Only internally constructed SQL fragments use these
+ * placeholders; values, JSON field names, patterns, priorities and limits
+ * remain separate. No externally supplied fragment is accepted.
+ */
+class Parameters {
+  readonly values: unknown[];
+  private readonly fields = new Map<string, string>();
+
+  constructor(scope: SearchScope, limit: number) {
+    this.values = [
+      scope.organizationId,
+      scope.linkId,
+      scope.modelId,
+      scope.selection.mode === "all" ? null : [...scope.selection.ids],
+      scope.modelVersion,
+      limit,
+    ];
+  }
+
+  add(value: unknown): string {
+    this.values.push(value);
+    return `$${this.values.length}`;
+  }
+
+  field(name: string): string {
+    const previous = this.fields.get(name);
+    if (previous) return previous;
+    const parameter = `${this.add(name)}::text`;
+    this.fields.set(name, parameter);
+    return parameter;
+  }
+}
+
+function patternErrors(plan: ValidatedSearchPlan): SearchPlanError[] {
+  const errors: SearchPlanError[] = [];
+  const check = (
+    conditions: readonly SearchCondition[],
+    section: "filters" | "strategies",
+    index?: number,
+  ) => {
+    conditions.forEach((condition, conditionIndex) => {
+      if (
+        condition.op === "match" &&
+        buildSearchTextPattern(condition.mode, condition.terms) === null
+      ) {
+        errors.push({
+          code: "INVALID_PATTERN",
+          section,
+          ...(index === undefined ? {} : { index }),
+          conditionIndex,
+        });
+      }
+    });
+  };
+  check(plan.filters, "filters");
+  plan.strategies.forEach((strategy, index) => {
+    if ("all" in strategy) check(strategy.all, "strategies", index);
+  });
+  return errors;
+}
+
+function compileCondition(
+  condition: SearchCondition,
+  catalog: SearchCatalog,
+  params: Parameters,
+): string {
+  const field = catalog.find((item) => item.alias === condition.field);
+  if (!field) throw new Error("COMPILATION_ERROR");
+  const key = params.field(field.name);
+  const json = `(fiches.data -> ${key})`;
+  const text = `(fiches.data ->> ${key})`;
+  const numeric = field.type === "number";
+  // CASE rather than relying on the evaluation order of SQL AND conditions.
+  // Objects, arrays, booleans and old stringified numbers never get coerced.
+  const value = numeric
+    ? `(CASE WHEN jsonb_typeof(${json}) = 'number' THEN ${text}::numeric ELSE NULL END)`
+    : `(CASE WHEN jsonb_typeof(${json}) = 'string' THEN NULLIF(${text} COLLATE "C", '') ELSE NULL END)`;
+  const cast = numeric ? "numeric" : "text";
+  const exactValue = numeric ? value : `(${value} COLLATE "C")`;
+  switch (condition.op) {
+    case "exists":
+      return `${value} IS NOT NULL`;
+    case "eq":
+      return `${exactValue} = ${params.add(condition.value)}::${cast}`;
+    case "in":
+      return `${exactValue} = ANY(${params.add([...condition.values])}::${cast}[])`;
+    case "match": {
+      const pattern = buildSearchTextPattern(condition.mode, condition.terms);
+      if (pattern === null) throw new Error("COMPILATION_ERROR");
+      // Do not inherit the C collation used for exact comparisons: regex needs
+      // the database's deterministic default collation for Unicode word/case rules.
+      return `(${value} COLLATE "default") ~* ${params.add(pattern)}::text`;
+    }
+    case "gt":
+      return `${value} > ${params.add(condition.value)}::numeric`;
+    case "gte":
+      return `${value} >= ${params.add(condition.value)}::numeric`;
+    case "lt":
+      return `${value} < ${params.add(condition.value)}::numeric`;
+    case "lte":
+      return `${value} <= ${params.add(condition.value)}::numeric`;
+    case "between":
+      return `${value} BETWEEN ${params.add(condition.min)}::numeric AND ${params.add(condition.max)}::numeric`;
+    default:
+      throw new Error("COMPILATION_ERROR");
+  }
+}
+
+function compileAll(
+  conditions: readonly SearchCondition[],
+  catalog: SearchCatalog,
+  params: Parameters,
+): string {
+  return conditions.length === 0
+    ? "TRUE"
+    : conditions
+        .map((condition) => `(${compileCondition(condition, catalog, params)})`)
+        .join(" AND ");
+}
+
+function compileStrategy(
+  strategy: SearchStrategy,
+  catalog: SearchCatalog,
+  params: Parameters,
+): string {
+  return "all" in strategy ? compileAll(strategy.all, catalog, params) : "TRUE";
+}
+
+function compileCombined(
+  plan: ValidatedSearchPlan,
+  catalog: SearchCatalog,
+  scope: SearchScope,
+  limit: number,
+): CompiledSearchQuery {
+  const params = new Parameters(scope, limit);
+  const filters = compileAll(plan.filters, catalog, params);
+  const scores = plan.strategies.map(
+    (strategy) =>
+      `(CASE WHEN (${compileStrategy(strategy, catalog, params)}) THEN ${params.add(strategy.priority)}::integer ELSE 0 END)`,
+  );
+  // Only IDs and bounded integer scores leave the database. No promise of a
+  // single scan: PostgreSQL can inline this CTE. B2/E will measure real plans.
+  const text = `WITH scored AS (
+ SELECT fiches.id AS record_id, ${scores.join(" + ")} AS score
+ ${SCOPED_FROM}
+   AND (${filters})
+)
+SELECT record_id, score FROM scored
+ WHERE score > 0
+ ORDER BY score DESC, record_id ASC
+ LIMIT $6::integer`;
+  return { text, values: params.values };
+}
+
+function compileSeparate(
+  plan: ValidatedSearchPlan,
+  catalog: SearchCatalog,
+  scope: SearchScope,
+  limit: number,
+): CompiledSearchQuery[] {
+  return plan.strategies.map((strategy) => {
+    const params = new Parameters(scope, limit);
+    const filters = compileAll(plan.filters, catalog, params);
+    const predicate = compileStrategy(strategy, catalog, params);
+    const priority = params.add(strategy.priority);
+    // One binary hit per strategy; all hits in that branch have equal score.
+    // Canonical ID breaks ties. Local truncation can lose globally strong hits;
+    // combined is the reference, separate is experimental for B2/E.
+    return {
+      strategyId: strategy.id,
+      text: `SELECT fiches.id AS record_id, ${priority}::integer AS score
+ ${SCOPED_FROM}
+   AND (${filters})
+   AND (${predicate})
+ ORDER BY score DESC, record_id ASC
+ LIMIT $6::integer`,
+      values: params.values,
+    };
+  });
+}
+
+/** Atomic compilation: if even one compiled pattern exceeds its budget, no
+ * queries are returned. C may repair and revalidate, never silently drop it.
+ * No execution, connection, transaction, timeout or retry belongs here.
+ */
+export function compileSearchPlan(
+  input: Readonly<{
+    plan: ValidatedSearchPlan;
+    catalog: SearchCatalog;
+    scope: SearchScope;
+    maxCandidates: number;
+    mode?: SearchSqlMode;
+  }>,
+): SearchCompilation {
+  const { plan, catalog, scope, maxCandidates, mode = "combined" } = input;
+  if (
+    !isBuiltSearchCatalog(catalog) ||
+    !isValidatedForCatalog(plan, catalog) ||
+    !validScope(scope) ||
+    !Number.isInteger(maxCandidates) ||
+    maxCandidates < 1 ||
+    maxCandidates > SEARCH_V2_LIMITS.maxCandidates ||
+    (mode !== "combined" && mode !== "separate")
+  )
+    return fail();
+  const errors = patternErrors(plan);
+  if (errors.length > 0) return { ok: false, errors };
+  try {
+    const queries =
+      mode === "combined"
+        ? [compileCombined(plan, catalog, scope, maxCandidates)]
+        : compileSeparate(plan, catalog, scope, maxCandidates);
+    return { ok: true, mode, queries };
+  } catch {
+    return fail();
+  }
+}
