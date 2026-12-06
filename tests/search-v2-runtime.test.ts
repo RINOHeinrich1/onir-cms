@@ -231,7 +231,7 @@ describe("Search V2 D1 — runtime pilote", () => {
   it("un seul appel Search V2 par tour même en parallèle", async () => {
     const f = fixture();
     const result = await Promise.all([f.turn.run(model, policy), f.turn.run(model, policy)]);
-    expect(result.map((entry) => entry.status)).toEqual(["ok", "failed"]);
+    expect(result.map((entry: { status: string }) => entry.status)).toEqual(["ok", "failed"]);
     expect(f.calls.create).toBe(1);
     expect(f.prompts.length).toBe(1);
   });

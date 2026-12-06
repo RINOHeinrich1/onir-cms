@@ -48,12 +48,7 @@ export function buildSearchCatalog(
   indexFields: readonly FicheIndexField[],
   source: ChatbotDataSource,
 ): SearchCatalog {
-  if (
-    source.fieldUsage === undefined ||
-    !source.enabled ||
-    (source.mode !== "all" && source.mode !== "selected")
-  )
-    return [];
+  if (!source.enabled || (source.mode !== "all" && source.mode !== "selected")) return [];
   if (source.mode === "selected" && source.ficheIds.length === 0) return [];
   const indexed = new Set(indexFields.map((field) => field.name));
   const counts = new Map<string, number>();

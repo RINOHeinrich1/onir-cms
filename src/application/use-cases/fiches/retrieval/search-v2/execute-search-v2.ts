@@ -41,11 +41,27 @@ export type SearchV2Input = Readonly<{
   sampleApproval?: SearchSampleApproval;
   signal?: AbortSignal;
 }>;
+export type SearchV2Phase =
+  | "observe"
+  | "plan"
+  | "validate"
+  | "search"
+  | "recheck"
+  | "repair"
+  | "repair_validate"
+  | "repair_search"
+  | "hydrate";
+export type SearchV2PhaseTrace = Readonly<{
+  phase: SearchV2Phase;
+  durationMs: number;
+  status: "ok" | "failed";
+}>;
 export type SearchV2Dependencies = Readonly<{
   /** Client du tenant courant, instrumenté par la factory existante. */
   ai: AiClient;
   /** Un lecteur neuf, lié au signal et au même tour. Jamais fourni par le navigateur. */
   createReader: (signal: AbortSignal) => SearchV2Reader;
+  onPhase?: (trace: SearchV2PhaseTrace) => void;
   onUsage?: (
     operation: "search_v2_plan" | "search_v2_repair",
     usage: AiTokenUsage,
@@ -186,6 +202,15 @@ export async function executeSearchV2(
     if (input.signal?.aborted) throw new StopSearch("ABORTED");
     if (signal.aborted || performance.now() >= end) throw new StopSearch("TIMEOUT");
   };
+  const report = (phase: SearchV2Phase, began: number, status: "ok" | "failed") => {
+    try {
+      deps.onPhase?.({
+        phase,
+        durationMs: Math.max(0, Math.round(performance.now() - began)),
+        status,
+      });
+    } catch {}
+  };
   const failed = (code: FailureCode): SearchV2Result => ({
     status: "failed",
     records: [],
@@ -197,7 +222,9 @@ export async function executeSearchV2(
     if (!input.question.trim() || input.question.length > SEARCH_V2_AI_LIMITS.questionChars)
       return failed("INVALID_REQUEST");
     const reader = deps.createReader(signal);
+    const observeStarted = performance.now();
     const observed = await reader.observe(input.identity, input.sampleApproval);
+    report("observe", observeStarted, observed.ok ? "ok" : "failed");
     check();
     if (!observed.ok) return failed(observed.code);
     const context = observed.value;
@@ -390,7 +417,9 @@ export async function executeSearchV2(
         aiCalls,
         ...(degraded === undefined ? {} : { code: degraded }),
       };
+    const hydrateStarted = performance.now();
     const hydrated = await reader.hydrate(context, batches, selected);
+    report("hydrate", hydrateStarted, hydrated.ok ? "ok" : "failed");
     check();
     if (!hydrated.ok) return failed(hydrated.code);
     return {

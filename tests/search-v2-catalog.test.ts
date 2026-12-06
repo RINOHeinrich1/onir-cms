@@ -57,7 +57,11 @@ describe("catalogue Search V2", () => {
       ficheIds: [],
       publicFields: ["nom"],
     };
-    expect(buildSearchCatalog(fields, indexes, legacy)).toEqual([]);
+    expect(buildSearchCatalog(fields, indexes, legacy).map((field) => field.name)).toEqual([
+      "nom",
+      "secret",
+      "prix",
+    ]);
   });
   it("exclut les clés ambiguës ou dangereuses et les chemins imbriqués", () => {
     const malformed = [

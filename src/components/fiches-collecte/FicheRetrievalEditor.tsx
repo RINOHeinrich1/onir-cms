@@ -96,11 +96,14 @@ export function FicheRetrievalEditor({
             <option value="index">Index</option>
             <option value="search">Recherche V1</option>
             <option value="hybrid">Hybride</option>
-            <option value="search_v2" disabled={value.mode !== "search_v2"}>
-              Recherche V2 — pilote serveur
-            </option>
+            <option value="search_v2">Recherche V2 — pilote serveur</option>
           </select>
           <span className="hint">{RETRIEVAL_HELP[value.mode]}</span>
+          {value.mode === "search_v2" ? (
+            <span className="hint">
+              Pilote {pilotEnabled ? "autorisé" : "désactivé"} pour cette organisation.
+            </span>
+          ) : null}
         </label>
         <label className="field">
           Champs d’index

@@ -1,10 +1,7 @@
 import type { AiClient } from "@/application/ports/ai-client";
 import type { SearchV2Reader } from "@/application/ports/search-v2-reader";
 import type { RecordAiUsage } from "@/application/use-cases/ai/with-ai-usage";
-import {
-  executeSearchV2,
-  type SearchV2Result,
-} from "@/application/use-cases/fiches/retrieval/search-v2/execute-search-v2";
+import { executeSearchV2, type SearchV2Result } from "@/application/use-cases/fiches/retrieval/search-v2/execute-search-v2";
 import type { Conversation } from "@/domain/entities/chat";
 import type { ChatbotDataSource } from "@/domain/entities/chatbot-information";
 import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
@@ -39,7 +36,6 @@ export function createSearchV2Turn(input: {
         model.organizationId !== conversation.organizationId ||
         model.retrieval?.mode !== "search_v2" ||
         !source.enabled ||
-        source.fieldUsage === undefined ||
         source.retrievalTiming === "deferred" ||
         source.restitutionTiming === "deferred"
       )

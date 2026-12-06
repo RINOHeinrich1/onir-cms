@@ -16,8 +16,6 @@ export async function assertSearchV2SourcePolicies(
     if (model.retrieval?.mode !== "search_v2" || !Object.hasOwn(sources, model.key)) continue;
     const source = sources[model.key];
     if (!source?.enabled) continue;
-    if (source.fieldUsage === undefined)
-      throw new ValidationError(`Search V2 (${model.key}) : politique de champs explicite requise`);
     if (source.retrievalTiming === "deferred" || source.restitutionTiming === "deferred")
       throw new ValidationError(
         `Search V2 (${model.key}) : recherche et restitution immédiates requises`,
