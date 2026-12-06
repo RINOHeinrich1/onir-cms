@@ -7,6 +7,7 @@ import type {
 } from "@/application/ports/fiche-repository";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
 import type { Fiche, FicheArchiveFilter } from "@/domain/entities/fiche";
+import { FICHE_RUNTIME_SCOPE_SQL } from "@/infrastructure/db/fiche-runtime-scope";
 
 type FicheRow = {
   id: string;
@@ -335,22 +336,7 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
             AND m.organization_id = fiches.organization_id
             AND m.key = $3
             AND fiches.archivee = false
-            AND (
-              fiches.scope_mode = 'global'
-              OR (
-                fiches.scope_mode = 'inherit'
-                AND (m.scope_mode = 'global' OR $2 = ANY(m.chat_link_ids))
-              )
-              OR (
-                fiches.scope_mode = 'restricted'
-                AND EXISTS (
-                  SELECT 1 FROM fiche_chat_links scope
-                   WHERE scope.fiche_id = fiches.id
-                     AND scope.organization_id = fiches.organization_id
-                     AND scope.chat_link_id = $2
-                )
-              )
-            )
+            AND ${FICHE_RUNTIME_SCOPE_SQL}
             AND (
               $4::text[] IS NULL
               OR fiches.id::text = ANY($4::text[])

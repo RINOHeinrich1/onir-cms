@@ -141,7 +141,9 @@ function fakeBindings(
   };
 }
 
-function deps(overrides: Partial<TemplateDataDependencies> = {}): TemplateDataDependencies {
+function deps(overrides: Partial<TemplateDataDependencies> = {}): TemplateDataDependencies & {
+  executor: NonNullable<TemplateDataDependencies["executor"]>;
+} {
   const calls: TemplateQueryInput[] = [];
   const executor = {
     execute: vi.fn(async (input: TemplateQueryInput) => {

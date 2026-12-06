@@ -6,8 +6,15 @@
  * valide contre le contrat, met en cache et audit — sans exposer SQL ni erreur
  * d'infrastructure au template.
  */
+
+import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
+import type { LinkDataBindingRepository } from "@/application/ports/link-data-binding-repository";
 import type { TemplateDataAuditRepository } from "@/application/ports/template-data-audit-repository";
 import type { TemplateDataBindingRepository } from "@/application/ports/template-data-binding-repository";
+import type {
+  TemplateFicheBindingRepository,
+  TemplateFicheReader,
+} from "@/application/ports/template-fiche-data-repository";
 import {
   TemplateQueryError,
   type TemplateQueryExecutor,
@@ -15,23 +22,40 @@ import {
 import type { TemplateDataContract } from "@/domain/data-contracts";
 import { validateDataValue } from "@/domain/data-contracts";
 import type { ChatLink } from "@/domain/entities/chat";
+import { ficheResourceForField } from "@/domain/fiche-resource";
 import type { TemplateSpec } from "@/domain/template-contract";
 import type {
   TemplateDataBinding,
   TemplateDataErrorCode,
   TemplateDataResult,
 } from "@/domain/template-data";
+import type { FicheResourceProjection } from "@/domain/template-fiche-mapping";
+import { TemplateFicheError } from "@/domain/template-fiche-mapping";
 import { resolveTemplateParams, type TemplateParamValues } from "@/domain/template-params";
+import { appUrl } from "@/lib/env";
+import { sourceResourceDigest } from "@/lib/source-resource-digest";
 import {
   readTemplateDataCache,
   templateDataCacheKey,
   writeTemplateDataCache,
 } from "@/lib/template-data-cache";
+import { signedTemplateResourceUrl } from "@/lib/template-resource-token";
+import { projectTemplateFicheData } from "./project-template-fiche-data";
+import { resolveTemplateFicheBinding } from "./resolve-template-fiche-binding";
+
+export type TemplateDataFicheDependencies = {
+  bindings: TemplateFicheBindingRepository;
+  models: Pick<FicheCollecteRepository, "findById">;
+  reader: TemplateFicheReader;
+  resolveResource?: FicheResourceProjection;
+};
 
 export type TemplateDataDependencies = {
   bindings: TemplateDataBindingRepository;
-  executor: TemplateQueryExecutor;
+  executor?: TemplateQueryExecutor;
   audit?: TemplateDataAuditRepository;
+  fiches?: TemplateDataFicheDependencies;
+  links?: LinkDataBindingRepository;
 };
 
 export type LoadTemplateDataInput = {
@@ -128,7 +152,7 @@ export async function loadTemplateData(
   const { link, spec, contractKey } = input;
 
   async function record(
-    binding: TemplateDataBinding | null,
+    binding: { id: string; revision: number } | null,
     cacheHit: boolean,
     outcome: "ok" | "error" | "timeout" | "invalid",
     errorCode: TemplateDataErrorCode | null,
@@ -171,14 +195,147 @@ export async function loadTemplateData(
     return { status: "error", code: "DATA_INPUT_INVALID", message: inputs.message };
   }
 
-  const binding =
-    input.binding ??
-    (await deps.bindings.findEffective({
+  let binding: TemplateDataBinding | null = input.binding ?? null;
+  let ficheBinding: Awaited<ReturnType<typeof resolveTemplateFicheBinding>> | null = null;
+  if (binding === null && deps.fiches !== undefined && deps.links !== undefined) {
+    try {
+      ficheBinding = await resolveTemplateFicheBinding(
+        { fiches: deps.fiches.bindings, sql: deps.bindings, links: deps.links },
+        {
+          organizationId: link.organizationId,
+          templateVersionId: spec.versionId,
+          contractKey,
+          linkId: link.id,
+          surface: link.surface,
+        },
+      );
+    } catch (error) {
+      const ficheError = error instanceof TemplateFicheError ? error : null;
+      await record(null, false, "error", ficheError?.code ?? "DATA_UNAUTHORIZED", null, null);
+      return {
+        status: "error",
+        code: ficheError?.code ?? "DATA_UNAUTHORIZED",
+        message: ficheError?.message ?? "Configuration de données non autorisée",
+      };
+    }
+    if (ficheBinding.provider === "unbound") {
+      await record(null, false, "error", "DATA_UNBOUND", null, null);
+      return {
+        status: "error",
+        code: "DATA_UNBOUND",
+        message: "Aucune source de données liée à cette ressource",
+      };
+    }
+    if (ficheBinding.provider === "disabled") {
+      await record(null, false, "error", "DATA_DISABLED", null, null);
+      return { status: "error", code: "DATA_DISABLED", message: "Source de données désactivée" };
+    }
+    if (ficheBinding.provider === "fiche_model") {
+      const fiche = ficheBinding.binding;
+      if (input.preview !== true && deps.fiches === undefined) {
+        return {
+          status: "error",
+          code: "DATA_PROVIDER_ERROR",
+          message: "Fournisseur indisponible",
+        };
+      }
+      try {
+        const projected = await projectTemplateFicheData(
+          {
+            models: deps.fiches.models,
+            reader: deps.fiches.reader,
+            resolveResource: async (resource) => {
+              const resourceInfo = ficheResourceForField(
+                resource.reference,
+                link.organizationId,
+                resource.field.type,
+              );
+              if (resourceInfo === null) {
+                throw new TemplateFicheError(
+                  "DATA_CONTRACT_INVALID",
+                  "$",
+                  "Référence de ressource invalide",
+                );
+              }
+              const locator = resource.path
+                .map((part, index) =>
+                  typeof part === "number" ? `[${part}]` : `${index === 0 ? "" : "."}${part}`,
+                )
+                .join("");
+              return new URL(
+                signedTemplateResourceUrl({
+                  organizationId: link.organizationId,
+                  linkId: link.id,
+                  templateVersionId: spec.versionId,
+                  contractKey,
+                  surface: link.surface,
+                  modelId: fiche.modelId,
+                  ficheId: resource.row.id,
+                  locator,
+                  digest: sourceResourceDigest(resourceInfo.key),
+                  bindingRevision: fiche.revision,
+                }),
+                appUrl(),
+              ).toString();
+            },
+          },
+          {
+            organizationId: link.organizationId,
+            linkId: link.id,
+            templateVersionId: spec.versionId,
+            surface: link.surface,
+            contract,
+            binding: fiche,
+          },
+        );
+        if (input.preview !== true) {
+          await record(fiche, false, "ok", null, null, null);
+        }
+        return {
+          status: "ok",
+          data: projected.data,
+          meta: {
+            cached: false,
+            generatedAt: new Date().toISOString(),
+            revision: fiche.revision,
+            truncated: projected.truncated,
+          },
+        };
+      } catch (error) {
+        const ficheError = error instanceof TemplateFicheError ? error : null;
+        await record(
+          fiche,
+          false,
+          ficheError?.code === "DATA_TIMEOUT" ? "timeout" : "error",
+          ficheError?.code ?? "DATA_PROVIDER_ERROR",
+          null,
+          null,
+        );
+        return {
+          status: "error",
+          code: ficheError?.code ?? "DATA_PROVIDER_ERROR",
+          message: ficheError?.message ?? "Échec du fournisseur de fiches",
+        };
+      }
+    }
+    if (ficheBinding.provider === "sql") binding = ficheBinding.binding;
+  }
+  if (binding === null && deps.fiches !== undefined && deps.links !== undefined) {
+    await record(null, false, "error", "DATA_UNBOUND", null, null);
+    return {
+      status: "error",
+      code: "DATA_UNBOUND",
+      message: "Aucune source de données liée à cette ressource",
+    };
+  }
+  if (binding === null) {
+    binding = await deps.bindings.findEffective({
       organizationId: link.organizationId,
       templateVersionId: spec.versionId,
       linkId: link.id,
       contractKey,
-    }));
+    });
+  }
   if (binding === null) {
     await record(null, false, "error", "DATA_UNBOUND", null, null);
     return {
@@ -190,6 +347,14 @@ export async function loadTemplateData(
   if (!binding.enabled && input.preview !== true) {
     await record(binding, false, "error", "DATA_DISABLED", null, null);
     return { status: "error", code: "DATA_DISABLED", message: "Source de données désactivée" };
+  }
+  if (deps.executor === undefined) {
+    await record(binding, false, "error", "DATA_PROVIDER_ERROR", null, null);
+    return {
+      status: "error",
+      code: "DATA_PROVIDER_ERROR",
+      message: "Fournisseur SQL non configuré",
+    };
   }
 
   const cacheKey = templateDataCacheKey({

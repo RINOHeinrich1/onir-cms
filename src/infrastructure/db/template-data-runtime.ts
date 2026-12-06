@@ -4,8 +4,14 @@ import type { TemplateDataDependencies } from "@/application/use-cases/visual-te
 import { ensureTemplateReaderFresh } from "@/application/use-cases/visual-templates/manage-template-reader";
 import { templateDatabaseUrl } from "@/lib/env";
 import { readerConnectionString, readerTarget } from "@/lib/template-reader-connection";
+import { pgFicheCollecteRepository } from "./fiche-collecte-repository";
+import { pgLinkDataBindingRepository } from "./link-data-binding-repository";
 import { pgTemplateDataAuditRepository } from "./template-data-audit-repository";
 import { pgTemplateDataBindingRepository } from "./template-data-binding-repository";
+import {
+  pgTemplateFicheBindingRepository,
+  pgTemplateFicheReader,
+} from "./template-fiche-data-repository";
 import {
   createTemplateQueryExecutor,
   type TemplateQueryExecutorHandle,
@@ -63,10 +69,22 @@ export async function getTemplateDataExecutor(pool: Pool): Promise<TemplateQuery
 }
 
 export async function templateDataDependencies(pool: Pool): Promise<TemplateDataDependencies> {
+  let executor: TemplateQueryExecutorHandle | undefined;
+  try {
+    executor = await getTemplateDataExecutor(pool);
+  } catch {
+    // Le fournisseur SQL est optionnel ; les bindings fiches n'en dépendent pas.
+  }
   return {
     bindings: pgTemplateDataBindingRepository(pool),
-    executor: await getTemplateDataExecutor(pool),
+    ...(executor === undefined ? {} : { executor }),
     audit: pgTemplateDataAuditRepository(pool),
+    fiches: {
+      bindings: pgTemplateFicheBindingRepository(pool),
+      models: pgFicheCollecteRepository(pool),
+      reader: pgTemplateFicheReader(pool),
+    },
+    links: pgLinkDataBindingRepository(pool),
   };
 }
 

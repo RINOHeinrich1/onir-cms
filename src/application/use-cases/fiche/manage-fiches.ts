@@ -231,6 +231,8 @@ async function resolveFicheDefinition(
     }
     return {
       key: snapshot.key,
+      sourceFicheId: model.id,
+      sourceVersion: model.version,
       label: snapshot.label,
       description: snapshot.description,
       systemPrompt: "",
