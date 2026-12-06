@@ -159,3 +159,4 @@ ADR qui remplace la précédente.
 | [0164](./0164-conditions-filtres-fiches-templates.md) | Conditions déclaratives des données de fiches | Accepté |
 | [0165](./0165-suppression-runtime-sql-templates.md) | Suppression du runtime SQL legacy des templates | Accepté |
 | [0166](./0166-rbac-personnalisable-organisations.md) | RBAC personnalisable par organisation | Accepté |
+| [0167](./0167-limites-candidats-recuperation.md) | Limites configurables des candidats de récupération | Proposé |
