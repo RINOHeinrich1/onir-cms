@@ -283,3 +283,87 @@ export function compileSearchPlan(
     return fail();
   }
 }
+
+/** Internal B2 projection. Field names and IDs come only from the freshly
+ * authorized context/batches, never from the plan. Reapply mandatory filters.
+ * Reject oversized projections as a whole, without returning raw JSONB. */
+export function compileSearchHydration(
+  input: Readonly<{
+    plan: ValidatedSearchPlan;
+    catalog: SearchCatalog;
+    scope: SearchScope;
+    ids: readonly string[];
+    fields: readonly string[];
+    maxBytes: number;
+  }>,
+): CompiledSearchQuery | null {
+  const { plan, catalog, scope, ids, fields, maxBytes } = input;
+  if (
+    !isBuiltSearchCatalog(catalog) ||
+    !isValidatedForCatalog(plan, catalog) ||
+    !validScope(scope) ||
+    ids.length < 1 ||
+    ids.length > SEARCH_V2_LIMITS.maxCandidates ||
+    !Number.isSafeInteger(maxBytes) ||
+    maxBytes < 1 ||
+    maxBytes > 1024 * 1024 ||
+    patternErrors(plan).length
+  )
+    return null;
+  const params = new Parameters(scope, ids.length);
+  const filters = compileAll(plan.filters, catalog, params);
+  const canonical = params.add([...ids]);
+  const keys = params.add([...fields]);
+  const bytes = params.add(maxBytes);
+  return {
+    text: `WITH projected AS MATERIALIZED (
+      SELECT fiches.id, fiches.organization_id, fiches.fiche_collecte_id,
+             fiches.legacy_id, fiches.legacy_kind, fiches.created_at,
+             fiches.conversation_id, fiches.prospect_id, fiches.created_by,
+             COALESCE((SELECT jsonb_object_agg(e.key, e.value)
+               FROM jsonb_each(CASE WHEN jsonb_typeof(fiches.data) = 'object' THEN fiches.data ELSE '{}'::jsonb END) e
+               WHERE e.key = ANY(${keys}::text[])), '{}'::jsonb) AS data
+      ${SCOPED_FROM}
+       AND fiches.id = ANY(${canonical}::uuid[])
+       AND (${filters})
+      LIMIT $6::integer
+    ), bounded AS (
+      SELECT COALESCE(sum(octet_length(data::text)), 0) > ${bytes}::integer AS oversized FROM projected
+    )
+    SELECT id, organization_id, fiche_collecte_id, legacy_id, legacy_kind, created_at,
+           conversation_id, prospect_id, created_by, oversized,
+           CASE WHEN oversized THEN NULL ELSE data END AS data
+      FROM projected CROSS JOIN bounded`,
+    values: params.values,
+  };
+}
+
+/** At most three scoped records, four approved fields, twelve scalar samples.
+ * No IDs leave the query. Long values are omitted (not anonymized/truncated). */
+export function compileSearchSamples(
+  scope: SearchScope,
+  catalog: SearchCatalog,
+  names: readonly string[],
+): CompiledSearchQuery | null {
+  if (
+    !validScope(scope) ||
+    !isBuiltSearchCatalog(catalog) ||
+    names.length < 1 ||
+    names.length > 4 ||
+    names.some((name) => !catalog.some((field) => field.name === name && field.type !== "number"))
+  )
+    return null;
+  const params = new Parameters(scope, 3);
+  const keys = params.add([...names]);
+  return {
+    text: `WITH sampled AS MATERIALIZED (
+      SELECT fiches.data ${SCOPED_FROM}
+      ORDER BY fiches.id LIMIT $6::integer
+    ) SELECT e.key AS field, e.value #>> '{}' AS value
+      FROM sampled CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(sampled.data) = 'object' THEN sampled.data ELSE '{}'::jsonb END) e
+      WHERE e.key = ANY(${keys}::text[]) AND jsonb_typeof(e.value) = 'string'
+        AND char_length(e.value #>> '{}') BETWEEN 1 AND 150
+      LIMIT 12`,
+    values: params.values,
+  };
+}
