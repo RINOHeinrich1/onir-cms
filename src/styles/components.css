@@ -12924,3 +12924,15 @@ a.subtab {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.data-mapping-preview {
+  max-height: 22rem;
+  overflow: auto;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

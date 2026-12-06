@@ -467,6 +467,7 @@ function FicheBindingEditor({
     initial.mapping === null ? "" : JSON.stringify(initial.mapping, null, 2),
   );
   const [status, setStatus] = useState<string | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const model = models.find((entry) => entry.id === modelId);
 
@@ -483,6 +484,44 @@ function FicheBindingEditor({
         collection: collection.name,
         item: autoItem(collection.item, nextModel, models),
       });
+    }
+  }
+
+  async function previewData(): Promise<void> {
+    if (model === undefined) return;
+    setPending(true);
+    setStatus(null);
+    setPreview(null);
+    try {
+      const value = advanced
+        ? advancedText.trim() === ""
+          ? null
+          : (JSON.parse(advancedText) as MappingDoc)
+        : mapping;
+      if (value === null) throw new Error("Mapping obligatoire");
+      const response = await fetch(
+        `/api/visual-templates/${templateId}/fiche-data-bindings/preview`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            version: templateVersion,
+            contractKey: contract.key,
+            linkId,
+            surface,
+            modelId: model.id,
+            mapping: value,
+            maxRows,
+          }),
+        },
+      );
+      const json = (await response.json()) as { data?: unknown; error?: string };
+      if (!response.ok) throw new Error(json.error ?? "Aperçu impossible");
+      setPreview(JSON.stringify(json, null, 2));
+    } catch (cause) {
+      setStatus(cause instanceof Error ? cause.message : "Aperçu impossible");
+    } finally {
+      setPending(false);
     }
   }
 
@@ -607,6 +646,14 @@ function FicheBindingEditor({
             <button
               type="button"
               className="btn ghost small"
+              onClick={() => void previewData()}
+              disabled={model === undefined || pending}
+            >
+              Prévisualiser
+            </button>
+            <button
+              type="button"
+              className="btn ghost small"
               onClick={() => setAdvanced(!advanced)}
               disabled={pending}
             >
@@ -642,6 +689,12 @@ function FicheBindingEditor({
         </button>
       </div>
       {status === null ? null : <p className="hint">{status}</p>}
+      {preview === null ? null : (
+        <details>
+          <summary className="hint">Aperçu de la projection</summary>
+          <pre className="data-mapping-preview">{preview}</pre>
+        </details>
+      )}
     </section>
   );
 }
