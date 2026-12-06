@@ -56,8 +56,8 @@ import { completeWithFinalSourceSelection } from "@/application/use-cases/chat/f
 import { runMissionReply } from "@/application/use-cases/chat/mission-reply";
 import { toMissionMedia } from "@/application/use-cases/chat/mission-sources";
 import {
-  interruptedAnswerMarker,
   replyLengthGuardrail,
+  SAFE_TRUNCATED_REPLY,
 } from "@/application/use-cases/chat/reply-length";
 import { FICHE_TOOL_DEFINITIONS, runToolLoop } from "@/application/use-cases/chat/tool-loop";
 import {
@@ -728,7 +728,7 @@ ${attachmentContext}`;
     } catch {
       // On conserve la première réponse et le marqueur ci-dessous.
     }
-    if (finishReason === "length") answer = `${answer.trim()}${interruptedAnswerMarker()}`;
+    if (finishReason === "length") answer = SAFE_TRUNCATED_REPLY;
   }
 
   // Course IA/opérateur : si un humain a pris la main pendant la génération,

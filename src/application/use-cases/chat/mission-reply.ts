@@ -27,8 +27,8 @@ import {
   toMissionMedia,
 } from "@/application/use-cases/chat/mission-sources";
 import {
-  interruptedAnswerMarker,
   replyLengthGuardrail,
+  SAFE_TRUNCATED_REPLY,
 } from "@/application/use-cases/chat/reply-length";
 import { buildMissionRuntimePlan } from "@/application/use-cases/chat/runtime-plan";
 import { aiOperation } from "@/domain/ai-operations";
@@ -380,7 +380,7 @@ async function runInform(
     if (error instanceof BadGatewayError) throw error;
     throw new BadGatewayError("Service IA momentanément indisponible, réessayez");
   }
-  if (finishReason === "length") answer = `${answer.trim()}${interruptedAnswerMarker()}`;
+  if (finishReason === "length") answer = SAFE_TRUNCATED_REPLY;
 
   const blocks: MessageBlock[] = results.flatMap((result) => result.blocks);
   blocks.push(...(finalSelection?.blocks ?? []));

@@ -150,15 +150,13 @@ export async function POST(request: Request): Promise<NextResponse> {
     const response = errorResponse(error);
     if (conversationId !== null) {
       try {
+        const conversation = await requireConversationAccess(conversationId);
         const pool = getPool();
-        const conversation = await pgConversationRepository(pool).findByIdPublic(conversationId);
-        if (conversation !== null) {
-          const config = await pgChatbotConfigRepository(pool).currentForLink(
-            conversation.organizationId,
-            conversation.linkId,
-          );
-          response.headers.set("x-chat-fallback", config?.fallback?.enabled === true ? "1" : "0");
-        }
+        const config = await pgChatbotConfigRepository(pool).currentForLink(
+          conversation.organizationId,
+          conversation.linkId,
+        );
+        response.headers.set("x-chat-fallback", config?.fallback?.enabled === true ? "1" : "0");
       } catch {
         response.headers.set("x-chat-fallback", "0");
       }

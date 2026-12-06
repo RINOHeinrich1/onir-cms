@@ -9,7 +9,11 @@ export function replyLengthGuardrail(maxTokens: number): string {
   ].join(" ");
 }
 
-/** Marque une réponse qui a encore été coupée après le retry compact. */
+/** Réponse courte de repli : aucun contenu partiel ni marqueur technique. */
+export const SAFE_TRUNCATED_REPLY =
+  "Je n’ai pas pu formuler une réponse complète et fiable. Reformulez votre demande ou réessayez.";
+
+/** Compatibilité interne : les parcours visiteurs ne doivent plus publier ce marqueur. */
 export function interruptedAnswerMarker(): string {
-  return "\n\n_(Réponse interrompue : limite de longueur atteinte.)_";
+  return "";
 }

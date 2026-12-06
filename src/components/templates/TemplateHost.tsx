@@ -875,7 +875,9 @@ export function TemplateHost({
             };
             if (conversationRef.current !== activeConversationId) return;
             if (!response.ok) {
+              const fallbackAvailable = response.headers.get("x-chat-fallback") === "1";
               if (
+                fallbackAvailable &&
                 [409, 502, 503].includes(response.status) &&
                 (await loadFallbackMenu(activeConversationId))
               ) {
