@@ -32,7 +32,7 @@ type Props = {
 };
 type MappingNode =
   | { kind: "field"; field: string }
-  | { kind: "meta"; key: "id" }
+  | { kind: "meta"; key: "id" | "index" }
   | { kind: "constant"; value: JsonSchemaValue }
   | {
       kind: "object" | "array";
@@ -334,6 +334,7 @@ function MappingFieldSelect({
         const name = event.target.value;
         if (name === "") return onChange(undefined);
         if (name === "__id") return onChange({ kind: "meta", key: "id" });
+        if (name === "__index") return onChange({ kind: "meta", key: "index" });
         const source = model.fields.find((entry) => entry.name === name);
         if (source === undefined) return;
         if (target.type === "object") {

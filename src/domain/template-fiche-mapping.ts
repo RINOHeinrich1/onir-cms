@@ -100,7 +100,7 @@ export type FicheMappingNode =
     }
   | {
       kind: "meta";
-      key: "id";
+      key: "id" | "index";
     }
   | {
       kind: "constant";
@@ -188,6 +188,7 @@ export function compileFicheMapping(input: {
     model: FicheCollecte,
     path: string,
     ancestors: string[],
+    arrayItem: boolean,
   ): CompiledItem {
     if (ancestors.length > TEMPLATE_FICHE_LIMITS.depth || schema.type !== "object")
       invalid(path, "Profondeur ou type de mapping invalide");
@@ -205,9 +206,15 @@ export function compileFicheMapping(input: {
         result[key] = { schema: target, node: { kind: "constant", value: v } };
       } else if (spec.kind === "meta") {
         exact(spec, ["kind", "key"], p);
-        if (spec.key !== "id" || ancestors.length !== 0 || target.type !== "string")
-          invalid(p, "Métadonnée interdite");
-        result[key] = { schema: target, node: { kind: "meta", key: "id" } };
+        if (spec.key === "id") {
+          if (ancestors.length !== 0 || target.type !== "string")
+            invalid(p, "Métadonnée interdite");
+          result[key] = { schema: target, node: { kind: "meta", key: "id" } };
+        } else if (spec.key === "index") {
+          if (!arrayItem || (target.type !== "integer" && target.type !== "number"))
+            invalid(p, "Index de projection interdit");
+          result[key] = { schema: target, node: { kind: "meta", key: "index" } };
+        } else invalid(p, "Métadonnée interdite");
       } else if (spec.kind === "field") {
         exact(spec, ["kind", "field"], p);
         const f = field(model, spec.field, p);
@@ -233,7 +240,14 @@ export function compileFicheMapping(input: {
             : f.type !== "tableau_de_fiches" || target.type !== "array")
         )
           invalid(p, "Sous-fiche incompatible, cyclique ou à revalider");
-        const compiled = compile(spec.item, childSchema, child, p, [...ancestors, model.id]);
+        const compiled = compile(
+          spec.item,
+          childSchema,
+          child,
+          p,
+          [...ancestors, model.id],
+          spec.kind === "array",
+        );
         result[key] = {
           schema: target,
           node: {
@@ -258,7 +272,7 @@ export function compileFicheMapping(input: {
     constants,
     root,
     schema: contract.schema,
-    item: compile(raw.item, list.items, root, `$.${collection}`, []),
+    item: compile(raw.item, list.items, root, `$.${collection}`, [], true),
     maxRows: Math.min(input.maxRows, list.maxItems ?? TEMPLATE_FICHE_LIMITS.rows),
     maxBytes:
       contract.loading === "eager"
@@ -341,6 +355,7 @@ export async function projectFicheMapping(
     row: TemplateFicheRow,
     path: string,
     sourcePath: (string | number)[],
+    itemIndex: number,
   ): Promise<Record<string, unknown>> {
     assertSnapshot(model, snapshot, path);
     const output: Record<string, unknown> = Object.create(null);
@@ -349,7 +364,7 @@ export async function projectFicheMapping(
       const p = `${path}.${key}`;
       const node = entry.node;
       let v: unknown;
-      if (node.kind === "meta") v = row.id;
+      if (node.kind === "meta") v = node.key === "index" ? itemIndex : row.id;
       else if (node.kind === "constant") v = node.value;
       else {
         const f = entry.field;
@@ -364,17 +379,32 @@ export async function projectFicheMapping(
           const child = snapshot.subFiches?.filter((s) => s.key === f.ficheKey);
           if (child?.length !== 1 || !child[0]) invalid(p, "Snapshot enfant absent ou ambigu");
           if (node.kind === "object")
-            v = await project(entry.child, entry.model, child[0], object(raw, p), row, p, next);
+            v = await project(
+              entry.child,
+              entry.model,
+              child[0],
+              object(raw, p),
+              row,
+              p,
+              next,
+              itemIndex,
+            );
           else {
             if (!Array.isArray(raw)) invalid(p, "Tableau enfant attendu");
             if (raw.length > (entry.schema.maxItems ?? TEMPLATE_FICHE_LIMITS.rows)) limit(p);
             const values: unknown[] = [];
             for (const [i, x] of raw.entries())
               values.push(
-                await project(entry.child, entry.model, child[0], object(x, p), row, `${p}[${i}]`, [
-                  ...next,
+                await project(
+                  entry.child,
+                  entry.model,
+                  child[0],
+                  object(x, p),
+                  row,
+                  `${p}[${i}]`,
+                  [...next, i],
                   i,
-                ]),
+                ),
               );
             v = values;
           }
@@ -438,6 +468,7 @@ export async function projectFicheMapping(
         row,
         `$.${compiled.collection}[${items.length}]`,
         [],
+        items.length,
       ),
     );
   }

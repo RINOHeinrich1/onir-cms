@@ -469,3 +469,36 @@ it("les snapshots anciens structurellement compatibles restent lisibles", async 
     json(await projectFicheMapping(compile(), [row], resolve)),
   );
 });
+
+it("projette l’index de ligne sans champ métier ni auto-increment", async () => {
+  const pagesMapping = {
+    ...mapping,
+    item: {
+      ...mapping.item,
+      pages: {
+        ...mapping.item.pages,
+        item: {
+          ...mapping.item.pages.item,
+          index: { kind: "meta", key: "index" },
+        },
+      },
+    },
+  };
+  const twoPages = {
+    ...row,
+    data: {
+      ...row.data,
+      chapitres: [
+        { numero: 10, texte: "A", illustration: "orgs/test/a.png", confidentiel: "privé" },
+        { numero: 20, texte: "B", illustration: "orgs/test/b.png", confidentiel: "privé" },
+      ],
+    },
+  };
+  const projected = json(
+    await projectFicheMapping(compile({ mapping: pagesMapping }), [twoPages], resolve),
+  );
+  assert.deepEqual(
+    projected.data.books[0].pages.map((page: { index: number }) => page.index),
+    [0, 1],
+  );
+});

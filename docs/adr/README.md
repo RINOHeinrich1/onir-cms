@@ -155,3 +155,4 @@ ADR qui remplace la précédente.
 | [0159](./0159-migration-immersive-sources-conversationnelles.md) | Migration d’Immersive vers les sources conversationnelles génériques (lot 07.B) | Proposé |
 | [0161](./0161-donnees-dynamiques-templates-depuis-fiches.md) | Données dynamiques des templates depuis les modèles de fiches (lot 08) | Proposé |
 | [0162](./0162-export-import-modeles-fiches.md) | Export et import JSON des modèles de fiches | Proposé |
+| [0163](./0163-index-projection-donnees-template.md) | Index de projection pour les données de template | Proposé |
