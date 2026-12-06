@@ -57,11 +57,7 @@ describe("catalogue Search V2", () => {
       ficheIds: [],
       publicFields: ["nom"],
     };
-    expect(buildSearchCatalog(fields, indexes, legacy).map((field) => field.name)).toEqual([
-      "nom",
-      "secret",
-      "prix",
-    ]);
+    expect(buildSearchCatalog(fields, indexes, legacy)).toEqual([]);
   });
   it("exclut les clés ambiguës ou dangereuses et les chemins imbriqués", () => {
     const malformed = [
@@ -73,9 +69,12 @@ describe("catalogue Search V2", () => {
     ];
     const all = malformed.map(({ name }) => ({ name }));
     expect(
-      buildSearchCatalog(malformed, all, { enabled: true, mode: "all", ficheIds: [] }).map(
-        (field) => field.name,
-      ),
+      buildSearchCatalog(malformed, all, {
+        enabled: true,
+        mode: "all",
+        ficheIds: [],
+        fieldUsage: Object.fromEntries(malformed.map(({ name }) => [name, "context"])),
+      }).map((field) => field.name),
     ).toEqual(["secret", "prix", "other"]);
   });
   it("borne le catalogue à 24 champs, dans l'ordre du modèle", () => {
@@ -88,7 +87,12 @@ describe("catalogue Search V2", () => {
         required: false,
       }),
     );
-    const catalog = buildSearchCatalog(many, many, { enabled: true, mode: "all", ficheIds: [] });
+    const catalog = buildSearchCatalog(many, many, {
+      enabled: true,
+      mode: "all",
+      ficheIds: [],
+      fieldUsage: Object.fromEntries(many.map(({ name }) => [name, "context"])),
+    });
     expect(catalog.length).toBe(24);
     expect(catalog[23]?.alias).toBe("f24");
     expect(catalog[23]?.name).toBe("field_23");

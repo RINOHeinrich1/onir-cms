@@ -25,7 +25,13 @@ function initial(fiche: FicheCollecteDto): FicheRetrievalConfig {
   return fiche.retrieval ?? defaultModelRetrieval(fiche.fields);
 }
 
-export function FicheRetrievalEditor({ fiche }: { fiche: FicheCollecteDto }) {
+export function FicheRetrievalEditor({
+  fiche,
+  pilotEnabled,
+}: {
+  fiche: FicheCollecteDto;
+  pilotEnabled: boolean;
+}) {
   const router = useRouter();
   const toast = useToast();
   const [value, setValue] = useState(initial(fiche));

@@ -8,6 +8,7 @@ import {
 import type { Conversation } from "@/domain/entities/chat";
 import type { ChatbotDataSource } from "@/domain/entities/chatbot-information";
 import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
+import { traceDataSource } from "./data-source-diagnostics";
 
 export type SearchV2Turn = {
   run(model: FicheCollecte, source: ChatbotDataSource): Promise<SearchV2Result>;
@@ -38,7 +39,9 @@ export function createSearchV2Turn(input: {
         model.organizationId !== conversation.organizationId ||
         model.retrieval?.mode !== "search_v2" ||
         !source.enabled ||
-        source.retrievalTiming === "deferred"
+        source.fieldUsage === undefined ||
+        source.retrievalTiming === "deferred" ||
+        source.restitutionTiming === "deferred"
       )
         return { status: "failed", records: [], aiCalls: 0, code: "UNAUTHORIZED" };
       claimed = true;

@@ -6,7 +6,7 @@ import { validateSearchPlan } from "@/domain/search-v2/search-plan-validator";
 const catalog = buildSearchCatalog(
   [{ name: "nom", label: "Nom", type: "text", required: false }],
   [{ name: "nom" }],
-  { enabled: true, mode: "all", ficheIds: [] },
+  { enabled: true, mode: "all", ficheIds: [], fieldUsage: { nom: "context" } },
 );
 const validation = validateSearchPlan(
   JSON.stringify({

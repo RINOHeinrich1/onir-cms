@@ -7,6 +7,7 @@ import {
   type FicheIndexField,
   type FicheRetrievalConfig,
 } from "@/domain/fiche-retrieval";
+import { isSearchFieldType } from "@/domain/search-v2/search-operators";
 
 function positive(value: unknown, fallback: number, max: number): number {
   return typeof value === "number" && Number.isFinite(value)
@@ -53,6 +54,19 @@ export function parseRetrieval(value: unknown): FicheRetrievalConfig | null {
       ? { fallback: record.fallback }
       : {}),
   };
+}
+
+export function searchV2FieldsValid(
+  retrieval: FicheRetrievalConfig,
+  fields: FicheCollecte["fields"],
+): boolean {
+  return (
+    retrieval.mode !== "search_v2" ||
+    retrieval.indexFields.every((index) => {
+      const matches = fields.filter((field) => field.name === index.name);
+      return matches.length === 1 && isSearchFieldType(matches[0]?.type ?? "");
+    })
+  );
 }
 
 /** Le modèle déclare sa stratégie ; à défaut, seules ses capacités d'indexation comptent.

@@ -23,6 +23,7 @@ import {
   parseLabel,
   parseLinkQuotas,
 } from "@/application/use-cases/links/link-fields";
+import { assertSearchV2SourcePolicies } from "@/application/use-cases/links/search-v2-source-policy";
 import {
   type ChatLink,
   type ChatLinkChannels,
@@ -176,6 +177,7 @@ export async function createChatLinkForOrganization(
   if (configInput.ok === false) {
     throw new ValidationError(configInput.errors.join(" ; "));
   }
+  await assertSearchV2SourcePolicies(deps.ficheCollectes, organizationId, configInput.value);
   assertPublicSearchToolConfig(
     channels,
     configInput.value.informationSources?.fiches ??

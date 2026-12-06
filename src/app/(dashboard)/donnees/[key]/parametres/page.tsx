@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { actorCan } from "@/application/actor";
+import { searchV2PilotEnabled } from "@/application/use-cases/chat/search-v2-turn";
 import { getFicheCollecte } from "@/application/use-cases/fiches-collecte/manage-fiche-collectes";
 import { FicheCollecteForm } from "@/components/fiches-collecte/FicheCollecteForm";
 import { FicheDefaultScopeEditor } from "@/components/fiches-collecte/FicheDefaultScopeEditor";
@@ -67,7 +68,14 @@ export default async function DataModelSettingsPage({ params }: PageProps) {
       ) : (
         <FicheCollecteForm fiche={fiche} />
       )}
-      <FicheRetrievalEditor fiche={fiche} />
+      <FicheRetrievalEditor
+        fiche={fiche}
+        pilotEnabled={searchV2PilotEnabled(
+          context.actor.organizationId ?? "",
+          process.env.ONIR_SEARCH_V2_ENABLED,
+          process.env.ONIR_SEARCH_V2_ORGANIZATIONS,
+        )}
+      />
     </section>
   );
 }

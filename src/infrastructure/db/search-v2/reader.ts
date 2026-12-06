@@ -10,7 +10,10 @@ import type {
   SearchTurnIdentity,
   SearchV2Reader,
 } from "@/application/ports/search-v2-reader";
-import { parseRetrieval } from "@/application/use-cases/fiches/retrieval/model-retrieval";
+import {
+  parseRetrieval,
+  searchV2FieldsValid,
+} from "@/application/use-cases/fiches/retrieval/model-retrieval";
 import type { TemplateField } from "@/domain/entities/chat-template";
 import {
   parseChatbotInformationSources,
@@ -133,7 +136,12 @@ async function authorize(
   if (!parsed.ok) throw new SearchReadError("UNAUTHORIZED");
   const models = parsed.value.dataSources?.models;
   const source = models && Object.hasOwn(models, row.model_key) ? models[row.model_key] : undefined;
-  if (!source?.enabled || source.retrievalTiming === "deferred")
+  if (
+    !source?.enabled ||
+    source.fieldUsage === undefined ||
+    source.retrievalTiming === "deferred" ||
+    source.restitutionTiming === "deferred"
+  )
     throw new SearchReadError("UNAUTHORIZED");
   if (
     identity.expectedSource !== undefined &&
@@ -161,7 +169,8 @@ async function authorize(
   const raw = record(row.retrieval);
   if (raw?.mode !== "search_v2") throw new SearchReadError("UNAUTHORIZED");
   const retrieval = parseRetrieval(raw);
-  if (!retrieval) throw new SearchReadError("NO_SEARCH_FIELDS");
+  if (!retrieval || !searchV2FieldsValid(retrieval, fields))
+    throw new SearchReadError("NO_SEARCH_FIELDS");
   const catalog = buildSearchCatalog(fields, retrieval.indexFields, source);
   if (!catalog.length) throw new SearchReadError("NO_SEARCH_FIELDS");
   const selection: SearchScope["selection"] =

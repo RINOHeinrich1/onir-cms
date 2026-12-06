@@ -287,7 +287,9 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
       if (
         input.searchV2Turn === undefined ||
         input.phase === "deferred" ||
+        source.fieldUsage === undefined ||
         source.retrievalTiming === "deferred" ||
+        source.restitutionTiming === "deferred" ||
         retrieval.indexFields.length === 0
       ) {
         degraded = true;
