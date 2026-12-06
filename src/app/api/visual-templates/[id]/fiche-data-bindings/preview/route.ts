@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { previewTemplateFicheBinding } from "@/application/use-cases/visual-templates/manage-template-fiche-bindings";
+import { TemplateFicheError } from "@/domain/template-fiche-mapping";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { getPool } from "@/infrastructure/db/pool";
@@ -36,6 +37,9 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     );
     return NextResponse.json(result);
   } catch (error) {
+    if (error instanceof TemplateFicheError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 422 });
+    }
     return errorResponse(error);
   }
 }

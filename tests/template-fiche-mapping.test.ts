@@ -237,8 +237,15 @@ it("refuse une valeur historique incompatible, une sous-fiche absente et un mod√
   );
   await assert.rejects(
     projectFicheMapping(
-      compile({ models: [{ ...pages, createdAt: "2026-03-01T00:00:00Z" }] }),
-      [row],
+      compile(),
+      [
+        {
+          ...row,
+          definition: snapshot(books, [
+            { ...snapshot(pages), sourceFicheId: "44444444-4444-4444-8444-444444444444" },
+          ]),
+        },
+      ],
       resolve,
     ),
     error("DATA_CONTRACT_INVALID"),

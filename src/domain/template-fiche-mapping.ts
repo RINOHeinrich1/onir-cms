@@ -283,7 +283,6 @@ export type FicheResourceProjection = (input: {
 function assertSnapshot(
   model: FicheCollecte,
   snapshot: TemplateDefinition | null,
-  row: TemplateFicheRow,
   path: string,
 ): asserts snapshot is TemplateDefinition {
   if (
@@ -291,10 +290,7 @@ function assertSnapshot(
     !Array.isArray(snapshot.fields) ||
     snapshot.key !== model.key ||
     (snapshot.sourceFicheId !== undefined && snapshot.sourceFicheId !== model.id) ||
-    (snapshot.sourceVersion !== undefined && snapshot.sourceVersion > model.version) ||
-    !Number.isFinite(Date.parse(row.createdAt)) ||
-    !Number.isFinite(Date.parse(model.createdAt)) ||
-    Date.parse(row.createdAt) < Date.parse(model.createdAt)
+    (snapshot.sourceVersion !== undefined && snapshot.sourceVersion > model.version)
   )
     invalid(path, "Snapshot incompatible ou modèle recréé");
 }
@@ -346,7 +342,7 @@ export async function projectFicheMapping(
     path: string,
     sourcePath: (string | number)[],
   ): Promise<Record<string, unknown>> {
-    assertSnapshot(model, snapshot, row, path);
+    assertSnapshot(model, snapshot, path);
     const output: Record<string, unknown> = Object.create(null);
     consume(null, path);
     for (const [key, entry] of Object.entries(item)) {
