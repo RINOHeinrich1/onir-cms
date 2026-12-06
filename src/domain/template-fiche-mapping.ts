@@ -330,6 +330,14 @@ function uri(value: string, path: string): void {
     invalid(path, "URI de ressource invalide");
   }
 }
+function isExternalHttpUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
 /** Aucun accès DB/IA ici ; le resolver binaire sera fourni par B2. */
 export async function projectFicheMapping(
   compiled: CompiledFicheMapping,
@@ -356,12 +364,14 @@ export async function projectFicheMapping(
     path: string,
     sourcePath: (string | number)[],
     itemIndex: number,
+    requiredKeys: readonly string[],
   ): Promise<Record<string, unknown>> {
     assertSnapshot(model, snapshot, path);
     const output: Record<string, unknown> = Object.create(null);
     consume(null, path);
     for (const [key, entry] of Object.entries(item)) {
       const p = `${path}.${key}`;
+      const required = requiredKeys.includes(key);
       const node = entry.node;
       let v: unknown;
       if (node.kind === "meta") v = node.key === "index" ? itemIndex : row.id;
@@ -388,6 +398,7 @@ export async function projectFicheMapping(
               p,
               next,
               itemIndex,
+              entry.schema.required ?? [],
             );
           else {
             if (!Array.isArray(raw)) invalid(p, "Tableau enfant attendu");
@@ -404,33 +415,51 @@ export async function projectFicheMapping(
                   `${p}[${i}]`,
                   [...next, i],
                   i,
+                  entry.schema.items?.required ?? [],
                 ),
               );
             v = values;
           }
         } else if (resource(f)) {
-          if (!resolveResource) invalid(p, "Résolveur de ressources indisponible");
-          const refs = Array.isArray(raw) ? raw : [raw];
-          if (
-            refs.length > (f.file?.maxFiles ?? 1) ||
-            (entry.schema.type !== "array" && refs.length !== 1)
-          )
-            invalid(p, "Cardinalité fichier incompatible");
-          const urls: string[] = [];
-          for (const [i, ref] of refs.entries()) {
-            if (typeof ref !== "string" || !ref.trim() || ref.length > 4096)
-              invalid(p, "Référence invalide");
-            const url = await resolveResource({
-              row,
-              field: f,
-              path: Array.isArray(raw) ? [...next, i] : next,
-              reference: ref,
-            });
-            uri(url, p);
-            consume(url, p);
-            urls.push(url);
+          try {
+            if (f.type === "image" && typeof raw === "string" && isExternalHttpUrl(raw)) {
+              uri(raw, p);
+              v = raw;
+              consume(raw, p);
+            } else {
+              if (!resolveResource) invalid(p, "Résolveur de ressources indisponible");
+              const refs = Array.isArray(raw) ? raw : [raw];
+              if (
+                refs.length > (f.file?.maxFiles ?? 1) ||
+                (entry.schema.type !== "array" && refs.length !== 1)
+              )
+                invalid(p, "Cardinalité fichier incompatible");
+              const urls: string[] = [];
+              for (const [i, ref] of refs.entries()) {
+                if (typeof ref !== "string" || !ref.trim() || ref.length > 4096)
+                  invalid(p, "Référence invalide");
+                const url = await resolveResource({
+                  row,
+                  field: f,
+                  path: Array.isArray(raw) ? [...next, i] : next,
+                  reference: ref,
+                });
+                uri(url, p);
+                consume(url, p);
+                urls.push(url);
+              }
+              v = entry.schema.type === "array" ? urls : urls[0];
+            }
+          } catch (error) {
+            if (
+              !required &&
+              error instanceof TemplateFicheError &&
+              error.code === "DATA_CONTRACT_INVALID"
+            ) {
+              continue;
+            }
+            throw error;
           }
-          v = entry.schema.type === "array" ? urls : urls[0];
         } else {
           v = raw;
           if (f.type === "multi") {
@@ -469,6 +498,7 @@ export async function projectFicheMapping(
         `$.${compiled.collection}[${items.length}]`,
         [],
         items.length,
+        compiled.schema.properties?.[compiled.collection]?.items?.required ?? [],
       ),
     );
   }

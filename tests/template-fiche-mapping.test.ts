@@ -263,12 +263,15 @@ it("refuse entier non entier, titre absent et type brut non valide", async () =>
       error("DATA_CONTRACT_INVALID"),
     );
 });
-it("ne publie jamais une référence interne sans résolveur de ressources", async () => {
-  await assert.rejects(projectFicheMapping(compile(), [row]), error("DATA_CONTRACT_INVALID"));
-  await assert.rejects(
-    projectFicheMapping(compile(), [row], async () => "orgs/private/image.png"),
-    error("DATA_CONTRACT_INVALID"),
+it("omet une image optionnelle non résolue sans supprimer le livre", async () => {
+  const withoutResolver = json(await projectFicheMapping(compile(), [row]));
+  assert.equal(withoutResolver.data.books.length, 1);
+  assert.equal(withoutResolver.data.books[0].pages[0].image, undefined);
+  const invalidResolver = json(
+    await projectFicheMapping(compile(), [row], async () => "orgs/private/image.png"),
   );
+  assert.equal(invalidResolver.data.books.length, 1);
+  assert.equal(invalidResolver.data.books[0].pages[0].image, undefined);
 });
 it("limite la collection racine et signale la troncature", async () => {
   const c = compile({ maxRows: 1 });
@@ -501,4 +504,35 @@ it("projette l’index de ligne sans champ métier ni auto-increment", async () 
     projected.data.books[0].pages.map((page: { index: number }) => page.index),
     [0, 1],
   );
+});
+
+it("accepte une image externe et omet seulement une image optionnelle invalide", async () => {
+  const external = {
+    ...row,
+    data: {
+      ...row.data,
+      chapitres: [
+        {
+          numero: 0,
+          texte: "Externe",
+          illustration: "https://images.example.test/photo.jpg",
+          confidentiel: "privé",
+        },
+        {
+          numero: 1,
+          texte: "Invalide",
+          illustration: "javascript:alert(1)",
+          confidentiel: "privé",
+        },
+      ],
+    },
+  };
+  const safeResolve = async (value: { reference: string }) => {
+    if (value.reference.startsWith("https://")) return value.reference;
+    throw new TemplateFicheError("DATA_CONTRACT_INVALID", "$", "Référence invalide");
+  };
+  const projected = json(await projectFicheMapping(compile(), [external], safeResolve));
+  assert.equal(projected.data.books.length, 1);
+  assert.equal(projected.data.books[0].pages[0].image, "https://images.example.test/photo.jpg");
+  assert.equal(projected.data.books[0].pages[1].image, undefined);
 });
