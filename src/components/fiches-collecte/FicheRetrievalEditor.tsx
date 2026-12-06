@@ -11,6 +11,15 @@ import {
 } from "@/domain/fiche-retrieval";
 import type { FicheCollecteDto } from "./types";
 
+const RETRIEVAL_HELP: Record<FicheRetrievalMode, string> = {
+  index:
+    "L’IA choisit directement les fiches à partir des champs d’index. Plus précis, mais plus coûteux.",
+  search:
+    "Recherche lexicale dans les champs d’index, insensible à la casse et aux accents. Rapide et économique, mais moins tolérante aux formulations et aux fautes.",
+  hybrid:
+    "Recherche V1 d’abord ; si aucun résultat, bascule sur l’index IA. Bon compromis entre coût et précision.",
+};
+
 function initial(fiche: FicheCollecteDto): FicheRetrievalConfig {
   return fiche.retrieval ?? defaultModelRetrieval(fiche.fields);
 }
@@ -78,9 +87,13 @@ export function FicheRetrievalEditor({ fiche }: { fiche: FicheCollecteDto }) {
             }
           >
             <option value="index">Index</option>
-            <option value="search">Recherche</option>
+            <option value="search">Recherche V1</option>
             <option value="hybrid">Hybride</option>
+            <option value="search_v2" disabled>
+              Recherche V2 — bientôt disponible
+            </option>
           </select>
+          <span className="hint">{RETRIEVAL_HELP[value.mode]}</span>
         </label>
         <label className="field">
           Champs d’index
@@ -92,6 +105,7 @@ export function FicheRetrievalEditor({ fiche }: { fiche: FicheCollecteDto }) {
           />
         </label>
       </div>
+      <p className="hint">Recherche V2 : bientôt disponible.</p>
       <div className="field-row">
         <label className="field">
           Candidats max
