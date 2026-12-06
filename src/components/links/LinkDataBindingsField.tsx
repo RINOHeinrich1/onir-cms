@@ -476,6 +476,7 @@ function FicheBindingEditor({
   );
   const toast = useToast();
   const [preview, setPreview] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
   const [pending, setPending] = useState(false);
   const model = models.find((entry) => entry.id === modelId);
 
@@ -535,6 +536,7 @@ function FicheBindingEditor({
   async function publish(mode: "fiche_model" | "disabled"): Promise<void> {
     if (mode === "fiche_model" && model === undefined) return;
     setPending(true);
+    setConflict(false);
     try {
       let value: MappingDoc | null = mapping;
       if (advanced)
@@ -555,7 +557,10 @@ function FicheBindingEditor({
         }),
       });
       const json = (await response.json()) as { error?: string };
-      if (!response.ok) throw new Error(json.error ?? "Publication impossible");
+      if (!response.ok) {
+        if (response.status === 409) setConflict(true);
+        throw new Error(json.error ?? "Publication impossible");
+      }
       toast.success(mode === "disabled" ? "Source fiches désactivée." : "Source fiches publiée.");
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : "Publication impossible");
@@ -694,6 +699,18 @@ function FicheBindingEditor({
           Désactiver
         </button>
       </div>
+      {conflict ? (
+        <div className="alert error">
+          Cette configuration a été modifiée entre-temps.{" "}
+          <button
+            type="button"
+            className="btn ghost small"
+            onClick={() => window.location.reload()}
+          >
+            Recharger la configuration
+          </button>
+        </div>
+      ) : null}
       {preview === null ? null : (
         <details>
           <summary className="hint">Aperçu de la projection</summary>
