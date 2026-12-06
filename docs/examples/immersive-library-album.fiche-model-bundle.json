@@ -1,0 +1,45 @@
+{
+  "format": "onir.fiche-model-bundle",
+  "formatVersion": 1,
+  "exportedAt": "2026-12-06T00:00:00.000Z",
+  "rootKey": "livres",
+  "models": [
+    {
+      "key": "pages",
+      "label": "Pages",
+      "description": "Pages utilisées dans les livres et dans l’album.",
+      "intent": "Page de livre ou page d’album",
+      "fields": [
+        { "name": "titre", "label": "Titre", "type": "text", "required": false },
+        { "name": "numero", "label": "Numéro de page", "type": "number", "required": true },
+        { "name": "texte", "label": "Texte", "type": "textarea", "required": true },
+        { "name": "legende", "label": "Légende", "type": "text", "required": false },
+        { "name": "illustration", "label": "Illustration", "type": "image", "required": false }
+      ],
+      "statuses": [],
+      "renderTemplate": "# {{titre}}\n\n{{texte}}",
+      "instructions": "",
+      "defaultScopeMode": "global"
+    },
+    {
+      "key": "livres",
+      "label": "Livres",
+      "description": "Livres affichés dans la bibliothèque 3D.",
+      "intent": "Livre de la bibliothèque",
+      "fields": [
+        { "name": "titre", "label": "Titre", "type": "text", "required": true },
+        {
+          "name": "pages",
+          "label": "Pages",
+          "type": "tableau_de_fiches",
+          "required": true,
+          "ficheKey": "pages"
+        }
+      ],
+      "statuses": [],
+      "renderTemplate": "# {{titre}}",
+      "instructions": "",
+      "defaultScopeMode": "global"
+    }
+  ]
+}
