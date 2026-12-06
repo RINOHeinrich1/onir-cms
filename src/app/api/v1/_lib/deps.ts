@@ -87,6 +87,8 @@ export function chatbotWriteDeps() {
     visualTemplates: pgVisualTemplateRepository(pool),
     aiProviders: pgAiProviderRepository(pool),
     aiModels: pgAiProviderModelRepository(pool),
+    configs: pgChatbotConfigRepository(pool),
+    searchV2Models: pgFicheCollecteRepository(pool),
   };
 }
 
