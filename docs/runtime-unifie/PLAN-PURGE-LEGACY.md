@@ -354,3 +354,46 @@ rollback documenté
 - Les templates publics lisent les fiches.
 - Les triggers et tables ne sont supprimés qu’après arrêt total des écritures
   legacy et validation du backfill.
+
+## Vérification SDK
+
+Le SDK `packages/template-sdk` ne contient aucun appel direct à :
+
+```text
+/api/medias
+/api/connaissances
+/api/v1/medias
+/api/v1/connaissances
+```
+
+Il ne fait pas de `fetch` vers ces routes.
+
+Le SDK expose en revanche des capacités et ressources de template :
+
+```text
+media
+knowledge
+```
+
+Ces éléments font partie du contrat hôte et doivent être conservés.
+
+L’hôte devra continuer à fournir :
+
+```text
+ctx.resources.media
+```
+
+mais en lisant les fiches, et non les tables legacy.
+
+`TemplateEditorCategory` dans le SDK est une catégorie d’éditeur
+(`content`, `appearance`, `action`) et n’a aucun rapport avec les catégories
+métier supprimées.
+
+Conclusion SDK :
+
+```text
+contrat SDK conservé
+aucune dépendance aux APIs legacy
+ressources media/knowledge alimentées par les fiches
+catégories métier supprimables sans impact SDK
+```
