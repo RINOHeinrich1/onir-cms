@@ -397,3 +397,67 @@ aucune dépendance aux APIs legacy
 ressources media/knowledge alimentées par les fiches
 catégories métier supprimables sans impact SDK
 ```
+
+## Consolidation UI — suppression de `/leads`
+
+### Décision
+
+La page `/leads` est une vue de prospection historique. Elle doit être retirée
+au profit de `/donnees`, après parité fonctionnelle.
+
+### Fonctionnalités à conserver dans `/donnees`
+
+- [ ] filtre d’archivage :
+  - actives par défaut ;
+  - archivées masquées ;
+  - filtre « toutes » ;
+- [ ] action Archiver / Désarchiver ;
+- [ ] affichage du statut actif/archivé ;
+- [ ] filtres par lien ;
+- [ ] filtres par statut de qualification ;
+- [ ] libellé prospect ;
+- [ ] regroupement par lien/statut ;
+- [ ] accès aux fichiers récupérés ;
+- [ ] accès à la fiche depuis un fichier ;
+- [ ] compteur actives/archivées.
+
+### Routes
+
+- [ ] `/donnees/[key]` accepte un filtre d’archive ;
+- [ ] `/donnees/[key]` utilise `listFiches` avec filtre serveur ;
+- [ ] `/donnees/[key]/[id]` expose l’action d’archivage ;
+- [ ] `/api/fiches/:id` est réutilisé pour `archivee` ;
+- [ ] `/api/v1/fiches/:id/archive` et `unarchive` restent compatibles.
+
+### Fichiers
+
+Si l’onglet Fichiers de `/leads` est jugé nécessaire :
+
+- [ ] déplacer l’onglet vers `/donnees/fichiers` ;
+- [ ] conserver les liens vers les fiches ;
+- [ ] conserver les liens prospects ;
+- [ ] conserver les téléchargements.
+
+Sinon :
+
+- [ ] supprimer `LeadFilesTable` ;
+- [ ] supprimer `/leads?onglet=fichiers`.
+
+### Suppression finale
+
+- [ ] retirer `/leads` du menu ;
+- [ ] supprimer `/leads/page.tsx` ;
+- [ ] supprimer `/leads/[id]` après vérification des anciens liens ;
+- [ ] supprimer `FichesTable` si plus utilisé ;
+- [ ] supprimer `LeadFilesTable` si l’onglet est supprimé ;
+- [ ] supprimer les tests et permissions `project:*` devenus inutiles ;
+- [ ] conserver les redirections nécessaires pour les anciennes notifications.
+
+### Critère de sortie
+
+```text
+/donnees couvre les fiches actives et archivées
+les filtres essentiels existent
+les fichiers sont accessibles ou explicitement supprimés
+aucun parcours final ne dépend de /leads
+```
