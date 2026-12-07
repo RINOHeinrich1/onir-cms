@@ -83,7 +83,6 @@ export async function createFiche(
     ficheCollecteId,
     ficheKey: definition.key === MANUAL_FICHE_KEY ? MANUAL_FICHE_KEY : definition.key,
     chatLinkIds,
-    categoryIds,
     scopeMode,
     data: validated.value,
     qualificationStatusKey: defaultStatusKeyFor(definition),
@@ -145,7 +144,6 @@ export async function updateFiche(
     patch.scopeMode = scopeMode;
   }
   if (source.chatLinkIds !== undefined) patch.chatLinkIds = stringIds(source.chatLinkIds);
-  if (source.categoryIds !== undefined) patch.categoryIds = stringIds(source.categoryIds);
   if (patch.scopeMode === "restricted") {
     const linkIds = patch.chatLinkIds ?? existing.chatLinkIds ?? [];
     if (linkIds.length === 0) {

@@ -45,8 +45,6 @@ export async function PATCH(request: Request): Promise<NextResponse> {
       ...(scopeMode === undefined
         ? {}
         : { chatLinkIds: scopeMode === "restricted" ? chatLinkIds : [] }),
-      addCategoryIds: strings(body.addCategoryIds),
-      removeCategoryIds: strings(body.removeCategoryIds),
     });
     return NextResponse.json({ updated });
   } catch (error) {

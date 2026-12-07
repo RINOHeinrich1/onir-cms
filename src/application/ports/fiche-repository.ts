@@ -16,7 +16,6 @@ export type CreateFicheInput = {
   /** Portée de la fiche : héritée, globale, restreinte ou sans accès. */
   scopeMode?: "inherit" | "global" | "restricted" | "none";
   /** Catégories associées. */
-  categoryIds?: string[];
   /** Configuration chatbot source (ADR-0049). */
   configId?: string | null;
   /** Statut de qualification initial (métadonnée, ADR-0067). */
@@ -29,15 +28,12 @@ export type CreateFicheInput = {
 export type BulkUpdateFichesInput = {
   scopeMode?: "global" | "restricted" | "none";
   chatLinkIds?: string[];
-  addCategoryIds?: string[];
-  removeCategoryIds?: string[];
 };
 
 export type UpdateFicheInput = {
   data?: Record<string, unknown>;
   chatLinkIds?: string[];
   scopeMode?: "inherit" | "global" | "restricted" | "none";
-  categoryIds?: string[];
 };
 
 export interface FicheRepository {

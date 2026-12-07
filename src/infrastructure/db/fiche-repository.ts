@@ -30,14 +30,13 @@ type FicheRow = {
   qualification_status_updated_at: Date | null;
   qualification_status_updated_by: string | null;
   chat_link_ids: string[];
-  category_ids: string[];
   created_at: Date;
 };
 
 const FICHE_COLUMNS =
   "id, organization_id, conversation_id, prospect_id, created_by, definition, data, archivee, config_id, fiche_key, fiche_collecte_id, legacy_id, legacy_kind, scope_mode, fiche_instance_key, conversation_fiche_instance_id, qualification_status_key, qualification_status_updated_at, qualification_status_updated_by, created_at";
 const RELATION_COLUMNS =
-  "(SELECT COALESCE(array_agg(fcl.chat_link_id ORDER BY fcl.created_at), '{}'::uuid[]) FROM fiche_chat_links fcl WHERE fcl.fiche_id = fiches.id) AS chat_link_ids, (SELECT COALESCE(array_agg(fc.category_id ORDER BY fc.created_at), '{}'::uuid[]) FROM fiche_categories fc WHERE fc.fiche_id = fiches.id) AS category_ids";
+  "(SELECT COALESCE(array_agg(fcl.chat_link_id ORDER BY fcl.created_at), '{}'::uuid[]) FROM fiche_chat_links fcl WHERE fcl.fiche_id = fiches.id) AS chat_link_ids";
 const COLUMNS = `${FICHE_COLUMNS}, ${RELATION_COLUMNS}`;
 // Projection dédiée aux jointures : les noms du résultat restent identiques.
 const RUNTIME_COLUMNS = `${FICHE_COLUMNS.split(", ")
@@ -81,7 +80,6 @@ function toEntity(row: FicheRow): Fiche {
         : row.qualification_status_updated_at.toISOString(),
     qualificationStatusUpdatedBy: row.qualification_status_updated_by,
     chatLinkIds: row.chat_link_ids ?? [],
-    categoryIds: row.category_ids ?? [],
     createdAt: row.created_at.toISOString(),
   };
 }
@@ -214,22 +212,6 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
             [id, chatLinkIds, organizationId],
           );
         }
-        const categoryIds = [...new Set(input.categoryIds ?? [])];
-        if (categoryIds.length > 0) {
-          const categories = await client.query<{ id: string }>(
-            `SELECT id FROM categories WHERE organization_id = $1 AND id = ANY($2::uuid[])`,
-            [organizationId, categoryIds],
-          );
-          if (categories.rowCount !== categoryIds.length) {
-            throw new Error("Une catégorie est introuvable dans cette organisation");
-          }
-          await client.query(
-            `INSERT INTO fiche_categories (fiche_id, category_id)
-             SELECT $1, unnest($2::uuid[])
-             ON CONFLICT DO NOTHING`,
-            [id, categoryIds],
-          );
-        }
         const { rows } = await client.query<FicheRow>(
           `SELECT ${COLUMNS} FROM fiches WHERE organization_id = $1 AND id = $2`,
           [organizationId, id],
@@ -288,27 +270,6 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
                SELECT $1, unnest($2::uuid[]), $3
                ON CONFLICT (fiche_id, chat_link_id) DO NOTHING`,
               [id, chatLinkIds, organizationId],
-            );
-          }
-        }
-        if (input.categoryIds !== undefined) {
-          const categoryIds = [...new Set(input.categoryIds)];
-          if (categoryIds.length > 0) {
-            const categories = await client.query<{ id: string }>(
-              `SELECT id FROM categories WHERE organization_id = $1 AND id = ANY($2::uuid[])`,
-              [organizationId, categoryIds],
-            );
-            if (categories.rowCount !== categoryIds.length) {
-              throw new Error("Une catégorie est introuvable dans cette organisation");
-            }
-          }
-          await client.query(`DELETE FROM fiche_categories WHERE fiche_id = $1`, [id]);
-          if (categoryIds.length > 0) {
-            await client.query(
-              `INSERT INTO fiche_categories (fiche_id, category_id)
-               SELECT $1, unnest($2::uuid[])
-               ON CONFLICT DO NOTHING`,
-              [id, categoryIds],
             );
           }
         }
@@ -395,31 +356,6 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
               [organizationId, unique, linkIds],
             );
           }
-        }
-        const add = [...new Set(input.addCategoryIds ?? [])];
-        const remove = [...new Set(input.removeCategoryIds ?? [])];
-        if (add.length > 0) {
-          const categories = await client.query<{ id: string }>(
-            `SELECT id FROM categories WHERE organization_id = $1 AND id = ANY($2::uuid[])`,
-            [organizationId, add],
-          );
-          if (categories.rowCount !== add.length) {
-            throw new Error("Une catégorie est introuvable dans cette organisation");
-          }
-          await client.query(
-            `INSERT INTO fiche_categories (fiche_id, category_id)
-             SELECT f.id, c.id FROM unnest($1::uuid[]) AS f(id)
-             CROSS JOIN unnest($2::uuid[]) AS c(id)
-             ON CONFLICT DO NOTHING`,
-            [unique, add],
-          );
-        }
-        if (remove.length > 0) {
-          await client.query(
-            `DELETE FROM fiche_categories
-              WHERE fiche_id = ANY($1::uuid[]) AND category_id = ANY($2::uuid[])`,
-            [unique, remove],
-          );
         }
         await client.query("COMMIT");
         return unique.length;

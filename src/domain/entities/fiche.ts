@@ -96,7 +96,6 @@ export type Fiche = {
   /** Chatbots associés (0..N, ADR-0055). */
   chatLinkIds?: string[];
   /** Catégories associées (0..N, ADR-0140). */
-  categoryIds?: string[];
   /** Clé du statut de qualification (métadonnée, ADR-0067). */
   qualificationStatusKey?: string | null;
   qualificationStatusUpdatedAt?: string | null;
