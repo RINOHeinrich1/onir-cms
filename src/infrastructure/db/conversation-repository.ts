@@ -890,7 +890,7 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
       let afterClause = "";
       if (after !== null) {
         params.push(after);
-        afterClause = `AND m.created_at >= $${params.length}`;
+        afterClause = `AND m.updated_at >= $${params.length}`;
       }
       const { rows } = await pool.query<MessageRow>(
         `SELECT ${MESSAGE_COLUMNS_WITH_ATTACHMENTS}, ${MESSAGE_AUTHOR_SELECT}
@@ -907,7 +907,7 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
            FROM conversation_attachments a WHERE a.message_id = m.id
          ) att ON true
          WHERE m.conversation_id = $2 ${afterClause}
-         ORDER BY m.created_at ASC`,
+         ORDER BY m.updated_at ASC, m.id ASC`,
         params,
       );
       return rows.map((row) => toMessage(row));
@@ -915,7 +915,7 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
 
     async setMessageMedias(organizationId, messageId, medias): Promise<ChatMessage | null> {
       const { rows } = await pool.query<MessageRow>(
-        `UPDATE chat_messages m SET medias = $1
+        `UPDATE chat_messages m SET medias = $1, updated_at = now()
           FROM conversations c
           WHERE m.id = $2 AND m.conversation_id = c.id AND c.organization_id = $3
           RETURNING ${MESSAGE_COLUMNS_M}`,
@@ -936,7 +936,7 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
         `UPDATE chat_messages m SET blocks = (
            SELECT COALESCE(jsonb_agg(CASE WHEN entry = $4::jsonb THEN $5::jsonb ELSE entry END ORDER BY ord), '[]'::jsonb)
            FROM jsonb_array_elements(m.blocks) WITH ORDINALITY AS e(entry, ord)
-         ) FROM conversations c, chat_links l, organizations o
+         ), updated_at = now() FROM conversations c, chat_links l, organizations o
          WHERE m.id = $3 AND m.conversation_id = $2 AND c.id = m.conversation_id
            AND m.role = 'assistant' AND c.organization_id = $1 AND c.intervention_mode = 'ai' AND NOT c.archivee
            AND l.id = c.link_id AND l.organization_id = $1 AND o.id = $1
@@ -971,7 +971,7 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
             SELECT COALESCE(jsonb_agg(entry ORDER BY ord), '[]'::jsonb)
             FROM jsonb_array_elements(m.blocks) WITH ORDINALITY AS e(entry, ord)
             WHERE entry <> $4::jsonb
-          ) || $5::jsonb
+          ) || $5::jsonb, updated_at = now()
           FROM conversations c, chat_links l, organizations o
           WHERE m.id = $3 AND m.conversation_id = $2 AND c.id = m.conversation_id
             AND m.role = 'assistant' AND c.organization_id = $1
