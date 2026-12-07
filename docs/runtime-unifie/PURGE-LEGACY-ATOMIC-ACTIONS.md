@@ -31,13 +31,19 @@ Production : non touchée
 
 ## A001 — Décision fichiers Leads
 
-- [ ] choisir : `/donnees/fichiers` ou suppression ;
-- [ ] documenter le choix.
+Décision : suppression de l’onglet Fichiers Leads.
+
+- [x] supprimer `/leads?onglet=fichiers` ;
+- [x] supprimer `LeadFilesTable` ;
+- [x] ne pas créer `/donnees/fichiers`.
 
 ## A002 — Décision catégories
 
-- [ ] confirmer la suppression complète ;
-- [ ] vérifier si un export historique est nécessaire.
+Décision : suppression complète, sans export historique.
+
+- [x] supprimer la fonctionnalité Catégories ;
+- [x] aucun export de catégories ;
+- [x] aucun backfill catégories.
 
 ---
 
@@ -71,16 +77,11 @@ Production : non touchée
 
 ## A014 — Fichiers
 
-Si conservation :
+Décision : suppression.
 
-- [ ] créer `/donnees/fichiers` ;
-- [ ] déplacer `LeadFilesTable` ;
-- [ ] conserver les liens fiche/prospect ;
-- [ ] conserver les téléchargements.
-
-Sinon :
-
-- [ ] supprimer l’onglet et `LeadFilesTable`.
+- [x] supprimer l’onglet Fichiers Leads ;
+- [x] supprimer `LeadFilesTable` ;
+- [x] ne pas créer `/donnees/fichiers`.
 
 ## A015 — Tests Leads
 
@@ -326,9 +327,9 @@ Sinon :
 
 ## A075 — Colonnes
 
-- [ ] `fiches.legacy_id` si plus nécessaire ;
-- [ ] `fiches.legacy_kind` si plus nécessaire ;
-- [ ] autres colonnes legacy.
+- [x] supprimer `fiches.legacy_id` ;
+- [x] supprimer `fiches.legacy_kind` ;
+- [x] supprimer les autres colonnes legacy devenues inutiles.
 
 ---
 
