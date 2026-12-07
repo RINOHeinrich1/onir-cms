@@ -10,6 +10,7 @@
  * dans la projection modèle.
  */
 
+import { AppError } from "@/application/errors";
 import type {
   AiClient,
   AiCompletionInput,
@@ -32,6 +33,7 @@ import {
   PLANNER_SYSTEM_SUFFIX,
   parsePlannerOutput,
 } from "@/domain/tool-planner";
+import { SAFE_TRUNCATED_REPLY } from "./reply-length";
 
 export const MAX_TOOL_CALLS = 2;
 
@@ -260,11 +262,56 @@ function toolRequest(input: ToolLoopInput, messages: AiMessage[]): AiCompletionI
   };
 }
 
-function callWithTools(input: ToolLoopInput, messages: AiMessage[]): Promise<AiToolCompletion> {
+async function callWithTools(
+  input: ToolLoopInput,
+  messages: AiMessage[],
+): Promise<AiToolCompletion> {
   if (input.ai.completeWithTools === undefined) {
-    return Promise.reject(new Error("Client IA sans tool calling natif"));
+    throw new Error("Client IA sans tool calling natif");
   }
-  return input.ai.completeWithTools(toolRequest(input, messages));
+  const stop: { reason: string | null } = { reason: null };
+  try {
+    return await input.ai.completeWithTools({
+      ...toolRequest(input, messages),
+      onFinishReason: (reason) => {
+        stop.reason = reason;
+      },
+    });
+  } catch (error) {
+    if (error instanceof AppError || stop.reason !== "length") throw error;
+    return { content: "", toolCalls: [], finishReason: "length" };
+  }
+}
+
+/** Une sortie tronquée ne doit être ni interprétée comme action ni publiée. */
+async function completeObserved(
+  ai: AiClient,
+  request: AiCompletionInput,
+): Promise<{ content: string; truncated: boolean }> {
+  const stop: { reason: string | null } = { reason: null };
+  try {
+    const content = await ai.complete({
+      ...request,
+      onFinishReason: (reason) => {
+        stop.reason = reason;
+      },
+    });
+    return { content, truncated: stop.reason === "length" };
+  } catch (error) {
+    if (error instanceof AppError || stop.reason !== "length") throw error;
+    return { content: "", truncated: true };
+  }
+}
+
+function truncatedOutput(
+  results: readonly ToolExecutionResult[],
+  toolCallCount: number,
+): ToolLoopOutput {
+  return {
+    content: SAFE_TRUNCATED_REPLY,
+    blocks: blocksFor(results, SAFE_TRUNCATED_REPLY),
+    toolCallCount,
+  };
 }
 
 async function plainAnswer(
@@ -273,7 +320,7 @@ async function plainAnswer(
   results: readonly ToolExecutionResult[],
 ): Promise<string> {
   try {
-    const answer = await input.ai.complete({
+    const answer = await completeObserved(input.ai, {
       system: input.system,
       messages: [
         ...messages,
@@ -285,8 +332,10 @@ async function plainAnswer(
       ],
       ...(input.maxTokens === undefined ? {} : { maxTokens: input.maxTokens }),
     });
-    return answer.trim() !== "" ? answer.trim() : buildToolFallbackText(results);
-  } catch {
+    if (answer.truncated) return SAFE_TRUNCATED_REPLY;
+    return answer.content.trim() !== "" ? answer.content.trim() : buildToolFallbackText(results);
+  } catch (error) {
+    if (error instanceof AppError) throw error;
     return buildToolFallbackText(results);
   }
 }
@@ -297,7 +346,11 @@ async function runNative(input: ToolLoopInput, maxToolCalls: number): Promise<To
   let toolCallCount = 0;
   let completion = await callWithTools(input, messages);
 
-  while (toolCallCount < maxToolCalls && completion.toolCalls.length > 0) {
+  while (
+    completion.finishReason !== "length" &&
+    toolCallCount < maxToolCalls &&
+    completion.toolCalls.length > 0
+  ) {
     const calls = completion.toolCalls.slice(0, maxToolCalls - toolCallCount);
     messages = [...messages, { role: "assistant", content: completion.content, toolCalls: calls }];
     for (const call of calls) {
@@ -317,6 +370,8 @@ async function runNative(input: ToolLoopInput, maxToolCalls: number): Promise<To
     completion = await callWithTools(input, messages);
   }
 
+  if (completion.finishReason === "length") return truncatedOutput(results, toolCallCount);
+
   let content = completion.content.trim();
   if (completion.toolCalls.length > 0 || content === "") {
     content = await plainAnswer(input, messages, results);
@@ -331,21 +386,23 @@ async function runPlanner(input: ToolLoopInput, maxToolCalls: number): Promise<T
   const system = `${input.system}\n\n${PLANNER_SYSTEM_SUFFIX}\n\n${buildPlannerToolCatalog(input.tools)}`;
 
   while (toolCallCount < maxToolCalls) {
-    const raw = await input.ai.complete({
+    const raw = await completeObserved(input.ai, {
       system,
       messages,
       ...(input.maxTokens === undefined ? {} : { maxTokens: input.maxTokens }),
       structured: true,
     });
-    let parsed = parsePlannerOutput(raw);
+    if (raw.truncated) return truncatedOutput(results, toolCallCount);
+    let parsed = parsePlannerOutput(raw.content);
     if (parsed === null) {
-      const retry = await input.ai.complete({
+      const retry = await completeObserved(input.ai, {
         system: `${system}\n\n${PLANNER_RETRY_SUFFIX}`,
         messages,
         ...(input.maxTokens === undefined ? {} : { maxTokens: input.maxTokens }),
         structured: true,
       });
-      parsed = parsePlannerOutput(retry);
+      if (retry.truncated) return truncatedOutput(results, toolCallCount);
+      parsed = parsePlannerOutput(retry.content);
       if (parsed === null) {
         const content = await plainAnswer(input, messages, results);
         return { content, blocks: blocksFor(results, content), toolCallCount };

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { ForbiddenError } from "@/application/errors";
 import type { AiClient, AiCompletionInput, AiToolCompletion } from "@/application/ports/ai-client";
+import { SAFE_TRUNCATED_REPLY } from "@/application/use-cases/chat/reply-length";
 import {
   parseToolArguments,
   runToolLoop,
@@ -198,6 +200,116 @@ describe("runToolLoop — planner JSON de secours", () => {
     expect(complete).toHaveBeenCalledTimes(3);
     expect(output.content).toBe("Réponse sans outil");
     expect(output.blocks).toEqual([{ type: "text", text: "Réponse sans outil" }]);
+  });
+});
+
+describe("runToolLoop — stabilisation des sorties tronquées", () => {
+  const partial = "Réponse partielle à ne jamais publier";
+  const nativeAction = toolCompletion({
+    toolCalls: [{ id: "c", name: "search_fiches", arguments: "{}" }],
+    finishReason: "tool_calls",
+  });
+  const plannerAction = '{"action":"search_fiches","arguments":{}}';
+  function observedReply(content: string, reason = "stop") {
+    return async (input: AiCompletionInput) => {
+      input.onFinishReason?.(reason);
+      return content;
+    };
+  }
+  function setup(ai: AiClient, native: boolean, maxToolCalls = 2) {
+    const executeTool = vi.fn(async () => SEARCH_RESULT);
+    const run = () =>
+      runToolLoop({
+        ai,
+        system: "Système",
+        messages: [],
+        maxTokens: 400,
+        supportsToolCalling: native,
+        tools: TOOLS,
+        executeTool,
+        maxToolCalls,
+      });
+    return { executeTool, run };
+  }
+  function expectSafe(output: Awaited<ReturnType<typeof runToolLoop>>, count: number) {
+    expect(output.content).toBe(SAFE_TRUNCATED_REPLY);
+    expect(output.toolCallCount).toBe(count);
+    expect(output.blocks.at(-1)).toEqual({ type: "text", text: SAFE_TRUNCATED_REPLY });
+    expect(JSON.stringify(output)).not.toContain(partial);
+    if (count > 0) expect(output.blocks[0]?.type).toBe("tool_search_result");
+  }
+  it("écarte le texte natif tronqué après un outil, sans nouvel appel", async () => {
+    const completeWithTools = vi
+      .fn<(input: AiCompletionInput) => Promise<AiToolCompletion>>()
+      .mockResolvedValueOnce(nativeAction)
+      .mockResolvedValueOnce(toolCompletion({ content: partial, finishReason: "length" }));
+    const ai = client({ completeWithTools });
+    const { executeTool, run } = setup(ai, true);
+    expectSafe(await run(), 1);
+    expect(executeTool).toHaveBeenCalledTimes(1);
+    expect(completeWithTools).toHaveBeenCalledTimes(2);
+    expect(ai.complete).not.toHaveBeenCalled();
+  });
+  it("n'exécute aucun appel natif issu d'une sortie length", async () => {
+    const completeWithTools = vi.fn(async () => ({ ...nativeAction, finishReason: "length" }));
+    const ai = client({ completeWithTools });
+    const { executeTool, run } = setup(ai, true);
+    expectSafe(await run(), 0);
+    expect(executeTool).not.toHaveBeenCalled();
+  });
+  it("traite une sortie native vide length puis rejetée", async () => {
+    const completeWithTools = vi
+      .fn<(input: AiCompletionInput) => Promise<AiToolCompletion>>()
+      .mockResolvedValueOnce(nativeAction)
+      .mockImplementationOnce(async (input) => {
+        input.onFinishReason?.("length");
+        throw new Error("Réponse IA vide");
+      });
+    const { executeTool, run } = setup(client({ completeWithTools }), true);
+    expectSafe(await run(), 1);
+    expect(executeTool).toHaveBeenCalledTimes(1);
+  });
+  it.each(["final", "tool"] as const)("refuse le JSON planner tronqué (%s)", async (kind) => {
+    const raw =
+      kind === "final" ? JSON.stringify({ action: "final", text: partial }) : plannerAction;
+    const complete = vi
+      .fn<(input: AiCompletionInput) => Promise<string>>()
+      .mockImplementationOnce(observedReply(plannerAction))
+      .mockImplementationOnce(observedReply(raw, "length"));
+    const { executeTool, run } = setup(client({ complete }), false);
+    expectSafe(await run(), 1);
+    expect(executeTool).toHaveBeenCalledTimes(1);
+  });
+  it("arrête le planner si sa correction JSON est tronquée", async () => {
+    const complete = vi
+      .fn<(input: AiCompletionInput) => Promise<string>>()
+      .mockImplementationOnce(observedReply(plannerAction))
+      .mockImplementationOnce(observedReply("JSON invalide"))
+      .mockImplementationOnce(observedReply(plannerAction, "length"));
+    const { executeTool, run } = setup(client({ complete }), false);
+    expectSafe(await run(), 1);
+    expect(executeTool).toHaveBeenCalledTimes(1);
+  });
+  it.each([true, false])("écarte plainAnswer tronqué (natif=%s)", async (native) => {
+    const complete = vi.fn<(input: AiCompletionInput) => Promise<string>>();
+    if (!native) complete.mockImplementationOnce(observedReply(plannerAction));
+    complete.mockImplementationOnce(observedReply(partial, "length"));
+    const completeWithTools = vi.fn(async () => nativeAction);
+    const { executeTool, run } = setup(client({ complete, completeWithTools }), native, 1);
+    expectSafe(await run(), 1);
+    expect(executeTool).toHaveBeenCalledTimes(1);
+  });
+  it("ne masque pas une erreur d'autorisation pendant la synthèse", async () => {
+    const complete = vi.fn(async () => {
+      throw new ForbiddenError();
+    });
+    const { executeTool, run } = setup(
+      client({ complete, completeWithTools: vi.fn(async () => nativeAction) }),
+      true,
+      1,
+    );
+    await expect(run()).rejects.toBeInstanceOf(ForbiddenError);
+    expect(executeTool).toHaveBeenCalledTimes(1);
   });
 });
 
