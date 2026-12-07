@@ -195,7 +195,7 @@ export async function completeWithFinalSourceSelection<T extends ReplySourceCand
         durationMs: sourceElapsedMs(startedAt),
         attempt: attempt + 1,
       });
-      if (attempt === 0 || previousContent === null) throw error;
+      if (attempt === 0) throw error;
       break;
     }
     const reply = parseFinalSourceReply(raw, input.candidates);

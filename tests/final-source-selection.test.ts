@@ -158,6 +158,22 @@ describe("sélection finale des sources — 02.B", () => {
     expect(reply).toEqual({ answer: "Texte naturel sans enveloppe.", used: [], presented: [] });
   });
 
+  it("dégrade proprement si la reprise après troncature lève une exception fournisseur", async () => {
+    const complete = vi
+      .fn()
+      .mockImplementationOnce(async (input: AiCompletionInput) => {
+        input.onFinishReason?.("length");
+        return '{"content":"tronqué';
+      })
+      .mockImplementationOnce(async () => {
+        throw new Error("provider unavailable");
+      });
+    const reply = await completeWithFinalSourceSelection(completeInput(complete));
+    expect(reply.answer).toContain("Je n’ai pas pu formuler une réponse fiable");
+    expect(reply.used).toEqual([]);
+    expect(reply.presented).toEqual([]);
+  });
+
   it("ne publie ni JSON brut ni sources si les deux tentatives sont inexploitables", async () => {
     const complete = vi.fn(async () => '{"content":"incomplet');
     const reply = await completeWithFinalSourceSelection(completeInput(complete));

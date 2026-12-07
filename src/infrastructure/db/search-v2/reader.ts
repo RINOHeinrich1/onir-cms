@@ -138,7 +138,6 @@ async function authorize(
   const source = models && Object.hasOwn(models, row.model_key) ? models[row.model_key] : undefined;
   if (
     !source?.enabled ||
-    source.fieldUsage === undefined ||
     source.retrievalTiming === "deferred" ||
     source.restitutionTiming === "deferred"
   )

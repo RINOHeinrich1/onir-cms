@@ -708,8 +708,9 @@ ${attachmentContext}`;
   }
 
   if (toolsEnabled && finishReason === "length") {
-    // La réponse issue de la boucle outils est déjà bornée ; on ne relance pas
-    // une seconde génération pour ne pas dépasser les deux appels d'outil.
+    // Ne jamais réexécuter les outils pour réparer une réponse tronquée.
+    answer = SAFE_TRUNCATED_REPLY;
+    finishReason = "stop";
   } else if (finishReason === "length") {
     try {
       let retryFinishReason: string | null = null;

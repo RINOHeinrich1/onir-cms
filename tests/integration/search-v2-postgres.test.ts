@@ -293,6 +293,25 @@ describe("Search V2 B2 : lecteur PostgreSQL multitenant", () => {
       await configure(a, source);
     }
   });
+  it("P0.1 : accepte une politique implicite sans élargir les droits", async () => {
+    const { fieldUsage: _, ...implicit } = source;
+    try {
+      for (const candidate of [implicit, { ...implicit, publicFields: ["nom"] }]) {
+        await configure(a, candidate);
+        const context = value(await pgSearchV2Reader(pool).observe(a));
+        expect(context.catalog.map((field) => field.name)).toEqual(["nom", "prix", "secret"]);
+      }
+      await configure(a, { ...source, fieldUsage: {} });
+      expect(await pgSearchV2Reader(pool).observe(a)).toEqual({
+        ok: false,
+        code: "NO_SEARCH_FIELDS",
+      });
+      await configure(a, { ...source, fieldUsage: { nom: "excluded" } });
+      expect((await pgSearchV2Reader(pool).observe(a)).ok).toBe(false);
+    } finally {
+      await configure(a, source);
+    }
+  });
   it("ne réinterprète pas les champs exclus ni les configurations vides", async () => {
     try {
       await configure(a, { ...source, fieldUsage: {} });
