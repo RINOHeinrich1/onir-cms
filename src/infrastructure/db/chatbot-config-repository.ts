@@ -37,12 +37,13 @@ type Row = {
   search_tool: unknown;
   mission: string | null;
   information_sources: unknown;
+  reply_max_tokens: number | null;
   created_by: string | null;
   created_at: Date;
 };
 
 const COLUMNS =
-  "id, organization_id, chat_link_id, version, system_prompt, simple_settings, fiche_definitions, data_selection, fallback, collection_mode, search_tool, mission, information_sources, created_by, created_at";
+  "id, organization_id, chat_link_id, version, system_prompt, simple_settings, fiche_definitions, data_selection, fallback, collection_mode, search_tool, mission, information_sources, reply_max_tokens, created_by, created_at";
 
 function behaviorModeFromSettings(value: unknown): ChatbotBehaviorMode {
   if (value !== null && typeof value === "object" && !Array.isArray(value)) {
@@ -103,6 +104,7 @@ function toConfig(row: Row): ChatbotConfig {
     dataSelection: dataSelection.value,
     fallback: fallback.value,
     searchTool: searchTool.value,
+    replyMaxTokens: row.reply_max_tokens ?? 400,
     createdBy: row.created_by,
     createdAt: row.created_at.toISOString(),
   };
@@ -161,8 +163,8 @@ export function pgChatbotConfigRepository(
           `INSERT INTO chatbot_configs
              (organization_id, chat_link_id, version, system_prompt, simple_settings,
               fiche_definitions, data_selection, fallback, collection_mode, search_tool,
-              mission, information_sources, created_by)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+              mission, information_sources, reply_max_tokens, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
            RETURNING ${COLUMNS}`,
           [
             organizationId,
@@ -179,6 +181,7 @@ export function pgChatbotConfigRepository(
             input.informationSources === undefined
               ? null
               : JSON.stringify(input.informationSources),
+            input.replyMaxTokens ?? 400,
             createdBy,
           ],
         );
