@@ -169,7 +169,7 @@ export default async function DashboardHomePage() {
               {prospects.length}
               <small>prospects</small>
             </Link>
-            <Link className="dash-spotlight" href="/leads">
+            <Link className="dash-spotlight" href="/donnees">
               <span>
                 <span className="dash-spotlight-label">Leads</span>
                 <strong>{fiches.length}</strong>

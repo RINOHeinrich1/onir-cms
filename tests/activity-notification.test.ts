@@ -58,7 +58,7 @@ describe("leadNotification", () => {
     });
     expect(notification.title).toBe("Nouveau lead");
     expect(notification.detail).toBe("Alice Martin · ACME");
-    expect(notification.href).toBe("/leads/f1");
+    expect(notification.href).toBe("/donnees");
   });
 
   it("pointe vers l’interface générique quand le modèle est résolu", () => {

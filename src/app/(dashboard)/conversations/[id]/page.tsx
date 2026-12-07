@@ -158,7 +158,7 @@ export default async function ConversationDetailPage({ params, searchParams }: P
             {fiches.map((item) => (
               <li key={item.id}>
                 {canViewLeads ? (
-                  <a className="link" href={`/leads/${item.id}`}>
+                  <a className="link" href="/donnees">
                     {item.definition?.label ?? "Fiche"} ·{" "}
                     {new Date(item.createdAt).toLocaleString("fr-FR")}
                     {item.archivee ? " · archivée" : ""}

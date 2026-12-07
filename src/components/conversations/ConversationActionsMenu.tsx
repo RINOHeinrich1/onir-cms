@@ -106,7 +106,7 @@ export function ConversationActionsMenu({
         return;
       }
       toast.success("Fiche de prospection générée.");
-      if (canViewLeads) router.push(`/leads/${json.fiche.id}`);
+      if (canViewLeads) router.push("/donnees");
       else afterChange();
     } catch {
       setError("Erreur réseau, veuillez réessayer");

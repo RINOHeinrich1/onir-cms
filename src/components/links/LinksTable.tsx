@@ -31,10 +31,9 @@ import { NewChatbotChoiceModal } from "./NewChatbotChoiceModal";
 import type { AiProviderOption, ChatbotDraftRow, ChatLinkRow } from "./types";
 import { WidgetCodeModal } from "./WidgetCodeModal";
 
-/** Lien vers la liste filtrée sur le libellé du chatbot, sans vue groupée. */
-function chatbotContentHref(path: "/conversations" | "/leads", label: string): string {
+/** Lien vers la liste filtrée sur le libellé du chatbot. */
+function chatbotContentHref(path: "/conversations", label: string): string {
   const params = new URLSearchParams();
-  if (path === "/leads") params.set("onglet", "fiches");
   params.set("lien", label);
   params.set("grouper", "0");
   return `${path}?${params.toString()}`;
@@ -813,10 +812,7 @@ export function LinksTable({
                     >
                       Voir les conversations
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => router.push(chatbotContentHref("/leads", link.label))}
-                    >
+                    <button type="button" onClick={() => router.push("/donnees")}>
                       Voir les fiches associées
                     </button>
                     <button
@@ -1052,7 +1048,7 @@ export function LinksTable({
                 onConversations={() =>
                   router.push(chatbotContentHref("/conversations", detailsLink.label))
                 }
-                onLeads={() => router.push(chatbotContentHref("/leads", detailsLink.label))}
+                onLeads={() => router.push("/donnees")}
                 onEdit={() => router.push(`/liens/${detailsLink.id}/modifier`)}
               />
             );

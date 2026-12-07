@@ -29,7 +29,6 @@ export const config = {
     "/liens/:path*",
     "/fiches/:path*",
     "/fiches-collecte/:path*",
-    "/leads/:path*",
     "/conversations/:path*",
     "/connaissances/:path*",
     "/medias/:path*",

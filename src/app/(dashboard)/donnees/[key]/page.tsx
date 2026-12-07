@@ -6,6 +6,7 @@ import { actorCan } from "@/application/actor";
 import { listFiches } from "@/application/use-cases/fiche/manage-fiches";
 import { DataBulkToolbar } from "@/components/fiches/DataBulkToolbar";
 import { DataRecordDialog } from "@/components/fiches/DataRecordDialog";
+import { FicheArchiveButton } from "@/components/fiches/FicheArchiveButton";
 import { NewBadge } from "@/components/ui/NewBadge";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
@@ -18,7 +19,7 @@ export const dynamic = "force-dynamic";
 
 type PageProps = {
   params: Promise<{ key: string }>;
-  searchParams?: Promise<{ q?: string }>;
+  searchParams?: Promise<{ q?: string; archive?: string }>;
 };
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -71,7 +72,14 @@ export default async function DataModelPage({ params, searchParams }: PageProps)
   if (context.actor.organizationId === null) redirect("/dashboard");
 
   const { key } = await params;
-  const query = ((await searchParams)?.q ?? "").trim();
+  const filters = await searchParams;
+  const query = (filters?.q ?? "").trim();
+  const archiveFilter =
+    filters?.archive === "archivees"
+      ? "archivees"
+      : filters?.archive === "toutes"
+        ? "toutes"
+        : "actives";
   const pool = getPool();
   const [models, fiches] = await Promise.all([
     pgFicheCollecteRepository(pool).list(context.actor.organizationId),
@@ -80,11 +88,19 @@ export default async function DataModelPage({ params, searchParams }: PageProps)
   const model = models.find((entry) => entry.key === key);
   if (model === undefined) notFound();
   const records = fiches.filter((fiche) => fiche.ficheCollecteId === model.id);
+  const activeRecords = records.filter((fiche) => !fiche.archivee);
+  const archivedRecords = records.filter((fiche) => fiche.archivee);
+  const visibleRecords =
+    archiveFilter === "actives"
+      ? activeRecords
+      : archiveFilter === "archivees"
+        ? archivedRecords
+        : records;
   const needle = normalize(query);
   const filtered =
     needle === ""
-      ? records
-      : records.filter((fiche) =>
+      ? visibleRecords
+      : visibleRecords.filter((fiche) =>
           normalize(
             `${recordTitle(fiche.data, model.fields, fiche.createdAt)} ${excerpt(fiche.data)} ${JSON.stringify(fiche.data)}`,
           ).includes(needle),
@@ -105,7 +121,9 @@ export default async function DataModelPage({ params, searchParams }: PageProps)
           </span>
           <h1 className="text-title">{model.label}</h1>
           <p className="muted-text">
-            {records.length} fiche{records.length > 1 ? "s" : ""} · {model.description}
+            {activeRecords.length} active{activeRecords.length > 1 ? "s" : ""} ·{" "}
+            {archivedRecords.length} archivée{archivedRecords.length > 1 ? "s" : ""} ·{" "}
+            {model.description}
           </p>
         </div>
         {canWrite ? (
@@ -118,6 +136,12 @@ export default async function DataModelPage({ params, searchParams }: PageProps)
 
       {canWrite ? <DataBulkToolbar modelKey={model.key} /> : null}
       <form className="data-search-form" method="get">
+        <input type="hidden" name="archive" value={archiveFilter} />
+        <select name="archive" defaultValue={archiveFilter} aria-label="Filtre d’archivage">
+          <option value="actives">Actives</option>
+          <option value="archivees">Archivées</option>
+          <option value="toutes">Toutes</option>
+        </select>
         <input
           type="search"
           name="q"
@@ -135,7 +159,7 @@ export default async function DataModelPage({ params, searchParams }: PageProps)
         )}
       </form>
 
-      {records.length === 0 ? (
+      {visibleRecords.length === 0 ? (
         <div className="empty-state">
           <strong>Aucune fiche dans « {model.label} ».</strong>
           <span>Créez la première fiche de ce modèle.</span>
@@ -196,6 +220,7 @@ export default async function DataModelPage({ params, searchParams }: PageProps)
                     Détail
                   </Link>
                   {canWrite ? <DataRecordDialog model={model} fiche={fiche} /> : null}
+                  {canWrite ? <FicheArchiveButton id={fiche.id} archived={fiche.archivee} /> : null}
                 </div>
               </li>
             );

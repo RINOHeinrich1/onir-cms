@@ -40,7 +40,7 @@ export function GenerateFicheButton({
       }
       toast.success("Fiche de prospection générée.");
       if (canViewLeads) {
-        router.push(`/leads/${json.fiche.id}`);
+        router.push("/donnees");
       } else {
         router.refresh();
       }

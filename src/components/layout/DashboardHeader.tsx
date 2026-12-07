@@ -183,7 +183,6 @@ const ITEMS: readonly NavItem[] = [
     action: "chat:use",
     icon: "conversations",
   },
-  { href: "/leads", label: "Leads", action: "project:read", icon: "leads" },
   {
     href: "/donnees",
     label: "Données",
@@ -214,7 +213,7 @@ const ITEMS: readonly NavItem[] = [
 ];
 
 /** Liens toujours visibles dans la barre. */
-const PRIMARY_HREFS = new Set(["/dashboard", "/prospects", "/liens", "/conversations", "/leads"]);
+const PRIMARY_HREFS = new Set(["/dashboard", "/prospects", "/liens", "/conversations"]);
 
 /** Entrées déplacées dans le menu du profil (pas de doublon dans la boîte à outils). */
 const ACCOUNT_HREFS = new Set([

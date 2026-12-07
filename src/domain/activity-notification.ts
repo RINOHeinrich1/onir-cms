@@ -97,7 +97,7 @@ export function leadNotification(source: ActivityLeadSource): ActivityNotificati
     detail: truncate(leadLabel(source)),
     href:
       modelKey === undefined || modelKey === ""
-        ? `/leads/${source.id}`
+        ? "/donnees"
         : `/donnees/${encodeURIComponent(modelKey)}/${source.id}`,
     createdAt: source.createdAt,
   };
