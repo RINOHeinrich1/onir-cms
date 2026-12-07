@@ -862,6 +862,7 @@ export function TemplateHost({
               body: JSON.stringify({
                 conversationId: activeConversationId,
                 content: text,
+                clientMessageId: crypto.randomUUID(),
                 attachmentIds: attachments.map((attachment) => attachment.id),
                 deferSources: true,
               }),

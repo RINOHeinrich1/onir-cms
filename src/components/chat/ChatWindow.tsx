@@ -461,6 +461,7 @@ export function ChatWindow({
     if ((content === "" && attachments.length === 0) || pending || uploadingField !== null) {
       return;
     }
+    const clientMessageId = crypto.randomUUID();
 
     const local: Message = {
       id: `local-${Date.now()}`,
@@ -493,6 +494,7 @@ export function ChatWindow({
         body: JSON.stringify({
           conversationId: activeId,
           content,
+          clientMessageId,
           attachmentIds: attachments.map((attachment) => attachment.id),
         }),
       });

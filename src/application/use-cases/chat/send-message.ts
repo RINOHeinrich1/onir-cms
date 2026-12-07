@@ -254,6 +254,7 @@ export async function sendMessage(
     content: unknown;
     attachmentIds?: unknown;
     deferSources?: boolean;
+    clientMessageId?: unknown;
     signal?: AbortSignal;
   },
 ): Promise<SendMessageResult> {
@@ -325,13 +326,51 @@ export async function sendMessage(
 
   await validateAttachments(deps, organizationId, conversation.id, attachmentFields, attachmentIds);
 
-  const userMessage = await deps.conversations.appendMessage(
-    organizationId,
-    conversation.id,
-    "user",
-    content,
-    attachmentIds,
-  );
+  const clientMessageId = typeof input.clientMessageId === "string" ? input.clientMessageId : null;
+  if (
+    clientMessageId !== null &&
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      clientMessageId,
+    )
+  )
+    throw new ValidationError("clientMessageId invalide");
+  let userMessage: ChatMessage;
+  if (clientMessageId !== null && deps.conversations.appendUserMessageIdempotent !== undefined) {
+    const appended = await deps.conversations.appendUserMessageIdempotent(
+      organizationId,
+      conversation.id,
+      clientMessageId,
+      content,
+      attachmentIds,
+    );
+    userMessage = appended.message;
+    if (!appended.created) {
+      const reply =
+        deps.conversations.findReplyForUserMessage === undefined
+          ? null
+          : await deps.conversations.findReplyForUserMessage(
+              organizationId,
+              conversation.id,
+              userMessage.id,
+            );
+      return {
+        organizationId,
+        userMessage,
+        message: reply,
+        connaissances: [],
+        mediaPending: false,
+        mode: conversation.interventionMode,
+      };
+    }
+  } else {
+    userMessage = await deps.conversations.appendMessage(
+      organizationId,
+      conversation.id,
+      "user",
+      content,
+      attachmentIds,
+    );
+  }
   if (conversation.interventionMode === "human") {
     return {
       organizationId,
@@ -466,6 +505,7 @@ export async function sendMessage(
         undefined,
         undefined,
         missionBlocks,
+        userMessage.id,
       );
       const withMedias =
         missionResult.medias.length === 0
@@ -738,6 +778,7 @@ ${attachmentContext}`;
     undefined,
     undefined,
     blocks,
+    userMessage.id,
   );
   const withMedias =
     unifiedMedias.length === 0

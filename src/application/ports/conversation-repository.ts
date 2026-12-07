@@ -157,7 +157,23 @@ export interface ConversationRepository {
     authorUserId?: string | null,
     /** Blocs riches persistés (ADR-0067 §5) ; défaut : tableau vide. */
     blocks?: MessageBlock[],
+    /** Réponse liée au message utilisateur (idempotence Gate 0). */
+    replyToMessageId?: string,
   ): Promise<ChatMessage>;
+  /** Crée ou retourne le message utilisateur pour un clientMessageId. */
+  appendUserMessageIdempotent?(
+    organizationId: string,
+    conversationId: string,
+    clientMessageId: string,
+    content: string,
+    attachmentIds?: string[],
+  ): Promise<{ message: ChatMessage; created: boolean }>;
+  /** Réponse assistant déjà commitée pour ce message utilisateur. */
+  findReplyForUserMessage?(
+    organizationId: string,
+    conversationId: string,
+    userMessageId: string,
+  ): Promise<ChatMessage | null>;
   /** Message opérateur + prise en main atomiques (ADR-0043). */
   appendOperatorMessage(
     organizationId: string,

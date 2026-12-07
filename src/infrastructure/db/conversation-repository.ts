@@ -646,6 +646,66 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
       return (result.rowCount ?? 0) > 0;
     },
 
+    async appendUserMessageIdempotent(
+      organizationId,
+      conversationId,
+      clientMessageId,
+      content,
+      attachmentIds = [],
+    ) {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const { rows } = await client.query<MessageRow>(
+          `WITH target AS (SELECT id FROM conversations WHERE organization_id = $1 AND id = $2),
+             inserted AS (
+               INSERT INTO chat_messages (conversation_id, role, content, client_message_id)
+               SELECT id, 'user', $4, $3::uuid FROM target
+               ON CONFLICT (conversation_id, client_message_id) DO NOTHING
+               RETURNING ${MESSAGE_COLUMNS}
+             ) SELECT * FROM inserted`,
+          [organizationId, conversationId, clientMessageId, content],
+        );
+        let row = rows[0];
+        if (row && attachmentIds.length > 0) {
+          const linked = await client.query(
+            `UPDATE conversation_attachments SET message_id = $1
+              WHERE organization_id = $2 AND conversation_id = $3 AND id = ANY($4::uuid[]) AND message_id IS NULL RETURNING id`,
+            [row.id, organizationId, conversationId, attachmentIds],
+          );
+          if ((linked.rowCount ?? 0) !== attachmentIds.length)
+            throw new Error("Pièce jointe introuvable ou déjà rattachée");
+        }
+        if (!row) {
+          const existing = await client.query<MessageRow>(
+            `SELECT ${MESSAGE_COLUMNS_M} FROM chat_messages m
+              JOIN conversations c ON c.id = m.conversation_id AND c.organization_id = $1
+              WHERE m.conversation_id = $2 AND m.client_message_id = $3::uuid`,
+            [organizationId, conversationId, clientMessageId],
+          );
+          row = existing.rows[0];
+        }
+        if (!row) throw new Error("Échec d'enregistrement du message");
+        await client.query("COMMIT");
+        return { message: toMessage(row), created: rows.length > 0 };
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+    async findReplyForUserMessage(organizationId, conversationId, userMessageId) {
+      const { rows } = await pool.query<MessageRow>(
+        `SELECT ${MESSAGE_COLUMNS_WITH_ATTACHMENTS}
+          FROM chat_messages m
+          JOIN conversations c ON c.id = m.conversation_id AND c.organization_id = $1
+          WHERE m.conversation_id = $2 AND m.reply_to_message_id = $3 AND m.role = 'assistant'
+          ORDER BY m.created_at DESC LIMIT 1`,
+        [organizationId, conversationId, userMessageId],
+      );
+      return rows[0] ? toMessage(rows[0]) : null;
+    },
     async appendMessage(
       organizationId,
       conversationId,
@@ -654,6 +714,7 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
       attachmentIds = [],
       authorUserId = null,
       blocks = [],
+      replyToMessageId,
     ): Promise<ChatMessage> {
       // Message + rattachement des pièces dans une même transaction : un échec
       // de rattachement ne laisse pas de message partiel.
@@ -671,12 +732,20 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
           `WITH target AS (
              SELECT id FROM conversations WHERE organization_id = $1 AND id = $2
            ), inserted AS (
-             INSERT INTO chat_messages (conversation_id, role, content, author_user_id, blocks)
-             SELECT id, $3, $4, $5, $6::jsonb FROM target
+             INSERT INTO chat_messages (conversation_id, role, content, author_user_id, blocks, reply_to_message_id)
+             SELECT id, $3, $4, $5, $6::jsonb, $7::uuid FROM target
              RETURNING ${MESSAGE_COLUMNS}
            )
            SELECT * FROM inserted`,
-          [organizationId, conversationId, role, content, authorUserId, JSON.stringify(blocks)],
+          [
+            organizationId,
+            conversationId,
+            role,
+            content,
+            authorUserId,
+            JSON.stringify(blocks),
+            replyToMessageId ?? null,
+          ],
         );
         row = rows[0];
         if (!row) throw new Error("Échec d'enregistrement du message");
