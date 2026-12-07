@@ -2,14 +2,51 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ExtractedKnowledge } from "@/application/use-cases/connaissances/extract-knowledge-from-sources";
-import type { ConnaissanceConflict } from "@/application/use-cases/connaissances/resolve-connaissance-conflicts";
 import { ConnaissanceConflictModal } from "@/components/links/ConnaissanceConflictModal";
-import { checkConnaissanceConflicts } from "@/components/links/chatbot-data-draft";
 import { Modal } from "@/components/ui/Modal";
 
 type ScopeChatbot = { id: string; label: string };
 type Candidate = ExtractedKnowledge["items"][number] & { localId: string };
 type ImportResult = { created: number; updated: number; skipped: number; failures: string[] };
+type FicheItem = {
+  id: string;
+  ficheCollecteId: string;
+  data: Record<string, unknown>;
+  chatLinkIds?: string[];
+};
+type ConnaissanceConflict = {
+  titre: string;
+  existingId: string;
+  existingTitre: string;
+  existingContenuPreview: string;
+  existingChatLinkIds: string[];
+  affectedChatbots: Array<{ id: string; label: string }>;
+};
+const KNOWLEDGE_KEY = "connaissances";
+async function knowledgeModelId(): Promise<string> {
+  const response = await fetch("/api/fiches-collecte", { cache: "no-store" });
+  const json = (await response.json().catch(() => ({}))) as {
+    fiches?: Array<{ id: string; key: string }>;
+    error?: string;
+  };
+  if (!response.ok) throw new Error(json.error ?? "Modèle de connaissances indisponible");
+  const model = json.fiches?.find((entry) => entry.key === KNOWLEDGE_KEY);
+  if (!model) throw new Error("Modèle de connaissances indisponible");
+  return model.id;
+}
+async function knowledgeFiches(): Promise<{ modelId: string; fiches: FicheItem[] }> {
+  const modelId = await knowledgeModelId();
+  const response = await fetch("/api/fiches?filtre=toutes", { cache: "no-store" });
+  const json = (await response.json().catch(() => ({}))) as {
+    fiches?: FicheItem[];
+    error?: string;
+  };
+  if (!response.ok) throw new Error(json.error ?? "Chargement des connaissances impossible");
+  return {
+    modelId,
+    fiches: (json.fiches ?? []).filter((fiche) => fiche.ficheCollecteId === modelId),
+  };
+}
 
 function normalized(value: string): string {
   return value.trim().toLocaleLowerCase("fr");
@@ -35,14 +72,15 @@ export function KnowledgeImportDialog({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     let cancelled = false;
-    void fetch("/api/connaissances/scope-options")
+    void fetch("/api/links")
       .then(async (response) => {
         const json = (await response.json().catch(() => ({}))) as {
-          chatbots?: ScopeChatbot[];
+          links?: Array<{ id: string; label: string }>;
           error?: string;
         };
         if (!response.ok) throw new Error(json.error ?? "Chargement des chatbots impossible");
-        if (!cancelled) setScopeOptions(json.chatbots ?? []);
+        if (!cancelled)
+          setScopeOptions((json.links ?? []).map((link) => ({ id: link.id, label: link.label })));
       })
       .catch((cause) => {
         if (!cancelled) {
@@ -152,7 +190,27 @@ export function KnowledgeImportDialog({ onClose }: { onClose: () => void }) {
     }
     if (conflictAction === undefined) {
       try {
-        const found = await checkConnaissanceConflicts(candidates);
+        const { fiches } = await knowledgeFiches();
+        const found = candidates.flatMap((candidate) => {
+          const existing = fiches.find(
+            (fiche) => normalized(String(fiche.data.titre ?? "")) === normalized(candidate.titre),
+          );
+          if (existing === undefined) return [];
+          const ids = existing.chatLinkIds ?? [];
+          return [
+            {
+              titre: candidate.titre,
+              existingId: existing.id,
+              existingTitre: String(existing.data.titre ?? candidate.titre),
+              existingContenuPreview: String(existing.data.contenu ?? "").slice(0, 160),
+              existingChatLinkIds: ids,
+              affectedChatbots: ids.map((id) => ({
+                id,
+                label: scopeOptions.find((chatbot) => chatbot.id === id)?.label ?? id,
+              })),
+            },
+          ];
+        });
         if (found.length > 0) {
           setConflicts(found);
           return;
@@ -187,12 +245,12 @@ export function KnowledgeImportDialog({ onClose }: { onClose: () => void }) {
               : selectedScope.length === 0
                 ? undefined
                 : [...new Set([...conflict.existingChatLinkIds, ...selectedScope])];
-          const response = await fetch(`/api/connaissances/${conflict.existingId}`, {
+          const response = await fetch(`/api/fiches/${conflict.existingId}`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              contenu: candidate.contenu.trim(),
-              ...(scope === undefined ? {} : { chatLinkIds: scope }),
+              data: { titre: candidate.titre.trim(), contenu: candidate.contenu.trim() },
+              ...(scope === undefined ? {} : { scopeMode: "restricted", chatLinkIds: scope }),
             }),
           });
           if (!response.ok) {
@@ -203,13 +261,14 @@ export function KnowledgeImportDialog({ onClose }: { onClose: () => void }) {
           continue;
         }
 
-        const response = await fetch("/api/connaissances", {
+        const modelId = await knowledgeModelId();
+        const response = await fetch("/api/fiches", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            titre: candidate.titre.trim(),
-            contenu: candidate.contenu.trim(),
-            actif: true,
+            ficheCollecteId: modelId,
+            data: { titre: candidate.titre.trim(), contenu: candidate.contenu.trim() },
+            scopeMode: selectedScope.length === 0 ? "global" : "restricted",
             chatLinkIds: selectedScope,
           }),
         });
