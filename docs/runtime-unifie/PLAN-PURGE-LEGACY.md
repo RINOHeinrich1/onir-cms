@@ -100,7 +100,9 @@ src/components/assistant/KnowledgeImportDialog.tsx
 - [ ] vérifier les logs API ;
 - [ ] vérifier les consommateurs de l’API publique ;
 - [ ] vérifier les médias utilisés par les templates publics ;
-- [ ] vérifier les catégories réellement utilisées.
+- [ ] vérifier les catégories réellement utilisées ;
+- [ ] compter `categories`, `fiche_categories`, `link_categories` et associations legacy ;
+- [ ] exporter les catégories si des données doivent être conservées hors production.
 
 ### Phase B — Suppression de l’UI morte
 
@@ -132,12 +134,22 @@ Conserver :
 - mêmes réponses ;
 - compatibilité des identifiants legacy via `fiches.legacy_id`.
 
-### Phase D — Catégories
+### Phase D — Suppression de la fonctionnalité Catégories
 
-- [ ] migrer `pgCategoryRepository` vers `fiche_categories` ;
-- [ ] accepter les identifiants legacy en lecture ;
-- [ ] migrer les associations existantes ;
-- [ ] conserver `/categories` fonctionnel.
+Décision de périmètre : la fonctionnalité Catégories est retirée pour le moment.
+Elle n’a pas d’exploitation runtime actuelle et sera réintroduite plus tard, si
+besoin, sous une nouvelle conception.
+
+- [ ] supprimer `/categories` et son entrée de menu ;
+- [ ] supprimer `/api/categories` et `/api/categories/assignments` ;
+- [ ] supprimer les composants `categories/*` ;
+- [ ] retirer `categoryIds` de l’édition et de l’édition en masse des fiches ;
+- [ ] retirer `categoryIds` du domaine, des DTO et du repository de fiches ;
+- [ ] supprimer `fiche_categories` ;
+- [ ] supprimer `categories` ;
+- [ ] supprimer `link_categories` ;
+- [ ] supprimer les tests et permissions `categories:*` devenus inutiles ;
+- [ ] vérifier qu’aucune projection ou template ne dépend des catégories.
 
 ### Phase E — Templates publics
 
@@ -263,6 +275,9 @@ base_connaissances
 medias
 media_categories
 connaissance_categories
+categories
+fiche_categories
+link_categories
 template_read.v_connaissance_categories
 template_read.v_media_categories
 ```
@@ -347,7 +362,7 @@ rollback documenté
 
 - Les APIs publiques restent.
 - Les pages et writers legacy sans interface finale sont supprimés.
-- Les catégories sont migrées vers `fiche_categories`.
+- Les catégories sont supprimées et pourront être réintroduites plus tard.
 - Les templates publics lisent les fiches.
 - Les triggers et tables ne sont supprimés qu’après arrêt total des écritures
   legacy et validation du backfill.
