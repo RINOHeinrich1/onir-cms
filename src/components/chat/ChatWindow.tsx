@@ -10,6 +10,7 @@ import { Lightbox, type LightboxImage } from "@/components/ui/Lightbox";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
 import type { ChatMessageMedia, ConversationInterventionMode } from "@/domain/entities/chat";
 import type { TemplateFormField } from "@/domain/template-contract";
+import { fetchChatWithIdempotentRetry } from "@/lib/idempotent-chat-fetch";
 import type { ChatMessageDto } from "./types";
 
 type Message = ChatMessageDto;
@@ -488,15 +489,11 @@ export function ChatWindow({
         removeLocal();
         return;
       }
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          conversationId: activeId,
-          content,
-          clientMessageId,
-          attachmentIds: attachments.map((attachment) => attachment.id),
-        }),
+      const response = await fetchChatWithIdempotentRetry("/api/chat", {
+        conversationId: activeId,
+        content,
+        clientMessageId,
+        attachmentIds: attachments.map((attachment) => attachment.id),
       });
       const json = (await response.json()) as {
         userMessage?: Message;

@@ -26,10 +26,7 @@ import {
   type MissionSourceResult,
   toMissionMedia,
 } from "@/application/use-cases/chat/mission-sources";
-import {
-  replyLengthGuardrail,
-  SAFE_TRUNCATED_REPLY,
-} from "@/application/use-cases/chat/reply-length";
+import { replyLengthGuardrail } from "@/application/use-cases/chat/reply-length";
 import { buildMissionRuntimePlan } from "@/application/use-cases/chat/runtime-plan";
 import { aiOperation } from "@/domain/ai-operations";
 import type { Attachment } from "@/domain/entities/attachment";
@@ -336,7 +333,6 @@ async function runInform(
   system = `${system}\n\n${replyLengthGuardrail(input.config.replyMaxTokens ?? 400)}`;
 
   let answer: string;
-  const finishReason: string | null = null;
   let finalSelection: ReturnType<typeof projectFinalSourceSelection> | undefined;
   const candidates = results.flatMap((result) => result.selectionCandidates ?? []);
   const allowPublicationDeferred =

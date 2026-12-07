@@ -16,6 +16,7 @@ import {
   type TemplateSpec,
 } from "@/domain/template-contract";
 import type { TemplateDataResult } from "@/domain/template-data";
+import { fetchChatWithIdempotentRetry } from "@/lib/idempotent-chat-fetch";
 import { mergeTemplateMessages, waitForSourceRetry } from "./template-message-sync";
 
 type TemplateIdentity = {
@@ -856,16 +857,12 @@ export function TemplateHost({
             })();
           }
           try {
-            const response = await fetch(platform, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                conversationId: activeConversationId,
-                content: text,
-                clientMessageId: crypto.randomUUID(),
-                attachmentIds: attachments.map((attachment) => attachment.id),
-                deferSources: true,
-              }),
+            const response = await fetchChatWithIdempotentRetry(platform, {
+              conversationId: activeConversationId,
+              content: text,
+              clientMessageId: crypto.randomUUID(),
+              attachmentIds: attachments.map((attachment) => attachment.id),
+              deferSources: true,
             });
             const json = (await response.json()) as {
               userMessage?: ApiChatMessage;
