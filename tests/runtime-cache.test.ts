@@ -71,6 +71,29 @@ describe("cache runtime", () => {
     expect(calls).toBe(1);
   });
 
+  it("invalide la configuration liée après createVersion", async () => {
+    const cache = new RuntimeCache(CACHE_CONFIG);
+    let currentCalls = 0;
+    const current = { ...CONFIG, id: "cfg-current", version: 1 } as never;
+    const next = { ...CONFIG, id: "cfg-next", version: 2 } as never;
+    const base: ChatbotConfigRepository = {
+      currentForLink: async () => {
+        currentCalls += 1;
+        return currentCalls === 1 ? current : next;
+      },
+      findById: async () => current,
+      listVersions: async () => [],
+      createVersion: async () => next,
+    };
+    const repo = cachedChatbotConfigRepository(base, cache);
+    await repo.currentForLink("org-1", "link-1");
+    await repo.currentForLink("org-1", "link-1");
+    expect(currentCalls).toBe(1);
+    await repo.createVersion("org-1", "link-1", {} as never, null);
+    await expect(repo.currentForLink("org-1", "link-1")).resolves.toMatchObject({ id: "cfg-next" });
+    expect(currentCalls).toBe(2);
+  });
+
   it("range la clé média avec le lien avant le type pour la purge locale", async () => {
     const keys: string[] = [];
     const cache = {
