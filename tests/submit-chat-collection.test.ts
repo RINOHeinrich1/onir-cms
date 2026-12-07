@@ -118,6 +118,40 @@ function deps(instances: ConversationFicheInstance[]) {
 }
 
 describe("submitChatCollection", () => {
+  it("conserve le reçu factuel sans ajouter de formulation française", async () => {
+    const { dependencies } = deps([instance({})]);
+    const appendMessage = vi.fn(async () => undefined);
+    dependencies.conversations = {
+      ...dependencies.conversations,
+      appendMessage,
+    } as unknown as ConversationRepository;
+    const englishConfig = {
+      ...CONFIG,
+      fiches: [
+        {
+          ...FICHE_A,
+          label: "Hotel booking",
+          fields: [{ name: "ville", label: "City", type: "text" as const, required: true }],
+        },
+      ],
+    };
+    dependencies.configs = {
+      findById: async () => englishConfig,
+    } as unknown as ChatbotConfigRepository;
+    await submitChatCollection(dependencies, {
+      organizationId: "org",
+      conversationId: "conv",
+      values: { ville: "Antananarivo" },
+    });
+    expect(appendMessage).toHaveBeenCalledTimes(1);
+    expect(appendMessage).toHaveBeenCalledWith(
+      "org",
+      "conv",
+      "assistant",
+      "**Hotel booking**\n\n- **City** :\n  Antananarivo",
+    );
+  });
+
   it("écrit les valeurs dans l'instance active et recalcule les champs manquants", async () => {
     const active = instance({});
     const { dependencies, update, activate } = deps([active]);

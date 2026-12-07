@@ -98,7 +98,7 @@ function buildFicheSummary(fiche: FicheDefinition, data: Record<string, unknown>
       return `- **${field.label}** :\n${value.startsWith("  ") ? value : `  ${value}`}`;
     })
     .filter((line) => line !== "");
-  return [`**Récapitulatif — ${fiche.label}**`, "", ...lines].join("\n");
+  return [`**${fiche.label}**`, "", ...lines].join("\n");
 }
 
 /**

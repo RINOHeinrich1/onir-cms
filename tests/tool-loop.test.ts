@@ -3,6 +3,7 @@ import { ForbiddenError } from "@/application/errors";
 import type { AiClient, AiCompletionInput, AiToolCompletion } from "@/application/ports/ai-client";
 import { SAFE_TRUNCATED_REPLY } from "@/application/use-cases/chat/reply-length";
 import {
+  FICHE_TOOL_DEFINITIONS,
   parseToolArguments,
   runToolLoop,
   toModelItems,
@@ -313,6 +314,108 @@ describe("runToolLoop — stabilisation des sorties tronquées", () => {
   });
 });
 
+describe("ADR-0170 — formulation des résultats d'outils", () => {
+  const cases = [
+    {
+      tool: "count_fiches",
+      result: { total: 3 },
+      language: "English",
+      text: "I found three records.",
+    },
+    {
+      tool: "list_fiche_types",
+      result: [{ key: "hotel", label: "Hotel" }],
+      language: "Deutsch",
+      text: "Verfügbarer Typ: Hotel.",
+    },
+    {
+      tool: "count_fiches",
+      result: { total: 0 },
+      language: "English",
+      text: "No matching records.",
+    },
+    {
+      tool: "count_fiches",
+      result: { error: "Service indisponible" },
+      language: "English",
+      text: "The search is temporarily unavailable.",
+    },
+  ];
+  it.each(cases)("utilise la formulation existante (natif) : $tool", async (entry) => {
+    const executeTool = vi.fn(async () => entry.result);
+    const completeWithTools = vi
+      .fn<(input: AiCompletionInput) => Promise<AiToolCompletion>>()
+      .mockResolvedValueOnce(
+        toolCompletion({
+          toolCalls: [{ id: "call", name: entry.tool, arguments: "{}" }],
+          finishReason: "tool_calls",
+        }),
+      )
+      .mockResolvedValueOnce(toolCompletion({ content: entry.text }));
+    const ai = client({ completeWithTools });
+    const system = `Always answer in ${entry.language}.`;
+    const output = await runToolLoop({
+      ai,
+      system,
+      messages: [],
+      supportsToolCalling: true,
+      tools: FICHE_TOOL_DEFINITIONS,
+      executeTool,
+    });
+    expect(output.content).toBe(entry.text);
+    expect(output.blocks).toEqual([{ type: "text", text: entry.text }]);
+    expect(completeWithTools).toHaveBeenCalledTimes(2);
+    expect(executeTool).toHaveBeenCalledTimes(1);
+    expect(ai.complete).not.toHaveBeenCalled();
+    const final = completeWithTools.mock.calls[1]?.[0];
+    expect(final?.system).toContain(system);
+    expect(JSON.parse(final?.messages.at(-1)?.content ?? "null")).toEqual(entry.result);
+  });
+  it.each(cases)("utilise la formulation existante (planner) : $tool", async (entry) => {
+    const executeTool = vi.fn(async () => entry.result);
+    const complete = vi
+      .fn<(input: AiCompletionInput) => Promise<string>>()
+      .mockResolvedValueOnce(JSON.stringify({ action: entry.tool, arguments: {} }))
+      .mockResolvedValueOnce(JSON.stringify({ action: "final", text: entry.text }));
+    const system = `Always answer in ${entry.language}.`;
+    const output = await runToolLoop({
+      ai: client({ complete }),
+      system,
+      messages: [],
+      supportsToolCalling: false,
+      tools: FICHE_TOOL_DEFINITIONS,
+      executeTool,
+    });
+    expect(output.content).toBe(entry.text);
+    expect(output.blocks).toEqual([{ type: "text", text: entry.text }]);
+    expect(complete).toHaveBeenCalledTimes(2);
+    const final = complete.mock.calls[1]?.[0];
+    expect(final?.system).toContain(system);
+    expect(final?.messages.at(-1)?.content).toContain(JSON.stringify(entry.result));
+  });
+  it("conserve les types dans le secours ultime si la formulation échoue", async () => {
+    const executeTool = vi.fn(async () => [{ key: "hotel", label: "Hotel" }]);
+    const completeWithTools = vi.fn(async () =>
+      toolCompletion({
+        toolCalls: [{ id: "call", name: "list_fiche_types", arguments: "{}" }],
+        finishReason: "tool_calls",
+      }),
+    );
+    const complete = vi.fn(async () => "");
+    const output = await runToolLoop({
+      ai: client({ complete, completeWithTools }),
+      system: "Always answer in English.",
+      messages: [],
+      supportsToolCalling: true,
+      tools: FICHE_TOOL_DEFINITIONS,
+      executeTool,
+      maxToolCalls: 1,
+    });
+    expect(output.content).toBe("Types de fiches : Hotel");
+    expect(output.blocks).toEqual([{ type: "text", text: output.content }]);
+  });
+});
+
 describe("projections et parsing", () => {
   it("la projection modèle retire statuts et champs fichier", () => {
     const projected = toModelItems({
@@ -332,12 +435,11 @@ describe("projections et parsing", () => {
     expect(serialized).not.toContain("file");
   });
 
-  it("la projection template produit des champs typés et retombe en texte pour count", () => {
+  it("la projection template produit des champs typés sans texte statique pour count ou types", () => {
     const blocks = toTemplateBlocks("search_fiches", SEARCH_RESULT);
     expect(blocks[0]).toMatchObject({ type: "tool_search_result", tool: "search_fiches" });
-    expect(toTemplateBlocks("count_fiches", { total: 3 })).toEqual([
-      { type: "text", text: "3 fiche(s)" },
-    ]);
+    expect(toTemplateBlocks("count_fiches", { total: 3 })).toEqual([]);
+    expect(toTemplateBlocks("list_fiche_types", [{ key: "hotel", label: "Hotel" }])).toEqual([]);
   });
 
   it("parseToolArguments refuse un JSON non-objet", () => {

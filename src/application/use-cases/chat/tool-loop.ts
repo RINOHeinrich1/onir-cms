@@ -39,6 +39,18 @@ export const MAX_TOOL_CALLS = 2;
 
 const EMPTY_FALLBACK = "Je n'ai pas pu obtenir de résultat.";
 
+// ADR-0170 : les résultats sont des faits, pas des textes à publier tels quels.
+const TOOL_FORMULATION_SUFFIX = [
+  "Formule les résultats des outils selon les instructions et la langue du chatbot.",
+  "Présente les nombres et les types de fiches pertinents pour la demande.",
+  "Distingue un résultat vide, une information absente et une erreur d'outil.",
+  "Ne transforme pas une erreur en absence de résultat et n'invente aucune donnée.",
+].join(" ");
+
+function toolFormulationSystem(system: string): string {
+  return `${system}\n\n${TOOL_FORMULATION_SUFFIX}`;
+}
+
 export type ToolExecutionResult = { tool: string; result: unknown };
 
 export type ToolLoopInput = {
@@ -145,7 +157,7 @@ function resultMeta(result: unknown): { total?: number; hasMore?: boolean } {
   };
 }
 
-/** Projection template : blocs `tool_search_result` ou texte de secours. */
+/** Projection template : données structurées, jamais une formulation concurrente de l’IA. */
 export function toTemplateBlocks(tool: string, result: unknown): MessageBlock[] {
   const items = resultItems(result);
   if (items.length > 0) {
@@ -167,24 +179,8 @@ export function toTemplateBlocks(tool: string, result: unknown): MessageBlock[] 
     }
   }
 
-  if (tool === "count_fiches" && isRecord(result) && typeof result.total === "number") {
-    return [{ type: "text", text: `${result.total} fiche(s)` }];
-  }
-  if (tool === "list_fiche_types" && Array.isArray(result)) {
-    const labels = result
-      .filter(isRecord)
-      .map((entry) =>
-        typeof entry.label === "string"
-          ? entry.label
-          : typeof entry.key === "string"
-            ? entry.key
-            : "",
-      )
-      .filter((label) => label !== "");
-    if (labels.length > 0) {
-      return [{ type: "text", text: `Types de fiches : ${labels.join(", ")}` }];
-    }
-  }
+  // Les totaux et listes de types sont déjà transmis au modèle par toModelItems.
+  // Leur formulation appartient à content, ajouté une seule fois par blocksFor.
   return [];
 }
 
@@ -192,6 +188,14 @@ export function toTemplateBlocks(tool: string, result: unknown): MessageBlock[] 
 export function buildToolFallbackText(results: readonly ToolExecutionResult[]): string {
   const parts: string[] = [];
   for (const { tool, result } of results) {
+    if (tool === "list_fiche_types" && Array.isArray(result)) {
+      const labels = result
+        .filter(isRecord)
+        .map((entry) => (typeof entry.label === "string" ? entry.label : entry.key))
+        .filter((label): label is string => typeof label === "string" && label !== "");
+      if (labels.length > 0) parts.push(`Types de fiches : ${labels.join(", ")}`);
+      continue;
+    }
     if (!isRecord(result)) continue;
     if (typeof result.total === "number") {
       parts.push(`${result.total} fiche(s)`);
@@ -254,7 +258,7 @@ async function executeNativeCall(
 
 function toolRequest(input: ToolLoopInput, messages: AiMessage[]): AiCompletionInput {
   return {
-    system: input.system,
+    system: toolFormulationSystem(input.system),
     messages,
     ...(input.maxTokens === undefined ? {} : { maxTokens: input.maxTokens }),
     tools: input.tools,
@@ -321,7 +325,7 @@ async function plainAnswer(
 ): Promise<string> {
   try {
     const answer = await completeObserved(input.ai, {
-      system: input.system,
+      system: toolFormulationSystem(input.system),
       messages: [
         ...messages,
         {
@@ -383,7 +387,7 @@ async function runPlanner(input: ToolLoopInput, maxToolCalls: number): Promise<T
   let messages = [...input.messages];
   const results: ToolExecutionResult[] = [];
   let toolCallCount = 0;
-  const system = `${input.system}\n\n${PLANNER_SYSTEM_SUFFIX}\n\n${buildPlannerToolCatalog(input.tools)}`;
+  const system = `${toolFormulationSystem(input.system)}\n\n${PLANNER_SYSTEM_SUFFIX}\n\n${buildPlannerToolCatalog(input.tools)}`;
 
   while (toolCallCount < maxToolCalls) {
     const raw = await completeObserved(input.ai, {
