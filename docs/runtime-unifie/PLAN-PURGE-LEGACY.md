@@ -484,3 +484,23 @@ aucune republication nécessaire
 
 Reste seulement à supprimer les wrappers legacy devenus inutiles, les APIs
 publiques sans consommateur, le fallback quota après backfill et les tables.
+
+## Dette future — migration de l’assistant
+
+L’API interne `/api/connaissances` est conservée pour le moment. Elle utilise
+déjà les fiches et ne bloque pas la suppression des tables legacy.
+
+Migration future à planifier :
+
+1. remplacer `/api/connaissances/scope-options` par la lecture des liens ;
+2. remplacer `/api/connaissances/conflicts` par une lecture des fiches du
+   modèle `connaissances` ;
+3. remplacer `POST /api/connaissances` par `POST /api/fiches` ;
+4. remplacer `PATCH /api/connaissances/:id` par `PATCH /api/fiches/:id` ;
+5. conserver l’extraction IA dans un endpoint dédié ;
+6. adapter `KnowledgeImportDialog` ;
+7. conserver les scopes `chatLinkIds` et le comportement de fusion ;
+8. supprimer l’API interne après validation ;
+9. ajouter les tests de conflits, création, mise à jour et scopes.
+
+Cette migration n’est pas un prérequis à la suppression des tables legacy.
