@@ -21,6 +21,94 @@ function newGuardrailKey(): string {
   return `guardrail-${Math.random().toString(36).slice(2)}`;
 }
 
+function clampReplyTokens(value: number): number {
+  return Math.max(
+    MIN_CHATBOT_REPLY_MAX_TOKENS,
+    Math.min(MAX_CHATBOT_REPLY_MAX_TOKENS, Math.round(value)),
+  );
+}
+
+function ReplyLengthField({
+  value,
+  onChange,
+}: {
+  value: number;
+  onChange: (next: number) => void;
+}) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  const commit = (): void => {
+    const parsed = Number(text);
+    if (!Number.isFinite(parsed)) {
+      setText(String(value));
+      return;
+    }
+    const next = clampReplyTokens(parsed);
+    setText(String(next));
+    onChange(next);
+  };
+  return (
+    <div className="field reply-length-field">
+      <label htmlFor="reply-max-tokens">Longueur maximale des réponses</label>
+      <div className="reply-length-row">
+        <input
+          type="range"
+          min={MIN_CHATBOT_REPLY_MAX_TOKENS}
+          max={MAX_CHATBOT_REPLY_MAX_TOKENS}
+          step={50}
+          value={value}
+          aria-label="Longueur maximale des réponses"
+          onChange={(event) => {
+            const next = clampReplyTokens(Number(event.target.value));
+            setText(String(next));
+            onChange(next);
+          }}
+        />
+        <input
+          id="reply-max-tokens"
+          type="number"
+          inputMode="numeric"
+          min={MIN_CHATBOT_REPLY_MAX_TOKENS}
+          max={MAX_CHATBOT_REPLY_MAX_TOKENS}
+          step={50}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              commit();
+            }
+          }}
+        />
+        <span className="muted-text">tokens</span>
+      </div>
+      <div className="reply-length-presets">
+        {[400, 800, 1200, 2000].map((preset) => (
+          <button
+            key={preset}
+            type="button"
+            className={`btn ghost small${value === preset ? " active" : ""}`}
+            onClick={() => {
+              setText(String(preset));
+              onChange(preset);
+            }}
+          >
+            {preset}
+          </button>
+        ))}
+      </div>
+      <span className="hint">
+        Entre {MIN_CHATBOT_REPLY_MAX_TOKENS} et {MAX_CHATBOT_REPLY_MAX_TOKENS} tokens (≈{" "}
+        {Math.round(value * 0.6)} mots).
+      </span>
+      <HelpHint label="Aide sur la longueur maximale">
+        Budget de cette réponse, en tokens. Différent du budget total de tokens du chatbot.
+      </HelpHint>
+    </div>
+  );
+}
+
 /** Réglages guidés (6 champs) ou prompt expert, source unique du comportement. */
 export function ChatbotBehaviorFields({ value, onChange }: Props) {
   const simple = value.simple;
@@ -221,31 +309,10 @@ export function ChatbotBehaviorFields({ value, onChange }: Props) {
         </HelpHint>
       </fieldset>
 
-      <label className="field">
-        Longueur maximale des réponses
-        <input
-          type="number"
-          min={MIN_CHATBOT_REPLY_MAX_TOKENS}
-          max={MAX_CHATBOT_REPLY_MAX_TOKENS}
-          step={50}
-          value={value.replyMaxTokens}
-          onChange={(event) => {
-            const next = Number(event.target.value);
-            if (!Number.isFinite(next)) return;
-            onChange({
-              ...value,
-              replyMaxTokens: Math.max(
-                MIN_CHATBOT_REPLY_MAX_TOKENS,
-                Math.min(MAX_CHATBOT_REPLY_MAX_TOKENS, Math.round(next)),
-              ),
-            });
-          }}
-        />
-        <HelpHint label="Aide sur la longueur maximale">
-          Budget de cette réponse, en tokens (≈ {Math.round(value.replyMaxTokens * 0.6)} mots).
-          Différent du budget total de tokens du chatbot.
-        </HelpHint>
-      </label>
+      <ReplyLengthField
+        value={value.replyMaxTokens}
+        onChange={(replyMaxTokens) => onChange({ ...value, replyMaxTokens })}
+      />
 
       {value.behaviorMode === "guided" ? (
         <>

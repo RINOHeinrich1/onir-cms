@@ -12975,3 +12975,22 @@ a.subtab {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.reply-length-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.reply-length-row input[type="range"] {
+  flex: 1;
+  min-width: 10rem;
+  accent-color: var(--orange);
+}
+.reply-length-row input[type="number"] {
+  width: 7rem;
+}
+.reply-length-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.35rem;
+}

@@ -134,10 +134,11 @@ export class RuntimeCache {
   async invalidatePrefix(prefix: string): Promise<void> {
     this.removeLocalByPrefix(prefix);
     await this.removeLocalRedisByPrefix(prefix);
-    if (this.central !== null) {
+    const central = this.central;
+    if (central !== null) {
       void (async () => {
-        if (await waitReady(this.central!)) {
-          await this.central!.publish(INVALIDATION_CHANNEL, JSON.stringify({ prefix }));
+        if (await waitReady(central)) {
+          await central.publish(INVALIDATION_CHANNEL, JSON.stringify({ prefix }));
         }
       })().catch(() => undefined);
     }
