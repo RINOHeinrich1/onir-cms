@@ -162,3 +162,4 @@ ADR qui remplace la précédente.
 | [0167](./0167-limites-candidats-recuperation.md) | Limites configurables des candidats de récupération | Proposé |
 | [0168](./0168-search-v2-planificateur-ia-postgresql.md) | Search V2 : planificateur IA contraint sur PostgreSQL | Refusé — remplacé par 0169 |
 | [0169](./0169-search-v2-recherche-declarative-bornee.md) | Search V2 : recherche déclarative assistée par IA, bornée et multitenant | Accepté (à implémenter) |
+| [0170](./0170-formulation-messages-statiques-conversationnels.md) | Formulation des messages statiques conversationnels | Accepté |
