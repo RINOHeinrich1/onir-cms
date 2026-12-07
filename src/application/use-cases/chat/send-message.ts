@@ -354,9 +354,12 @@ export async function sendMessage(
 
   // Historique borné : les tours anciens n'apportent rien au cadrage.
   const HISTORY_LIMIT = 20;
-  const history = (await deps.conversations.listMessages(organizationId, conversation.id)).slice(
-    -HISTORY_LIMIT,
-  );
+  const recent =
+    deps.conversations.listRecentMessages === undefined
+      ? await deps.conversations.listMessages(organizationId, conversation.id)
+      : await deps.conversations.listRecentMessages(organizationId, conversation.id, HISTORY_LIMIT);
+  const history =
+    deps.conversations.listRecentMessages === undefined ? recent.slice(-HISTORY_LIMIT) : recent;
   const fieldLabels =
     config === null ? {} : fieldLabelsFromFields(config.fiches.flatMap((fiche) => fiche.fields));
   const safeHistory = sanitizeAssistantHistory(history, fieldLabels);

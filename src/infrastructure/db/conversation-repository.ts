@@ -862,6 +862,29 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
       return rows.map((row) => toMessage(row));
     },
 
+    async listRecentMessages(organizationId, conversationId, limit): Promise<ChatMessage[]> {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) return [];
+      const { rows } = await pool.query<MessageRow>(
+        `SELECT ${MESSAGE_COLUMNS_WITH_ATTACHMENTS}, ${MESSAGE_AUTHOR_SELECT}
+         FROM chat_messages m
+         JOIN conversations c ON c.id = m.conversation_id AND c.organization_id = $1
+         ${MESSAGE_AUTHOR_JOIN}
+         LEFT JOIN LATERAL (
+           SELECT json_agg(json_build_object(
+             'id', a.id, 'conversationId', a.conversation_id, 'messageId', a.message_id,
+             'fieldName', a.field_name, 'fieldLabel', a.field_label,
+             'originalName', a.original_name, 'mime', a.mime,
+             'sizeBytes', a.size_bytes, 'createdAt', a.created_at
+           ) ORDER BY a.created_at) AS items
+           FROM conversation_attachments a WHERE a.message_id = m.id
+         ) att ON true
+         WHERE m.conversation_id = $2
+         ORDER BY m.created_at DESC LIMIT $3`,
+        [organizationId, conversationId, limit],
+      );
+      return rows.reverse().map((row) => toMessage(row));
+    },
+
     async listMessagesAfter(organizationId, conversationId, after): Promise<ChatMessage[]> {
       const params: unknown[] = [organizationId, conversationId];
       let afterClause = "";

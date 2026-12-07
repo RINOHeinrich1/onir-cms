@@ -180,6 +180,7 @@ export async function completeWithFinalSourceSelection<T extends ReplySourceCand
             : `${systemFor(generationMaxTokens)}\nLa tentative précédente était incomplète ou invalide. Retourne un JSON complet et une réponse plus concise.`,
         messages: input.messages,
         maxTokens: attempt === 0 ? input.maxTokens : generationMaxTokens,
+        reasoning: "disabled",
         // Protocole JSON par prompt : pas de response_format imposé au fournisseur.
         onFinishReason: (reason) => {
           finishReason = reason;

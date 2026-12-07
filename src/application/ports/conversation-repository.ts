@@ -181,6 +181,12 @@ export interface ConversationRepository {
   ): Promise<ChatMessage[]>;
   findMessage(organizationId: string, id: string): Promise<ChatMessage | null>;
   listMessages(organizationId: string, conversationId: string): Promise<ChatMessage[]>;
+  /** Lecture bornée pour le contexte conversationnel (résultats ordre chronologique). */
+  listRecentMessages?(
+    organizationId: string,
+    conversationId: string,
+    limit: number,
+  ): Promise<ChatMessage[]>;
   /** Renseigne les médias d'un message (NULL = non calculé côté base). */
   setMessageMedias(
     organizationId: string,
