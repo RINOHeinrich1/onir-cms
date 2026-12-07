@@ -1,11 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
 import type { ConnaissanceRepository } from "@/application/ports/connaissance-repository";
+import type {
+  FicheCollecteRepository,
+  FicheModelBundleWriter,
+} from "@/application/ports/fiche-collecte-repository";
 import type { MediaRepository } from "@/application/ports/media-repository";
 import { RuntimeCache } from "@/infrastructure/cache/runtime-cache";
 import {
   cachedChatbotConfigRepository,
   cachedConnaissanceRepository,
+  cachedFicheCollecteRepository,
   cachedMediaRepository,
 } from "@/infrastructure/db/runtime-cache-repositories";
 import type { RuntimeCacheConfig } from "@/lib/env";
@@ -19,6 +24,9 @@ const CACHE_CONFIG: RuntimeCacheConfig = {
   linkConfigTtlMs: 30_000,
   knowledgeTtlMs: 30_000,
   mediaTtlMs: 30_000,
+  modelTtlMs: 300_000,
+  modelEnabled: true,
+  modelWarmEnabled: false,
   hotLinks: 0,
   warmIntervalMs: 300_000,
 };
@@ -92,6 +100,37 @@ describe("cache runtime", () => {
     await repo.createVersion("org-1", "link-1", {} as never, null);
     await expect(repo.currentForLink("org-1", "link-1")).resolves.toMatchObject({ id: "cfg-next" });
     expect(currentCalls).toBe(2);
+  });
+
+  it("met en cache la liste canonique des modèles et l'invalide après écriture", async () => {
+    const cache = new RuntimeCache(CACHE_CONFIG);
+    let listCalls = 0;
+    const model = { ...(CONFIG as object), id: "model-1", key: "products" } as never;
+    const base = {
+      list: async () => {
+        listCalls += 1;
+        return [model];
+      },
+      findById: async () => model,
+      findByKey: async () => model,
+      create: async () => model,
+      createBundle: async () => [model],
+      updateVersion: async () => model,
+      setRetrieval: async () => model,
+      setDefaultScope: async () => model,
+      delete: async () => true,
+      listVersions: async () => [],
+      findVersion: async () => null,
+    } as unknown as FicheCollecteRepository & FicheModelBundleWriter;
+    const repo = cachedFicheCollecteRepository(base, cache);
+    await repo.list("org-1");
+    await repo.list("org-1");
+    expect(listCalls).toBe(1);
+    expect(await repo.findById("org-1", "model-1")).toEqual(model);
+    expect(await repo.findByKey("org-1", "products")).toEqual(model);
+    await repo.create("org-1", {} as never, null);
+    await repo.list("org-1");
+    expect(listCalls).toBe(2);
   });
 
   it("range la clé média avec le lien avant le type pour la purge locale", async () => {

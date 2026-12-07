@@ -8,6 +8,9 @@ import type {
 import type { TemplateField } from "@/domain/entities/chat-template";
 import type { FicheCollecte, FicheCollecteInput } from "@/domain/entities/fiche-collecte";
 import { parseFicheStatuses } from "@/domain/entities/fiche-status";
+import { getRuntimeCache } from "@/infrastructure/cache/runtime-cache";
+import { cachedFicheCollecteRepository } from "@/infrastructure/db/runtime-cache-repositories";
+import { runtimeCacheConfig } from "@/lib/env";
 
 type Row = {
   id: string;
@@ -171,8 +174,9 @@ async function insertModel(
 /** Adapter PostgreSQL des fiches de collecte réutilisables (ADR-0049). */
 export function pgFicheCollecteRepository(
   pool: Pool,
+  options: { bypassCache?: boolean } = {},
 ): FicheCollecteRepository & FicheModelBundleWriter {
-  return {
+  const base: FicheCollecteRepository & FicheModelBundleWriter = {
     async list(organizationId) {
       const { rows } = await pool.query<Row>(
         `SELECT ${COLUMNS} FROM fiche_collectes
@@ -359,4 +363,10 @@ export function pgFicheCollecteRepository(
       return (result.rowCount ?? 0) > 0;
     },
   };
+  const cache = options.bypassCache === true ? null : getRuntimeCache();
+  const enabled = runtimeCacheConfig().modelEnabled;
+  return cache === null || !enabled
+    ? base
+    : (cachedFicheCollecteRepository(base, cache) as FicheCollecteRepository &
+        FicheModelBundleWriter);
 }

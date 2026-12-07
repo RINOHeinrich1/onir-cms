@@ -246,6 +246,9 @@ export type RuntimeCacheConfig = {
   linkConfigTtlMs: number;
   knowledgeTtlMs: number;
   mediaTtlMs: number;
+  modelTtlMs: number;
+  modelEnabled: boolean;
+  modelWarmEnabled: boolean;
   hotLinks: number;
   warmIntervalMs: number;
 };
@@ -261,6 +264,9 @@ export function runtimeCacheConfig(): RuntimeCacheConfig {
     linkConfigTtlMs: positiveInt("RUNTIME_CACHE_LINK_CONFIG_TTL_MS", 30_000),
     knowledgeTtlMs: positiveInt("RUNTIME_CACHE_KNOWLEDGE_TTL_MS", 60_000),
     mediaTtlMs: positiveInt("RUNTIME_CACHE_MEDIA_TTL_MS", 60_000),
+    modelTtlMs: positiveInt("RUNTIME_CACHE_MODEL_TTL_MS", 300_000),
+    modelEnabled: booleanEnv("RUNTIME_CACHE_MODEL_ENABLED", false),
+    modelWarmEnabled: booleanEnv("RUNTIME_CACHE_MODEL_WARM_ENABLED", false),
     hotLinks: nonNegativeInt("RUNTIME_CACHE_HOT_LINKS", 30),
     warmIntervalMs: positiveInt("RUNTIME_CACHE_WARM_INTERVAL_MS", 5 * 60_000),
   };

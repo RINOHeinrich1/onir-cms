@@ -113,7 +113,8 @@ export class RuntimeCache {
       const raw = await this.local.get(key);
       if (raw === null) return null;
       const value = JSON.parse(raw) as T;
-      this.setMemory(key, raw, Math.min(this.config.configTtlMs, 60_000));
+      const remaining = await this.local.pttl(key);
+      if (remaining > 0) this.setMemory(key, raw, Math.min(remaining, 60_000));
       return value;
     } catch {
       return null;
