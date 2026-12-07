@@ -461,3 +461,26 @@ les filtres essentiels existent
 les fichiers sont accessibles ou explicitement supprimés
 aucun parcours final ne dépend de /leads
 ```
+
+## Vérification Lot 3 — templates et SDK
+
+Vérification effectuée sur le code actuel :
+
+- `pgMediaRepository` lit et écrit déjà dans `fiches`, pas dans `medias` ;
+- `pgConnaissanceRepository` lit et écrit déjà dans `fiches` ;
+- les pages `/l/[token]`, `/embed/*`, `/liens/[id]/apercu` utilisent déjà
+  `pgMediaRepository` ;
+- le SDK n’appelle aucune API legacy ;
+- `ctx.resources.media` reste le contrat à conserver.
+
+Conclusion :
+
+```text
+Lot 3 déjà satisfait fonctionnellement
+aucune modification de template
+aucune modification SDK
+aucune republication nécessaire
+```
+
+Reste seulement à supprimer les wrappers legacy devenus inutiles, les APIs
+publiques sans consommateur, le fallback quota après backfill et les tables.
