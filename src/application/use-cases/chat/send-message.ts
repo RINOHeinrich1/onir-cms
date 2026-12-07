@@ -99,6 +99,7 @@ import { languageReminder } from "@/domain/template-settings";
 import { buildServerVariables } from "@/domain/template-variables";
 import type { MessageBlock } from "@/domain/tool-blocks";
 import { buildSystemPromptFromTemplate } from "@/infrastructure/ai/system-prompt";
+import { completePlainReply } from "./complete-plain-reply";
 import { createSearchV2Turn } from "./search-v2-turn";
 
 export type SendMessageDependencies = {
@@ -696,13 +697,11 @@ ${attachmentContext}`;
     }
   } else {
     try {
-      answer = await replyAi.complete({
+      answer = await completePlainReply({
+        ai: replyAi,
         system: systemEnrichi,
         messages,
         maxTokens: replyMaxTokens,
-        onFinishReason: (reason) => {
-          finishReason = reason;
-        },
       });
     } catch (error) {
       if (error instanceof AppError) throw error;
@@ -713,26 +712,6 @@ ${attachmentContext}`;
   if (toolsEnabled && finishReason === "length") {
     // Ne jamais réexécuter les outils pour réparer une réponse tronquée.
     answer = SAFE_TRUNCATED_REPLY;
-    finishReason = "stop";
-  } else if (finishReason === "length") {
-    try {
-      let retryFinishReason: string | null = null;
-      const compact = await replyAi.complete({
-        system: `${systemEnrichi}\n\nLa tentative précédente a été coupée. Produis maintenant une réponse complète et plus concise, sans dépasser la limite.`,
-        messages,
-        maxTokens: replyMaxTokens,
-        onFinishReason: (reason) => {
-          retryFinishReason = reason;
-        },
-      });
-      if (compact.trim() !== "") {
-        answer = compact;
-        finishReason = retryFinishReason;
-      }
-    } catch {
-      // On conserve la première réponse et le marqueur ci-dessous.
-    }
-    if (finishReason === "length") answer = SAFE_TRUNCATED_REPLY;
   }
 
   // Course IA/opérateur : si un humain a pris la main pendant la génération,
