@@ -21,7 +21,10 @@ la suppression.
 
 ## 1. Inventaire
 
-### APIs publiques à conserver
+### APIs à supprimer
+
+Aucun utilisateur ni application connue ne consomme ces APIs. Il n’y a donc pas
+de contrat de compatibilité à maintenir.
 
 ```text
 /api/v1/medias
@@ -29,14 +32,7 @@ la suppression.
 /api/v1/medias/:id/file
 /api/v1/connaissances
 /api/v1/connaissances/:id
-```
 
-Les routes, méthodes, paramètres et formats de réponse restent compatibles.
-Seule l’implémentation interne change.
-
-### APIs internes à migrer puis supprimer si inutilisées
-
-```text
 /api/medias
 /api/medias/photo
 /api/medias/:id
@@ -113,26 +109,18 @@ src/components/assistant/KnowledgeImportDialog.tsx
 - [ ] migrer `KnowledgeImportDialog` ou le supprimer avec son parcours ;
 - [ ] vérifier qu’aucun lien ne subsiste.
 
-### Phase C — Compatibilité API
+### Phase C — Suppression des APIs
 
-Les APIs publiques restent identiques.
+- [ ] supprimer les routes `/api/medias*` ;
+- [ ] supprimer les routes `/api/connaissances*` ;
+- [ ] supprimer les routes `/api/v1/medias*` ;
+- [ ] supprimer les routes `/api/v1/connaissances*` ;
+- [ ] supprimer la documentation API correspondante ;
+- [ ] supprimer les tests API correspondants ;
+- [ ] vérifier qu’aucun client interne ne les appelle encore.
 
-Adapter leur implémentation :
-
-- lecture média → fiches ;
-- lecture connaissance → fiches ;
-- création → fiche ;
-- modification → fiche ;
-- suppression → fiche ;
-- fichier photo → ressource de fiche.
-
-Conserver :
-
-- mêmes chemins ;
-- mêmes méthodes ;
-- mêmes paramètres ;
-- mêmes réponses ;
-- compatibilité des identifiants legacy via `fiches.legacy_id`.
+Aucune compatibilité de chemin, de paramètre ou d’identifiant legacy n’est
+nécessaire.
 
 ### Phase D — Suppression de la fonctionnalité Catégories
 
@@ -360,7 +348,7 @@ rollback documenté
 
 ## 9. Décision
 
-- Les APIs publiques restent.
+- Les APIs médias/connaissances sont supprimées.
 - Les pages et writers legacy sans interface finale sont supprimés.
 - Les catégories sont supprimées et pourront être réintroduites plus tard.
 - Les templates publics lisent les fiches.
