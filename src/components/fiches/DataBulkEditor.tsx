@@ -8,18 +8,13 @@ import { type ChatLinkOption, loadChatLinkOptions } from "@/components/ui/chat-l
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
 import { BULK_STORAGE_PREFIX } from "./DataBulkToolbar";
 
-type CategoryOption = { id: string; label: string };
-type CategoryAction = "none" | "add" | "remove";
-
 export function DataBulkEditor({ model }: { model: FicheCollecteDto }) {
   const router = useRouter();
   const toast = useToast();
   const [ids, setIds] = useState<string[] | null>(null);
   const [links, setLinks] = useState<ChatLinkOption[]>([]);
-  const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [scopeMode, setScopeMode] = useState<"global" | "restricted" | "none">("global");
   const [chatLinkIds, setChatLinkIds] = useState<string[]>([]);
-  const [categoryActions, setCategoryActions] = useState<Record<string, CategoryAction>>({});
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useToastOnMessage(error);
@@ -38,16 +33,8 @@ export function DataBulkEditor({ model }: { model: FicheCollecteDto }) {
     } catch {
       setIds([]);
     }
-    void Promise.all([
-      loadChatLinkOptions(),
-      fetch("/api/categories", { cache: "no-store" }).then(async (response) =>
-        response.ok ? ((await response.json()) as { categories?: CategoryOption[] }) : {},
-      ),
-    ])
-      .then(([linkOptions, categoryJson]) => {
-        setLinks(linkOptions);
-        setCategories(categoryJson.categories ?? []);
-      })
+    void loadChatLinkOptions()
+      .then(setLinks)
       .catch(() => setError("Impossible de charger les options."));
   }, [model.key]);
 
@@ -57,12 +44,6 @@ export function DataBulkEditor({ model }: { model: FicheCollecteDto }) {
     setPending(true);
     setError(null);
     try {
-      const addCategoryIds = Object.entries(categoryActions)
-        .filter(([, action]) => action === "add")
-        .map(([id]) => id);
-      const removeCategoryIds = Object.entries(categoryActions)
-        .filter(([, action]) => action === "remove")
-        .map(([id]) => id);
       const response = await fetch("/api/fiches/bulk", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -70,8 +51,6 @@ export function DataBulkEditor({ model }: { model: FicheCollecteDto }) {
           ficheIds: ids,
           scopeMode,
           chatLinkIds: scopeMode === "restricted" ? chatLinkIds : [],
-          addCategoryIds,
-          removeCategoryIds,
         }),
       });
       const json = (await response.json()) as { error?: string };
@@ -140,36 +119,6 @@ export function DataBulkEditor({ model }: { model: FicheCollecteDto }) {
             />
           </div>
         ) : null}
-      </section>
-
-      <section className="card data-bulk-section">
-        <h2>Catégories</h2>
-        <p className="hint">Ajoutez ou retirez des catégories sans toucher aux autres.</p>
-        {categories.length === 0 ? (
-          <p className="hint">Aucune catégorie disponible.</p>
-        ) : (
-          <div className="data-bulk-categories">
-            {categories.map((category) => (
-              <label className="field" key={category.id}>
-                {category.label}
-                <select
-                  value={categoryActions[category.id] ?? "none"}
-                  disabled={pending}
-                  onChange={(event) =>
-                    setCategoryActions((current) => ({
-                      ...current,
-                      [category.id]: event.target.value as CategoryAction,
-                    }))
-                  }
-                >
-                  <option value="none">Ne rien faire</option>
-                  <option value="add">Ajouter</option>
-                  <option value="remove">Retirer</option>
-                </select>
-              </label>
-            ))}
-          </div>
-        )}
       </section>
 
       <div className="data-bulk-submit">

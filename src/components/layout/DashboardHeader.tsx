@@ -189,7 +189,6 @@ const ITEMS: readonly NavItem[] = [
     action: "connaissances:list",
     icon: "connaissances",
   },
-  { href: "/categories", label: "Catégories", action: "categories:list", icon: "categories" },
   {
     href: "/confidentialites",
     label: "Confidentialité",

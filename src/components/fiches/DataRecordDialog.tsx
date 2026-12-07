@@ -19,7 +19,6 @@ import { ficheResourceKeyInfo } from "@/domain/fiche-resource";
 import { customFileExtensionFromName } from "@/domain/file-formats";
 import { ficheDashboardFieldResourceUrl, ficheImageSource } from "@/lib/fiche-image";
 
-type CategoryOption = { id: string; label: string; actif: boolean };
 type ScopeMode = "global" | "restricted" | "none";
 
 function initialValues(
@@ -400,8 +399,6 @@ function DataRecordForm({
   );
   const [scopeMode, setScopeMode] = useState<ScopeMode>(() => initialScope(fiche));
   const [chatLinkIds, setChatLinkIds] = useState<string[]>(() => fiche?.chatLinkIds ?? []);
-  const [categoryIds, setCategoryIds] = useState<string[]>(() => fiche?.categoryIds ?? []);
-  const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [links, setLinks] = useState<ChatLinkOption[]>([]);
   const [pending, setPending] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
@@ -411,14 +408,7 @@ function DataRecordForm({
   useEffect(() => {
     void (async () => {
       try {
-        const [categoriesResponse, linkOptions] = await Promise.all([
-          fetch("/api/categories", { cache: "no-store" }),
-          loadChatLinkOptions(),
-        ]);
-        const json = (await categoriesResponse.json()) as { categories?: CategoryOption[] };
-        if (!categoriesResponse.ok) throw new Error("Chargement des catégories impossible");
-        setCategories((json.categories ?? []).filter((category) => category.actif));
-        setLinks(linkOptions);
+        setLinks(await loadChatLinkOptions());
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : "Erreur de chargement");
       }
@@ -492,7 +482,6 @@ function DataRecordForm({
             data: values,
             chatLinkIds: scopeMode === "restricted" ? chatLinkIds : [],
             scopeMode,
-            categoryIds,
           }),
         },
       );
@@ -544,31 +533,6 @@ function DataRecordForm({
           />
         </div>
       ) : null}
-
-      <fieldset className="field">
-        <legend>Catégories (optionnel)</legend>
-        {categories.length === 0 ? (
-          <p className="hint">Aucune catégorie active.</p>
-        ) : (
-          categories.map((category) => (
-            <label key={category.id} className="check">
-              <input
-                type="checkbox"
-                checked={categoryIds.includes(category.id)}
-                disabled={pending}
-                onChange={() =>
-                  setCategoryIds((current) =>
-                    current.includes(category.id)
-                      ? current.filter((id) => id !== category.id)
-                      : [...current, category.id],
-                  )
-                }
-              />{" "}
-              {category.label}
-            </label>
-          ))
-        )}
-      </fieldset>
 
       <div className="actions">
         <button type="button" className="btn ghost small" disabled={pending} onClick={onClose}>

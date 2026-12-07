@@ -2,7 +2,6 @@
 
 import type { FormEvent } from "react";
 import { useState } from "react";
-import { CategoryPicker } from "@/components/categories/CategoryPicker";
 import { ChatLinkPicker } from "@/components/ui/ChatLinkPicker";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
 import { DescriptionField } from "./DescriptionField";
@@ -94,8 +93,6 @@ export function MediaEditForm({
           Active
         </label>
       </div>
-
-      <CategoryPicker contentType="media" contentId={media.id} canAssign={canWrite} />
 
       <div className="tools">
         <button type="submit" className="btn small" disabled={pending}>

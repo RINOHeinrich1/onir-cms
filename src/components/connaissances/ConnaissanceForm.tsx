@@ -2,7 +2,6 @@
 
 import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
-import { CategoryPicker } from "@/components/categories/CategoryPicker";
 import { ChatLinkPicker } from "@/components/ui/ChatLinkPicker";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
 import type { ConnaissanceDto } from "./types";
@@ -96,10 +95,6 @@ export function ConnaissanceForm({ editing, onSaved, onCancel }: ConnaissanceFor
           Active
         </label>
       </div>
-
-      {editing !== null ? (
-        <CategoryPicker contentType="connaissance" contentId={editing.id} />
-      ) : null}
 
       <div className="tools">
         <button type="submit" className="btn small" disabled={pending}>

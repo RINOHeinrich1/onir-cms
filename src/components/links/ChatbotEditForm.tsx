@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CategoryPicker } from "@/components/categories/CategoryPicker";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
 import type { AiLinkTarget, AiLinkUsage } from "@/domain/entities/ai-usage";
 import {
@@ -476,7 +475,6 @@ export function ChatbotEditForm({
                 <ChatbotBehaviorFields value={config} onChange={setConfig} />
               </>
             ) : null}
-            <CategoryPicker contentType="link" contentId={link.id} />
           </section>
         ) : null}
 
