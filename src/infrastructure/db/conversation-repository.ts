@@ -661,7 +661,7 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
              inserted AS (
                INSERT INTO chat_messages (conversation_id, role, content, client_message_id)
                SELECT id, 'user', $4, $3::uuid FROM target
-               ON CONFLICT (conversation_id, client_message_id) DO NOTHING
+               ON CONFLICT (conversation_id, client_message_id) WHERE client_message_id IS NOT NULL DO NOTHING
                RETURNING ${MESSAGE_COLUMNS}
              ) SELECT * FROM inserted`,
           [organizationId, conversationId, clientMessageId, content],
