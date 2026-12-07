@@ -33,6 +33,30 @@ function createClient(url: string): IORedis {
   return client;
 }
 
+function whenReady(client: IORedis, action: () => void): void {
+  if (client.status === "ready") action();
+  else client.once("ready", action);
+}
+
+async function waitReady(client: IORedis, timeoutMs = 1_000): Promise<boolean> {
+  if (client.status === "ready") return true;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      cleanup();
+      resolve(false);
+    }, timeoutMs);
+    const cleanup = () => {
+      clearTimeout(timer);
+      client.removeListener("ready", onReady);
+    };
+    const onReady = () => {
+      cleanup();
+      resolve(true);
+    };
+    client.once("ready", onReady);
+  });
+}
+
 /**
  * Cache runtime à deux niveaux :
  * - L1 mémoire du processus ;
@@ -52,7 +76,9 @@ export class RuntimeCache {
     this.central = config.centralUrl === undefined ? null : createClient(config.centralUrl);
     this.subscriber = config.centralUrl === undefined ? null : createClient(config.centralUrl);
     if (this.subscriber !== null) {
-      this.subscriber.subscribe(INVALIDATION_CHANNEL).catch(() => undefined);
+      whenReady(this.subscriber, () => {
+        this.subscriber?.subscribe(INVALIDATION_CHANNEL).catch(() => undefined);
+      });
       this.subscriber.on("message", (_channel, payload) => {
         try {
           const message = JSON.parse(payload) as { prefix?: unknown };
@@ -109,9 +135,11 @@ export class RuntimeCache {
     this.removeLocalByPrefix(prefix);
     await this.removeLocalRedisByPrefix(prefix);
     if (this.central !== null) {
-      void this.central
-        .publish(INVALIDATION_CHANNEL, JSON.stringify({ prefix }))
-        .catch(() => undefined);
+      void (async () => {
+        if (await waitReady(this.central!)) {
+          await this.central!.publish(INVALIDATION_CHANNEL, JSON.stringify({ prefix }));
+        }
+      })().catch(() => undefined);
     }
   }
 
