@@ -700,6 +700,15 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
         `SELECT ${MESSAGE_COLUMNS_WITH_ATTACHMENTS}
           FROM chat_messages m
           JOIN conversations c ON c.id = m.conversation_id AND c.organization_id = $1
+          LEFT JOIN LATERAL (
+            SELECT json_agg(json_build_object(
+              'id', a.id, 'conversationId', a.conversation_id, 'messageId', a.message_id,
+              'fieldName', a.field_name, 'fieldLabel', a.field_label,
+              'originalName', a.original_name, 'mime', a.mime,
+              'sizeBytes', a.size_bytes, 'createdAt', a.created_at
+            ) ORDER BY a.created_at) AS items
+            FROM conversation_attachments a WHERE a.message_id = m.id
+          ) att ON true
           WHERE m.conversation_id = $2 AND m.reply_to_message_id = $3 AND m.role = 'assistant'
           ORDER BY m.created_at DESC LIMIT 1`,
         [organizationId, conversationId, userMessageId],
