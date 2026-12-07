@@ -164,3 +164,4 @@ ADR qui remplace la précédente.
 | [0169](./0169-search-v2-recherche-declarative-bornee.md) | Search V2 : recherche déclarative assistée par IA, bornée et multitenant | Accepté (à implémenter) |
 | [0170](./0170-formulation-messages-statiques-conversationnels.md) | Formulation des messages statiques conversationnels | Accepté |
 | [0171](./0171-compatibilite-runtime-avant-cache-distribue.md) | Compatibilité du runtime avant alignement du cache distribué | Accepté |
+| [0172](./0172-chemins-generation-finale-conversationnelle.md) | Chemins de génération finale conversationnelle | Accepté |
