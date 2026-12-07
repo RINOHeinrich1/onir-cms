@@ -193,3 +193,36 @@ warm-up config non régressé
 - TTL best-effort en cas d’invalidation manquée ;
 - pas de cache fiches/projections ;
 - pas de cache Search V2.
+
+## Points de vigilance complémentaires
+
+### Écrivains SQL et triggers 0113
+
+Les triggers de `0113` peuvent encore créer les modèles par défaut
+(`connaissances`, `photos`, `liens`) lors de l’activité runtime legacy :
+
+- `organizations_default_fiche_models` ;
+- `base_connaissances_sync_fiche` ;
+- `medias_sync_fiche`.
+
+Ces écritures PostgreSQL ne publient pas d’invalidation applicative.
+Le cache de liste peut donc ignorer un modèle par défaut nouvellement créé
+jusqu’au TTL.
+
+Décision de travail : conserver les modèles par défaut comme état bootstrap,
+et vérifier après déploiement qu’ils existent déjà avant activation du cache.
+Une couverture complète nécessitera un outbox/génération PostgreSQL (SC.06).
+
+### Stale fill
+
+La protection actuelle ne couvre pas encore toute la fenêtre :
+
+```text
+lecture DB
+→ invalidation concurrente
+→ écriture cache de l’ancienne valeur
+```
+
+Il manque une génération de cache persistée ou un verrou de lecture couvrant
+l’écriture du résultat. Cette protection est nécessaire avant de considérer
+le cache modèle comme totalement cohérent en multi-nœuds.
