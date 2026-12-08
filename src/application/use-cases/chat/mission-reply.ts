@@ -2,7 +2,6 @@ import { BadGatewayError, UnprocessableError } from "@/application/errors";
 import type { AiClient, AiMessage } from "@/application/ports/ai-client";
 import type { AttachmentRepository } from "@/application/ports/attachment-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
-import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
 import type { OrganizationRepository } from "@/application/ports/organization-repository";
 import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import { type RecordAiUsage, withAiUsage } from "@/application/use-cases/ai/with-ai-usage";
@@ -20,14 +19,17 @@ import {
   type IntentAnalysis,
   type SourcePlan,
 } from "@/application/use-cases/chat/intent-analysis";
+import { toLegacyMessageMedia } from "@/application/use-cases/chat/legacy-source-projection";
 import {
   executeMissionSource,
   type MissionSourceDependencies,
   type MissionSourceResult,
-  toMissionMedia,
 } from "@/application/use-cases/chat/mission-sources";
 import { replyLengthGuardrail } from "@/application/use-cases/chat/reply-length";
-import { buildMissionRuntimePlan } from "@/application/use-cases/chat/runtime-plan";
+import {
+  buildMissionRuntimePlan,
+  requireUnifiedMissionSources,
+} from "@/application/use-cases/chat/runtime-plan";
 import { aiOperation } from "@/domain/ai-operations";
 import type { Attachment } from "@/domain/entities/attachment";
 import type { ChatLink, ChatMessage, ChatMessageMedia, Conversation } from "@/domain/entities/chat";
@@ -58,8 +60,6 @@ export type MissionReplyDependencies = MissionSourceDependencies & {
   links: ChatLinkRepository;
   attachments: AttachmentRepository;
   prospects: ProspectRepository;
-  configs?: ChatbotConfigRepository;
-  ficheInstances?: unknown;
 };
 
 export type MissionReplyInput = {
@@ -95,33 +95,15 @@ function baseDefinition(config: ChatbotConfig): TemplateDefinition {
   return conversationOnlyDefinition(config);
 }
 
-function _sourcePlanLabel(plan: SourcePlan, sources: ChatbotInformationSources): string {
-  if (plan.source === "data") return "Données";
-  if (plan.source === "fiches") return sources.fiches.label;
-  if (plan.source === "connaissances") return "Connaissances";
-  return "Photos et liens";
-}
-
 function sourcePrompt(
   sources: ChatbotInformationSources,
   intent: "inform" | "clarify",
   needsSources: boolean,
 ): string {
-  const labels =
-    sources.dataSources !== undefined
-      ? Object.entries(sources.dataSources.models)
-          .filter(([, source]) => source.enabled)
-          .map(([key]) => `- ${key}`)
-          .join("\n")
-      : [
-          sources.fiches.enabled
-            ? `- fiches : ${sources.fiches.label} — ${sources.fiches.usageHint}`
-            : "",
-          sources.connaissances.enabled ? "- connaissances : base de connaissances interne" : "",
-          sources.medias.enabled ? "- médias : photos et liens internes" : "",
-        ]
-          .filter((entry) => entry !== "")
-          .join("\n");
+  const labels = Object.entries(sources.dataSources?.models ?? {})
+    .filter(([, source]) => source.enabled)
+    .map(([key]) => `- ${key}`)
+    .join("\n");
   return [
     intent === "clarify"
       ? "Mission : demander une clarification courte et précise, sans inventer d'information."
@@ -133,9 +115,7 @@ function sourcePrompt(
     needsSources
       ? "Réponds uniquement à partir des résultats de sources fournis ci-dessous. Si une information manque, dis-le sans l'inventer."
       : "Aucune source n'est nécessaire pour ce message. Réponds de façon conversationnelle, sans inventer de fait métier.",
-    sources.dataSources === undefined
-      ? "Priorité : fiches structurées > connaissances > médias."
-      : "Exploite les données structurées effectivement récupérées dans les modèles activés.",
+    "Exploite les données structurées effectivement récupérées dans les modèles activés.",
     "Tu ne vois pas le contenu binaire d'une image : n'invente jamais ce qu'elle montre.",
     "Ne cite pas les sources internes comme des documents secrets.",
   ]
@@ -241,8 +221,7 @@ async function runInform(
 ): Promise<MissionReplyResult> {
   const definition = baseDefinition(input.config);
   const prospect = await loadProspect(input);
-  const sources = input.config.informationSources;
-  if (sources === undefined) throw new UnprocessableError("Sources d'information indisponibles");
+  const sources = requireUnifiedMissionSources(input.config);
   let system = buildBaseSystem(input, definition, prospect);
   if (input.runtimeContext !== undefined && input.runtimeContext !== "") {
     system = `${system}\n\n${input.runtimeContext}`;
@@ -269,11 +248,9 @@ async function runInform(
               conversationId: input.conversation.id,
               ...(input.searchV2Turn === undefined ? {} : { searchV2Turn: input.searchV2Turn }),
               config: input.config,
-              sources,
               plan,
               ...(modelKeys === undefined ? {} : { modelKeys }),
               content: input.content,
-              history: input.history,
               ai: input.ai,
               recordUsage: input.recordUsage,
             }),
@@ -334,7 +311,7 @@ async function runInform(
 
   let answer: string;
   let finalSelection: ReturnType<typeof projectFinalSourceSelection> | undefined;
-  const candidates = results.flatMap((result) => result.selectionCandidates ?? []);
+  const candidates = results.flatMap((result) => result.selectionCandidates);
   const allowPublicationDeferred =
     input.deferSources === true && (deferredModelKeys.length === 0 || delayed.length > 0);
   const messages: AiMessage[] = input.history.map((message) => ({
@@ -376,8 +353,7 @@ async function runInform(
     throw new BadGatewayError("Service IA momentanément indisponible, réessayez");
   }
 
-  const blocks: MessageBlock[] = results.flatMap((result) => result.blocks);
-  blocks.push(...(finalSelection?.blocks ?? []));
+  const blocks: MessageBlock[] = [...(finalSelection?.blocks ?? [])];
   // Même marqueur pour la publication 05.A et la recherche 05.B.
   // Pas de recherche après un échec du chemin principal.
   if (
@@ -412,31 +388,17 @@ async function runInform(
   return {
     answer,
     blocks,
-    connaissances: [
-      ...results.flatMap((result) => result.connaissances),
-      ...(finalSelection?.connaissances ?? []),
-    ],
-    medias: [...results.flatMap((result) => result.medias), ...(finalSelection?.medias ?? [])].map(
-      (media) => toMissionMedia(media, input.organizationId),
+    connaissances: finalSelection?.connaissances ?? [],
+    medias: (finalSelection?.medias ?? []).map((media) =>
+      toLegacyMessageMedia(media, input.organizationId),
     ),
-    mediaPending:
-      sources.dataSources === undefined &&
-      sources.medias.enabled &&
-      sources.medias.access === "illustration",
+    mediaPending: false,
     intent,
   };
 }
 
-function directPlans(
-  _sources: ChatbotInformationSources,
-  allowed: SourcePlan["source"][],
-  content: string,
-): SourcePlan[] {
-  return allowed.map((source) => ({
-    source,
-    query: content,
-    ...(source === "fiches" ? { limit: 5 } : {}),
-  }));
+function directPlans(allowed: SourcePlan["source"][], content: string): SourcePlan[] {
+  return allowed.map((source) => ({ source, query: content }));
 }
 
 export async function runMissionReply(
@@ -445,21 +407,18 @@ export async function runMissionReply(
   const plan = buildMissionRuntimePlan(input.config);
   if (plan === null) return null;
   if (plan.kind === "collect") {
-    if (input.config.informationSources?.dataSources !== undefined) {
-      traceDataSource({
-        organizationId: input.organizationId,
-        linkId: input.link.id,
-        configId: input.config.id,
-        conversationId: input.conversation.id,
-        stage: "mission_route",
-        status: "skipped",
-        code: "collect",
-      });
-    }
+    traceDataSource({
+      organizationId: input.organizationId,
+      linkId: input.link.id,
+      configId: input.config.id,
+      conversationId: input.conversation.id,
+      stage: "mission_route",
+      status: "skipped",
+      code: "collect",
+    });
     return runCollect(input, null);
   }
-  const sources = input.config.informationSources;
-  if (sources === undefined) throw new UnprocessableError("Sources d'information indisponibles");
+  const sources = requireUnifiedMissionSources(input.config);
 
   let eligible =
     input.deferSources === true && input.activeInstance === null
@@ -482,10 +441,10 @@ export async function runMissionReply(
       eligible = [];
     }
   }
-  if (plan.kind === "inform" && !plan.analyzer && eligible.length === 0) {
+  if (plan.kind === "inform" && eligible.length === 0) {
     return runInform(
       input,
-      directPlans(sources, plan.sources, input.content),
+      directPlans(plan.sources, input.content),
       "inform",
       plan.sources.length > 0,
     );
@@ -504,44 +463,40 @@ export async function runMissionReply(
   });
 
   const delayed = eligible.length === 0 ? [] : deferredModelsForIntent(sources, analysis);
-  if (sources.dataSources !== undefined) {
-    traceDataSource({
-      organizationId: input.organizationId,
-      linkId: input.link.id,
-      configId: input.config.id,
-      conversationId: input.conversation.id,
-      stage: "intent_plan",
-      phase: "immediate",
-      status: analysis.fallback ? "failed" : "ok",
-      durationMs: sourceElapsedMs(intentStartedAt),
-      count: delayed.length,
-      code: analysis.fallback ? "fallback" : delayed.length > 0 ? "deferred" : "synchronous",
-    });
-  }
-  // L'analyse supplémentaire du chemin direct ne change pas son routage historique.
+  traceDataSource({
+    organizationId: input.organizationId,
+    linkId: input.link.id,
+    configId: input.config.id,
+    conversationId: input.conversation.id,
+    stage: "intent_plan",
+    phase: "immediate",
+    status: analysis.fallback ? "failed" : "ok",
+    durationMs: sourceElapsedMs(intentStartedAt),
+    count: delayed.length,
+    code: analysis.fallback ? "fallback" : delayed.length > 0 ? "deferred" : "synchronous",
+  });
+  // L'analyse de récupération différée ne change pas le chemin direct inform.
   const plannedInput =
     eligible.length > 0 && delayed.length === 0 ? { ...input, deferSources: false } : input;
-  if (plan.kind === "inform" && !plan.analyzer) {
+  if (plan.kind === "inform") {
     return runInform(
       plannedInput,
-      directPlans(sources, plan.sources, input.content),
+      directPlans(plan.sources, input.content),
       "inform",
       plan.sources.length > 0,
       delayed,
     );
   }
-  if (sources.dataSources !== undefined) {
-    traceDataSource({
-      organizationId: input.organizationId,
-      linkId: input.link.id,
-      configId: input.config.id,
-      conversationId: input.conversation.id,
-      stage: "mission_route",
-      status: analysis.intent === "inform" && analysis.sources.length > 0 ? "ok" : "skipped",
-      code: analysis.intent,
-      count: analysis.sources.length,
-    });
-  }
+  traceDataSource({
+    organizationId: input.organizationId,
+    linkId: input.link.id,
+    configId: input.config.id,
+    conversationId: input.conversation.id,
+    stage: "mission_route",
+    status: analysis.intent === "inform" && analysis.sources.length > 0 ? "ok" : "skipped",
+    code: analysis.intent,
+    count: analysis.sources.length,
+  });
   if (analysis.intent === "collect") {
     if (input.config.mission === "hybrid") return runCollect(input, null);
     return runInform(input, [], "clarify", false);

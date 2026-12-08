@@ -3,11 +3,9 @@ import type { AiClientFactory } from "@/application/ports/ai-client-factory";
 import type { AttachmentRepository } from "@/application/ports/attachment-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
-import type { ConnaissanceRepository } from "@/application/ports/connaissance-repository";
 import type { ConversationRepository } from "@/application/ports/conversation-repository";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
 import type { FicheRepository } from "@/application/ports/fiche-repository";
-import type { MediaRepository } from "@/application/ports/media-repository";
 import type { OrganizationAiQuotaRepository } from "@/application/ports/organization-ai-quota-repository";
 import type { OrganizationRepository } from "@/application/ports/organization-repository";
 import type { ProspectRepository } from "@/application/ports/prospect-repository";
@@ -234,7 +232,7 @@ describe("sendMessage — mission inform", () => {
           appendMessage,
         } as unknown as ConversationRepository,
         prospects: {} as ProspectRepository,
-        connaissances: { listActivesForChatLink: legacyList } as unknown as ConnaissanceRepository,
+        ...{ connaissances: { listActivesForChatLink: legacyList } },
         ...(unified
           ? {
               fiches: { listForModelRuntime } as unknown as FicheRepository,
@@ -253,7 +251,6 @@ describe("sendMessage — mission inform", () => {
               } as unknown as FicheCollecteRepository,
             }
           : {}),
-        medias: {} as MediaRepository,
         attachments: {
           listByConversation: async () => [],
           listByIds: async () => [],

@@ -10,16 +10,12 @@ import type { AiTokenUsage } from "@/application/ports/ai-client";
 import type { AiClientFactory } from "@/application/ports/ai-client-factory";
 import type { AttachmentRepository } from "@/application/ports/attachment-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
-import type { ChatSearchSessionRepository } from "@/application/ports/chat-search-session-repository";
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
 import type { ChatbotHotSet } from "@/application/ports/chatbot-hot-set";
-import type { ConnaissanceRepository } from "@/application/ports/connaissance-repository";
 import type { ConversationFicheInstanceRepository } from "@/application/ports/conversation-fiche-instance-repository";
 import type { ConversationRepository } from "@/application/ports/conversation-repository";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
 import type { FicheRepository } from "@/application/ports/fiche-repository";
-import type { FicheToolRepository } from "@/application/ports/fiche-tool-repository";
-import type { MediaRepository } from "@/application/ports/media-repository";
 import type { OrganizationAiQuotaRepository } from "@/application/ports/organization-ai-quota-repository";
 import type { OrganizationRepository } from "@/application/ports/organization-repository";
 import type { ProspectRepository } from "@/application/ports/prospect-repository";
@@ -46,8 +42,8 @@ import {
   syncFicheInstances,
 } from "@/application/use-cases/chat/fiche-instances";
 import { completeWithFinalSourceSelection } from "@/application/use-cases/chat/final-source-selection";
+import { toLegacyMessageMedia } from "@/application/use-cases/chat/legacy-source-projection";
 import { runMissionReply } from "@/application/use-cases/chat/mission-reply";
-import { toMissionMedia } from "@/application/use-cases/chat/mission-sources";
 import { replyLengthGuardrail } from "@/application/use-cases/chat/reply-length";
 import {
   hasUnifiedDataConfiguration,
@@ -85,8 +81,6 @@ export type SendMessageDependencies = {
   links: ChatLinkRepository;
   conversations: ConversationRepository;
   prospects: ProspectRepository;
-  connaissances: ConnaissanceRepository;
-  medias: MediaRepository;
   attachments: AttachmentRepository;
   ai: AiClientFactory;
   /** Configuration chatbot autonome (ADR-0049). */
@@ -96,9 +90,6 @@ export type SendMessageDependencies = {
   ficheInstances?: ConversationFicheInstanceRepository;
   /** Enregistrement des transitions webhook (ADR-0100). */
   ficheEvents?: FicheEventRecorderDependencies;
-  /** Outils internes de recherche (P3) — absents ⇒ chemin sans outil. */
-  ficheTools?: FicheToolRepository;
-  searchSessions?: ChatSearchSessionRepository;
   /** Toutes les fiches de collecte de l'organisation (portée de recherche). */
   ficheCollectes?: FicheCollecteRepository;
   fiches?: FicheRepository;
@@ -594,7 +585,7 @@ ${attachmentContext}`;
       );
       blocks = projection.blocks;
       connaissances = projection.connaissances;
-      unifiedMedias = projection.medias.map((media) => toMissionMedia(media, organizationId));
+      unifiedMedias = projection.medias.map((media) => toLegacyMessageMedia(media, organizationId));
     } catch (error) {
       if (error instanceof AppError) throw error;
       throw new BadGatewayError("Service IA momentanément indisponible, réessayez");

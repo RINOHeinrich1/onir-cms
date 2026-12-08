@@ -12,7 +12,6 @@ import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
 import { getChatbotHotSet } from "@/infrastructure/cache/chatbot-hot-set";
 import { pgAttachmentRepository } from "@/infrastructure/db/attachment-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
-import { pgChatSearchSessionRepository } from "@/infrastructure/db/chat-search-session-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgConversationFicheInstanceRepository } from "@/infrastructure/db/conversation-fiche-instance-repository";
 import { pgConversationIncidentRepository } from "@/infrastructure/db/conversation-incident-repository";
@@ -21,16 +20,11 @@ import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-re
 import { pgFicheEventRepository } from "@/infrastructure/db/fiche-event-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { pgFicheRuntimeContextRepository } from "@/infrastructure/db/fiche-runtime-context-repository";
-import { pgFicheToolRepository } from "@/infrastructure/db/fiche-tool-repository";
 import { pgOrganizationAiQuotaRepository } from "@/infrastructure/db/organization-ai-quota-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { pgSearchV2Reader } from "@/infrastructure/db/search-v2/reader";
-import {
-  pgUnifiedConnaissanceRepository,
-  pgUnifiedMediaRepository,
-} from "@/infrastructure/db/unified-fiche-runtime-repository";
 import { pgWebhookEndpointRepository } from "@/infrastructure/db/webhook-endpoint-repository";
 import { publishChatEvent } from "@/lib/chat-events";
 import { chatMessageLimiter } from "@/lib/chat-limiters";
@@ -42,8 +36,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * POST /api/chat — envoi d'un message visiteur (B038, US-CHAT-001).
- * Renvoie le message de l'assistant et `mediaPending` : vrai si le client doit
- * lancer la recherche de médias (US-MEDIA-001).
+ * Renvoie le message de l'assistant et `mediaPending` (compatibilité, toujours false pour les nouveaux envois).
  * Rate limiting 20/5 min par IP+conversation (429 + Retry-After).
  */
 export async function POST(request: Request): Promise<NextResponse> {
@@ -71,7 +64,6 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
 
     const pool = getPool();
-    const ficheTools = pgFicheToolRepository(pool);
     const result = await sendMessage(
       {
         organizations: pgOrganizationRepository(pool),
@@ -79,8 +71,6 @@ export async function POST(request: Request): Promise<NextResponse> {
         links: pgChatLinkRepository(pool),
         conversations: pgConversationRepository(pool),
         prospects: pgProspectRepository(pool),
-        connaissances: pgUnifiedConnaissanceRepository(pool),
-        medias: pgUnifiedMediaRepository(pool),
         attachments: pgAttachmentRepository(pool),
         ai: pgAiClientFactory(pool),
         configs: pgChatbotConfigRepository(pool),
@@ -91,7 +81,6 @@ export async function POST(request: Request): Promise<NextResponse> {
           events: pgFicheEventRepository(pool),
           attachments: pgAttachmentRepository(pool),
         },
-        ficheTools,
         ficheCollectes: pgFicheCollecteRepository(pool),
         fiches: pgFicheRepository(pool),
         ...(authorizedConversation.accessMode === "public" &&
@@ -102,7 +91,6 @@ export async function POST(request: Request): Promise<NextResponse> {
         )
           ? { createSearchV2Reader: (signal: AbortSignal) => pgSearchV2Reader(pool, signal) }
           : {}),
-        searchSessions: pgChatSearchSessionRepository(pool),
         ficheRuntimeContext: pgFicheRuntimeContextRepository(pool),
       },
       {

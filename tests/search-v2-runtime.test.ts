@@ -392,8 +392,6 @@ async function sendFixture(mission: "inform" | "hybrid" | undefined, enabled: bo
       ) => message(role, content, blocks),
     },
     prospects: {},
-    connaissances: {},
-    medias: {},
     attachments: {
       listByConversation: async () => [],
       listByIds: async () => [],

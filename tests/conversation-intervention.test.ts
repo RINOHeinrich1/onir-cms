@@ -7,10 +7,8 @@ import type { AttachmentRepository } from "@/application/ports/attachment-reposi
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ChatOperatorScopeRepository } from "@/application/ports/chat-operator-scope-repository";
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
-import type { ConnaissanceRepository } from "@/application/ports/connaissance-repository";
 import type { ConversationFicheInstanceRepository } from "@/application/ports/conversation-fiche-instance-repository";
 import type { ConversationRepository } from "@/application/ports/conversation-repository";
-import type { MediaRepository } from "@/application/ports/media-repository";
 import type { OrganizationRepository } from "@/application/ports/organization-repository";
 import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import { sendMessage } from "@/application/use-cases/chat/send-message";
@@ -320,10 +318,6 @@ function sendDeps(
         update: async () => instance,
         activate: async () => instance,
       } as unknown as ConversationFicheInstanceRepository,
-      connaissances: { listActives: async () => [] } as unknown as ConnaissanceRepository,
-      medias: {
-        listActivesByType: async () => [],
-      } as unknown as MediaRepository,
       attachments: {
         listByIds: async () => [],
         listByConversation: async () => [],

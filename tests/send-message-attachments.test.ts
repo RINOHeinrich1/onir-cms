@@ -3,10 +3,8 @@ import type { AiClientFactory } from "@/application/ports/ai-client-factory";
 import type { AttachmentRepository } from "@/application/ports/attachment-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
-import type { ConnaissanceRepository } from "@/application/ports/connaissance-repository";
 import type { ConversationFicheInstanceRepository } from "@/application/ports/conversation-fiche-instance-repository";
 import type { ConversationRepository } from "@/application/ports/conversation-repository";
-import type { MediaRepository } from "@/application/ports/media-repository";
 import type { OrganizationRepository } from "@/application/ports/organization-repository";
 import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import { sendMessage } from "@/application/use-cases/chat/send-message";
@@ -184,8 +182,6 @@ function deps(legacy = false) {
         update: async () => INSTANCE,
         activate: async () => INSTANCE,
       } as unknown as ConversationFicheInstanceRepository,
-      connaissances: {} as ConnaissanceRepository,
-      medias: {} as MediaRepository,
       attachments: {
         listByIds: async () => [ATTACHMENT],
         countForField: async () => 1,

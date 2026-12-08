@@ -9,7 +9,6 @@ import type { InformationSourceKey } from "./runtime-plan";
 export type SourcePlan = {
   source: InformationSourceKey;
   query: string;
-  limit?: number;
 };
 
 export type IntentAnalysis = {
@@ -21,8 +20,6 @@ export type IntentAnalysis = {
   explicitResourceRequest?: boolean;
   deferredModelKeys?: string[];
 };
-
-const SOURCE_KEYS: InformationSourceKey[] = ["fiches", "connaissances", "medias", "data"];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -36,45 +33,23 @@ function sourceCatalog(
   sources: ChatbotInformationSources,
   allowed: InformationSourceKey[],
 ): string {
-  return allowed
-    .map((key) => {
-      if (key === "fiches") {
-        return `- fiches (${sources.fiches.label}) : ${sources.fiches.usageHint}`;
-      }
-      if (key === "data") {
-        const models = Object.entries(sources.dataSources?.models ?? {})
-          .filter(([, source]) => source.enabled)
-          .map(([modelKey]) => modelKey);
-        return `- data : données unifiées des modèles ${models.join(", ")}`;
-      }
-      if (key === "connaissances") return "- connaissances : base de connaissances interne";
-      return "- medias : photos et liens internes";
-    })
-    .join("\n");
+  if (!allowed.includes("data")) return "";
+  const models = Object.entries(sources.dataSources?.models ?? {})
+    .filter(([, source]) => source.enabled)
+    .map(([modelKey]) => modelKey);
+  return `- data : données unifiées des modèles ${models.join(", ")}`;
 }
 
 function parseSources(value: unknown, allowed: InformationSourceKey[]): SourcePlan[] {
   if (!Array.isArray(value)) return [];
   const result: SourcePlan[] = [];
-  const seen = new Set<InformationSourceKey>();
+  const seen = new Set<string>();
   for (const entry of value) {
     if (!isRecord(entry)) continue;
-    const source = entry.source;
-    if (
-      source !== "fiches" &&
-      source !== "connaissances" &&
-      source !== "medias" &&
-      source !== "data"
-    )
+    if (entry.source !== "data" || !allowed.includes(entry.source) || seen.has(entry.source))
       continue;
-    if (!allowed.includes(source) || seen.has(source)) continue;
-    seen.add(source);
-    const limit = typeof entry.limit === "number" ? Math.trunc(entry.limit) : undefined;
-    result.push({
-      source,
-      query: text(entry.query),
-      ...(limit === undefined ? {} : { limit: Math.max(1, Math.min(20, limit)) }),
-    });
+    seen.add(entry.source);
+    result.push({ source: "data", query: text(entry.query) });
   }
   return result;
 }
@@ -93,7 +68,7 @@ export async function analyzeChatbotIntent(input: {
   collectionActive: boolean;
   deferredEligibleModels?: readonly string[];
 }): Promise<IntentAnalysis> {
-  const allowed = input.allowedSources.filter((source) => SOURCE_KEYS.includes(source));
+  const allowed = input.allowedSources.filter((source) => source === "data");
   const allowedIntents =
     input.mission === "hybrid" ? ["inform", "collect", "clarify"] : ["inform", "clarify"];
   const history = input.history
@@ -125,7 +100,7 @@ export async function analyzeChatbotIntent(input: {
           "Ajoute explicitResourceRequest (booléen) et deferredModelKeys (tableau de clés). Une demande explicite de fiche, liste, recommandation, document ou ressource, une référence à une réponse précédente, ou toute incertitude => deferredModelKeys=[].",
           "Ne reporte un modèle que si ses données sont strictement facultatives, sans incidence sur la justesse ou la complétude du texte. Ne reporte jamais les modèles nécessaires à établir la réponse. En cas de doute, retourne une liste vide.",
         ]),
-    'Format : {"intent":"inform|collect|clarify","confidence":0..1,"needsSources":true|false,"sources":[{"source":"fiches|connaissances|medias|data","query":"...","limit":1..20}]}',
+    'Format : {"intent":"inform|collect|clarify","confidence":0..1,"needsSources":true|false,"sources":[{"source":"data","query":"..."}]}',
   ].join("\n");
   let raw: string;
   try {

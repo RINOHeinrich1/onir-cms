@@ -1,81 +1,58 @@
 import { describe, expect, it } from "vitest";
 import { buildMissionRuntimePlan } from "@/application/use-cases/chat/runtime-plan";
 import type { ChatbotConfig } from "@/domain/entities/chatbot-config";
-import {
-  type ChatbotInformationSources,
-  defaultChatbotInformationSources,
-} from "@/domain/entities/chatbot-information";
+import type { ChatbotInformationSources } from "@/domain/entities/chatbot-information";
+import { defaultChatbotInformationSources } from "@/domain/entities/chatbot-information";
 
-function config(
-  mission: "collect" | "inform" | "hybrid",
-  sources: ChatbotInformationSources,
-): ChatbotConfig {
-  return {
-    id: "c",
-    organizationId: "o",
-    chatLinkId: "l",
-    version: 1,
-    mission,
-    informationSources: sources,
-    behaviorMode: "guided",
-    collectionMode: "ai",
-    systemPrompt: "",
-    simple: {
-      role: "a",
-      objective: "",
-      language: { mode: "auto" },
-      tone: "",
-      guardrails: [],
-      extraInstructions: "",
-    },
-    fiches: [],
-    dataSelection: { mode: "all", connaissanceIds: [], mediaIds: [] },
-    searchTool: {
-      enabled: false,
-      ficheTypes: [],
-      statusMode: "hidden_fixed",
-      fixedStatusKeys: [],
-      sortMode: "fair_rotation",
-    },
-    createdBy: null,
-    createdAt: new Date(0).toISOString(),
-  };
+function config(mission: ChatbotConfig["mission"], info: ChatbotInformationSources): ChatbotConfig {
+  return { mission, informationSources: info } as ChatbotConfig;
 }
-
 function sources(patch: Partial<ChatbotInformationSources> = {}): ChatbotInformationSources {
   return { ...defaultChatbotInformationSources(), ...patch };
 }
 
-describe("plan runtime — spécialisation", () => {
+describe("plan runtime — sources unifiées", () => {
+  const enabled = { enabled: true, mode: "all" as const, ficheIds: [] };
   it("collect ne planifie ni analyseur ni source", () => {
-    expect(buildMissionRuntimePlan(config("collect", sources()))).toEqual({ kind: "collect" });
+    expect(
+      buildMissionRuntimePlan(
+        config("collect", sources({ dataSources: { models: { produit: enabled } } })),
+      ),
+    ).toEqual({ kind: "collect" });
   });
-
-  it("inform mono-source court-circuite l'analyseur", () => {
-    const s = sources();
-    s.connaissances.enabled = true;
-    const plan = buildMissionRuntimePlan(config("inform", s));
-    expect(plan).toMatchObject({
+  it("inform utilise une seule capacité même avec plusieurs modèles", () => {
+    const s = sources({ dataSources: { models: { produit: enabled, document: enabled } } });
+    expect(buildMissionRuntimePlan(config("inform", s))).toEqual({
       kind: "inform",
-      analyzer: false,
-      directSource: "connaissances",
+      sources: ["data"],
     });
   });
-
-  it("inform multi-source active l'analyseur", () => {
-    const s = sources();
+  it("une configuration unifiée vide ignore les flags historiques", () => {
+    const s = sources({ dataSources: { models: {} } });
     s.connaissances.enabled = true;
     s.medias.enabled = true;
-    const plan = buildMissionRuntimePlan(config("inform", s));
-    expect(plan).toMatchObject({ kind: "inform", analyzer: true, directSource: null });
+    expect(buildMissionRuntimePlan(config("inform", s))).toEqual({ kind: "inform", sources: [] });
   });
-
-  it("hybrid analyse toujours l'intention", () => {
-    const s = sources();
-    s.connaissances.enabled = true;
+  it("un modèle désactivé ne déclenche pas de récupération", () => {
+    const s = sources({ dataSources: { models: { produit: { ...enabled, enabled: false } } } });
+    expect(buildMissionRuntimePlan(config("inform", s))).toEqual({ kind: "inform", sources: [] });
+  });
+  it("hybrid conserve le routage d'intention avec data", () => {
+    const s = sources({ dataSources: { models: { produit: enabled } } });
     expect(buildMissionRuntimePlan(config("hybrid", s))).toEqual({
       kind: "hybrid",
-      sources: ["connaissances"],
+      sources: ["data"],
     });
   });
+  it.each(["collect", "inform", "hybrid"] as const)(
+    "refuse une mission historique (%s)",
+    (mission) => {
+      try {
+        buildMissionRuntimePlan(config(mission, sources()));
+        throw new Error("Configuration historique acceptée");
+      } catch (error) {
+        expect(error).toMatchObject({ status: 503, code: "LEGACY_CONFIGURATION_NOT_MIGRATED" });
+      }
+    },
+  );
 });

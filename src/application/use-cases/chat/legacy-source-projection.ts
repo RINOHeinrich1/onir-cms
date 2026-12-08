@@ -9,7 +9,11 @@ import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
 import type { Media } from "@/domain/entities/media";
 import { ficheResourceForField, isNewFicheResourceKey } from "@/domain/fiche-resource";
 import type { MessageBlock } from "@/domain/tool-blocks";
-import type { SourceResourceAccess } from "@/lib/conversation-source-token";
+import {
+  type SourceResourceAccess,
+  signedSourceResourceUrl,
+} from "@/lib/conversation-source-token";
+import { signedMediaUrl } from "@/lib/media-token";
 import { sourceResourceDigest } from "@/lib/source-resource-digest";
 
 // Adaptateur de compatibilité uniquement ; aucune nouvelle récupération.
@@ -126,5 +130,24 @@ export function projectLegacySources(
     connaissances,
     medias,
     blocks: sources.length === 0 ? [] : [conversationSourcesBlock(sources)],
+  };
+}
+
+/** Compatibilité de transport : ne déclenche aucune recherche. */
+export function toLegacyMessageMedia(
+  media: LegacyMedia,
+  organizationId: string,
+): { id: string; type: "photo" | "lien"; libelle: string; url: string; mime: string | null } {
+  return {
+    id: media.id,
+    type: media.type,
+    libelle: media.libelle,
+    url:
+      media.type === "photo"
+        ? media.sourceAccess === undefined
+          ? signedMediaUrl(media.id, organizationId)
+          : signedSourceResourceUrl(media.sourceAccess)
+        : (media.url ?? ""),
+    mime: media.mime,
   };
 }

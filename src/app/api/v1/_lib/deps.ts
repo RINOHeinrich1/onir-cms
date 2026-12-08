@@ -7,7 +7,6 @@ import { pgAiProviderModelRepository } from "@/infrastructure/db/ai-model-reposi
 import { pgAiProviderRepository } from "@/infrastructure/db/ai-provider-repository";
 import { pgAttachmentRepository } from "@/infrastructure/db/attachment-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
-import { pgChatSearchSessionRepository } from "@/infrastructure/db/chat-search-session-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgConfidentialiteRepository } from "@/infrastructure/db/confidentialite-repository";
 import { pgConversationFicheInstanceRepository } from "@/infrastructure/db/conversation-fiche-instance-repository";
@@ -15,15 +14,10 @@ import { pgConversationRepository } from "@/infrastructure/db/conversation-repos
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { pgFicheSearchRepository } from "@/infrastructure/db/fiche-search-repository";
-import { pgFicheToolRepository } from "@/infrastructure/db/fiche-tool-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { pgPublicStatisticsRepository } from "@/infrastructure/db/public-statistics-repository";
-import {
-  pgUnifiedConnaissanceRepository,
-  pgUnifiedMediaRepository,
-} from "@/infrastructure/db/unified-fiche-runtime-repository";
 import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
 import { pgWebhookDeliveryRepository } from "@/infrastructure/db/webhook-delivery-repository";
 import { pgWebhookEndpointRepository } from "@/infrastructure/db/webhook-endpoint-repository";
@@ -52,22 +46,17 @@ export function conversationDeps() {
 
 export function conversationChatDeps() {
   const pool = getPool();
-  const ficheTools = pgFicheToolRepository(pool);
   return {
     organizations: pgOrganizationRepository(pool),
     links: pgChatLinkRepository(pool),
     conversations: pgConversationRepository(pool),
     prospects: pgProspectRepository(pool),
-    connaissances: pgUnifiedConnaissanceRepository(pool),
-    medias: pgUnifiedMediaRepository(pool),
     attachments: pgAttachmentRepository(pool),
     ai: pgAiClientFactory(pool),
     configs: pgChatbotConfigRepository(pool),
     ficheInstances: pgConversationFicheInstanceRepository(pool),
     fiches: pgFicheRepository(pool),
-    ficheTools,
     ficheCollectes: pgFicheCollecteRepository(pool),
-    searchSessions: pgChatSearchSessionRepository(pool),
   };
 }
 
