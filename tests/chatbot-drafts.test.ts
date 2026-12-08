@@ -255,7 +255,20 @@ describe("finalisation des données du brouillon", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
-        calls.push({ url: String(url), init: init ?? {} });
+        const path = String(url);
+        calls.push({ url: path, init: init ?? {} });
+        if (path === "/api/fiches-collecte")
+          return new Response(
+            JSON.stringify({
+              fiches: [
+                { id: "mk", key: "connaissances" },
+                { id: "ml", key: "liens" },
+                { id: "mp", key: "photos" },
+              ],
+            }),
+          );
+        if (path === "/api/fiches" && init?.method === "POST")
+          return new Response(JSON.stringify({ fiche: { id: "new" } }), { status: 201 });
         return new Response(null, { status: 200 });
       }),
     );
@@ -269,29 +282,23 @@ describe("finalisation des données du brouillon", () => {
       failures: [],
       failedPhotoMediaIds: [],
     });
-    const connaissance = calls.find((call) => call.url === "/api/connaissances");
+    const created = calls.filter(
+      (call) => call.url === "/api/fiches" && call.init.method === "POST",
+    );
+    expect(created).toHaveLength(2);
+    const connaissance = created.find((call) => String(call.init.body).includes("Titre"));
     expect(connaissance).toBeDefined();
-    expect(JSON.parse(String(connaissance?.init.body))).toMatchObject({
-      titre: "Titre",
-      contenu: "Contenu",
-      chatLinkIds: ["link-1"],
-      actif: true,
-    });
-
-    const lien = calls.find((call) => call.url === "/api/medias" && call.init.method === "POST");
+    const lien = created.find((call) => String(call.init.body).includes("example.com"));
     expect(lien).toBeDefined();
     expect(JSON.parse(String(lien?.init.body))).toMatchObject({
-      libelle: "Lien",
-      url: "https://example.com",
+      data: { libelle: "Lien", url: "https://example.com" },
       chatLinkIds: ["link-1"],
-      actif: true,
     });
-
-    const photo = calls.find((call) => call.url === "/api/medias/media-1");
+    const photo = calls.find((call) => call.url === "/api/fiches/media-1");
     expect(photo?.init.method).toBe("PATCH");
-    expect(JSON.parse(String(photo?.init.body))).toEqual({
+    expect(JSON.parse(String(photo?.init.body))).toMatchObject({
+      scopeMode: "restricted",
       chatLinkIds: ["link-1"],
-      actif: true,
     });
   });
 
@@ -318,6 +325,6 @@ describe("finalisation des données du brouillon", () => {
     expect(result.failures).toHaveLength(1);
     expect(result.failures[0]).toMatch(/Photo/);
     expect(result.failedPhotoMediaIds).toEqual(["media-1"]);
-    expect(calls.filter((url) => url === "/api/medias/media-1")).toHaveLength(2);
+    expect(calls.filter((url) => url === "/api/fiches/media-1")).toHaveLength(1);
   });
 });

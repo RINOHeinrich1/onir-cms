@@ -11,6 +11,7 @@ import {
   chatLinkQuota,
   isPublicChatLink,
 } from "@/domain/entities/chat";
+import { archiveFiche, uploadDraftFichePhoto } from "@/lib/fiche-data-client";
 import type { LinkAiValue } from "./AiAssignmentField";
 import { AiUsageOverridesField } from "./AiUsageOverridesField";
 import { ChatbotBehaviorFields } from "./ChatbotBehaviorFields";
@@ -139,34 +140,15 @@ export function ChatbotEditForm({
     fichier: File;
     libelle: string;
     description: string;
-  }): Promise<{ mediaId: string }> => {
-    const form = new FormData();
-    form.set("libelle", input.libelle);
-    form.set("description", input.description);
-    form.set("actif", "false");
-    form.set("fichier", input.fichier);
-    const response = await fetch("/api/medias/photo", { method: "POST", body: form });
-    const json = (await response.json().catch(() => null)) as {
-      media?: { id?: unknown };
-      error?: string;
-    } | null;
-    if (!response.ok) {
-      throw new Error(json?.error ?? "Import de la photo impossible.");
-    }
-    const mediaId = json?.media?.id;
-    if (typeof mediaId !== "string" || mediaId === "") {
-      throw new Error("Réponse d'import invalide.");
-    }
-    return { mediaId };
-  };
+  }): Promise<{ mediaId: string }> => ({
+    mediaId: await uploadDraftFichePhoto(input),
+  });
 
   const removeDraftPhoto = (photo: { mediaId?: string }): void => {
     if (photo.mediaId === undefined) return;
-    void fetch(`/api/medias/${photo.mediaId}`, { method: "DELETE" })
-      .then((response) => {
-        if (!response.ok) toast.warning("La photo temporaire n'a pas pu être supprimée.");
-      })
-      .catch(() => toast.warning("La photo temporaire n'a pas pu être supprimée."));
+    void archiveFiche(photo.mediaId).catch(() =>
+      toast.warning("La photo temporaire n'a pas pu être supprimée."),
+    );
   };
 
   useEffect(() => {

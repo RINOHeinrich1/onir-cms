@@ -5,6 +5,13 @@
  * immédiatement comme médias temporaires puis finalisées à la création.
  */
 
+import {
+  createFicheData,
+  listFichesForModel,
+  updateFicheData,
+  uploadDraftFichePhoto,
+} from "@/lib/fiche-data-client";
+
 export type ConnaissanceDraftInput = { titre: string; contenu: string };
 export type ConnaissanceDraft = ConnaissanceDraftInput & { id: string };
 export type LienDraftInput = { libelle: string; url: string; description: string };
@@ -189,17 +196,25 @@ export async function checkConnaissanceConflicts(
 ): Promise<
   import("@/application/use-cases/connaissances/resolve-connaissance-conflicts").ConnaissanceConflict[]
 > {
-  const response = await fetch("/api/connaissances/conflicts", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ items: items.map((item) => ({ titre: item.titre })) }),
+  const fiches = await listFichesForModel("connaissances");
+  const normalize = (value: string) => value.trim().toLocaleLowerCase("fr");
+  return items.flatMap((item) => {
+    const existing = fiches.find(
+      (fiche) => normalize(String(fiche.data.titre ?? "")) === normalize(item.titre),
+    );
+    if (existing === undefined) return [];
+    const ids = existing.chatLinkIds ?? [];
+    return [
+      {
+        titre: item.titre,
+        existingId: existing.id,
+        existingTitre: String(existing.data.titre ?? item.titre),
+        existingContenuPreview: String(existing.data.contenu ?? "").slice(0, 160),
+        existingChatLinkIds: ids,
+        affectedChatbots: ids.map((id) => ({ id, label: id })),
+      },
+    ];
   });
-  const json = (await response.json().catch(() => ({}))) as {
-    conflicts?: import("@/application/use-cases/connaissances/resolve-connaissance-conflicts").ConnaissanceConflict[];
-    error?: string;
-  };
-  if (!response.ok) throw new Error(json.error ?? "Vérification des connaissances impossible");
-  return json.conflicts ?? [];
 }
 
 export type ConnaissanceConflictResolution = {
@@ -256,45 +271,21 @@ export async function submitChatbotDataDraft(
           conflict.existingChatLinkIds.length === 0
             ? undefined
             : [...new Set([...conflict.existingChatLinkIds, chatLinkId])];
-        const response = await fetch(`/api/connaissances/${conflict.existingId}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contenu: connaissance.contenu.trim(),
-            ...(scope === undefined ? {} : { chatLinkIds: scope }),
-          }),
+        await updateFicheData(conflict.existingId, {
+          data: { titre: connaissance.titre.trim(), contenu: connaissance.contenu.trim() },
+          ...(scope === undefined ? {} : { scopeMode: "restricted", chatLinkIds: scope }),
         });
-        if (!response.ok) {
-          failures.push(
-            `Connaissance « ${connaissance.titre.trim()} » : ${await errorMessage(
-              response,
-              "mise à jour impossible",
-            )}`,
-          );
-          continue;
-        }
         updated += 1;
         continue;
       }
-      const response = await fetch("/api/connaissances", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      await createFicheData(
+        "connaissances",
+        {
           titre: connaissance.titre.trim(),
           contenu: connaissance.contenu.trim(),
-          chatLinkIds,
-          actif: true,
-        }),
-      });
-      if (!response.ok) {
-        failures.push(
-          `Connaissance « ${connaissance.titre.trim()} » : ${await errorMessage(
-            response,
-            "création impossible",
-          )}`,
-        );
-        continue;
-      }
+        },
+        chatLinkIds,
+      );
       created += 1;
     } catch {
       failures.push(`Connaissance « ${connaissance.titre.trim()} » : erreur réseau`);
@@ -303,23 +294,15 @@ export async function submitChatbotDataDraft(
 
   for (const lien of draft.liens) {
     try {
-      const response = await fetch("/api/medias", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      await createFicheData(
+        "liens",
+        {
           libelle: lien.libelle.trim(),
           description: lien.description.trim(),
           url: lien.url.trim(),
-          chatLinkIds,
-          actif: true,
-        }),
-      });
-      if (!response.ok) {
-        failures.push(
-          `Lien « ${lien.libelle.trim()} » : ${await errorMessage(response, "création impossible")}`,
-        );
-        continue;
-      }
+        },
+        chatLinkIds,
+      );
       created += 1;
     } catch {
       failures.push(`Lien « ${lien.libelle.trim()} » : erreur réseau`);
@@ -333,23 +316,11 @@ export async function submitChatbotDataDraft(
         // Photo déjà importée en média temporaire : on la finalise en la
         // rattachant au chatbot et en l'activant. Un retry couvre un incident
         // réseau transitoire ; un échec définitif est signalé explicitement.
-        let response: Response | null = null;
-        for (let attempt = 0; attempt < 2; attempt += 1) {
-          response = await fetch(`/api/medias/${photo.mediaId}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ chatLinkIds, actif: true }),
-          });
-          if (response.ok) break;
-        }
-        if (response === null || !response.ok) {
+        try {
+          await updateFicheData(photo.mediaId, { scopeMode: "restricted", chatLinkIds, archivee: false });
+        } catch {
           failedPhotoMediaIds.push(photo.mediaId);
-          failures.push(
-            `Photo « ${label} » : ${await errorMessage(
-              response ?? new Response(),
-              "finalisation impossible",
-            )}`,
-          );
+          failures.push(`Photo « ${label} » : finalisation impossible`);
           continue;
         }
         created += 1;
@@ -359,17 +330,11 @@ export async function submitChatbotDataDraft(
         failures.push(`Photo « ${label} » : fichier introuvable`);
         continue;
       }
-      const form = new FormData();
-      form.set("libelle", label);
-      form.set("description", photo.description.trim());
-      form.set("actif", "true");
-      form.set("fichier", photo.fichier);
-      for (const id of chatLinkIds) form.append("chatLinkIds", id);
-      const response = await fetch("/api/medias/photo", { method: "POST", body: form });
-      if (!response.ok) {
-        failures.push(`Photo « ${label} » : ${await errorMessage(response, "import impossible")}`);
-        continue;
-      }
+      await uploadDraftFichePhoto({
+        fichier: photo.fichier,
+        libelle: label,
+        description: photo.description.trim(),
+      });
       created += 1;
     } catch {
       failures.push(`Photo « ${label} » : erreur réseau`);
