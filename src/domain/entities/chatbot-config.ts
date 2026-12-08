@@ -2,6 +2,7 @@ import type { TemplateField } from "@/domain/entities/chat-template";
 import {
   type ChatbotInformationSources,
   type ChatbotMission,
+  defaultChatbotInformationSources,
   isChatbotMission,
   parseChatbotInformationSources,
   validateChatbotMission,
@@ -457,20 +458,36 @@ export function parseChatbotConfig(
     );
   }
   if (errors.length > 0) return { ok: false, errors };
+  const unifiedSources = parsedSources?.ok ? parsedSources.value.dataSources : undefined;
   return {
     ok: true,
     value: {
       ...(mission === undefined ? {} : { mission }),
-      ...(parsedSources?.ok ? { informationSources: parsedSources.value } : {}),
+      ...(parsedSources?.ok
+        ? {
+            informationSources:
+              unifiedSources === undefined
+                ? parsedSources.value
+                : { ...defaultChatbotInformationSources(), dataSources: unifiedSources },
+          }
+        : {}),
       behaviorMode,
       collectionMode,
       systemPrompt,
       simple: simple as TemplateSimpleSettings,
       fiches,
-      dataSelection: parsedSelection.ok ? parsedSelection.value : defaultChatbotDataSelection(),
+      dataSelection:
+        unifiedSources !== undefined
+          ? { mode: "selected", connaissanceIds: [], mediaIds: [] }
+          : parsedSelection.ok
+            ? parsedSelection.value
+            : defaultChatbotDataSelection(),
       fallback: parsedFallback.ok ? parsedFallback.value : defaultChatbotFallback(),
       replyMaxTokens: replyMaxTokens ?? DEFAULT_CHATBOT_REPLY_MAX_TOKENS,
-      searchTool: parsedSearchTool.ok ? parsedSearchTool.value : defaultSearchToolConfig(),
+      searchTool:
+        unifiedSources === undefined && parsedSearchTool.ok
+          ? parsedSearchTool.value
+          : defaultSearchToolConfig(),
     },
   };
 }

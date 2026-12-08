@@ -29,6 +29,7 @@ import {
   chatbotConfigPayload,
   guidedPromptFromDraft,
   searchToolDraftViolations,
+  withUnifiedDataSources,
 } from "./chatbot-config-draft";
 import {
   type ChatbotDataDraft,
@@ -47,6 +48,7 @@ import {
   isChatbotDraftStateMeaningful,
   serializeChatbotDraftState,
 } from "./chatbot-draft-state";
+import { hasDraftInformationSource } from "./chatbot-source-draft";
 import {
   CHATBOT_STEPS,
   chatbotStepPosition,
@@ -138,7 +140,7 @@ export function ChatbotCreateForm({
   const [prospectId, setProspectId] = useState(initial.prospectId);
   const [label, setLabel] = useState(initial.label);
   const [expiresAt, setExpiresAt] = useState(initial.expiresAt);
-  const [sources, setSources] = useState<ChatLinkSources>(initial.sources);
+  const [sources] = useState<ChatLinkSources>(initial.sources);
   const [userStateEnabled, setUserStateEnabled] = useState(initial.userStateEnabled);
   const [quota, setQuota] = useState<LinkQuotaDraft>(initial.quota);
   const [dataDraft, setDataDraft] = useState<ChatbotDataDraft>(initial.dataDraft);
@@ -364,10 +366,22 @@ export function ChatbotCreateForm({
       return null;
     }
     if (index === 2) {
-      const violations = searchToolDraftViolations(config.searchTool, publicLink);
+      const violations =
+        config.dataSources === undefined
+          ? searchToolDraftViolations(config.searchTool, publicLink)
+          : [];
       if (violations.length > 0) return violations.join(" · ");
-      const hasSource =
-        config.searchTool.enabled || sources.connaissances || sources.phototheque || sources.lien;
+      const hasSource = hasDraftInformationSource(
+        config.dataSources,
+        config.legacyInformationSources !== undefined
+          ? config.legacyInformationSources.fiches.enabled ||
+              config.legacyInformationSources.connaissances.enabled ||
+              config.legacyInformationSources.medias.enabled
+          : config.searchTool.enabled ||
+              sources.connaissances ||
+              sources.phototheque ||
+              sources.lien,
+      );
       if (!hasSource) return "Activez au moins une source d’information pour cette opération.";
       return null;
     }
@@ -487,7 +501,9 @@ export function ChatbotCreateForm({
           ? connaissanceConflicts.map((conflict) => conflict.existingId)
           : [];
       const baseConfigForCreate =
-        conflictIds.length > 0 && config.dataSelection.mode === "selected"
+        conflictIds.length > 0 &&
+        config.dataSources === undefined &&
+        config.dataSelection.mode === "selected"
           ? {
               ...config,
               dataSelection: {
@@ -832,18 +848,13 @@ export function ChatbotCreateForm({
                 value={dataDraft}
                 onChange={setDataDraft}
                 selection={config.dataSelection}
-                onSelectionChange={(dataSelection) =>
-                  setConfig((current) => ({ ...current, dataSelection }))
-                }
                 mediaSelection={config.mediaSelection}
-                onMediaSelectionChange={(mediaSelection) =>
-                  setConfig((current) => ({ ...current, mediaSelection }))
-                }
                 sources={sources}
-                onSourcesChange={setSources}
                 dataSources={config.dataSources}
+                modelSources={config.modelSources}
+                legacyInformationSources={config.legacyInformationSources}
                 onDataSourcesChange={(dataSources) =>
-                  setConfig((current) => ({ ...current, dataSources }))
+                  setConfig((current) => withUnifiedDataSources(current, dataSources))
                 }
               />
             </section>
@@ -1023,9 +1034,11 @@ export function ChatbotCreateForm({
                     : `${config.fiches.length} fiche${config.fiches.length > 1 ? "s" : ""} de collecte`}
                 </li>
                 <li className="ok">
-                  {config.dataSelection.mode === "all" && config.mediaSelection.mode === "all"
-                    ? "Contenus globaux + ceux de ce chatbot"
-                    : `${config.dataSelection.connaissanceIds.length} connaissance(s) · ${config.mediaSelection.mediaIds.length} média(s) sélectionné(s)`}
+                  {config.dataSources !== undefined
+                    ? `${Object.values(config.dataSources.models).filter((source) => source.enabled).length} modèle(s) actif(s)`
+                    : config.dataSelection.mode === "all" && config.mediaSelection.mode === "all"
+                      ? "Contenus globaux + ceux de ce chatbot"
+                      : `${config.dataSelection.connaissanceIds.length} connaissance(s) · ${config.mediaSelection.mediaIds.length} média(s) sélectionné(s)`}
                   {pendingDataCount === 0
                     ? ""
                     : ` · ${pendingDataCount} contenu(s) ajouté(s) à ce chatbot`}

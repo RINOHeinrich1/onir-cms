@@ -5,33 +5,36 @@ import type { FicheCollecteDto } from "@/components/fiches-collecte/types";
 import { Modal } from "@/components/ui/Modal";
 import type { ChatLinkSources } from "@/domain/entities/chat";
 import type { ChatbotDataSelection } from "@/domain/entities/chatbot-config";
-import type { ChatbotDataSources } from "@/domain/entities/chatbot-information";
-import { ChatbotUnifiedDataSources, initialSources } from "./ChatbotUnifiedDataSources";
+import type {
+  ChatbotDataSources,
+  ChatbotInformationSources,
+  ChatbotModelSources,
+} from "@/domain/entities/chatbot-information";
+import { ChatbotUnifiedDataSources } from "./ChatbotUnifiedDataSources";
 import { type ChatbotDataDraft, draftRecordLabel, nextDraftId } from "./chatbot-data-draft";
+import { legacySourcesForEditor } from "./chatbot-source-draft";
 
 export function ChatbotDataStep({
   value,
   onChange,
   selection,
-  onSelectionChange,
   mediaSelection,
-  onMediaSelectionChange,
   chatLinkId,
   sources,
-  onSourcesChange,
   dataSources,
+  modelSources,
+  legacyInformationSources,
   onDataSourcesChange,
 }: {
   value: ChatbotDataDraft;
   onChange: (next: ChatbotDataDraft) => void;
   selection: ChatbotDataSelection;
-  onSelectionChange: (next: ChatbotDataSelection) => void;
   mediaSelection: ChatbotDataSelection;
-  onMediaSelectionChange: (next: ChatbotDataSelection) => void;
   chatLinkId?: string | null;
   sources: ChatLinkSources;
-  onSourcesChange: (next: ChatLinkSources) => void;
   dataSources: ChatbotDataSources | undefined;
+  modelSources?: ChatbotModelSources | undefined;
+  legacyInformationSources?: ChatbotInformationSources | undefined;
   onDataSourcesChange: (next: ChatbotDataSources) => void;
 }) {
   const [models, setModels] = useState<FicheCollecteDto[]>([]);
@@ -54,39 +57,43 @@ export function ChatbotDataStep({
     };
   }, []);
   const model = models.find((entry) => entry.key === modelKey);
-  const updateDataSources = (next: ChatbotDataSources): void => {
-    onDataSourcesChange(next);
-    const connaissances = next.models.connaissances;
-    if (connaissances !== undefined && connaissances.mode === "selected") {
-      onSelectionChange({
-        mode: "selected",
-        connaissanceIds: connaissances.ficheIds,
-        mediaIds: [],
-      });
-    } else if (connaissances !== undefined) {
-      onSelectionChange({ mode: "all", connaissanceIds: [], mediaIds: [] });
-    }
-    const photos = next.models.photos;
-    const liens = next.models.liens;
-    const mediaIds = [
-      ...(photos?.mode === "selected" ? photos.ficheIds : []),
-      ...(liens?.mode === "selected" ? liens.ficheIds : []),
-    ];
-    onMediaSelectionChange(
-      mediaIds.length > 0
-        ? { mode: "selected", connaissanceIds: mediaIds, mediaIds: [] }
-        : selection,
+  const updateDataSources = onDataSourcesChange;
+
+  // No automatic switch on opening/saving a historical chatbot. Its retrieval rules differ.
+  if (dataSources === undefined) {
+    return (
+      <section className="chatbot-card chatbot-data-step">
+        <p className="hint">
+          Ce chatbot utilise une configuration historique. Passer aux sources unifiées remplace les
+          anciennes règles de recherche (statuts, rotation et sélection de médias) par celles des
+          modèles. Vérifiez les modèles, les fiches et les champs autorisés avant d’enregistrer.
+        </p>
+        <button
+          type="button"
+          className="btn"
+          onClick={() =>
+            onDataSourcesChange(
+              legacySourcesForEditor({
+                sources,
+                selection,
+                mediaSelection,
+                modelSources,
+                information: legacyInformationSources,
+              }),
+            )
+          }
+        >
+          Passer aux sources unifiées
+        </button>
+      </section>
     );
-  };
+  }
 
   return (
     <section className="chatbot-card chatbot-data-step">
       <ChatbotUnifiedDataSources
         value={dataSources}
         onChange={updateDataSources}
-        sources={sources}
-        selection={selection}
-        mediaSelection={mediaSelection}
         chatLinkId={chatLinkId}
       />
       <h2>Contenus à rattacher</h2>
@@ -128,13 +135,7 @@ export function ChatbotDataStep({
                   { id: nextDraftId(), modelKey: model.key, data: fiche.data, ficheId: fiche.id },
                 ],
               });
-              const current = initialSources(
-                models,
-                dataSources,
-                sources,
-                selection,
-                mediaSelection,
-              );
+              const current = dataSources;
               const previous = current.models[model.key];
               // An explicit addition targets this fiche; never widen a selected source to all.
               updateDataSources({

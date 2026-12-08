@@ -4,8 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 import type { FicheDto } from "@/components/fiches/types";
 import type { FicheCollecteDto } from "@/components/fiches-collecte/types";
 import { listSourceFieldPaths, resolveSourcePathUsage } from "@/domain/conversation-source-fields";
-import type { ChatLinkSources } from "@/domain/entities/chat";
-import type { ChatbotDataSelection } from "@/domain/entities/chatbot-config";
 import {
   type ChatbotDataSource,
   type ChatbotDataSources,
@@ -14,6 +12,7 @@ import {
   resolveFieldUsage,
 } from "@/domain/entities/chatbot-information";
 import { isIndexableFicheField } from "@/domain/fiche-retrieval";
+import { toggleDraftFicheId } from "./chatbot-source-draft";
 
 const PAGE_SIZE = 6;
 
@@ -33,53 +32,14 @@ function isEligible(
   return false;
 }
 
-export function initialSources(
-  models: FicheCollecteDto[],
-  value: ChatbotDataSources | undefined,
-  sources: ChatLinkSources,
-  selection: ChatbotDataSelection,
-  mediaSelection: ChatbotDataSelection,
-): ChatbotDataSources {
-  if (value !== undefined) return value;
-  const result: Record<string, ChatbotDataSource> = {};
-  for (const model of models) {
-    if (model.key === "connaissances") {
-      result[model.key] = {
-        enabled: sources.connaissances,
-        mode: selection.mode,
-        ficheIds: selection.connaissanceIds,
-      };
-    } else if (model.key === "photos") {
-      result[model.key] = {
-        enabled: sources.phototheque,
-        mode: mediaSelection.mode,
-        ficheIds: mediaSelection.mediaIds,
-      };
-    } else if (model.key === "liens") {
-      result[model.key] = {
-        enabled: sources.lien,
-        mode: mediaSelection.mode,
-        ficheIds: mediaSelection.mediaIds,
-      };
-    }
-  }
-  return { models: result };
-}
-
 /** Bloc unique de sources : tous les modèles de fiches, toutes ou spécifiques. */
 export function ChatbotUnifiedDataSources({
   value,
   onChange,
-  sources,
-  selection,
-  mediaSelection,
   chatLinkId,
 }: {
-  value: ChatbotDataSources | undefined;
+  value: ChatbotDataSources;
   onChange: (next: ChatbotDataSources) => void;
-  sources: ChatLinkSources;
-  selection: ChatbotDataSelection;
-  mediaSelection: ChatbotDataSelection;
   chatLinkId?: string | null | undefined;
 }) {
   const [models, setModels] = useState<FicheCollecteDto[]>([]);
@@ -90,7 +50,7 @@ export function ChatbotUnifiedDataSources({
   const [expanded, setExpanded] = useState<string | null>(null);
   const [ficheQueries, setFicheQueries] = useState<Record<string, string>>({});
   const [pages, setPages] = useState<Record<string, number>>({});
-  const current = value ?? initialSources(models, value, sources, selection, mediaSelection);
+  const current = value;
 
   useEffect(() => {
     async function load(): Promise<void> {
@@ -460,13 +420,16 @@ export function ChatbotUnifiedDataSources({
                                   <input
                                     type="checkbox"
                                     disabled={!eligible}
-                                    checked={eligible && source.ficheIds.includes(fiche.id)}
+                                    checked={
+                                      eligible &&
+                                      source.ficheIds.some(
+                                        (id) => id === fiche.id || id === fiche.legacyId,
+                                      )
+                                    }
                                     onChange={() => {
                                       if (!eligible) return;
                                       update(model.key, {
-                                        ficheIds: source.ficheIds.includes(fiche.id)
-                                          ? source.ficheIds.filter((id) => id !== fiche.id)
-                                          : [...source.ficheIds, fiche.id],
+                                        ficheIds: toggleDraftFicheId(source.ficheIds, fiche),
                                       });
                                     }}
                                   />

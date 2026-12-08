@@ -25,6 +25,7 @@ import {
   defaultChatbotConfigDraft,
   draftFromConfig,
   searchToolDraftViolations,
+  withUnifiedDataSources,
 } from "./chatbot-config-draft";
 import {
   type ChatbotDataDraft,
@@ -32,6 +33,7 @@ import {
   EMPTY_CHATBOT_DATA_DRAFT,
   submitChatbotDataDraft,
 } from "./chatbot-data-draft";
+import { hasDraftInformationSource } from "./chatbot-source-draft";
 import {
   CHATBOT_STEPS,
   chatbotStepPosition,
@@ -104,7 +106,7 @@ export function ChatbotEditForm({
   const [expiresAt, setExpiresAt] = useState(
     link.expiresAt === null ? "" : link.expiresAt.slice(0, 10),
   );
-  const [sources, setSources] = useState<ChatLinkSources>({ ...link.sources });
+  const [sources] = useState<ChatLinkSources>({ ...link.sources });
   const [userStateEnabled, setUserStateEnabled] = useState<boolean>(link.userStateEnabled);
   const [quota, setQuota] = useState<LinkQuotaDraft>({
     maxFiches: initialQuota.maxFiches === null ? "" : String(initialQuota.maxFiches),
@@ -185,10 +187,22 @@ export function ChatbotEditForm({
     }
     if (index === 2 && config !== null) {
       if (config.mission !== "collect") {
-        const violations = searchToolDraftViolations(config.searchTool, publicLink);
+        const violations =
+          config.dataSources === undefined
+            ? searchToolDraftViolations(config.searchTool, publicLink)
+            : [];
         if (violations.length > 0) return violations.join(" · ");
-        const hasSource =
-          config.searchTool.enabled || sources.connaissances || sources.phototheque || sources.lien;
+        const hasSource = hasDraftInformationSource(
+          config.dataSources,
+          config.legacyInformationSources !== undefined
+            ? config.legacyInformationSources.fiches.enabled ||
+                config.legacyInformationSources.connaissances.enabled ||
+                config.legacyInformationSources.medias.enabled
+            : config.searchTool.enabled ||
+                sources.connaissances ||
+                sources.phototheque ||
+                sources.lien,
+        );
         if (!hasSource) return "Activez au moins une source d’information pour cette opération.";
       }
     }
@@ -484,22 +498,15 @@ export function ChatbotEditForm({
                 value={dataDraft}
                 onChange={setDataDraft}
                 selection={config.dataSelection}
-                onSelectionChange={(dataSelection) =>
-                  setConfig((current) =>
-                    current === null ? current : { ...current, dataSelection },
-                  )
-                }
                 mediaSelection={config.mediaSelection}
-                onMediaSelectionChange={(mediaSelection) =>
-                  setConfig((current) =>
-                    current === null ? current : { ...current, mediaSelection },
-                  )
-                }
                 sources={sources}
-                onSourcesChange={setSources}
                 dataSources={config.dataSources}
+                modelSources={config.modelSources}
+                legacyInformationSources={config.legacyInformationSources}
                 onDataSourcesChange={(dataSources) =>
-                  setConfig((current) => (current === null ? current : { ...current, dataSources }))
+                  setConfig((current) =>
+                    current === null ? current : withUnifiedDataSources(current, dataSources),
+                  )
                 }
                 chatLinkId={link.id}
               />
@@ -638,14 +645,19 @@ export function ChatbotEditForm({
               <dd>
                 {config?.mission === "collect"
                   ? "Désactivées par l’opération"
-                  : [
-                      config?.searchTool.enabled ? "Fiches existantes" : "",
-                      sources.connaissances ? "Connaissances" : "",
-                      sources.phototheque ? "Photos" : "",
-                      sources.lien ? "Liens" : "",
-                    ]
-                      .filter((value) => value !== "")
-                      .join(", ") || "Aucune source active"}
+                  : config?.dataSources !== undefined
+                    ? Object.entries(config.dataSources.models)
+                        .filter(([, source]) => source.enabled)
+                        .map(([key]) => key)
+                        .join(", ") || "Aucune source active"
+                    : [
+                        config?.searchTool.enabled ? "Fiches existantes" : "",
+                        sources.connaissances ? "Connaissances" : "",
+                        sources.phototheque ? "Photos" : "",
+                        sources.lien ? "Liens" : "",
+                      ]
+                        .filter((value) => value !== "")
+                        .join(", ") || "Aucune source active"}
               </dd>
               <dt>Canaux</dt>
               <dd>

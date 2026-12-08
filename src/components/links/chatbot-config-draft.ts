@@ -112,6 +112,8 @@ export type ChatbotConfigDraft = {
   /** Restriction optionnelle des sources aux fiches de chaque modèle. */
   modelSources?: ChatbotModelSources;
   dataSources?: ChatbotDataSources;
+  /** Snapshot historique conservé tant que les sources ne sont pas converties. */
+  legacyInformationSources?: ChatbotInformationSources;
   fallback: ChatbotFallback;
   /** Configuration versionnée de l'outil de recherche de fiches (ADR-0067). */
   searchTool: ChatbotSearchToolDraft;
@@ -312,6 +314,25 @@ export function defaultChatbotConfigDraft(): ChatbotConfigDraft {
   };
 }
 
+/** Once the editor switches to generic sources, discard the superseded settings. */
+export function withUnifiedDataSources(
+  draft: ChatbotConfigDraft,
+  dataSources: ChatbotDataSources,
+): ChatbotConfigDraft {
+  const next: ChatbotConfigDraft = {
+    ...draft,
+    dataSources,
+    dataSelection: { mode: "selected", connaissanceIds: [], mediaIds: [] },
+    mediaSelection: { mode: "selected", connaissanceIds: [], mediaIds: [] },
+    mediaAccess: "on_demand",
+    mediaMaxResults: 3,
+    searchTool: defaultChatbotSearchToolDraft(),
+  };
+  delete next.modelSources;
+  delete next.legacyInformationSources;
+  return next;
+}
+
 /** Réglages du brouillon → bloc simple du domaine. */
 export function draftSimpleSettings(simple: ChatbotConfigDraft["simple"]): TemplateSimpleSettings {
   return {
@@ -389,6 +410,25 @@ function informationSourcesFromDraft(
 ): ChatbotInformationSources {
   const defaults = defaultChatbotInformationSources();
   const searchTool = publicSafeSearchToolDraft(draft.searchTool, publicLink);
+  if (draft.dataSources !== undefined) {
+    return {
+      ...defaults,
+      dataSources:
+        draft.mission === "collect"
+          ? {
+              models: Object.fromEntries(
+                Object.entries(draft.dataSources.models).map(([key, source]) => [
+                  key,
+                  { ...source, enabled: false },
+                ]),
+              ),
+            }
+          : draft.dataSources,
+    };
+  }
+  if (draft.legacyInformationSources !== undefined && draft.mission !== "collect") {
+    return draft.legacyInformationSources;
+  }
   return {
     fiches: {
       ...searchTool,
@@ -406,7 +446,6 @@ function informationSourcesFromDraft(
       },
     },
     ...(draft.modelSources === undefined ? {} : { modelSources: draft.modelSources }),
-    ...(draft.dataSources === undefined ? {} : { dataSources: draft.dataSources }),
     medias: {
       ...defaults.medias,
       enabled: draft.mission !== "collect" && (sources.phototheque || sources.lien),
@@ -546,9 +585,15 @@ export function chatbotConfigPayload(
           : { sourceFicheId: fiche.sourceFicheId, sourceVersion: fiche.sourceVersion ?? null }),
       };
     }),
-    dataSelection: draft.dataSelection,
+    dataSelection:
+      draft.dataSources === undefined
+        ? draft.dataSelection
+        : { mode: "selected", connaissanceIds: [], mediaIds: [] },
     fallback: draft.fallback,
-    searchTool: publicSafeSearchToolDraft(draft.searchTool, publicLink),
+    searchTool:
+      draft.dataSources === undefined
+        ? publicSafeSearchToolDraft(draft.searchTool, publicLink)
+        : defaultChatbotSearchToolDraft(),
     replyMaxTokens: draft.replyMaxTokens,
   };
 }
@@ -659,23 +704,56 @@ export function draftFromConfig(input: unknown): ChatbotConfigDraft | null {
   const dataSelection = parseChatbotDataSelection(raw.dataSelection);
   const fallback = parseChatbotFallback(raw.fallback);
   const searchTool = parseSearchToolConfig(raw.searchTool);
-  const informationSources = parseChatbotInformationSources(raw.informationSources);
-  const mediaSelection = informationSources.ok
-    ? {
-        mode: informationSources.value.medias.selection.mode,
-        connaissanceIds: [],
-        mediaIds: informationSources.value.medias.selection.ids,
-      }
-    : dataSelection.ok
-      ? dataSelection.value
-      : defaultChatbotDataSelection();
-  const ficheUsageHint = informationSources.ok
-    ? informationSources.value.fiches.usageHint
-    : defaultChatbotInformationSources().fiches.usageHint;
-  const mediaAccess = informationSources.ok ? informationSources.value.medias.access : "on_demand";
-  const mediaMaxResults = informationSources.ok ? informationSources.value.medias.maxResults : 3;
-  const modelSources = informationSources.ok ? informationSources.value.modelSources : undefined;
-  const dataSources = informationSources.ok ? informationSources.value.dataSources : undefined;
+  // A saved wizard is flat, whereas the API snapshot nests sources. Do not erase
+  // explicit policies, selected-empty lists or deferred flags on draft hydration.
+  const rawInformation = raw.informationSources ?? raw.legacyInformationSources;
+  const informationSources = parseChatbotInformationSources(
+    rawInformation ?? {
+      modelSources: raw.modelSources,
+      dataSources: raw.dataSources,
+    },
+  );
+  if (!informationSources.ok) return null;
+  const information = informationSources.value;
+  const flatMediaSelection =
+    raw.mediaSelection === undefined ? null : parseChatbotDataSelection(raw.mediaSelection);
+  const mediaSelection =
+    rawInformation !== undefined && rawInformation !== null
+      ? {
+          mode: information.medias.selection.mode,
+          connaissanceIds: [],
+          mediaIds: information.medias.selection.ids,
+        }
+      : flatMediaSelection?.ok
+        ? flatMediaSelection.value
+        : dataSelection.ok
+          ? dataSelection.value
+          : defaultChatbotDataSelection();
+  const ficheUsageHint =
+    typeof raw.ficheUsageHint === "string" ? raw.ficheUsageHint : information.fiches.usageHint;
+  const mediaAccess =
+    rawInformation !== undefined && rawInformation !== null
+      ? information.medias.access
+      : raw.mediaAccess === "illustration"
+        ? "illustration"
+        : "on_demand";
+  const mediaMaxResults =
+    rawInformation !== undefined && rawInformation !== null
+      ? information.medias.maxResults
+      : typeof raw.mediaMaxResults === "number" &&
+          Number.isInteger(raw.mediaMaxResults) &&
+          raw.mediaMaxResults >= 1 &&
+          raw.mediaMaxResults <= 5
+        ? raw.mediaMaxResults
+        : 3;
+  // Flat draft dataSources takes precedence over the compatibility snapshot.
+  const flatSources =
+    raw.dataSources === undefined || raw.dataSources === null
+      ? null
+      : parseChatbotInformationSources({ dataSources: raw.dataSources });
+  if (flatSources !== null && !flatSources.ok) return null;
+  const modelSources = information.modelSources;
+  const dataSources = flatSources?.ok ? flatSources.value.dataSources : information.dataSources;
   const mission: ChatbotMission = isChatbotMission(raw.mission)
     ? raw.mission
     : searchTool.ok && searchTool.value.enabled
@@ -707,6 +785,9 @@ export function draftFromConfig(input: unknown): ChatbotConfigDraft | null {
     mediaMaxResults,
     ...(modelSources === undefined ? {} : { modelSources }),
     ...(dataSources === undefined ? {} : { dataSources }),
+    ...(dataSources === undefined && rawInformation !== undefined && rawInformation !== null
+      ? { legacyInformationSources: information }
+      : {}),
     fallback: fallback.ok ? fallback.value : defaultChatbotFallback(),
     searchTool: searchTool.ok ? searchTool.value : defaultChatbotSearchToolDraft(),
     ficheUsageHint,

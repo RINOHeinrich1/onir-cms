@@ -107,7 +107,10 @@ async function insertConfig(
   input: ProvisionChatbotInput,
   idsByModel: Map<string, string[]>,
 ): Promise<void> {
-  const legacyModel = input.legacySelectionModelKey;
+  const legacyModel =
+    input.config.informationSources?.dataSources === undefined
+      ? input.legacySelectionModelKey
+      : undefined;
   const legacyIds = legacyModel === undefined ? [] : (idsByModel.get(legacyModel) ?? []);
   const information = input.config.informationSources;
   const dataSources = information?.dataSources;

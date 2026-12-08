@@ -56,7 +56,7 @@ export function defaultChatbotDraftState(defaultConfidentialiteId = ""): Chatbot
     prospectId: "",
     label: "",
     expiresAt: "",
-    config: defaultChatbotConfigDraft(),
+    config: { ...defaultChatbotConfigDraft(), dataSources: { models: {} } },
     channels: {
       page: {
         enabled: true,
@@ -266,6 +266,7 @@ function configComparable(config: ChatbotConfigDraft): string {
     mediaAccess: config.mediaAccess,
     mediaMaxResults: config.mediaMaxResults,
     modelSources: config.modelSources ?? null,
+    legacyInformationSources: config.legacyInformationSources ?? null,
     dataSources: config.dataSources ?? null,
     fallback: config.fallback,
     searchTool: config.searchTool,
@@ -286,7 +287,8 @@ export function isChatbotDraftStateMeaningful(state: ChatbotDraftState): boolean
   ) {
     return true;
   }
-  if (configComparable(state.config) !== configComparable(defaultChatbotConfigDraft())) return true;
+  if (configComparable(state.config) !== configComparable(defaultChatbotDraftState().config))
+    return true;
   if (state.channels.widget.enabled || !state.channels.page.enabled) return true;
   if (state.activeChannel !== "page") return true;
   if (
@@ -316,8 +318,7 @@ export function isChatbotDraftStateMeaningful(state: ChatbotDraftState): boolean
     state.config.dataSelection.mediaIds.length > 0 ||
     state.config.mediaSelection.mode !== "all" ||
     state.config.mediaSelection.mediaIds.length > 0 ||
-    state.config.modelSources !== undefined ||
-    state.config.dataSources !== undefined
+    state.config.modelSources !== undefined
   ) {
     return true;
   }
