@@ -4,7 +4,6 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { StoredChatbotBuildSession } from "@/application/ports/chatbot-build-session-repository";
 import type { ChatbotBuilderGeneration } from "@/application/use-cases/chatbot-builder/manage-chatbot-builder";
-import type { ConnaissanceConflict } from "@/application/use-cases/connaissances/resolve-connaissance-conflicts";
 import { AssistantFairy } from "@/components/assistant/AssistantFairy";
 import type { ChatbotTemplateParamsDto } from "@/components/chatbots/ai-types";
 import { ConnaissanceConflictModal } from "@/components/links/ConnaissanceConflictModal";
@@ -15,6 +14,7 @@ import {
   checkConnaissanceConflicts,
   submitChatbotDataDraft,
 } from "@/components/links/chatbot-data-draft";
+import type { ConnaissanceConflict } from "@/components/links/connaissance-conflict-types";
 import { channelApiPayload } from "@/components/links/LinkChannelsFields";
 import type { CreatedLink } from "@/components/links/types";
 import { Modal } from "@/components/ui/Modal";

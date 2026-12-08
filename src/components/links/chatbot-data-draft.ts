@@ -193,9 +193,7 @@ async function errorMessage(response: Response, fallback: string): Promise<strin
 
 export async function checkConnaissanceConflicts(
   items: readonly { titre: string }[],
-): Promise<
-  import("@/application/use-cases/connaissances/resolve-connaissance-conflicts").ConnaissanceConflict[]
-> {
+): Promise<import("@/components/links/connaissance-conflict-types").ConnaissanceConflict[]> {
   const fiches = await listFichesForModel("connaissances");
   const normalize = (value: string) => value.trim().toLocaleLowerCase("fr");
   return items.flatMap((item) => {
@@ -317,7 +315,11 @@ export async function submitChatbotDataDraft(
         // rattachant au chatbot et en l'activant. Un retry couvre un incident
         // réseau transitoire ; un échec définitif est signalé explicitement.
         try {
-          await updateFicheData(photo.mediaId, { scopeMode: "restricted", chatLinkIds, archivee: false });
+          await updateFicheData(photo.mediaId, {
+            scopeMode: "restricted",
+            chatLinkIds,
+            archivee: false,
+          });
         } catch {
           failedPhotoMediaIds.push(photo.mediaId);
           failures.push(`Photo « ${label} » : finalisation impossible`);

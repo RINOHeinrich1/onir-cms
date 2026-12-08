@@ -400,8 +400,8 @@ export default function HostDocsPage() {
           <code>listActivesByTypeForChatLink(&quot;photo&quot;|&quot;lien&quot;, link.id)</code>.
           Seuls les médias <strong>actifs</strong> rattachés au chatbot du lien sont exposés (
           <code>chat_link_ids</code> vide = média global, sinon le lien doit être dans la liste).
-          Les photos passent par <code>/api/fiches/photo</code> (proxy autorisé), jamais par une
-          URL directe.
+          Les photos passent par <code>/api/fiches/photo</code> (proxy autorisé), jamais par une URL
+          directe.
         </li>
         <li>
           <strong>Fiche modèle</strong> : champs de la version du modèle du template.

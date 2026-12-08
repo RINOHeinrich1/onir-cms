@@ -1,6 +1,6 @@
 "use client";
 
-import type { ConnaissanceConflict } from "@/application/use-cases/connaissances/resolve-connaissance-conflicts";
+import type { ConnaissanceConflict } from "@/components/links/connaissance-conflict-types";
 import { Modal } from "@/components/ui/Modal";
 
 export type ConnaissanceConflictAction = "update" | "keep";
