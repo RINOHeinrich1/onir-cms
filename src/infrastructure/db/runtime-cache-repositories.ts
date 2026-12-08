@@ -1,19 +1,51 @@
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
 import type { ChatbotConfig } from "@/domain/entities/chatbot-config";
 import type { RuntimeCache } from "@/infrastructure/cache/runtime-cache";
+import type { RuntimeCacheRevisionReader } from "@/infrastructure/db/runtime-cache-revisions";
 import { runtimeCacheConfig } from "@/lib/env";
+
+/**
+ * La révision lue avant le chargement identifie la seule clé utilisable.
+ * Même si une mutation survient entre le second contrôle et setJson(),
+ * le remplissage tardif reste sous l'ancienne clé, jamais sous la nouvelle.
+ * Une révision indisponible impose un accès direct (pas de clé de secours).
+ */
+async function readVersioned<T>(
+  cache: RuntimeCache,
+  revision: () => Promise<string | null>,
+  keyForRevision: (value: string) => string,
+  load: () => Promise<T>,
+  ttlMs: number,
+): Promise<T> {
+  const readRevision = async (): Promise<string | null> => {
+    try {
+      return await revision();
+    } catch {
+      return null;
+    }
+  };
+  const before = await readRevision();
+  if (before === null) return load();
+  const key = keyForRevision(before);
+  const cached = await cache.getJson<T>(key);
+  if (cached !== null) return cached;
+  const value = await load();
+  if (value !== null && (await readRevision()) === before) {
+    await cache.setJson(key, value, ttlMs);
+  }
+  return value;
+}
 
 export function cachedChatbotConfigRepository(
   base: ChatbotConfigRepository,
   cache: RuntimeCache,
+  readRevision: RuntimeCacheRevisionReader,
 ): ChatbotConfigRepository {
   const config = runtimeCacheConfig();
   const configKey = (organizationId: string, id: string): string =>
     cache.key("config", organizationId, id);
   const linkPrefix = (organizationId: string, chatLinkId: string): string =>
     cache.prefixFor("link-config", organizationId, chatLinkId);
-  const linkKey = (organizationId: string, chatLinkId: string): string =>
-    cache.key("link-config", organizationId, chatLinkId);
 
   return {
     ...base,
@@ -27,13 +59,13 @@ export function cachedChatbotConfigRepository(
       return value;
     },
     async currentForLink(organizationId, chatLinkId): Promise<ChatbotConfig | null> {
-      const cached = await cache.getJson<ChatbotConfig>(linkKey(organizationId, chatLinkId));
-      if (cached !== null) return cached;
-      const value = await base.currentForLink(organizationId, chatLinkId);
-      if (value !== null) {
-        await cache.setJson(linkKey(organizationId, chatLinkId), value, config.linkConfigTtlMs);
-      }
-      return value;
+      return readVersioned(
+        cache,
+        () => readRevision(organizationId, chatLinkId),
+        (revision) => cache.key("link-config", organizationId, chatLinkId, "rev", revision),
+        () => base.currentForLink(organizationId, chatLinkId),
+        config.linkConfigTtlMs,
+      );
     },
     async createVersion(organizationId, chatLinkId, input, createdBy) {
       const value = await base.createVersion(organizationId, chatLinkId, input, createdBy);
@@ -46,20 +78,18 @@ export function cachedChatbotConfigRepository(
 export function cachedFicheCollecteRepository<
   T extends import("@/application/ports/fiche-collecte-repository").FicheCollecteRepository &
     import("@/application/ports/fiche-collecte-repository").FicheModelBundleWriter,
->(base: T, cache: RuntimeCache): T {
+>(base: T, cache: RuntimeCache, readRevision: RuntimeCacheRevisionReader): T {
   const ttl = runtimeCacheConfig().modelTtlMs;
-  const listKey = (organizationId: string) => cache.key("model-meta", organizationId, "list");
   const invalidate = (organizationId: string) =>
     cache.invalidatePrefix(cache.prefixFor("model-meta", organizationId));
-  const list = async (organizationId: string) => {
-    const cached = await cache.getJson<import("@/domain/entities/fiche-collecte").FicheCollecte[]>(
-      listKey(organizationId),
+  const list = (organizationId: string) =>
+    readVersioned(
+      cache,
+      () => readRevision(organizationId, organizationId),
+      (revision) => cache.key("model-meta", organizationId, "list", "rev", revision),
+      () => base.list(organizationId),
+      ttl,
     );
-    if (cached !== null) return cached;
-    const value = await base.list(organizationId);
-    await cache.setJson(listKey(organizationId), value, ttl);
-    return value;
-  };
   return {
     ...base,
     list,

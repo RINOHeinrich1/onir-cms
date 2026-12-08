@@ -10,6 +10,7 @@ import type { FicheCollecte, FicheCollecteInput } from "@/domain/entities/fiche-
 import { parseFicheStatuses } from "@/domain/entities/fiche-status";
 import { getRuntimeCache } from "@/infrastructure/cache/runtime-cache";
 import { cachedFicheCollecteRepository } from "@/infrastructure/db/runtime-cache-repositories";
+import { pgRuntimeCacheRevisionReader } from "@/infrastructure/db/runtime-cache-revisions";
 import { runtimeCacheConfig } from "@/lib/env";
 
 type Row = {
@@ -367,6 +368,5 @@ export function pgFicheCollecteRepository(
   const enabled = runtimeCacheConfig().modelEnabled;
   return cache === null || !enabled
     ? base
-    : (cachedFicheCollecteRepository(base, cache) as FicheCollecteRepository &
-        FicheModelBundleWriter);
+    : cachedFicheCollecteRepository(base, cache, pgRuntimeCacheRevisionReader(pool, "model-meta"));
 }

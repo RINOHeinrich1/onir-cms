@@ -22,6 +22,7 @@ import type { TemplateSimpleSettings } from "@/domain/template-settings";
 import { normalizeTemplateSimpleSettings } from "@/domain/template-settings";
 import { getRuntimeCache } from "@/infrastructure/cache/runtime-cache";
 import { cachedChatbotConfigRepository } from "@/infrastructure/db/runtime-cache-repositories";
+import { pgRuntimeCacheRevisionReader } from "@/infrastructure/db/runtime-cache-revisions";
 
 type Row = {
   id: string;
@@ -202,7 +203,9 @@ export function pgChatbotConfigRepository(
     },
   };
   const cache = options.bypassCache === true ? null : getRuntimeCache();
-  return cache === null ? base : cachedChatbotConfigRepository(base, cache);
+  return cache === null
+    ? base
+    : cachedChatbotConfigRepository(base, cache, pgRuntimeCacheRevisionReader(pool, "link-config"));
 }
 
 /** Objectif lisible des configurations courantes de plusieurs chatbots. */
