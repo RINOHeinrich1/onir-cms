@@ -38,7 +38,7 @@ export function ChatbotDataStep({
   onDataSourcesChange: (next: ChatbotDataSources) => void;
 }) {
   const [models, setModels] = useState<FicheCollecteDto[]>([]);
-  const [modelKey, setModelKey] = useState("");
+  const [model, setModel] = useState<FicheCollecteDto | null>(null);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -56,7 +56,6 @@ export function ChatbotDataStep({
       cancelled = true;
     };
   }, []);
-  const model = models.find((entry) => entry.key === modelKey);
   const updateDataSources = onDataSourcesChange;
 
   // No automatic switch on opening/saving a historical chatbot. Its retrieval rules differ.
@@ -95,34 +94,18 @@ export function ChatbotDataStep({
         value={dataSources}
         onChange={updateDataSources}
         chatLinkId={chatLinkId}
+        onAddFiche={(selected) => {
+          setModel(selected);
+          setOpen(true);
+        }}
       />
-      <h2>Contenus à rattacher</h2>
+      <h2>Fiches ajoutées</h2>
       <p className="hint">
-        Ajoutez une fiche de n’importe quel modèle. Elle reste sans accès chatbot jusqu’à
-        l’enregistrement.
+        Ajoutez une fiche depuis le modèle sélectionné ci-dessus. Elle reste sans accès chatbot
+        jusqu’à l’enregistrement.
       </p>
       {error !== null ? <p className="alert error">{error}</p> : null}
-      <select
-        aria-label="Modèle de fiche"
-        value={modelKey}
-        onChange={(event) => setModelKey(event.target.value)}
-      >
-        <option value="">Choisir un modèle</option>
-        {models.map((entry) => (
-          <option key={entry.id} value={entry.key}>
-            {entry.label}
-          </option>
-        ))}
-      </select>
-      <button
-        type="button"
-        className="btn small"
-        disabled={model === undefined}
-        onClick={() => setOpen(true)}
-      >
-        + Ajouter une fiche
-      </button>
-      {open && model !== undefined ? (
+      {open && model !== null ? (
         <Modal title={`Nouvelle fiche — ${model.label}`} onClose={() => setOpen(false)} wide>
           <DataRecordForm
             model={model}
@@ -142,7 +125,7 @@ export function ChatbotDataStep({
                 models: {
                   ...current.models,
                   [model.key]:
-                    previous?.enabled && previous.mode === "all"
+                    previous?.mode === "all"
                       ? previous
                       : {
                           ...previous,

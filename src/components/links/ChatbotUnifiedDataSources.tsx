@@ -37,10 +37,12 @@ export function ChatbotUnifiedDataSources({
   value,
   onChange,
   chatLinkId,
+  onAddFiche,
 }: {
   value: ChatbotDataSources;
   onChange: (next: ChatbotDataSources) => void;
   chatLinkId?: string | null | undefined;
+  onAddFiche?: ((model: FicheCollecteDto) => void) | undefined;
 }) {
   const [models, setModels] = useState<FicheCollecteDto[]>([]);
   const [fiches, setFiches] = useState<FicheDto[]>([]);
@@ -170,16 +172,29 @@ export function ChatbotUnifiedDataSources({
                       />
                       <span className="chatbot-tool-toggle-track" aria-hidden="true" />
                       <span className="chatbot-tool-toggle-text">
-                        {model.label} <span className="muted-text">({modelFiches.length})</span>
+                        {model.label} <span className="muted-text">({model.key})</span>{" "}
+                        <span className="muted-text">({modelFiches.length})</span>
                       </span>
                     </label>
-                    <button
-                      type="button"
-                      className="btn ghost small"
-                      onClick={() => setExpanded(isOpen ? null : model.key)}
-                    >
-                      {isOpen ? "Réduire" : "Configurer"}
-                    </button>
+                    <div className="chatbot-unified-model-actions">
+                      {source.enabled && onAddFiche !== undefined ? (
+                        <button
+                          type="button"
+                          className="btn ghost small"
+                          aria-label={`Ajouter une fiche à ${model.label} (${model.key})`}
+                          onClick={() => onAddFiche(model)}
+                        >
+                          + Fiche
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        onClick={() => setExpanded(isOpen ? null : model.key)}
+                      >
+                        {isOpen ? "Réduire" : "Configurer"}
+                      </button>
+                    </div>
                   </div>
                   {source.enabled ? (
                     <div className="chatbot-unified-mode">

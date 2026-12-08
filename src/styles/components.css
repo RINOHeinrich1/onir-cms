@@ -12409,6 +12409,13 @@ a.subtab {
   min-width: 0;
 }
 
+.chatbot-unified-model-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
 .chatbot-unified-mode {
   display: flex;
   flex-wrap: wrap;
