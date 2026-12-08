@@ -85,6 +85,10 @@ describe("résolution tenant — aucun organizationId client (ADR-0025 §4)", ()
       identificationMode: "contact",
       organizationId: "org-b",
       config: {
+        mission: "hybrid",
+        informationSources: {
+          dataSources: { models: { connaissances: { enabled: true, mode: "all", ficheIds: [] } } },
+        },
         systemPrompt: "x",
         simple: {
           role: "assistant",

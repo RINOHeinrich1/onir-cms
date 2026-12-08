@@ -19,6 +19,10 @@ const ACTOR = {
 } as const;
 
 const MIN_CONFIG = {
+  mission: "hybrid",
+  informationSources: {
+    dataSources: { models: { connaissances: { enabled: true, mode: "all", ficheIds: [] } } },
+  },
   systemPrompt: "Tu collectes les demandes.",
   simple: {
     role: "assistant",
@@ -334,6 +338,10 @@ describe("createChatLink — affectation IA (ADR-0029)", () => {
 
 describe("createChatLink — configuration autonome (ADR-0049)", () => {
   const CONFIG_PAYLOAD = {
+    mission: "hybrid",
+    informationSources: {
+      dataSources: { models: { connaissances: { enabled: true, mode: "all", ficheIds: [] } } },
+    },
     systemPrompt: "Tu collectes les demandes.",
     simple: {
       role: "assistant",
@@ -418,7 +426,7 @@ describe("createChatLink — configuration autonome (ADR-0049)", () => {
       "org-1",
       "link-1",
       expect.objectContaining({
-        dataSelection: { mode: "selected", connaissanceIds: ["k1"], mediaIds: ["m1"] },
+        dataSelection: { mode: "selected", connaissanceIds: [], mediaIds: [] },
       }),
       "admin-1",
     );

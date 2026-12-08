@@ -360,6 +360,7 @@ function parseFiche(
   };
 }
 
+/** Read-only parser used for historical snapshots. Never use it to persist a new config. */
 export function parseChatbotConfig(
   input: unknown,
 ): { ok: true; value: ChatbotConfigInput } | { ok: false; errors: string[] } {
@@ -490,4 +491,27 @@ export function parseChatbotConfig(
           : defaultSearchToolConfig(),
     },
   };
+}
+
+/** Write boundary: historical snapshots may be read, but cannot be persisted as new versions. */
+export function parseChatbotConfigForPersistence(
+  input: unknown,
+): { ok: true; value: ChatbotConfigInput } | { ok: false; errors: string[] } {
+  const parsed = parseChatbotConfig(input);
+  if (!parsed.ok) return parsed;
+  const models = parsed.value.informationSources?.dataSources?.models;
+  if (
+    models === undefined ||
+    models === null ||
+    typeof models !== "object" ||
+    Array.isArray(models)
+  ) {
+    return {
+      ok: false,
+      errors: [
+        "La configuration doit utiliser informationSources.dataSources.models (conversion 08.A requise)",
+      ],
+    };
+  }
+  return parsed;
 }

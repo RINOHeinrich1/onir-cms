@@ -258,6 +258,17 @@ async function insertRecords(
 export function pgChatbotProvisioningRepository(pool: Pool): ChatbotProvisioningRepository {
   return {
     async create(input: ProvisionChatbotInput): Promise<ProvisionChatbotResult> {
+      const models = input.config.informationSources?.dataSources?.models;
+      if (
+        models === undefined ||
+        models === null ||
+        typeof models !== "object" ||
+        Array.isArray(models)
+      ) {
+        throw new ValidationError(
+          "La configuration doit utiliser informationSources.dataSources.models (conversion 08.A requise)",
+        );
+      }
       const client = await pool.connect();
       try {
         await client.query("BEGIN");

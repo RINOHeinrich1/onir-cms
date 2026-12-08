@@ -34,7 +34,7 @@ export function builderGenerationToDraftState(
   return {
     ...state,
     label: generation.draft.label,
-    config,
+    config: { ...config, dataSources: { models: {} } },
     channels: { ...state.channels, page: pageChannel },
     sources: {
       connaissances: knowledgeEnabled,

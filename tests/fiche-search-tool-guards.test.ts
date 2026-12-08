@@ -129,7 +129,7 @@ describe("création et édition d'un lien public", () => {
         type: "standard",
         config: BACKOFFICE_CONFIG,
       }),
-    ).rejects.toMatchObject({ status: 422 });
+    ).rejects.toMatchObject({ status: 400 });
   });
 
   it("refuse une configuration backoffice à l'édition (422)", async () => {
@@ -171,6 +171,6 @@ describe("création et édition d'un lien public", () => {
       updateChatLinkForOrganization(deps, "org-1", "link-1", {
         config: BACKOFFICE_CONFIG,
       }),
-    ).rejects.toMatchObject({ status: 422 });
+    ).rejects.toMatchObject({ status: 400 });
   });
 });

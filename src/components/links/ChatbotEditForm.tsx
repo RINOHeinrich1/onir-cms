@@ -147,14 +147,14 @@ export function ChatbotEditForm({
       .then((json) => {
         if (cancelled) return;
         if (json === null) {
-          setConfig(defaultChatbotConfigDraft());
+          setConfig({ ...defaultChatbotConfigDraft(), dataSources: { models: {} } });
           return;
         }
         const draft = draftFromConfig(json.config);
         setConfig(draft ?? defaultChatbotConfigDraft());
       })
       .catch(() => {
-        if (!cancelled) setConfig(defaultChatbotConfigDraft());
+        if (!cancelled) setConfig({ ...defaultChatbotConfigDraft(), dataSources: { models: {} } });
       });
     return () => {
       cancelled = true;
@@ -273,6 +273,13 @@ export function ChatbotEditForm({
         setStepError(message);
         return;
       }
+    }
+    if (config !== null && config.dataSources === undefined) {
+      setStep(2);
+      setStepError(
+        "Cette configuration est historique : passez explicitement aux sources unifiées avant d'enregistrer.",
+      );
+      return;
     }
     setStepError(null);
     setPending(true);

@@ -427,11 +427,13 @@ export function validateChatbotMission(
   }
   if (mission === "inform") {
     if (fiches.length > 0) errors.push("Mission inform : aucune fiche de collecte n'est autorisée");
-    if (enabled === 0) errors.push("Mission inform : au moins une source est requise");
+    if (enabled === 0 && sources.dataSources === undefined)
+      errors.push("Mission inform : au moins une source est requise");
   }
   if (mission === "hybrid") {
     if (fiches.length === 0) errors.push("Mission hybrid : une fiche de collecte est requise");
-    if (enabled === 0) errors.push("Mission hybrid : au moins une source est requise");
+    if (enabled === 0 && sources.dataSources === undefined)
+      errors.push("Mission hybrid : au moins une source est requise");
   }
   if (
     sources.dataSources === undefined &&

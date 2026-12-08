@@ -29,7 +29,10 @@ import {
   parseLinkSources,
   parseUserStateEnabled,
 } from "@/domain/entities/chat";
-import { type ChatbotConfigInput, parseChatbotConfig } from "@/domain/entities/chatbot-config";
+import {
+  type ChatbotConfigInput,
+  parseChatbotConfigForPersistence,
+} from "@/domain/entities/chatbot-config";
 import type { FicheSearchToolConfig } from "@/domain/fiche-search-tool";
 import {
   assertSearchToolConfigAllowedForLink,
@@ -210,7 +213,7 @@ export async function updateChatLinkForOrganization(
   let parsedConfig: ChatbotConfigInput | null = null;
   const configRepository = deps.configs;
   if ("config" in source) {
-    const parsed = parseChatbotConfig(source.config);
+    const parsed = parseChatbotConfigForPersistence(source.config);
     if (!parsed.ok) {
       throw new ValidationError(parsed.errors.join(" ; "));
     }

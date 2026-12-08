@@ -33,7 +33,7 @@ import {
   parseLinkSources,
   parseUserStateEnabled,
 } from "@/domain/entities/chat";
-import { parseChatbotConfig } from "@/domain/entities/chatbot-config";
+import { parseChatbotConfigForPersistence } from "@/domain/entities/chatbot-config";
 import type { FicheSearchToolConfig } from "@/domain/fiche-search-tool";
 import {
   assertSearchToolConfigAllowedForLink,
@@ -174,7 +174,7 @@ export async function createChatLinkForOrganization(
   if (source.config === undefined || source.config === null) {
     throw new ValidationError("Une configuration de collecte est requise");
   }
-  const configInput = parseChatbotConfig(source.config);
+  const configInput = parseChatbotConfigForPersistence(source.config);
   if (configInput.ok === false) {
     throw new ValidationError(configInput.errors.join(" ; "));
   }
