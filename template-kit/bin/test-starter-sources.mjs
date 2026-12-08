@@ -20,10 +20,13 @@ try {
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.setContent(html);
-  await page.waitForFunction(() => document.body.dataset.result === "ok", null, { timeout: 10_000 });
+  await page.route("http://localhost/", (route) => route.fulfill({ body: html, contentType: "text/html" }));
+  await page.goto("http://localhost/");
+  await page.waitForFunction(() => { const value = document.querySelector("#result")?.textContent ?? ""; return value === "PASS" || value.startsWith("FAIL"); }, null, { timeout: 10_000 });
+  const result = await page.locator("#result").textContent();
+  if (result !== "PASS") throw new Error(result ?? "fixture FAIL");
   if (errors.length) throw new Error(errors.join("\n"));
-  console.log("Starter page + widget : DOM OK (pending, completed, empty, historique, sources typées)");
+  console.log("Starter 1.8.1 page + widget : DOM OK (pending, completed, empty, historique, sources typées)");
 } finally {
   await browser.close();
 }

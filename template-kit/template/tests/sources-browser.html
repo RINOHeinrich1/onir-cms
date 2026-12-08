@@ -1,46 +1,43 @@
-<!doctype html><html lang="fr"><meta charset="utf-8"><title>Starter sources regression</title><body>
+<!doctype html>
+<html lang="fr"><meta charset="utf-8"><title>Starter — validation des sources</title>
+<body><main id="page"></main><main id="widget" style="width:340px;height:640px"></main><pre id="result">running</pre>
 <script type="module">
 import "../src/index.js";
 import "../src/widget.js";
-const check = (value, message) => { if (!value) throw new Error(message); };
-const source = { id: "f", modelKey: "arbitrary_model", label: "Article", fields: [
-  { key: "picture", label: "Photo", type: "image", value: "/api/chat/source-resource?t=fixture" },
-  { key: "site", label: "Site", type: "url", value: "https://example.org/product" },
-  { key: "price", label: "Prix", type: "number", value: 42, unit: "Ar" },
-  { key: "doc", label: "Documentation", type: "file", value: "/api/chat/source-resource?t=pdf", mime: "application/pdf" },
-  { key: "nested", label: "Détails", type: "fiche", value: { modelKey: "other", label: "Annexe", fields: [{key:"text",label:"Texte",type:"text",value:"<b>Texte sûr</b>"}] } },
-  { key: "bad", label: "Interdit", type: "url", value: "javascript:alert(1)" },
-] };
-const message = { id: "m", role: "assistant", content: "Réponse initiale", at: "2026-01-01T00:00:00Z", medias: [], sourceEnrichment: "pending" };
-let opened = null;
-const ctx = { brand: {name:"Test", logoUrl:null}, theme:{}, params:{}, resources:{modelForm:[]}, state:{phase:"chat",status:"en_cours",typing:false,messages:[message]}, actions:{openWidget(){},closeWidget(){},resize(){},openMedia(url){opened=url;}} };
-const page = document.createElement("onirtech-template-starter");
-const widget = document.createElement("onirtech-widget-starter");
-document.body.append(page, widget);
-page.onirtechContext = ctx; widget.onirtechContext = ctx;
-widget.shadowRoot.querySelector('[aria-label^="Ouvrir la discussion"]').click();
-const roots = [page.shadowRoot, widget.shadowRoot];
-for (const root of roots) {
-  check(root.textContent.includes("Réponse initiale"), "missing initial text");
-  check(root.querySelector('.source-pending'), "missing pending state");
-}
-const set = (next) => { const state = {...ctx.state,messages:[next]}; page.onirtechContext={...ctx,state}; widget.onirtechContext={...ctx,state}; };
-set({...message,sourceEnrichment:"completed",sources:[source],medias:[{type:"photo",url:source.fields[0].value,libelle:"duplicate"}]});
-for (const root of roots) {
-  check(!root.querySelector('.source-pending'), "pending not removed");
-  check(root.querySelectorAll('.conversation-sources img').length===1, "photo missing or duplicated");
-  check(root.querySelector('.conversation-sources a[href="https://example.org/product"]'), "missing link");
-  check(root.querySelector('.conversation-sources a[href="/api/chat/source-resource?t=pdf"]'), "missing file");
-  check(root.querySelector('.conversation-sources').textContent.includes("42 Ar"), "missing unit");
-  check(root.querySelector('.conversation-sources').textContent.includes("<b>Texte sûr</b>"), "missing nested text");
-  check(!root.querySelector('.conversation-sources b'), "HTML injection");
-  check(!root.querySelector('.conversation-sources a[href^="javascript:"]'), "unsafe link");
-  root.querySelector('.source-image').click(); check(opened===source.fields[0].value,"openMedia URL");
-}
-set({...message,sourceEnrichment:"empty"});
-for (const root of roots) { check(!root.querySelector('.conversation-sources'), "empty should hide source section"); check(root.textContent.includes("Réponse initiale"), "lost text"); }
-const {sourceEnrichment, ...legacy} = message;
-set({...legacy,medias:[{type:"photo",url:source.fields[0].value,libelle:"historique"}]});
-for (const root of roots) check(root.querySelectorAll('.conversation-sources img').length===1,"historical media fallback");
-document.body.dataset.result="ok";
+const result = document.querySelector("#result");
+const check = (condition, label) => { if (!condition) throw new Error(label); };
+const video = { key:"v", label:"Vidéo", type:"file", mime:"video/mp4", value:"http://localhost/api/chat/source-resource?t=test" };
+const source = { id:"s1", modelKey:"unrelated", label:"Catalogue", fields:[video, { key:"n", label:"Poids", type:"number", value:0, unit:"kg" }, { key:"flag", label:"État", type:"boolean", value:false }, { key:"unsafe", label:"Invalide", type:"url", value:"javascript:alert(1)" }] };
+const initial = { id:"m1", role:"assistant", content:"Bonjour", medias:[], at:"2026-12-05T10:00:00Z", sources:[source], sourceEnrichment:"pending" };
+const completed = { ...initial, sourceEnrichment:"completed", sources:[source, { id:"s2", modelKey:"anything", label:"Complément", fields:[{ key:"t", label:"Texte", type:"text", value:"<script>" }] }] };
+const actions = new Proxy({}, { get: () => () => {} });
+const context = (messages, surface, conversation = "c1") => ({ host:{protocol:"onirtech.template-host.v1",version:1}, surface, locale:"fr", link:{type:"standard",label:"Mock"}, brand:{name:"Test",logoUrl:null}, theme:{}, params:{}, consent:null, capabilities:["messages","media","attachments","fallback","modelForm"], state:{phase:"chat",status:"en_cours",activeConversationId:conversation,messages,typing:false}, resources:{media:{photos:[],liens:[]},modelForm:[]}, actions });
+try {
+  for (const surface of ["page","widget"]) {
+    const tag = surface === "page" ? "onirtech-template-starter" : "onirtech-widget-starter";
+    const element = document.createElement(tag);
+    document.querySelector(`#${surface}`).append(element);
+    element.onirtechContext = context([initial], surface);
+    if (surface === "widget") element.shadowRoot.querySelector('[aria-label^="Ouvrir la discussion"]').click();
+    const root = element.shadowRoot;
+    const player = root.querySelector("video");
+    check(player?.controls && player.preload === "none", `${surface}: lecteur`);
+    check(root.querySelector(".source-pending"), `${surface}: pending`);
+    check(root.querySelector(".source-list").textContent.includes("0 kg"), `${surface}: zéro`);
+    check(root.querySelector(".source-list").textContent.includes("Non"), `${surface}: false`);
+    check(!root.querySelector('a[href^="javascript:"]'), `${surface}: URL hostile`);
+    const input = root.querySelector("textarea");
+    if (input) input.value = "Brouillon";
+    element.onirtechContext = context([completed], surface);
+    check(root.querySelector("video") === player, `${surface}: lecteur recréé`);
+    check(root.querySelectorAll(".source-card").length === 2, `${surface}: enrichissement`);
+    check(!root.querySelector(".source-pending"), `${surface}: terminal`);
+    if (input) check(root.querySelector("textarea") === input && input.value === "Brouillon", `${surface}: saisie perdue`);
+    element.onirtechContext = context([{ id:"m2", role:"assistant", content:"Historique", medias:[], at:initial.at, blocks:[{type:"text",text:"Historique"}] }], surface, "c2");
+    check(!root.querySelector("video") && !root.querySelector(".source-card"), `${surface}: conversation précédente`);
+    check(root.textContent.includes("Historique"), `${surface}: texte historique`);
+    element.remove();
+  }
+  result.textContent = "PASS";
+} catch (error) { result.textContent = `FAIL: ${error.stack}`; throw error; }
 </script></body></html>
