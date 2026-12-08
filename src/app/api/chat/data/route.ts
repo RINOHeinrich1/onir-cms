@@ -7,7 +7,6 @@ import {
 import { channelsForLink, isChatLinkSurface } from "@/domain/entities/chat";
 import { hashLinkToken } from "@/domain/link-token";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
-import { pgMediaRepository } from "@/infrastructure/db/media-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { templateDataDependencies } from "@/infrastructure/db/template-data-runtime";
@@ -94,7 +93,6 @@ export async function POST(request: Request): Promise<NextResponse> {
     const spec = await loadTemplateSpec(
       {
         visualTemplates: pgVisualTemplateRepository(pool),
-        medias: pgMediaRepository(pool),
       },
       link,
       channelKind,

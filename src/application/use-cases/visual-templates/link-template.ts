@@ -32,7 +32,7 @@ export type LinkTemplateDependencies = {
 
 /** Charge le template visuel rattaché au lien (spec), sinon null. */
 export async function loadTemplateSpec(
-  deps: LinkTemplateDependencies,
+  deps: Pick<LinkTemplateDependencies, "visualTemplates">,
   link: ChatLink,
   surface: ChatLinkSurface = "page",
   channel: ChatLinkChannel = channelsForLink(link)[surface],

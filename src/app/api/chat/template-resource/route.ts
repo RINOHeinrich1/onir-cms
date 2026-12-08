@@ -8,7 +8,6 @@ import { TemplateFicheError } from "@/domain/template-fiche-mapping";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheResourceRepository } from "@/infrastructure/db/fiche-resource-repository";
-import { pgMediaRepository } from "@/infrastructure/db/media-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import {
@@ -81,7 +80,7 @@ export async function GET(request: Request): Promise<Response> {
     // Le parcours public ne doit jamais autoriser un assistant interne.
     if (!channel.enabled || channel.identificationMode === "internal") return notFound();
     const spec = await loadTemplateSpec(
-      { visualTemplates: pgVisualTemplateRepository(pool), medias: pgMediaRepository(pool) },
+      { visualTemplates: pgVisualTemplateRepository(pool) },
       link,
       access.surface,
       channel,

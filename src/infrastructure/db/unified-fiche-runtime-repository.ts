@@ -2,97 +2,54 @@ import type { Pool } from "pg";
 import type { ConnaissanceRepository } from "@/application/ports/connaissance-repository";
 import type { MediaRepository } from "@/application/ports/media-repository";
 import type { Connaissance } from "@/domain/entities/connaissance";
+import type { Fiche } from "@/domain/entities/fiche";
 import type { Media, TypeMedia } from "@/domain/entities/media";
 import { pgConnaissanceRepository } from "./connaissance-repository";
+import { pgFicheRepository } from "./fiche-repository";
 import { pgMediaRepository } from "./media-repository";
-
-type ModelRow = {
-  id: string;
-  legacy_id: string | null;
-  organization_id: string;
-  created_by: string | null;
-  created_at: Date;
-  data: unknown;
-  model_key: string;
-};
-
-function dataOf(row: ModelRow): Record<string, unknown> {
-  return row.data !== null && typeof row.data === "object" && !Array.isArray(row.data)
-    ? (row.data as Record<string, unknown>)
-    : {};
-}
 
 function text(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-const ACCESS_CLAUSE = `
-  f.organization_id = $1
-  AND f.archivee = false
-  AND m.organization_id = f.organization_id
-  AND m.key = $3
-  AND (
-    f.scope_mode = 'global'
-    OR (
-      f.scope_mode = 'inherit'
-      AND (m.scope_mode = 'global' OR $2 = ANY(m.chat_link_ids))
-    )
-    OR (
-      f.scope_mode = 'restricted'
-      AND EXISTS (
-        SELECT 1 FROM fiche_chat_links scope
-         WHERE scope.fiche_id = f.id
-           AND scope.organization_id = f.organization_id
-           AND scope.chat_link_id = $2
-      )
-    )
-  )
-`;
-
+// Le lecteur générique est l'unique propriétaire de la sélection SQL et du scope.
 async function listModelFiches(
   pool: Pool,
   organizationId: string,
   chatLinkId: string,
   modelKey: string,
   selectedIds: string[] | null,
-): Promise<ModelRow[]> {
-  const { rows } = await pool.query<ModelRow>(
-    `SELECT f.id, f.legacy_id, f.organization_id, f.created_by, f.created_at,
-            f.data, m.key AS model_key
-       FROM fiches f
-       JOIN fiche_collectes m ON m.id = f.fiche_collecte_id
-      WHERE ${ACCESS_CLAUSE}
-        AND ($4::uuid[] IS NULL OR f.id = ANY($4::uuid[]) OR f.legacy_id = ANY($4::uuid[]))
-      ORDER BY f.created_at, f.id`,
-    [organizationId, chatLinkId, modelKey, selectedIds],
-  );
-
-  return rows;
+): Promise<Fiche[]> {
+  const reader = pgFicheRepository(pool);
+  if (reader.listForModelRuntime === undefined) {
+    throw new Error("Lecteur runtime des fiches indisponible");
+  }
+  return reader.listForModelRuntime(organizationId, chatLinkId, modelKey, selectedIds);
 }
 
-function toConnaissance(row: ModelRow): Connaissance {
-  const data = dataOf(row);
+function toConnaissance(row: Fiche): Connaissance {
+  const data = row.data;
   return {
-    id: row.legacy_id ?? row.id,
-    organizationId: row.organization_id,
-    modelKey: row.model_key,
+    id: row.legacyId ?? row.id,
+    organizationId: row.organizationId,
+    modelKey: "connaissances",
     ficheId: row.id,
     titre: text(data.titre),
     contenu: text(data.contenu),
     chatLinkIds: [],
     actif: true,
-    createdBy: row.created_by,
-    createdAt: row.created_at.toISOString(),
-    updatedAt: row.created_at.toISOString(),
+    createdBy: row.createdBy,
+    createdAt: row.createdAt,
+    updatedAt: row.createdAt,
   };
 }
 
-function toMedia(row: ModelRow, type: TypeMedia): Media {
-  const data = dataOf(row);
+function toMedia(row: Fiche, type: TypeMedia): Media {
+  const data = row.data;
   return {
-    id: row.legacy_id ?? row.id,
-    organizationId: row.organization_id,
-    modelKey: row.model_key,
+    id: row.legacyId ?? row.id,
+    organizationId: row.organizationId,
+    modelKey: type === "photo" ? "photos" : "liens",
     ficheId: row.id,
     type,
     libelle: text(data.libelle),
@@ -102,9 +59,9 @@ function toMedia(row: ModelRow, type: TypeMedia): Media {
     fichier: type === "photo" ? text(data.fichier) || null : null,
     mime: null,
     url: type === "lien" ? text(data.url) || null : null,
-    createdBy: row.created_by,
-    createdAt: row.created_at.toISOString(),
-    updatedAt: row.created_at.toISOString(),
+    createdBy: row.createdBy,
+    createdAt: row.createdAt,
+    updatedAt: row.createdAt,
   };
 }
 
