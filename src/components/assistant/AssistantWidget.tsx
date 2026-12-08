@@ -530,7 +530,7 @@ export function AssistantWidget() {
                     <BookIcon />
                   </span>
                   <span className="assistant-option-copy">
-                    <strong>Remplir des connaissances</strong>
+                    <strong>Importer des fiches depuis des documents</strong>
                     <small>Ajoutez des informations à la mémoire de votre assistant.</small>
                   </span>
                   <span className="assistant-option-arrow">

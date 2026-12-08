@@ -6,7 +6,7 @@ import {
   prepareChatbotAiSourceContext,
 } from "@/application/use-cases/chatbots/chatbot-ai-prompt";
 import { generateChatbotAiDraft } from "@/application/use-cases/chatbots/generate-chatbot-ai-draft";
-import { extractKnowledgeFromSources } from "@/application/use-cases/connaissances/extract-knowledge-from-sources";
+import { extractTextFromSources } from "@/application/use-cases/fiches/extract-text-from-sources";
 import { EMPTY_SITE_PALETTE } from "@/domain/site-palette";
 
 const actor = {
@@ -149,7 +149,7 @@ describe("budget de récupération et d'analyse web", () => {
 
   it("détecte la limite par source de l'import de connaissances même sous 45 000 caractères", async () => {
     const { deps, options } = fixture("w".repeat(9_000));
-    const result = await extractKnowledgeFromSources(deps, actor, {
+    const result = await extractTextFromSources(deps, actor, {
       files: [],
       websiteUrls: ["https://example.test"],
     });
@@ -162,7 +162,7 @@ describe("budget de récupération et d'analyse web", () => {
 
   it("remonte une troncature du crawler même si tout le texte récupéré est analysé", async () => {
     const { deps } = fixture("Contact : support@example.test", true);
-    const result = await extractKnowledgeFromSources(deps, actor, {
+    const result = await extractTextFromSources(deps, actor, {
       files: [],
       websiteUrls: ["https://example.test"],
     });

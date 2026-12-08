@@ -141,6 +141,19 @@ async function insertVersion(
   );
 }
 
+/** Lecture directe du modèle, y compris dans une transaction détenue par l'appelant. */
+export async function readFicheModelByKey(
+  db: import("pg").Pool | import("pg").PoolClient,
+  organizationId: string,
+  key: string,
+): Promise<FicheCollecte | null> {
+  const { rows } = await db.query<Row>(
+    `SELECT ${COLUMNS} FROM fiche_collectes WHERE organization_id = $1 AND key = $2`,
+    [organizationId, key],
+  );
+  return rows[0] ? toEntity(rows[0]) : null;
+}
+
 async function insertModel(
   client: PoolClient,
   organizationId: string,
@@ -198,12 +211,7 @@ export function pgFicheCollecteRepository(
     },
 
     async findByKey(organizationId, key) {
-      const { rows } = await pool.query<Row>(
-        `SELECT ${COLUMNS} FROM fiche_collectes
-          WHERE organization_id = $1 AND key = $2`,
-        [organizationId, key],
-      );
-      return rows[0] ? toEntity(rows[0]) : null;
+      return readFicheModelByKey(pool, organizationId, key);
     },
 
     async create(organizationId, input, createdBy) {

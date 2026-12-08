@@ -4,10 +4,7 @@ import type { AiProviderModelRepository } from "@/application/ports/ai-model-rep
 import type { AiProviderRepository } from "@/application/ports/ai-provider-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
-import type {
-  ChatbotProvisioningRepository,
-  ProvisioningKnowledgeInput,
-} from "@/application/ports/chatbot-provisioning-repository";
+import type { ChatbotProvisioningRepository } from "@/application/ports/chatbot-provisioning-repository";
 import type { ConfidentialiteRepository } from "@/application/ports/confidentialite-repository";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
 import type { ProspectRepository } from "@/application/ports/prospect-repository";
@@ -75,13 +72,13 @@ const MAX_KNOWLEDGE = 10;
 const MAX_KNOWLEDGE_TITLE = 120;
 const MAX_KNOWLEDGE_CONTENT = 8_000;
 
-function parseProvisioningKnowledge(value: unknown): ProvisioningKnowledgeInput[] {
+function parseProvisioningKnowledge(value: unknown): Array<{ titre: string; contenu: string }> {
   if (value === undefined) return [];
   if (!Array.isArray(value)) throw new ValidationError("Liste de connaissances invalide");
   if (value.length > MAX_KNOWLEDGE) {
     throw new ValidationError(`Trop de connaissances (${MAX_KNOWLEDGE} maximum)`);
   }
-  const result: ProvisioningKnowledgeInput[] = [];
+  const result: Array<{ titre: string; contenu: string }> = [];
   const seen = new Set<string>();
   for (const entry of value) {
     if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
@@ -238,13 +235,19 @@ export async function createChatLinkForOrganization(
       organizationId,
       link: linkInput,
       config: configInput.value,
-      knowledge,
+      records: knowledge.map((item) => ({
+        modelKey: "connaissances",
+        data: item,
+        deduplicateBy: "titre",
+        legacyOrigin: "ai" as const,
+      })),
+      legacySelectionModelKey: "connaissances",
       createdBy,
     });
     const loaded = await deps.links.findById(organizationId, provisioned.linkId);
     if (loaded === null) throw new Error("Lien créé introuvable");
     link = loaded;
-    knowledgeResult = provisioned.knowledge;
+    knowledgeResult = provisioned.records;
   } else {
     const created = await deps.links.create(organizationId, linkInput);
     link = { ...created, channels };

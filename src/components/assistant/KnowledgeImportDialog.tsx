@@ -1,18 +1,22 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { ExtractedKnowledge } from "@/application/use-cases/connaissances/extract-knowledge-from-sources";
+import type { ExtractedText } from "@/application/use-cases/fiches/extract-text-from-sources";
 import { ConnaissanceConflictModal } from "@/components/links/ConnaissanceConflictModal";
 import { Modal } from "@/components/ui/Modal";
+import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
+import { mapImportedText, textImportMappings } from "@/domain/fiche-text-import";
 
 type ScopeChatbot = { id: string; label: string };
-type Candidate = ExtractedKnowledge["items"][number] & { localId: string };
+type Candidate = ExtractedText["items"][number] & { localId: string };
 type ImportResult = { created: number; updated: number; skipped: number; failures: string[] };
 type FicheItem = {
   id: string;
   ficheCollecteId: string;
   data: Record<string, unknown>;
   chatLinkIds?: string[];
+  archivee?: boolean;
+  scopeMode?: "global" | "restricted" | "none";
 };
 type ConnaissanceConflict = {
   titre: string;
@@ -22,30 +26,16 @@ type ConnaissanceConflict = {
   existingChatLinkIds: string[];
   affectedChatbots: Array<{ id: string; label: string }>;
 };
-const KNOWLEDGE_KEY = "connaissances";
-async function knowledgeModelId(): Promise<string> {
-  const response = await fetch("/api/fiches-collecte", { cache: "no-store" });
-  const json = (await response.json().catch(() => ({}))) as {
-    fiches?: Array<{ id: string; key: string }>;
-    error?: string;
-  };
-  if (!response.ok) throw new Error(json.error ?? "Modèle de connaissances indisponible");
-  const model = json.fiches?.find((entry) => entry.key === KNOWLEDGE_KEY);
-  if (!model) throw new Error("Modèle de connaissances indisponible");
-  return model.id;
-}
-async function knowledgeFiches(): Promise<{ modelId: string; fiches: FicheItem[] }> {
-  const modelId = await knowledgeModelId();
+async function modelFiches(modelId: string): Promise<FicheItem[]> {
   const response = await fetch("/api/fiches?filtre=toutes", { cache: "no-store" });
   const json = (await response.json().catch(() => ({}))) as {
     fiches?: FicheItem[];
     error?: string;
   };
-  if (!response.ok) throw new Error(json.error ?? "Chargement des connaissances impossible");
-  return {
-    modelId,
-    fiches: (json.fiches ?? []).filter((fiche) => fiche.ficheCollecteId === modelId),
-  };
+  if (!response.ok) throw new Error(json.error ?? "Chargement des fiches impossible");
+  return (json.fiches ?? []).filter(
+    (fiche) => fiche.ficheCollecteId === modelId && !fiche.archivee,
+  );
 }
 
 function normalized(value: string): string {
@@ -53,6 +43,12 @@ function normalized(value: string): string {
 }
 
 export function KnowledgeImportDialog({ onClose }: { onClose: () => void }) {
+  const [models, setModels] = useState<FicheCollecte[]>([]);
+  const [modelId, setModelId] = useState("");
+  const [mappingIndex, setMappingIndex] = useState(0);
+  const model = models.find((entry) => entry.id === modelId);
+  const mappings = model === undefined ? [] : textImportMappings(model.fields);
+  const mapping = mappings[mappingIndex];
   const [files, setFiles] = useState<File[]>([]);
   const [urls, setUrls] = useState<string[]>([]);
   const [urlInput, setUrlInput] = useState("");
@@ -61,7 +57,7 @@ export function KnowledgeImportDialog({ onClose }: { onClose: () => void }) {
   const [selectedScope, setSelectedScope] = useState<string[]>([]);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
-  const [sourceSummary, setSourceSummary] = useState<ExtractedKnowledge["sources"] | null>(null);
+  const [sourceSummary, setSourceSummary] = useState<ExtractedText["sources"] | null>(null);
   const [conflicts, setConflicts] = useState<ConnaissanceConflict[] | null>(null);
   const [result, setResult] = useState<ImportResult | null>(null);
   const [step, setStep] = useState<"sources" | "preview" | "done">("sources");
@@ -72,6 +68,27 @@ export function KnowledgeImportDialog({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     let cancelled = false;
+    void fetch("/api/fiches-collecte", { cache: "no-store" })
+      .then(async (response) => {
+        const json = (await response.json().catch(() => ({}))) as {
+          fiches?: FicheCollecte[];
+          error?: string;
+        };
+        if (!response.ok) throw new Error(json.error ?? "Chargement des modèles impossible");
+        const eligible = (json.fiches ?? []).filter(
+          (entry) => textImportMappings(entry.fields).length > 0,
+        );
+        if (!cancelled) {
+          setModels(eligible);
+          setModelId(
+            eligible.find((entry) => entry.key === "connaissances")?.id ?? eligible[0]?.id ?? "",
+          );
+        }
+      })
+      .catch((cause) => {
+        if (!cancelled)
+          setError(cause instanceof Error ? cause.message : "Chargement des modèles impossible");
+      });
     void fetch("/api/links")
       .then(async (response) => {
         const json = (await response.json().catch(() => ({}))) as {
@@ -132,6 +149,10 @@ export function KnowledgeImportDialog({ onClose }: { onClose: () => void }) {
   };
 
   const analyze = async (): Promise<void> => {
+    if (mapping === undefined) {
+      setError("Sélectionnez un modèle et deux champs textuels");
+      return;
+    }
     if (files.length === 0 && urls.length === 0) {
       setError("Ajoutez au moins un document ou un lien");
       return;
@@ -146,7 +167,7 @@ export function KnowledgeImportDialog({ onClose }: { onClose: () => void }) {
         method: "POST",
         body: formData,
       });
-      const json = (await response.json().catch(() => ({}))) as ExtractedKnowledge & {
+      const json = (await response.json().catch(() => ({}))) as ExtractedText & {
         error?: string;
       };
       if (!response.ok) throw new Error(json.error ?? "Extraction impossible");
@@ -177,23 +198,29 @@ export function KnowledgeImportDialog({ onClose }: { onClose: () => void }) {
   };
 
   const applyImport = async (conflictAction?: "update" | "keep"): Promise<void> => {
+    if (mapping === undefined || modelId === "") {
+      setError("Modèle ou correspondance indisponible");
+      return;
+    }
     if (candidates.length === 0) {
-      setError("Aucune connaissance à importer");
+      setError("Aucune fiche à importer");
       return;
     }
     const invalid = candidates.find(
       (candidate) => candidate.titre.trim() === "" || candidate.contenu.trim() === "",
     );
     if (invalid !== undefined) {
-      setError("Chaque connaissance doit avoir un titre et un contenu");
+      setError("Chaque fiche doit avoir un titre et un contenu");
       return;
     }
     if (conflictAction === undefined) {
       try {
-        const { fiches } = await knowledgeFiches();
+        const fiches = await modelFiches(modelId);
         const found = candidates.flatMap((candidate) => {
           const existing = fiches.find(
-            (fiche) => normalized(String(fiche.data.titre ?? "")) === normalized(candidate.titre),
+            (fiche) =>
+              normalized(String(fiche.data[mapping.titleField] ?? "")) ===
+              normalized(candidate.titre),
           );
           if (existing === undefined) return [];
           const ids = existing.chatLinkIds ?? [];
@@ -201,8 +228,11 @@ export function KnowledgeImportDialog({ onClose }: { onClose: () => void }) {
             {
               titre: candidate.titre,
               existingId: existing.id,
-              existingTitre: String(existing.data.titre ?? candidate.titre),
-              existingContenuPreview: String(existing.data.contenu ?? "").slice(0, 160),
+              existingTitre: String(existing.data[mapping.titleField] ?? candidate.titre),
+              existingContenuPreview: String(existing.data[mapping.contentField] ?? "").slice(
+                0,
+                160,
+              ),
               existingChatLinkIds: ids,
               affectedChatbots: ids.map((id) => ({
                 id,
@@ -239,17 +269,21 @@ export function KnowledgeImportDialog({ onClose }: { onClose: () => void }) {
       }
       try {
         if (conflict !== undefined && conflictAction === "update") {
+          const existing = (await modelFiches(modelId)).find(
+            (entry) => entry.id === conflict.existingId,
+          );
+          if (existing === undefined)
+            throw new Error("Fiche modifiée ou supprimée depuis la détection du doublon");
+          const existingIds = existing.chatLinkIds ?? [];
           const scope =
-            conflict.existingChatLinkIds.length === 0
-              ? undefined
-              : selectedScope.length === 0
-                ? undefined
-                : [...new Set([...conflict.existingChatLinkIds, ...selectedScope])];
+            existing.scopeMode === "restricted" && selectedScope.length > 0
+              ? [...new Set([...existingIds, ...selectedScope])]
+              : undefined;
           const response = await fetch(`/api/fiches/${conflict.existingId}`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              data: { titre: candidate.titre.trim(), contenu: candidate.contenu.trim() },
+              data: { ...existing.data, ...mapImportedText(candidate, mapping) },
               ...(scope === undefined ? {} : { scopeMode: "restricted", chatLinkIds: scope }),
             }),
           });
@@ -261,13 +295,12 @@ export function KnowledgeImportDialog({ onClose }: { onClose: () => void }) {
           continue;
         }
 
-        const modelId = await knowledgeModelId();
         const response = await fetch("/api/fiches", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             ficheCollecteId: modelId,
-            data: { titre: candidate.titre.trim(), contenu: candidate.contenu.trim() },
+            data: mapImportedText(candidate, mapping),
             scopeMode: selectedScope.length === 0 ? "global" : "restricted",
             chatLinkIds: selectedScope,
           }),
@@ -293,7 +326,7 @@ export function KnowledgeImportDialog({ onClose }: { onClose: () => void }) {
   return (
     <>
       <Modal
-        title="Remplir des connaissances"
+        title="Importer des fiches depuis des documents"
         onClose={onClose}
         wide
         dialogClassName="knowledge-import-modal"
@@ -305,6 +338,46 @@ export function KnowledgeImportDialog({ onClose }: { onClose: () => void }) {
               Importez des documents ou des pages web. L’IA extrait les informations, vous les
               relisez avant l’enregistrement.
             </p>
+
+            <section className="knowledge-import-section">
+              <h4>Modèle de fiche et correspondance des champs</h4>
+              <label>
+                Modèle cible
+                <select
+                  value={modelId}
+                  disabled={extracting}
+                  onChange={(event) => {
+                    setModelId(event.target.value);
+                    setMappingIndex(0);
+                  }}
+                >
+                  <option value="">Choisir un modèle</option>
+                  {models.map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Champs titre / contenu
+                <select
+                  value={mappingIndex}
+                  disabled={extracting || mappings.length === 0}
+                  onChange={(event) => setMappingIndex(Number(event.target.value))}
+                >
+                  {mappings.map((entry, index) => (
+                    <option key={`${entry.titleField}:${entry.contentField}`} value={index}>
+                      {entry.titleLabel} / {entry.contentLabel}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="hint">
+                Les modèles proposés permettent de renseigner deux champs textuels sans omettre de
+                champ obligatoire.
+              </p>
+            </section>
 
             <section className="knowledge-import-section">
               <h4>Documents</h4>
@@ -435,8 +508,8 @@ export function KnowledgeImportDialog({ onClose }: { onClose: () => void }) {
               ) : null}
               <p className="hint">
                 {selectedScope.length === 0
-                  ? "Aucun chatbot sélectionné : les connaissances seront globales."
-                  : "Les connaissances seront limitées aux chatbots sélectionnés."}
+                  ? "Aucun chatbot sélectionné : les fiches seront globales."
+                  : "Les fiches seront limitées aux chatbots sélectionnés."}
               </p>
             </section>
 
@@ -449,7 +522,7 @@ export function KnowledgeImportDialog({ onClose }: { onClose: () => void }) {
               <button
                 type="button"
                 className="btn"
-                disabled={extracting}
+                disabled={extracting || mapping === undefined}
                 onClick={() => void analyze()}
               >
                 {extracting ? "Analyse en cours…" : "Analyser avec l’IA"}
@@ -543,7 +616,7 @@ export function KnowledgeImportDialog({ onClose }: { onClose: () => void }) {
                 disabled={importing || candidates.length === 0}
                 onClick={() => void applyImport()}
               >
-                {importing ? "Import en cours…" : "Importer les connaissances"}
+                {importing ? "Import en cours…" : "Importer les fiches"}
               </button>
             </div>
           </div>
@@ -575,6 +648,7 @@ export function KnowledgeImportDialog({ onClose }: { onClose: () => void }) {
       {conflicts === null ? null : (
         <ConnaissanceConflictModal
           conflicts={conflicts}
+          generic
           onClose={() => setConflicts(null)}
           onResolve={(action) => {
             setConflicts(null);

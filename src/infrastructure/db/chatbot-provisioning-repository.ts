@@ -1,13 +1,24 @@
 import type { Pool, PoolClient } from "pg";
+import { ValidationError } from "@/application/errors";
 import type {
   ChatbotProvisioningRepository,
   ProvisionChatbotInput,
   ProvisionChatbotResult,
 } from "@/application/ports/chatbot-provisioning-repository";
+import { defaultStatusKeyFor } from "@/application/use-cases/fiche/manage-fiche-status";
+import { resolveModelDefinition } from "@/application/use-cases/fiche/manage-fiches";
+import { validateDataResources } from "@/application/use-cases/fiches/resources/validate-data-resources";
 import { type ChatLinkChannels, legacyChannelFields } from "@/domain/entities/chat";
-import { defaultChatbotFallback } from "@/domain/entities/chatbot-config";
+import {
+  DEFAULT_CHATBOT_COLLECTION_MODE,
+  DEFAULT_CHATBOT_REPLY_MAX_TOKENS,
+  defaultChatbotFallback,
+} from "@/domain/entities/chatbot-config";
 import { defaultSearchToolConfig } from "@/domain/fiche-search-tool-config";
+import { validateTemplateData } from "@/domain/validate-template-data";
 import { rethrowOrganizationChatbotLimit } from "./chatbot-limit";
+import { readFicheModelByKey } from "./fiche-collecte-repository";
+import { insertFicheInTransaction } from "./fiche-repository";
 
 type LinkRow = { id: string };
 type ConfigRow = { id: string };
@@ -94,14 +105,52 @@ async function insertConfig(
   organizationId: string,
   linkId: string,
   input: ProvisionChatbotInput,
-  knowledgeIds: string[],
+  idsByModel: Map<string, string[]>,
 ): Promise<void> {
+  const legacyModel = input.legacySelectionModelKey;
+  const legacyIds = legacyModel === undefined ? [] : (idsByModel.get(legacyModel) ?? []);
+  const information = input.config.informationSources;
+  const dataSources = information?.dataSources;
+  const models = dataSources === undefined ? undefined : { ...dataSources.models };
+  if (models !== undefined) {
+    for (const [key, ids] of idsByModel) {
+      const source = models[key];
+      if (source?.enabled && source.mode === "selected") {
+        models[key] = { ...source, ficheIds: [...new Set([...source.ficheIds, ...ids])] };
+      }
+    }
+  }
+  const effectiveInformation =
+    information === undefined
+      ? undefined
+      : {
+          ...information,
+          ...(models === undefined ? {} : { dataSources: { models } }),
+          ...(legacyModel !== undefined && information.connaissances.selection.mode === "selected"
+            ? {
+                connaissances: {
+                  ...information.connaissances,
+                  selection: {
+                    ...information.connaissances.selection,
+                    ids: [
+                      ...new Set([
+                        ...information.connaissances.selection.ids.filter(
+                          (id) => !id.startsWith("staged-") && !id.startsWith("pending-"),
+                        ),
+                        ...legacyIds,
+                      ]),
+                    ],
+                  },
+                },
+              }
+            : {}),
+        };
   const { rows } = await client.query<ConfigRow>(
     `INSERT INTO chatbot_configs
        (organization_id, chat_link_id, version, system_prompt, simple_settings,
-        fiche_definitions, data_selection, fallback, search_tool, mission,
-        information_sources, created_by)
-     VALUES ($1, $2, 1, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        fiche_definitions, data_selection, fallback, collection_mode, search_tool, mission,
+        information_sources, reply_max_tokens, created_by)
+     VALUES ($1, $2, 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
      RETURNING id`,
     [
       organizationId,
@@ -110,25 +159,26 @@ async function insertConfig(
       JSON.stringify({ ...input.config.simple, behaviorMode: input.config.behaviorMode }),
       JSON.stringify(input.config.fiches),
       JSON.stringify(
-        knowledgeIds.length > 0 || input.knowledge.length > 0
+        legacyModel !== undefined
           ? {
+              ...input.config.dataSelection,
               mode: "selected" as const,
               connaissanceIds: [
                 ...input.config.dataSelection.connaissanceIds.filter(
                   (id) => !id.startsWith("staged-") && !id.startsWith("pending-"),
                 ),
-                ...knowledgeIds,
+                ...legacyIds,
               ].filter((id, index, all) => all.indexOf(id) === index),
-              mediaIds: [],
+              mediaIds: input.config.dataSelection.mediaIds,
             }
           : input.config.dataSelection,
       ),
       JSON.stringify(input.config.fallback ?? defaultChatbotFallback()),
+      input.config.collectionMode ?? DEFAULT_CHATBOT_COLLECTION_MODE,
       JSON.stringify(input.config.searchTool ?? defaultSearchToolConfig()),
       input.config.mission ?? null,
-      input.config.informationSources === undefined
-        ? null
-        : JSON.stringify(input.config.informationSources),
+      effectiveInformation === undefined ? null : JSON.stringify(effectiveInformation),
+      input.config.replyMaxTokens ?? DEFAULT_CHATBOT_REPLY_MAX_TOKENS,
       input.createdBy,
     ],
   );
@@ -140,58 +190,66 @@ async function insertConfig(
   );
 }
 
-async function insertKnowledge(
+/** Insertion par modèle, sans SQL spécialisé par catégorie métier. */
+async function insertRecords(
   client: PoolClient,
   organizationId: string,
   linkId: string,
   input: ProvisionChatbotInput,
-): Promise<ProvisionChatbotResult["knowledge"] & { ids: string[] }> {
-  const titles = input.knowledge.map((item) => item.titre);
-  const existing = await client.query<{ titre: string }>(
-    `SELECT lower(f.data->>'titre') AS titre
-       FROM fiches f
-       JOIN fiche_collectes m ON m.id = f.fiche_collecte_id
-      WHERE f.organization_id = $1 AND m.key = 'connaissances'
-        AND lower(f.data->>'titre') = ANY($2::text[])`,
-    [organizationId, titles.map((title) => title.toLocaleLowerCase("fr"))],
-  );
-  const skipped = new Set(existing.rows.map((row) => row.titre));
+): Promise<ProvisionChatbotResult["records"] & { idsByModel: Map<string, string[]> }> {
+  const idsByModel = new Map<string, string[]>();
+  const skipped: string[] = [];
   let created = 0;
-  const ids: string[] = [];
-  for (const item of input.knowledge) {
-    const normalizedTitle = item.titre.toLocaleLowerCase("fr");
-    if (skipped.has(normalizedTitle)) continue;
-    const inserted = await client.query<{ id: string }>(
-      `INSERT INTO fiches
-         (organization_id, created_by, definition, data, archivee, fiche_key,
-          fiche_collecte_id, scope_mode)
-       SELECT $1, $2,
-              jsonb_build_object('key', m.key, 'label', m.label, 'description', m.description,
-                'systemPrompt', '', 'fields', m.fields, 'statuses', m.statuses,
-                'renderTemplate', m.render_template),
-              jsonb_build_object('titre', $3::text, 'contenu', $4::text, 'origin', 'ai'),
-              false, m.key, m.id, 'restricted'
-         FROM fiche_collectes m
-        WHERE m.organization_id = $1 AND m.key = 'connaissances'
-       RETURNING id`,
-      [organizationId, input.createdBy, item.titre, item.contenu],
+  for (const item of input.records) {
+    const model = await readFicheModelByKey(client, organizationId, item.modelKey);
+    if (model === null) throw new ValidationError(`Modèle de fiche introuvable (${item.modelKey})`);
+    const definition = await resolveModelDefinition(
+      { findByKey: (org, key) => readFicheModelByKey(client, org, key) },
+      organizationId,
+      model,
     );
-    const insertedId = inserted.rows[0]?.id;
-    if (insertedId !== undefined) {
-      await client.query(
-        `INSERT INTO fiche_chat_links (fiche_id, chat_link_id, organization_id)
-         VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-        [insertedId, linkId, organizationId],
+    const validated = validateTemplateData(definition, item.data, {}, true);
+    if (!validated.ok) throw new ValidationError(validated.errors.join(" ; "));
+    await validateDataResources(definition, validated.value, organizationId, undefined);
+    if (item.deduplicateBy !== undefined) {
+      const name = item.deduplicateBy;
+      const field = definition.fields.find((entry) => entry.name === name);
+      const value = validated.value[name];
+      if (
+        field === undefined ||
+        (field.type !== "text" && field.type !== "textarea") ||
+        typeof value !== "string"
+      )
+        throw new ValidationError("Champ de rapprochement invalide");
+      const existing = await client.query(
+        `SELECT 1 FROM fiches WHERE organization_id = $1 AND fiche_collecte_id = $2 AND lower(data->>$3::text) = lower($4::text) AND NOT archivee LIMIT 1`,
+        [organizationId, model.id, name, value],
       );
-      ids.push(insertedId);
+      if (existing.rowCount) {
+        skipped.push(value);
+        continue;
+      }
     }
-    skipped.add(normalizedTitle);
-    created += 1;
+    const fiche = await insertFicheInTransaction(client, organizationId, {
+      conversationId: null,
+      prospectId: null,
+      createdBy: input.createdBy,
+      ficheCollecteId: model.id,
+      ficheKey: model.key,
+      definition,
+      data:
+        item.legacyOrigin !== undefined &&
+        !definition.fields.some((field) => field.name === "origin")
+          ? { ...validated.value, origin: item.legacyOrigin }
+          : validated.value,
+      scopeMode: "restricted",
+      chatLinkIds: [linkId],
+      qualificationStatusKey: defaultStatusKeyFor(definition),
+    });
+    idsByModel.set(model.key, [...(idsByModel.get(model.key) ?? []), fiche.id]);
+    created++;
   }
-  const conflicted = input.knowledge
-    .filter((item) => existing.rows.some((row) => row.titre === item.titre.toLocaleLowerCase("fr")))
-    .map((item) => item.titre);
-  return { created, skipped: [...new Set(conflicted)], ids };
+  return { created, skipped: [...new Set(skipped)], idsByModel };
 }
 
 export function pgChatbotProvisioningRepository(pool: Pool): ChatbotProvisioningRepository {
@@ -204,10 +262,15 @@ export function pgChatbotProvisioningRepository(pool: Pool): ChatbotProvisioning
         if (channels === undefined) throw new Error("Canaux du lien manquants");
         const linkId = await insertLink(client, input, channels);
         await insertChannels(client, linkId, channels);
-        const knowledge = await insertKnowledge(client, input.organizationId, linkId, input);
-        await insertConfig(client, input.organizationId, linkId, input, knowledge.ids);
+        const { idsByModel, ...records } = await insertRecords(
+          client,
+          input.organizationId,
+          linkId,
+          input,
+        );
+        await insertConfig(client, input.organizationId, linkId, input, idsByModel);
         await client.query("COMMIT");
-        return { linkId, knowledge };
+        return { linkId, records };
       } catch (error) {
         await client.query("ROLLBACK");
         rethrowOrganizationChatbotLimit(error);

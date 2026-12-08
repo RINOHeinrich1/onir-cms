@@ -21,12 +21,12 @@ const KNOWLEDGE_IMPORT_MAX_ITEMS = 20;
 const KNOWLEDGE_IMPORT_MAX_TITLE = 120;
 const KNOWLEDGE_IMPORT_MAX_CONTENT = 8_000;
 
-export type ExtractKnowledgeInput = {
+export type ExtractTextInput = {
   files: ChatbotAiUploadFile[];
   websiteUrls: string[];
 };
 
-export type ExtractedKnowledge = {
+export type ExtractedText = {
   items: ChatbotAiKnowledgeCandidate[];
   sources: {
     pages: Array<{ url: string; title: string; chars: number }>;
@@ -43,7 +43,7 @@ export type ExtractedKnowledge = {
   model: string;
 };
 
-export type ExtractKnowledgeDependencies = {
+export type ExtractTextDependencies = {
   aiFactory: AiClientFactory;
   documents: DocumentTextExtractor;
   websites: WebsiteContextReader;
@@ -73,7 +73,7 @@ function normalizeUrl(value: string): string | null {
   }
 }
 
-async function resolveAssistantClient(deps: ExtractKnowledgeDependencies, organizationId: string) {
+async function resolveAssistantClient(deps: ExtractTextDependencies, organizationId: string) {
   const target = { organizationId, aiProviderId: null, aiModel: null };
   try {
     const resolved =
@@ -102,12 +102,12 @@ async function resolveAssistantClient(deps: ExtractKnowledgeDependencies, organi
   }
 }
 
-export async function extractKnowledgeFromSources(
-  deps: ExtractKnowledgeDependencies,
+export async function extractTextFromSources(
+  deps: ExtractTextDependencies,
   actor: Actor,
-  input: ExtractKnowledgeInput,
-): Promise<ExtractedKnowledge> {
-  assertCan(actor, "connaissances:create");
+  input: ExtractTextInput,
+): Promise<ExtractedText> {
+  assertCan(actor, "project:write");
   assertCan(actor, "ai:read");
   const organizationId = organizationOf(actor);
   const webSettings =
@@ -130,7 +130,7 @@ export async function extractKnowledgeFromSources(
   }
 
   const warnings: string[] = [];
-  const fileSources: ExtractedKnowledge["sources"]["files"] = [];
+  const fileSources: ExtractedText["sources"]["files"] = [];
   const sourceBlocks: string[] = [];
   let retrievalTruncated = false;
   let perSourceTruncated = false;
@@ -162,7 +162,7 @@ export async function extractKnowledgeFromSources(
     }
   }
 
-  const pageSources: ExtractedKnowledge["sources"]["pages"] = [];
+  const pageSources: ExtractedText["sources"]["pages"] = [];
   const urls = [
     ...new Set(
       input.websiteUrls
@@ -212,7 +212,7 @@ export async function extractKnowledgeFromSources(
     organizationId,
   );
   const raw = await callStructuredAi(client, {
-    system: `Tu extrais des connaissances fiables pour une base de connaissances ONIR CMS.
+    system: `Tu extrais des informations textuelles fiables à partir des sources fournies pour ONIR CMS.
 
 RÈGLES :
 - Réponds uniquement avec un objet JSON valide : {"knowledge":[{"titre":"...","contenu":"..."}],"warnings":[]}.

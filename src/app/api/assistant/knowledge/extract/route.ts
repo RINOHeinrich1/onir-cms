@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { errorResponse } from "@/app/api/_lib/errors";
 import { requireRole } from "@/app/api/_lib/require-user";
 import type { ChatbotAiUploadFile } from "@/application/use-cases/chatbots/generate-chatbot-ai-draft";
-import { extractKnowledgeFromSources } from "@/application/use-cases/connaissances/extract-knowledge-from-sources";
+import { extractTextFromSources } from "@/application/use-cases/fiches/extract-text-from-sources";
 import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
 import { pgOrganizationWebImportSettingsRepository } from "@/infrastructure/db/organization-web-import-settings-repository";
 import { getPool } from "@/infrastructure/db/pool";
@@ -47,7 +47,7 @@ function websiteUrls(formData: FormData): string[] {
 /** POST /api/assistant/knowledge/extract — extraction de connaissances candidates. */
 export async function POST(request: Request): Promise<NextResponse> {
   try {
-    const actor = await requireRole(request, "connaissances:create");
+    const actor = await requireRole(request, "project:write");
     const limited = knowledgeImportLimiter(`knowledge-import:${actor.id}`);
     if (limited.limited) {
       return NextResponse.json(
@@ -56,7 +56,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       );
     }
     const formData = await request.formData();
-    const result = await extractKnowledgeFromSources(
+    const result = await extractTextFromSources(
       {
         aiFactory: pgAiClientFactory(getPool()),
         documents: officeDocumentExtractor(),

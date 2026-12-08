@@ -208,8 +208,15 @@ async function resolveFicheDefinition(
   }
   const fiche = await deps.ficheCollectes.findById(organizationId, ficheCollecteId);
   if (fiche === null) throw new NotFoundError("Fiche de collecte introuvable");
-  // Résoudre les compositions lors de la création du snapshot (pas de chargement par instance enfant).
-  const repository = deps.ficheCollectes;
+  return resolveModelDefinition(deps.ficheCollectes, organizationId, fiche);
+}
+
+/** Snapshot générique, partagé avec les écritures transactionnelles de provisioning. */
+export async function resolveModelDefinition(
+  repository: Pick<FicheCollecteRepository, "findByKey">,
+  organizationId: string,
+  model: FicheCollecte,
+): Promise<TemplateDefinition> {
   async function toDefinition(
     model: FicheCollecte,
     ancestors: string[],
@@ -246,7 +253,7 @@ async function resolveFicheDefinition(
       ...(subFiches.length === 0 ? {} : { subFiches }),
     };
   }
-  return toDefinition(fiche, []);
+  return toDefinition(model, []);
 }
 
 /** US-FICHE-001 — liste des fiches (lecture tous rôles). */
