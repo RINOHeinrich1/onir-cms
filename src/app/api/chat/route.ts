@@ -113,7 +113,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       message:
         result.message === null ? null : toPublicChatMessage(result.message, result.organizationId),
       connaissances: result.connaissances,
-      mediaPending: result.mediaPending,
+      mediaPending: false, // Compatibilité historique, aucune recherche complémentaire.
       mode: result.mode,
     });
     response.headers.set("Server-Timing", `chat;dur=${Math.round(performance.now() - startedAt)}`);

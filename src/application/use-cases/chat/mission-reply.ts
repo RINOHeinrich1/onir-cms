@@ -77,7 +77,6 @@ export type MissionReplyResult = {
   blocks: MessageBlock[];
   connaissances: { ref: string; titre: string }[];
   medias: ChatMessageMedia[];
-  mediaPending: boolean;
   intent: "inform" | "collect" | "clarify";
 };
 
@@ -201,7 +200,6 @@ async function runCollect(
     blocks: answer.trim() === "" ? [] : [{ type: "text", text: answer }],
     connaissances: [],
     medias: [],
-    mediaPending: false,
     intent: "collect",
   };
 }
@@ -311,7 +309,6 @@ async function runInform(
     medias: (finalSelection?.medias ?? []).map((media) =>
       toLegacyMessageMedia(media, input.organizationId),
     ),
-    mediaPending: false,
     intent,
   };
 }

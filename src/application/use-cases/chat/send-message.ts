@@ -105,7 +105,6 @@ export type SendMessageResult = {
   /** Réponse IA ; null pour un message composé uniquement de fichiers. */
   message: ChatMessage | null;
   connaissances: ConnaissanceRef[];
-  mediaPending: boolean;
   /** Mode après envoi : l'IA répond (`ai`) ou un opérateur a la main (`human`). */
   mode: ConversationInterventionMode;
 };
@@ -320,7 +319,6 @@ export async function sendMessage(
         userMessage,
         message: reply,
         connaissances: [],
-        mediaPending: false,
         mode: conversation.interventionMode,
       };
     }
@@ -339,7 +337,6 @@ export async function sendMessage(
       userMessage,
       message: null,
       connaissances: [],
-      mediaPending: false,
       mode: "human",
     };
   }
@@ -349,7 +346,6 @@ export async function sendMessage(
       userMessage,
       message: null,
       connaissances: [],
-      mediaPending: false,
       mode: conversation.interventionMode,
     };
   }
@@ -481,7 +477,6 @@ export async function sendMessage(
         userMessage,
         message: withMedias,
         connaissances: missionResult.connaissances,
-        mediaPending: false,
         mode: conversation.interventionMode,
       };
     }
@@ -607,7 +602,6 @@ ${attachmentContext}`;
       userMessage,
       message: null,
       connaissances: [],
-      mediaPending: false,
       mode: "human",
     };
   }
@@ -633,7 +627,6 @@ ${attachmentContext}`;
     organizationId,
     userMessage,
     message: withMedias,
-    mediaPending: false,
     connaissances,
     mode: latest.interventionMode,
   };

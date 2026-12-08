@@ -40,12 +40,6 @@ export const chatPollLimiter = createRateLimiter({
   windowMs: envInt("CHAT_POLL_WINDOW_MS", 60 * 1000),
 });
 
-/** Recherche de médias : par conversation, défaut 30 / 5 min. */
-export const chatMediaLimiter = createRateLimiter({
-  limit: envInt("CHAT_MEDIA_LIMIT", 30),
-  windowMs: envInt("CHAT_MEDIA_WINDOW_MS", 5 * 60 * 1000),
-});
-
 /**
  * Ressources de données des templates (ADR-0026) : par **IP + lien**,
  * défaut 60 / 1 min (le cache serveur absorbe les répétitions).

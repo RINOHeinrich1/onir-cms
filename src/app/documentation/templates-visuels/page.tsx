@@ -658,78 +658,28 @@ export default function TemplateDocsPage() {
         <code>ctx.data.load(key)</code>.
       </p>
       <p>
-        Pour les réponses conversationnelles, affichez <code>message.sources</code> et tenez compte
-        de <code>message.sourceEnrichment</code>. Les URL projetées sont fournies par l’hôte : ne
-        les reconstruisez pas. La galerie historique <code>ctx.resources.media</code> et{" "}
-        <code>actions.request(&quot;media&quot;)</code> ne sont plus alimentées et renvoient deux
-        listes vides. La capability <code>media</code> reste acceptée pour les anciens manifestes.
+        Pour les réponses conversationnelles, affichez <code>message.sources</code>. Les URL
+        projetées sont fournies par l’hôte : ne les reconstruisez pas. La galerie historique{" "}
+        <code>ctx.resources.media</code> et <code>actions.request(&quot;media&quot;)</code> ne sont
+        plus alimentées et renvoient deux listes vides. La capability <code>media</code> reste
+        acceptée pour les anciens manifestes.
       </p>
-      <div className="table-scroll">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Besoin</th>
-              <th>Source côté template</th>
-              <th>Quand l&apos;image apparaît</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>Galerie / catalogue de photos du chatbot</td>
-              <td>
-                <code>ctx.resources.media.photos</code>
-              </td>
-              <td>
-                Dès l&apos;ouverture, si le template rend une galerie (aucune tuile n&apos;est créée
-                automatiquement).
-              </td>
-            </tr>
-            <tr>
-              <td>Photos jointes à un message</td>
-              <td>
-                <code>message.medias</code>
-              </td>
-              <td>Historique ou après récupération asynchrone par l&apos;hôte.</td>
-            </tr>
-            <tr>
-              <td>Illustration automatique des réponses</td>
-              <td>
-                <code>message.medias</code> + <code>mediaPending</code>
-              </td>
-              <td>
-                Source Médias active en mode <code>illustration</code> ; l&apos;hôte appelle{" "}
-                <code>/api/chat/media</code> et fusionne les photos.
-              </td>
-            </tr>
-            <tr>
-              <td>Médias à la demande</td>
-              <td>
-                <code>ctx.resources.media</code>
-              </td>
-              <td>
-                Mode <code>on_demand</code> : pas d&apos;attachement automatique ; le template
-                affiche la galerie ou appelle <code>actions.request(&quot;media&quot;)</code>.
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
       <ul>
         <li>
-          Les URL sont des URLs signées/proxy : ne jamais reconstruire ni mettre en cache un chemin
-          de fichier.
+          Galerie, album et catalogue : <code>ctx.resources.data</code> ou{" "}
+          <code>ctx.data.load(key)</code>.
         </li>
         <li>
-          Le runtime plafonne les photos illustratives à <strong>5 par réponse</strong> et respecte{" "}
-          <code>maxResults</code> (1..5) et la sélection de la source.
+          Ressources jointes à une réponse : <code>message.sources</code>, sélectionnées avant la
+          réponse et chargées indépendamment par le navigateur.
         </li>
         <li>
-          <code>mediaPending</code> peut être faux alors que la photothèque est peuplée : il dépend
-          de la source Médias et de son mode d&apos;accès.
+          Les URL signées/proxy ne doivent jamais être reconstruites. Prévoir un état indisponible
+          et utiliser les nouvelles URL fournies à la reprise.
         </li>
         <li>
-          Une image « labellisée » dans la photothèque mais non rattachée au chatbot, ou une source
-          Médias désactivée, ne sera jamais exposée au template.
+          <code>message.medias</code> reste un adaptateur de compatibilité pour les anciens
+          templates et messages ; ne pas l’utiliser comme source principale d’un nouveau template.
         </li>
       </ul>
 

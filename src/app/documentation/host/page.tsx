@@ -431,18 +431,12 @@ export default function HostDocsPage() {
         </li>
         <li>
           <code>POST /api/chat</code> : validation (≤ 4000 caractères), persistance, historique
-          borné (20 tours), prompt système, puis <strong>mini-RAG</strong> sur les connaissances si
-          la source est active, puis appel LLM.
+          borné (20 tours), prompt système, récupération générique des fiches autorisées, puis
+          formulation et sélection finale par le LLM.
         </li>
         <li>
-          La réponse contient le message assistant, les <strong>références</strong> de connaissances
-          réellement utilisées et <code>mediaPending</code>.
-        </li>
-        <li>
-          Si <code>mediaPending</code>, l&apos;hôte appelle <code>/api/chat/media</code> pour
-          attacher photos/liens à la réponse — sans retarder le texte. Ce drapeau dépend de la
-          source Médias historique : <code>illustration</code> permet l&apos;attachement
-          automatique. Ce parcours de message subsiste temporairement, sans galerie indépendante.
+          La réponse contient le message assistant et les sources autorisées. Les champs historiques
+          de transport ne déclenchent plus de recherche complémentaire.
         </li>
         <li>
           Les sources sélectionnées sont fournies dans <code>message.sources</code> avec la réponse.
