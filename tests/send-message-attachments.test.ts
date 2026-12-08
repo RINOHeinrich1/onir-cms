@@ -14,6 +14,7 @@ import type { Attachment } from "@/domain/entities/attachment";
 import type { ChatMessage } from "@/domain/entities/chat";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
 import type { ChatbotConfig } from "@/domain/entities/chatbot-config";
+import { defaultChatbotInformationSources } from "@/domain/entities/chatbot-information";
 import type { ConversationFicheInstance } from "@/domain/entities/conversation-fiche-instance";
 
 const DEFINITION: TemplateDefinition = {
@@ -60,6 +61,7 @@ const CONFIG: ChatbotConfig = {
     extraInstructions: "",
   },
   fiches: [FICHE],
+  informationSources: { ...defaultChatbotInformationSources(), dataSources: { models: {} } },
   dataSelection: { mode: "all", connaissanceIds: [], mediaIds: [] },
   createdBy: null,
   createdAt: new Date(0).toISOString(),
@@ -96,7 +98,9 @@ const ATTACHMENT: Attachment = {
   createdAt: new Date(0).toISOString(),
 };
 
-function deps() {
+function deps(legacy = false) {
+  const config = { ...CONFIG };
+  if (legacy) delete config.informationSources;
   const appendMessage = vi.fn(
     async (
       _organizationId: string,
@@ -168,10 +172,10 @@ function deps() {
       } as unknown as ConversationRepository,
       prospects: {} as ProspectRepository,
       configs: {
-        findById: async () => CONFIG,
-        currentForLink: async () => CONFIG,
-        listVersions: async () => [CONFIG],
-        createVersion: async () => CONFIG,
+        findById: async () => config,
+        currentForLink: async () => config,
+        listVersions: async () => [config],
+        createVersion: async () => config,
       } as unknown as ChatbotConfigRepository,
       ficheInstances: {
         listByConversation: async () => [],
@@ -192,18 +196,21 @@ function deps() {
 }
 
 describe("sendMessage — pièces jointes sans IA", () => {
-  it("enregistre un message fichier seul et n'appelle pas l'IA", async () => {
-    const base = deps();
-    const result = await sendMessage(base.deps, {
-      conversationId: "conv-1",
-      content: "",
-      attachmentIds: ["a1"],
-    });
-    expect(base.ai.forTarget).not.toHaveBeenCalled();
-    expect(base.appendMessage).toHaveBeenCalledTimes(1);
-    expect(result.message).toBeNull();
-    expect(result.userMessage.attachments).toHaveLength(1);
-  });
+  it.each([false, true])(
+    "enregistre un message fichier seul sans IA (legacy=%s)",
+    async (legacy) => {
+      const base = deps(legacy);
+      const result = await sendMessage(base.deps, {
+        conversationId: "conv-1",
+        content: "",
+        attachmentIds: ["a1"],
+      });
+      expect(base.ai.forTarget).not.toHaveBeenCalled();
+      expect(base.appendMessage).toHaveBeenCalledTimes(1);
+      expect(result.message).toBeNull();
+      expect(result.userMessage.attachments).toHaveLength(1);
+    },
+  );
 });
 
 describe("sendMessage — rappel de langue du mode Simple", () => {

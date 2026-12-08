@@ -34,15 +34,8 @@ import {
   findFiche,
   resolveCurrentConfig,
 } from "@/application/use-cases/chat/chatbot-config-runtime";
-import {
-  listRuntimeConnaissances,
-  listRuntimeMedias,
-} from "@/application/use-cases/chat/chatbot-data-runtime";
 import { buildCollecteState } from "@/application/use-cases/chat/collecte-state";
-import {
-  type ProjectedReplyCandidate,
-  projectFinalSourceSelection,
-} from "@/application/use-cases/chat/conversation-reply-projection";
+import { projectFinalSourceSelection } from "@/application/use-cases/chat/conversation-reply-projection";
 import {
   DEGRADED_DATA_SOURCE_CONTEXT,
   traceDataSource,
@@ -55,24 +48,12 @@ import {
 import { completeWithFinalSourceSelection } from "@/application/use-cases/chat/final-source-selection";
 import { runMissionReply } from "@/application/use-cases/chat/mission-reply";
 import { toMissionMedia } from "@/application/use-cases/chat/mission-sources";
-import {
-  replyLengthGuardrail,
-  SAFE_TRUNCATED_REPLY,
-} from "@/application/use-cases/chat/reply-length";
-import { FICHE_TOOL_DEFINITIONS, runToolLoop } from "@/application/use-cases/chat/tool-loop";
+import { replyLengthGuardrail } from "@/application/use-cases/chat/reply-length";
 import {
   hasUnifiedDataConfiguration,
   resolveUnifiedDataSources,
 } from "@/application/use-cases/chat/unified-data-sources";
-import { buildContexteInterne } from "@/application/use-cases/connaissances/select-connaissances";
 import { buildFicheRuntimeContext } from "@/application/use-cases/fiches/build-fiche-runtime-context";
-import { loadLegacyModelRetrieval } from "@/application/use-cases/fiches/retrieval/legacy-model-retrieval";
-import { retrieveFicheIds } from "@/application/use-cases/fiches/retrieval/retrieve-fiches";
-import { searchFicheIdsByIndex } from "@/application/use-cases/fiches/retrieval/search-fiches-by-index";
-import {
-  executeFicheTool,
-  type FicheToolContext,
-} from "@/application/use-cases/fiches/tool-search";
 import type { FicheEventRecorderDependencies } from "@/application/use-cases/webhooks/record-fiche-events";
 import { aiOperation } from "@/domain/ai-operations";
 import {
@@ -83,17 +64,13 @@ import {
 } from "@/domain/assistant-content";
 import { type Attachment, DEFAULT_FILE_CONSTRAINTS } from "@/domain/entities/attachment";
 import type {
-  ChatLink,
   ChatMessage,
   ChatMessageRole,
   ConversationInterventionMode,
 } from "@/domain/entities/chat";
 import type { TemplateDefinition, TemplateField } from "@/domain/entities/chat-template";
-import {
-  type ChatbotConfig,
-  DEFAULT_CHATBOT_REPLY_MAX_TOKENS,
-} from "@/domain/entities/chatbot-config";
-import { type ConnaissanceRef, toConnaissanceRef } from "@/domain/entities/connaissance";
+import { DEFAULT_CHATBOT_REPLY_MAX_TOKENS } from "@/domain/entities/chatbot-config";
+import type { ConnaissanceRef } from "@/domain/entities/connaissance";
 import type { ConversationFicheInstance } from "@/domain/entities/conversation-fiche-instance";
 import { languageReminder } from "@/domain/template-settings";
 import { buildServerVariables } from "@/domain/template-variables";
@@ -165,33 +142,6 @@ function parseAttachmentIds(value: unknown): string[] {
     throw new ValidationError(`Trop de pièces jointes (${MAX_ATTACHMENT_IDS} maximum)`);
   }
   return ids;
-}
-
-/** Sources média actives et non vides pour ce lien (sélection runtime incluse). */
-async function hasEligibleMedia(
-  deps: SendMessageDependencies,
-  organizationId: string,
-  link: ChatLink,
-  config: ChatbotConfig | null,
-): Promise<boolean> {
-  const wantsPhotos = link.sources.phototheque;
-  const wantsLiens = link.sources.lien;
-  if (!wantsPhotos && !wantsLiens) return false;
-  const load = async (type: "photo" | "lien") => {
-    const retrieval = await loadLegacyModelRetrieval(
-      deps,
-      organizationId,
-      type === "photo" ? "photos" : "liens",
-    );
-    return retrieval.mode === "search_v2"
-      ? []
-      : listRuntimeMedias(deps, organizationId, link, type, config);
-  };
-  const [photos, liens] = await Promise.all([
-    wantsPhotos ? load("photo") : Promise.resolve([]),
-    wantsLiens ? load("lien") : Promise.resolve([]),
-  ]);
-  return photos.length > 0 || liens.length > 0;
 }
 
 /**
@@ -277,6 +227,35 @@ export async function sendMessage(
     throw new NotFoundError("Conversation introuvable");
   }
 
+  const link = await deps.links.findById(organizationId, conversation.linkId);
+  if (link === null || !link.actif) {
+    throw new NotFoundError("Lien invalide ou révoqué");
+  }
+  assertChatLinkAvailable(link);
+  const config = await resolveCurrentConfig(deps.configs, organizationId, link);
+  // 08.A précède 08.B : ne jamais assimiler un snapshot historique à une
+  // sélection unifiée vide. Les messages humains ou fichiers seuls ne consultent pas les sources.
+  if (
+    config !== null &&
+    conversation.interventionMode !== "human" &&
+    content !== "" &&
+    !hasUnifiedDataConfiguration(config)
+  ) {
+    traceDataSource({
+      organizationId,
+      linkId: link.id,
+      configId: config.id,
+      conversationId: conversation.id,
+      stage: "reply_route",
+      status: "failed",
+      code: "legacy_configuration_not_migrated",
+    });
+    throw new AppError(
+      "Ce chatbot est temporairement indisponible",
+      503,
+      "LEGACY_CONFIGURATION_NOT_MIGRATED",
+    );
+  }
   if (deps.quotas !== undefined) {
     const messageQuota = await deps.quotas.consumeMessage(organizationId, conversation.id);
     if (!messageQuota.allowed) {
@@ -285,13 +264,6 @@ export async function sendMessage(
       );
     }
   }
-
-  const link = await deps.links.findById(organizationId, conversation.linkId);
-  if (link === null || !link.actif) {
-    throw new NotFoundError("Lien invalide ou révoqué");
-  }
-  assertChatLinkAvailable(link);
-  const config = await resolveCurrentConfig(deps.configs, organizationId, link);
   if (config !== null) await deps.hotSet?.touch(organizationId, link.id, config.id);
   const instancesRepo = deps.ficheInstances;
   let activeInstance: ConversationFicheInstance | null = null;
@@ -520,7 +492,7 @@ export async function sendMessage(
         userMessage,
         message: withMedias,
         connaissances: missionResult.connaissances,
-        mediaPending: missionResult.mediaPending,
+        mediaPending: false,
         mode: conversation.interventionMode,
       };
     }
@@ -561,65 +533,24 @@ ${attachmentContext}`;
     }
   }
   let connaissances: ConnaissanceRef[] = [];
-  let unifiedCandidates: ProjectedReplyCandidate[] = [];
+  let unifiedCandidates = [];
   let unifiedMedias: import("@/domain/entities/chat").ChatMessageMedia[] = [];
-  const unifiedConfigured = hasUnifiedDataConfiguration(config);
-  if (unifiedConfigured) {
-    const unified = await resolveUnifiedDataSources({
-      deps,
-      organizationId,
-      link,
-      config,
-      question: content,
-      ai,
-      recordUsage,
-      conversationId: conversation.id,
-      ...(searchV2Turn === undefined ? {} : { searchV2Turn }),
-    });
-    if (unified.context !== "") systemEnrichi = `${systemEnrichi}\n\n${unified.context}`;
-    if (unified.degraded) systemEnrichi = `${systemEnrichi}\n\n${DEGRADED_DATA_SOURCE_CONTEXT}`;
-    unifiedCandidates = unified.candidates;
-    const refreshed = await deps.links.findById(organizationId, link.id);
-    if (refreshed !== null) assertChatLinkAvailable(refreshed);
-  } else if (link.sources.connaissances) {
-    const retrieval = await loadLegacyModelRetrieval(deps, organizationId, "connaissances");
-    const actives =
-      retrieval.mode === "search_v2"
-        ? []
-        : await listRuntimeConnaissances(deps, organizationId, link, config);
-    if (retrieval.mode === "search_v2") systemEnrichi += `\n\n${DEGRADED_DATA_SOURCE_CONTEXT}`;
-    const candidates = actives.map((entry) => ({
-      id: entry.id,
-      values: { titre: [entry.titre], contenu: [entry.contenu] },
-    }));
-    const result = await retrieveFicheIds({
-      mode: retrieval.mode,
-      search: async () =>
-        searchFicheIdsByIndex({
-          question: content,
-          candidates,
-          fields: retrieval.indexFields,
-          maxCandidates: retrieval.maxCandidates ?? 40,
-          maxResults: retrieval.maxResults ?? 5,
-        }),
-      index: {
-        ai: withAiUsage(ai, recordUsage, aiOperation("knowledge_selection")),
-        question: content,
-        candidates,
-        fields: retrieval.indexFields,
-        maxCandidates: retrieval.maxCandidates ?? 40,
-        maxResults: retrieval.maxResults ?? 5,
-      },
-    });
-    const ids = new Set(result.ids);
-    const utiles = actives.filter((entry) => ids.has(entry.id));
-    if (utiles.length > 0) {
-      systemEnrichi = `${systemEnrichi}\n\n${buildContexteInterne(utiles)}`;
-      connaissances = utiles.map(toConnaissanceRef);
-    }
-    const refreshed = await deps.links.findById(organizationId, link.id);
-    if (refreshed !== null) assertChatLinkAvailable(refreshed);
-  }
+  const unified = await resolveUnifiedDataSources({
+    deps,
+    organizationId,
+    link,
+    config,
+    question: content,
+    ai,
+    recordUsage,
+    conversationId: conversation.id,
+    ...(searchV2Turn === undefined ? {} : { searchV2Turn }),
+  });
+  if (unified.context !== "") systemEnrichi = `${systemEnrichi}\n\n${unified.context}`;
+  if (unified.degraded) systemEnrichi = `${systemEnrichi}\n\n${DEGRADED_DATA_SOURCE_CONTEXT}`;
+  unifiedCandidates = unified.candidates;
+  const refreshed = await deps.links.findById(organizationId, link.id);
+  if (refreshed !== null) assertChatLinkAvailable(refreshed);
   if (runtimeContext !== "") {
     systemEnrichi = `${systemEnrichi}\n\n${runtimeContext}`;
   }
@@ -637,22 +568,6 @@ ${attachmentContext}`;
     content: message.content,
   }));
 
-  // Chemin outils : explicitement opt-in via `enabled`, et uniquement si les
-  // repositories P3 sont disponibles. Sinon le comportement historique
-  // (une complétion simple) est strictement conservé.
-  const searchToolConfig = config?.searchTool;
-  const ficheToolRepository = deps.ficheTools;
-  const searchSessions = deps.searchSessions;
-  const toolsEnabled =
-    !unifiedConfigured &&
-    config !== null &&
-    searchToolConfig !== undefined &&
-    searchToolConfig.enabled === true &&
-    searchToolConfig.ficheTypes.length > 0 &&
-    ficheToolRepository !== undefined &&
-    searchSessions !== undefined;
-
-  let finishReason: string | null = null;
   let answer: string;
   let blocks: MessageBlock[] = [];
 
@@ -684,57 +599,6 @@ ${attachmentContext}`;
       if (error instanceof AppError) throw error;
       throw new BadGatewayError("Service IA momentanément indisponible, réessayez");
     }
-  } else if (toolsEnabled && searchToolConfig !== undefined && ficheToolRepository !== undefined) {
-    const collectes =
-      deps.ficheCollectes === undefined
-        ? (config?.fiches ?? [])
-        : await deps.ficheCollectes.list(organizationId);
-    const searchableFiches = collectes.map((fiche) => ({
-      key: fiche.key,
-      label: fiche.label,
-      fields: fiche.fields,
-      ...(fiche.statuses === undefined ? {} : { statuses: fiche.statuses }),
-    }));
-    const toolContext: FicheToolContext = {
-      organizationId,
-      chatLinkId: link.id,
-      conversationId: conversation.id,
-      config: searchToolConfig,
-      fiches: searchableFiches,
-      deps: {
-        fiches: ficheToolRepository,
-        sessions: searchSessions as ChatSearchSessionRepository,
-      },
-    };
-    try {
-      const loop = await runToolLoop({
-        ai: replyAi,
-        system: systemEnrichi,
-        messages,
-        maxTokens: replyMaxTokens,
-        supportsToolCalling: replyAi.capabilities?.supportsToolCalling === true,
-        tools: FICHE_TOOL_DEFINITIONS,
-        executeTool: (name, args) => executeFicheTool(toolContext, name, args),
-      });
-      answer = loop.content;
-      blocks = loop.blocks;
-    } catch (error) {
-      if (error instanceof AppError) throw error;
-      // Le fournisseur a refusé le tool calling : réponse sans outil.
-      try {
-        answer = await replyAi.complete({
-          system: systemEnrichi,
-          messages,
-          maxTokens: replyMaxTokens,
-          onFinishReason: (reason) => {
-            finishReason = reason;
-          },
-        });
-      } catch (fallbackError) {
-        if (fallbackError instanceof AppError) throw fallbackError;
-        throw new BadGatewayError("Service IA momentanément indisponible, réessayez");
-      }
-    }
   } else {
     try {
       answer = await completePlainReply({
@@ -747,11 +611,6 @@ ${attachmentContext}`;
       if (error instanceof AppError) throw error;
       throw new BadGatewayError("Service IA momentanément indisponible, réessayez");
     }
-  }
-
-  if (toolsEnabled && finishReason === "length") {
-    // Ne jamais réexécuter les outils pour réparer une réponse tronquée.
-    answer = SAFE_TRUNCATED_REPLY;
   }
 
   // Course IA/opérateur : si un humain a pris la main pendant la génération,
@@ -785,13 +644,11 @@ ${attachmentContext}`;
       ? message
       : ((await deps.conversations.setMessageMedias(organizationId, message.id, unifiedMedias)) ??
         message);
-  const mediaPending =
-    !unifiedConfigured && (await hasEligibleMedia(deps, organizationId, link, config));
   return {
     organizationId,
     userMessage,
     message: withMedias,
-    mediaPending,
+    mediaPending: false,
     connaissances,
     mode: latest.interventionMode,
   };

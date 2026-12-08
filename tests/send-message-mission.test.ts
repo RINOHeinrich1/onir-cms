@@ -8,6 +8,7 @@ import type { ConversationRepository } from "@/application/ports/conversation-re
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
 import type { FicheRepository } from "@/application/ports/fiche-repository";
 import type { MediaRepository } from "@/application/ports/media-repository";
+import type { OrganizationAiQuotaRepository } from "@/application/ports/organization-ai-quota-repository";
 import type { OrganizationRepository } from "@/application/ports/organization-repository";
 import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import { sendMessage } from "@/application/use-cases/chat/send-message";
@@ -71,6 +72,8 @@ function message(role: "user" | "assistant", content: string): ChatMessage {
 describe("sendMessage — mission inform", () => {
   it.each([
     "legacy",
+    "legacy-no-mission",
+    "unified-empty-selection",
     "unified",
     "unified-no-mission",
     "unified-no-presentation",
@@ -79,7 +82,7 @@ describe("sendMessage — mission inform", () => {
     "unified-failed",
     "unified-disabled",
   ] as const)("utilise la bonne source (%s)", async (variant) => {
-    const unified = variant !== "legacy";
+    const unified = !variant.startsWith("legacy");
     const chatbot = config();
     if (unified && chatbot.informationSources !== undefined) {
       chatbot.informationSources.connaissances.enabled = false;
@@ -88,16 +91,25 @@ describe("sendMessage — mission inform", () => {
           connaissances: {
             enabled: variant !== "unified-disabled",
             mode: "selected",
-            ficheIds: ["k1", "k2"],
+            ficheIds: variant === "unified-empty-selection" ? [] : ["k1", "k2"],
             publicFields: ["titre"],
           },
         },
       };
     }
-    if (variant.startsWith("unified-no-mission") || variant === "unified-disabled")
+    if (
+      variant.includes("no-mission") ||
+      variant === "unified-disabled" ||
+      variant === "unified-empty-selection"
+    )
       delete chatbot.mission;
+    if (variant === "legacy-no-mission") delete chatbot.informationSources;
     if (variant === "unified-hybrid") chatbot.mission = "hybrid";
-    const hasCandidates = unified && variant !== "unified-failed" && variant !== "unified-disabled";
+    const hasCandidates =
+      unified &&
+      variant !== "unified-failed" &&
+      variant !== "unified-disabled" &&
+      variant !== "unified-empty-selection";
     const present = hasCandidates && !variant.endsWith("no-presentation");
     const listForModelRuntime = vi.fn(async () => [
       {
@@ -157,7 +169,8 @@ describe("sendMessage — mission inform", () => {
         if (variant === "unified-failed") {
           expect(system).toContain("temporairement indisponibles");
           expect(system).not.toContain("secret SQL");
-        } else if (variant !== "unified-disabled") expect(system).toContain("contact@mandampro.mg");
+        } else if (variant !== "unified-disabled" && variant !== "unified-empty-selection")
+          expect(system).toContain("contact@mandampro.mg");
         else expect(system).not.toContain("contact@mandampro.mg");
         if (hasCandidates) {
           expect(system).toContain("Référence locale : s1");
@@ -176,8 +189,15 @@ describe("sendMessage — mission inform", () => {
       forTarget: async () => aiClient,
     } as unknown as AiClientFactory;
 
-    const result = await sendMessage(
+    const consumeMessage = vi.fn(async () => ({
+      allowed: true,
+      maxMessages: null,
+      messagesUsed: 1,
+    }));
+    const setConfig = vi.fn(async () => undefined);
+    const pending = sendMessage(
       {
+        quotas: { consumeMessage } satisfies Pick<OrganizationAiQuotaRepository, "consumeMessage">,
         organizations: {
           findById: async () => ({ suspendedAt: null }),
         } as unknown as OrganizationRepository,
@@ -189,7 +209,8 @@ describe("sendMessage — mission inform", () => {
             currentConfigId: "cfg-1",
             type: "standard",
             sources: {
-              connaissances: !unified || variant === "unified-disabled",
+              connaissances:
+                !unified || variant === "unified-disabled" || variant === "unified-empty-selection",
               phototheque: false,
               lien: false,
             },
@@ -209,6 +230,7 @@ describe("sendMessage — mission inform", () => {
             prospectId: null,
           }),
           listMessages: async () => [message("user", "Contact MandamPro ?")],
+          setConfig,
           appendMessage,
         } as unknown as ConversationRepository,
         prospects: {} as ProspectRepository,
@@ -245,14 +267,27 @@ describe("sendMessage — mission inform", () => {
       { conversationId: "conv-1", content: "Contact MandamPro ?" },
     );
 
+    if (!unified) {
+      await expect(pending).rejects.toMatchObject({
+        status: 503,
+        code: "LEGACY_CONFIGURATION_NOT_MIGRATED",
+      });
+      expect(consumeMessage).not.toHaveBeenCalled();
+      expect(appendMessage).not.toHaveBeenCalled();
+      expect(setConfig).not.toHaveBeenCalled();
+      expect(aiClient.complete).not.toHaveBeenCalled();
+      expect(legacyList).not.toHaveBeenCalled();
+      expect(listForModelRuntime).not.toHaveBeenCalled();
+      return;
+    }
+    const result = await pending;
     expect(result.message?.content).toContain("contact");
     expect(result.connaissances).toEqual(
-      variant === "unified-failed" || variant === "unified-disabled"
-        ? []
-        : [{ ref: "k1", titre: "Contact MandamPro" }],
+      hasCandidates ? [{ ref: "k1", titre: "Contact MandamPro" }] : [],
     );
-    if (unified) expect(legacyList).not.toHaveBeenCalled();
-    if (unified && variant !== "unified-disabled")
+    expect(consumeMessage).toHaveBeenCalledTimes(1);
+    expect(legacyList).not.toHaveBeenCalled();
+    if (variant !== "unified-disabled" && variant !== "unified-empty-selection")
       expect(listForModelRuntime).toHaveBeenCalledWith("org-1", "link-1", "connaissances", [
         "k1",
         "k2",
@@ -274,7 +309,7 @@ describe("sendMessage — mission inform", () => {
       hasCandidates || variant === "unified-failed" ? 1 : 0,
     );
     expect(aiClient.complete).toHaveBeenCalledTimes(
-      variant === "unified-hybrid" ? 3 : hasCandidates || !unified ? 2 : 1,
+      variant === "unified-hybrid" ? 3 : hasCandidates ? 2 : 1,
     );
     expect(result.mediaPending).toBe(false);
     expect(appendMessage).toHaveBeenCalledTimes(2);

@@ -21,6 +21,7 @@ import {
 } from "@/application/use-cases/conversations/intervene";
 import type { ChatLink, ChatMessage, Conversation } from "@/domain/entities/chat";
 import type { ChatbotConfig } from "@/domain/entities/chatbot-config";
+import { defaultChatbotInformationSources } from "@/domain/entities/chatbot-information";
 import type { ConversationFicheInstance } from "@/domain/entities/conversation-fiche-instance";
 
 const OPERATEUR: Actor = {
@@ -228,6 +229,7 @@ describe("intervention humaine — permissions et périmètre", () => {
 function sendDeps(
   conversationImpl: () => Promise<Conversation | null>,
   complete: AiClient["complete"],
+  legacy = false,
 ) {
   const appendMessage = vi.fn(
     async (
@@ -268,10 +270,12 @@ function sendDeps(
       extraInstructions: "",
     },
     fiches: [fiche],
+    informationSources: { ...defaultChatbotInformationSources(), dataSources: { models: {} } },
     dataSelection: { mode: "all", connaissanceIds: [], mediaIds: [] },
     createdBy: null,
     createdAt: new Date(0).toISOString(),
   };
+  if (legacy) delete config.informationSources;
   const instance: ConversationFicheInstance = {
     id: "inst-1",
     organizationId: "org-1",
@@ -334,9 +338,13 @@ function sendDeps(
 }
 
 describe("sendMessage — mode humain et course IA/opérateur", () => {
-  it("en mode humain, enregistre le message visiteur sans appeler l'IA", async () => {
+  it.each([false, true])("en mode humain, enregistre sans IA (legacy=%s)", async (legacy) => {
     const complete = vi.fn(async () => "réponse IA");
-    const base = sendDeps(async () => conversation({ interventionMode: "human" }), complete);
+    const base = sendDeps(
+      async () => conversation({ interventionMode: "human" }),
+      complete,
+      legacy,
+    );
     const result = await sendMessage(base.deps, { conversationId: "c1", content: "Bonjour" });
     expect(result.mode).toBe("human");
     expect(result.message).toBeNull();
