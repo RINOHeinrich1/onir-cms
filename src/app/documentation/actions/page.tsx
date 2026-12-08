@@ -29,7 +29,7 @@ const FINISH = `// Fin : clôture (et génération éventuelle côté serveur).
 actions.finish();`;
 
 const REQUEST = `// Ressource à la demande (facultatif : déjà dans le contexte au chargement).
-const media = await actions.request("media");
+const form = await actions.request("modelForm");
 
 // Ouvrir un média (nouvel onglet, URL http(s) uniquement).
 actions.openMedia(photo.url);
@@ -42,7 +42,7 @@ actions.sendMessage("Bonjour")
 actions.attachFile("cin", file)        // champ fichier (ADR-0034)
 actions.removeAttachment(attachmentId) // retire une pièce en attente
 actions.finish()
-actions.request("media" | "modelForm" | "theme" | "messages")
+actions.request("modelForm" | "theme" | "messages")
 actions.openMedia(url)
 actions.resize(hauteur)`;
 
@@ -309,10 +309,10 @@ export default function ActionsDocsPage() {
       <Code>{REQUEST}</Code>
       <ul>
         <li>
-          <code>request(capability)</code> : renvoie <code>media</code>, <code>modelForm</code>,{" "}
-          <code>theme</code> ou <code>messages</code>, et émet l&apos;événement{" "}
-          <code>resources</code>. Utile pour un chargement paresseux ; les données sont déjà dans le
-          contexte initial.
+          <code>request(capability)</code> renvoie notamment <code>modelForm</code>,{" "}
+          <code>theme</code> ou <code>messages</code>. <code>request(&quot;media&quot;)</code> est
+          dépréciée et renvoie des listes vides. Pour charger des données dynamiques liées aux
+          fiches, utilisez <code>ctx.data.load(key)</code>.
         </li>
         <li>
           <code>openMedia(url)</code> : ouvre un nouvel onglet (<code>noopener</code>) ; seules les
@@ -433,9 +433,8 @@ offState(); offRes(); // désabonnement`}</Code>
         </dd>
         <dt>La réponse arrive sans photo.</dt>
         <dd>
-          Vérifiez les sources du lien (<code>photothèque</code>/<code>lien</code>) et les médias
-          actifs du chatbot. <code>mediaPending</code> n&apos;est vrai que si des médias éligibles
-          existent.
+          Vérifiez les sources configurées, les champs restituables et les fiches sélectionnées.
+          Rendre <code>message.sources</code> et suivre <code>message.sourceEnrichment</code>.
         </dd>
         <dt>Les connaissances ne sont pas visibles.</dt>
         <dd>

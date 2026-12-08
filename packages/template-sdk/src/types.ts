@@ -479,6 +479,7 @@ export type TemplateContext = {
   consent: { texte: string; lien: string } | null;
   state: TemplateState;
   resources: {
+    /** @deprecated Galerie historique non alimentée par l’hôte. Utiliser les contrats de données. */
     media: { photos: TemplateMediaItem[]; liens: TemplateMediaItem[] };
     modelForm: TemplateFormField[] | null;
     /** Instantanés des contrats `eager` (ADR-0026). */

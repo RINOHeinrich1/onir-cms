@@ -23,7 +23,6 @@ import { hashPreviewToken } from "@/domain/preview-token";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgConfidentialiteRepository } from "@/infrastructure/db/confidentialite-repository";
-import { pgMediaRepository } from "@/infrastructure/db/media-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { pgPreviewSessionRepository } from "@/infrastructure/db/preview-session-repository";
 import { tryTemplateDataDependencies } from "@/infrastructure/db/template-data-runtime";
@@ -200,7 +199,6 @@ export default async function ApercuLinkPage({ params, searchParams }: PageProps
 
   const deps: LinkTemplateDependencies = {
     visualTemplates: pgVisualTemplateRepository(pool),
-    medias: pgMediaRepository(pool),
     configs: pgChatbotConfigRepository(pool),
   };
   const spec = await loadTemplateSpec(deps, link, surface, channel);

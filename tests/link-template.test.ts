@@ -6,10 +6,9 @@ import {
   toContractMessages,
 } from "@/application/use-cases/visual-templates/link-template";
 import type { ChatLink, ChatMessage } from "@/domain/entities/chat";
-import type { ChatbotConfig } from "@/domain/entities/chatbot-config";
-import { defaultChatbotInformationSources } from "@/domain/entities/chatbot-information";
-import type { Media } from "@/domain/entities/media";
+import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
 import type { TemplateSpec } from "@/domain/template-contract";
+import type { TemplateFicheBinding } from "@/domain/template-fiche-data";
 import type { MessageBlock } from "@/domain/tool-blocks";
 
 const LINK = {
@@ -33,7 +32,6 @@ function deps(params: unknown): LinkTemplateDependencies {
         },
       }),
     },
-    medias: {},
     templates: {},
   } as unknown as LinkTemplateDependencies;
 }
@@ -119,11 +117,7 @@ describe("toContractMessages — blocs (ADR-0067 §5)", () => {
   });
 });
 
-vi.mock("@/infrastructure/config/app-secrets", () => ({
-  sessionSecret: () => "legacy-gallery-test-secret",
-}));
-
-it("conserve la galerie legacy non migrée mais ne contourne aucune politique explicite", async () => {
+it("ne charge plus la galerie historique, même avec la capability media", async () => {
   const link = {
     ...LINK,
     organizationId: "org-1",
@@ -143,53 +137,163 @@ it("conserve la galerie legacy non migrée mais ne contourne aucune politique ex
     mode: "web-component",
     entryUrl: "/entry.js",
     element: "onir-template",
-    capabilities: ["media"],
+    capabilities: ["media", "messages"],
     params: [],
     dataContracts: [],
   };
-  const informationSources = defaultChatbotInformationSources();
-  const config = { id: "cfg", informationSources } as ChatbotConfig;
-  const photo: Media = {
-    id: "photo-1",
-    organizationId: "org-1",
-    type: "photo",
-    libelle: "Photo",
-    description: "",
-    actif: true,
-    chatLinkIds: [],
-    fichier: "photo.png",
-    mime: "image/png",
-    url: null,
-    createdBy: null,
-    createdAt: new Date(0).toISOString(),
-    updatedAt: new Date(0).toISOString(),
-  };
-  const listActivesByTypeForChatLink = vi.fn(async (_org: string, type: "photo" | "lien") =>
-    type === "photo" ? [photo] : [],
-  );
   const dependencies = deps(undefined);
-  dependencies.medias = { ...dependencies.medias, listActivesByTypeForChatLink };
+  const findById = vi.fn(async () => {
+    throw new Error("lecture inutile");
+  });
   dependencies.configs = {
-    findById: async () => config,
-    currentForLink: async () => config,
-    listVersions: async () => [config],
-    createVersion: async () => config,
+    findById,
+    currentForLink: async () => null,
+    listVersions: async () => [],
+    createVersion: async () => {
+      throw new Error("non utilisé");
+    },
   };
-  const context = () =>
-    buildLinkContext(dependencies, link, spec, { phase: "chat", messages: [], consent: null });
-  informationSources.dataSources = {
-    models: { photos: { enabled: true, mode: "all", ficheIds: [] } },
+  const messages = [
+    {
+      id: "m1",
+      role: "assistant" as const,
+      content: "Bonjour",
+      medias: [],
+      at: "2026-01-01",
+      sources: [{ id: "f1", modelKey: "livres", label: "Livre", fields: [] }],
+      sourceEnrichment: "completed" as const,
+    },
+  ];
+  const context = await buildLinkContext(dependencies, link, spec, {
+    phase: "chat",
+    messages,
+    consent: null,
+  });
+  expect(context.resources.media).toEqual({ photos: [], liens: [] });
+  expect(context.state.messages).toEqual(messages);
+  expect(findById).not.toHaveBeenCalled();
+});
+
+// Le contrat dynamique reste alimenté par le véritable moteur de projection,
+// sans aucun repository média et sans IA.
+it("charge un contrat eager depuis les fiches même si la galerie historique est vide", async () => {
+  const link = {
+    ...LINK,
+    organizationId: "org-1",
+    id: "link-1",
+    surface: "page",
+    type: "standard",
+    label: "Test",
+    sources: { connaissances: false },
+    visualTemplateConfig: {},
+    visualTemplateParams: {},
+  } as ChatLink;
+  const spec: TemplateSpec = {
+    id: "template-1",
+    versionId: "v1",
+    version: "1.0.0",
+    mode: "web-component",
+    entryUrl: "/entry.js",
+    element: "onir-template",
+    capabilities: ["media", "data"],
+    params: [],
+    dataContracts: [
+      {
+        key: "library",
+        label: "Bibliothèque",
+        description: "Livres",
+        version: 1,
+        loading: "eager",
+        inputs: [],
+        schema: {
+          type: "object",
+          required: ["books"],
+          properties: {
+            books: {
+              type: "array",
+              maxItems: 10,
+              items: {
+                type: "object",
+                required: ["title"],
+                properties: { title: { type: "string", maxLength: 120 } },
+              },
+            },
+          },
+        },
+      },
+    ],
   };
-  expect((await context()).resources.media.photos).toHaveLength(1);
-  for (const fieldUsage of [
-    { fichier: "excluded" as const },
-    { fichier: "context_and_source" as const },
-  ]) {
-    informationSources.dataSources = {
-      models: { photos: { enabled: true, mode: "all", ficheIds: [], fieldUsage } },
-    };
-    listActivesByTypeForChatLink.mockClear();
-    expect((await context()).resources.media.photos).toEqual([]);
-    expect(listActivesByTypeForChatLink).not.toHaveBeenCalledWith("org-1", "photo", "link-1");
-  }
+  const model: FicheCollecte = {
+    id: "22222222-2222-4222-8222-222222222222",
+    organizationId: link.organizationId,
+    key: "livres",
+    label: "Livres",
+    description: "",
+    intent: "",
+    instructions: "",
+    renderTemplate: "",
+    statuses: [],
+    fields: [{ name: "titre", label: "Titre", type: "text", required: true }],
+    version: 1,
+    createdBy: null,
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  };
+  const binding: TemplateFicheBinding = {
+    id: "binding-1",
+    organizationId: link.organizationId,
+    templateVersionId: spec.versionId,
+    contractKey: "library",
+    linkId: link.id,
+    surface: "page",
+    mode: "fiche_model",
+    modelId: model.id,
+    modelVersion: 1,
+    mapping: { collection: "books", item: { title: { kind: "field", field: "titre" } } },
+    maxRows: 10,
+    revision: 1,
+  };
+  const dependencies = deps(undefined);
+  dependencies.data = {
+    fiches: {
+      bindings: {
+        findPublished: async () => binding,
+        listPublished: async () => [],
+        upsert: async () => {
+          throw new Error("non utilisé");
+        },
+      },
+      models: { findById: async () => model },
+      reader: {
+        list: async () => [
+          {
+            id: "book-1",
+            organizationId: link.organizationId,
+            modelId: model.id,
+            createdAt: model.createdAt,
+            definition: {
+              key: model.key,
+              label: model.label,
+              fields: model.fields,
+              description: "",
+              systemPrompt: "",
+              renderTemplate: "",
+              sourceFicheId: model.id,
+              sourceVersion: 1,
+            },
+            data: { titre: "Livre A" },
+          },
+        ],
+      },
+    },
+  };
+  const context = await buildLinkContext(dependencies, link, spec, {
+    phase: "chat",
+    messages: [],
+    consent: null,
+  });
+  expect(context.resources.media).toEqual({ photos: [], liens: [] });
+  expect(JSON.parse(JSON.stringify(context.resources.data))).toEqual({
+    library: { books: [{ title: "Livre A" }] },
+  });
 });

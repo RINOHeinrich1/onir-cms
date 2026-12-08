@@ -5,7 +5,6 @@ import { ensureAppSecretsLoaded } from "@/infrastructure/config/app-secrets";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgConfidentialiteRepository } from "@/infrastructure/db/confidentialite-repository";
-import { pgMediaRepository } from "@/infrastructure/db/media-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { pgStandaloneRepository } from "@/infrastructure/db/standalone-repository";
 import { tryTemplateDataDependencies } from "@/infrastructure/db/template-data-runtime";
@@ -31,7 +30,6 @@ async function main(): Promise<void> {
     {
       links: pgChatLinkRepository(pool),
       templates: pgVisualTemplateRepository(pool),
-      medias: pgMediaRepository(pool),
       configs: pgChatbotConfigRepository(pool),
       confidentialites: pgConfidentialiteRepository(pool),
       mediaStorage: mediaStorage(),

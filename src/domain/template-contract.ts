@@ -215,6 +215,7 @@ export type TemplateContextPayload = {
     generatedFiches?: TemplateGeneratedFiche[];
   };
   resources: {
+    /** @deprecated Galerie historique non alimentée par l’hôte. Utiliser les contrats de données. */
     media: { photos: TemplateMediaItem[]; liens: TemplateMediaItem[] };
     modelForm: TemplateFormField[] | null;
     /** Instantanés des contrats `eager` (ADR-0026) ; absent si aucun. */

@@ -130,10 +130,10 @@ export default function ConversationSourcesPage() {
       </p>
       <p>
         Les propriétés historiques medias, knowledge et blocks restent disponibles via des
-        adaptateurs. Un template natif évite la double présentation des mêmes ressources. Pour un
-        modèle média ayant une politique explicite, la galerie historique indépendante{" "}
-        <code>resources.media</code> n’est plus alimentée ; utiliser les ressources associées au
-        message.
+        adaptateurs. Un template natif évite la double présentation des mêmes ressources. La galerie
+        historique <code>resources.media</code> n’est plus alimentée, quelle que soit la politique.
+        Pour les données hors conversation, utiliser les contrats de données liés aux fiches ; pour
+        les réponses, utiliser les ressources associées au message.
       </p>
       <h2>Publication complémentaire différée</h2>
       <p>

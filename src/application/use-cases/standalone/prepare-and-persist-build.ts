@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
 import type { ConfidentialiteRepository } from "@/application/ports/confidentialite-repository";
-import type { MediaRepository } from "@/application/ports/media-repository";
 import type { MediaStorage } from "@/application/ports/media-storage";
 import type { StandaloneBuildStorage } from "@/application/ports/standalone-build-storage";
 import type { StandaloneRepository } from "@/application/ports/standalone-repository";
@@ -21,7 +20,6 @@ import { persistStandaloneArtifact } from "./persist-artifact";
 export type StandaloneBuildDependencies = {
   links: ChatLinkRepository;
   templates: VisualTemplateRepository;
-  medias: MediaRepository;
   configs: ChatbotConfigRepository;
   confidentialites: ConfidentialiteRepository;
   mediaStorage: MediaStorage;
@@ -79,7 +77,6 @@ export async function prepareAndPersistBuild(
 
     const templateDeps: LinkTemplateDependencies = {
       visualTemplates: deps.templates,
-      medias: deps.medias,
       configs: deps.configs,
       ...(deps.data === undefined ? {} : { data: deps.data }),
     };

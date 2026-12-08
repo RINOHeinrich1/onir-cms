@@ -46,7 +46,7 @@ export default defineManifest({
     element: "onirtech-template-mon-premier-template",
     shadowDom: "open",
   },
-  capabilities: ["messages", "media", "theme"],
+  capabilities: ["messages", "theme"],
   params: [
     {
       key: "couleur",

@@ -13,12 +13,13 @@ const CONTEXT = `// Ce que le template reçoit (sans les actions, ajoutées par 
   locale: "fr",
   brand: { name: "ONIRTECH", logoUrl: null },
   theme: { … },                 // couleurs du lien
-  capabilities: ["messages", "media", "theme"],
+  capabilities: ["messages", "data", "theme"],
   params: { titre: "…" },       // défauts ⊕ valeurs du lien (gelé)
   consent: { texte: "…", lien: "…" } | null,
   state: { phase: "identity", status: "en_cours", messages: [], typing: false },
   resources: {
-    media: { photos: [ { id, libelle, url } ], liens: [ … ] },
+    media: { photos: [], liens: [] }, // compatibilité historique
+    data: { library: … },          // contrat eager lié à des fiches
     modelForm: [ { name, label, type, required } ] | null
   }
 }`;
@@ -27,7 +28,7 @@ const USAGE = `// Côté template : on lit le contexte, on appelle les actions.
 const { state, resources, params, actions } = useTemplate();
 
 if (state.typing) afficherIndicateur();
-for (const photo of resources.media.photos) afficherPhoto(photo);
+const library = resources.data?.library; // rendu selon le contrat déclaré
 
 actions.sendMessage("Bonjour");
 actions.finish();`;
@@ -53,7 +54,8 @@ export default function HostDocsPage() {
       <p>
         Le runtime unifié expose aussi des{" "}
         <a href="/documentation/conversation-sources">sources conversationnelles typées</a>. Les
-        contrats médias historiques restent distincts.
+        contrats d’affichage dynamiques sont alimentés par les fiches ; la galerie historique est
+        retirée.
       </p>
 
       <h2 id="principe">1. Le principe</h2>
@@ -109,8 +111,8 @@ export default function HostDocsPage() {
               <td>
                 <code>resources.media</code>
               </td>
-              <td>photos et liens actifs</td>
-              <td>médiathèque (dashboard)</td>
+              <td>tableaux vides (compatibilité historique)</td>
+              <td>l&apos;hôte</td>
             </tr>
             <tr>
               <td>
@@ -246,10 +248,10 @@ export default function HostDocsPage() {
             </tr>
             <tr>
               <td>
-                <code>media</code>
+                <code>media</code> (dépréciée)
               </td>
               <td>
-                <code>resources.media</code>
+                <code>resources.media</code> (toujours vide)
               </td>
               <td>
                 <code>{`{ photos: [], liens: [] }`}</code>
@@ -324,7 +326,7 @@ export default function HostDocsPage() {
               <td>
                 <code>resources.media</code>
               </td>
-              <td>2 photos et 1 lien fictifs</td>
+              <td>Fixtures historiques du harness uniquement ; galerie vide en production.</td>
             </tr>
             <tr>
               <td>
@@ -396,12 +398,10 @@ export default function HostDocsPage() {
       </p>
       <ul>
         <li>
-          <strong>Médias</strong> :{" "}
-          <code>listActivesByTypeForChatLink(&quot;photo&quot;|&quot;lien&quot;, link.id)</code>.
-          Seuls les médias <strong>actifs</strong> rattachés au chatbot du lien sont exposés (
-          <code>chat_link_ids</code> vide = média global, sinon le lien doit être dans la liste).
-          Les photos passent par <code>/api/fiches/photo</code> (proxy autorisé), jamais par une URL
-          directe.
+          <strong>Données dynamiques</strong> : les contrats liés à un modèle de fiches sont
+          projetés par le serveur. Les contrats eager arrivent dans <code>resources.data</code> ;
+          les contrats lazy sont chargés via <code>ctx.data.load(key)</code>. La galerie historique
+          reste vide.
         </li>
         <li>
           <strong>Fiche modèle</strong> : champs de la version du modèle du template.
@@ -441,9 +441,8 @@ export default function HostDocsPage() {
         <li>
           Si <code>mediaPending</code>, l&apos;hôte appelle <code>/api/chat/media</code> pour
           attacher photos/liens à la réponse — sans retarder le texte. Ce drapeau dépend de la
-          source Médias : <code>illustration</code> permet l&apos;attachement automatique ;{" "}
-          <code>on_demand</code> laisse les photos disponibles dans <code>resources.media</code>{" "}
-          pour la galerie. Le runtime plafonne à 5 photos par réponse.
+          source Médias historique : <code>illustration</code> permet l&apos;attachement
+          automatique. Ce parcours de message subsiste temporairement, sans galerie indépendante.
         </li>
         <li>
           Pour les sources unifiées avec publication ou recherche complémentaire activée, le Host
@@ -479,10 +478,10 @@ export default function HostDocsPage() {
           </thead>
           <tbody>
             <tr>
-              <td>Photo / lien</td>
-              <td>l&apos;exploitant (dashboard → médiathèque)</td>
+              <td>Fiches et ressources d’affichage</td>
+              <td>l&apos;exploitant (modèles, fiches et bindings)</td>
               <td>
-                <code>resources.media</code>
+                <code>resources.data</code> / <code>ctx.data.load(key)</code>
               </td>
             </tr>
             <tr>
@@ -560,7 +559,7 @@ export default function HostDocsPage() {
             </tr>
             <tr>
               <td>Aperçu du lien</td>
-              <td>réel (médias, params, consentement)</td>
+              <td>réel (contrats eager, params, consentement)</td>
               <td>simulées (aucun appel API)</td>
             </tr>
             <tr>
@@ -572,8 +571,8 @@ export default function HostDocsPage() {
         </table>
       </div>
       <p>
-        L&apos;aperçu est le meilleur compromis pour valider l&apos;affichage avec vos vraies photos
-        et connaissances sans créer de conversation.
+        L&apos;aperçu permet de valider l&apos;affichage des données dynamiques liées au template
+        sans créer de conversation.
       </p>
 
       <h2 id="faq">11. Questions fréquentes</h2>
@@ -582,10 +581,8 @@ export default function HostDocsPage() {
           <code>resources.media</code> est vide.
         </dt>
         <dd>
-          La capacité <code>media</code> n&apos;est pas déclarée, aucun média actif ne cible le
-          chatbot du lien, la source Médias est désactivée, ou le mode d&apos;accès ne déclenche pas
-          l&apos;attachement attendu (<code>illustration</code> pour les réponses,{" "}
-          <code>on_demand</code> pour la galerie).
+          C&apos;est normal : la galerie historique n&apos;est plus alimentée. Déclarez un contrat
+          <code>data</code> et associez-le à un modèle de fiches dans le CMS.
         </dd>
         <dt>Les connaissances n&apos;apparaissent pas dans le contexte.</dt>
         <dd>

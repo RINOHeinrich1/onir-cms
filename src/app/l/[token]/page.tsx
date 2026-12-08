@@ -26,7 +26,6 @@ import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgConfidentialiteRepository } from "@/infrastructure/db/confidentialite-repository";
 import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
-import { pgMediaRepository } from "@/infrastructure/db/media-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
@@ -135,7 +134,6 @@ export default async function ChatPortalPage({ params }: PageProps) {
 
   const deps: LinkTemplateDependencies = {
     visualTemplates: pgVisualTemplateRepository(pool),
-    medias: pgMediaRepository(pool),
     configs: pgChatbotConfigRepository(pool),
   };
   const spec = await loadTemplateSpec(deps, link, "page", channel);

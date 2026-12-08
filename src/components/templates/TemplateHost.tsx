@@ -778,9 +778,7 @@ export function TemplateHost({
                 id: `a-${Date.now()}`,
                 role: "assistant",
                 content: `(aperçu) Merci, noté : « ${text} ».`,
-                medias: baseContext.resources.media.photos
-                  .slice(0, 1)
-                  .map((photo) => ({ type: "photo", libelle: photo.libelle, url: photo.url })),
+                medias: [],
                 at: new Date().toISOString(),
               },
             ]);
@@ -1069,7 +1067,7 @@ export function TemplateHost({
         })();
       },
       request: async (capability) => {
-        if (capability === "media") return baseContext.resources.media;
+        if (capability === "media") return { photos: [], liens: [] };
         if (capability === "modelForm") return baseContext.resources.modelForm;
         if (capability === "theme") return baseContext.theme;
         return baseContext.state.messages;
@@ -1331,6 +1329,8 @@ export function TemplateHost({
   const liveContext = useMemo<LiveContext>(
     () => ({
       ...baseContext,
+      // Neutralise aussi la galerie des anciens contextes standalone déjà sérialisés.
+      resources: { ...baseContext.resources, media: { photos: [], liens: [] } },
       ...(editorActive ? { editor: { active: true } } : {}),
       state: {
         phase,

@@ -18,7 +18,6 @@ import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-re
 import { pgConversationFicheInstanceRepository } from "@/infrastructure/db/conversation-fiche-instance-repository";
 import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
 import { pgInternalChatAccessRepository } from "@/infrastructure/db/internal-chat-access-repository";
-import { pgMediaRepository } from "@/infrastructure/db/media-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
@@ -76,7 +75,6 @@ export default async function InternalAssistantEmbedPage({ params, searchParams 
   };
   const templateDeps: LinkTemplateDependencies = {
     visualTemplates: pgVisualTemplateRepository(pool),
-    medias: pgMediaRepository(pool),
     configs: pgChatbotConfigRepository(pool),
   };
   const spec = await loadTemplateSpec(templateDeps, link, "page", channel);

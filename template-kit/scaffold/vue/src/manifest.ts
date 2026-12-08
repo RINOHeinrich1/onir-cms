@@ -15,7 +15,7 @@ export default defineManifest({
     element: "__ELEMENT__",
     shadowDom: "open",
   },
-  capabilities: ["messages", "media", "theme"],
+  capabilities: ["messages", "theme"],
   params: [
     {
       key: "titre",

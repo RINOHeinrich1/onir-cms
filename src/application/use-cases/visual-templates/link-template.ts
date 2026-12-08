@@ -1,5 +1,4 @@
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
-import type { MediaRepository } from "@/application/ports/media-repository";
 import type { VisualTemplateRepository } from "@/application/ports/visual-template-repository";
 import { conversationSourcePayload } from "@/application/use-cases/chat/conversation-source-dto";
 import {
@@ -18,12 +17,10 @@ import {
 } from "@/domain/template-contract";
 import { resolveTemplateParams } from "@/domain/template-params";
 import { signedAttachmentUrl } from "@/lib/attachment-token";
-import { signedMediaUrl } from "@/lib/media-token";
 import { loadTemplateData, type TemplateDataDependencies } from "./load-template-data";
 
 export type LinkTemplateDependencies = {
   visualTemplates: VisualTemplateRepository;
-  medias: MediaRepository;
   /** Configuration chatbot (fiches de collecte). */
   configs?: ChatbotConfigRepository;
   /** Fournisseur de données (ADR-0026) — requis seulement pour les contrats `eager`. */
@@ -137,38 +134,6 @@ export async function buildLinkContext(
   },
 ): Promise<TemplateContextPayload> {
   const caps = spec.capabilities;
-  let media: TemplateContextPayload["resources"]["media"] = { photos: [], liens: [] };
-  if (caps.includes("media")) {
-    const config =
-      deps.configs !== undefined && typeof link.currentConfigId === "string"
-        ? await deps.configs.findById(link.organizationId, link.currentConfigId)
-        : null;
-    const listFor = (type: "photo" | "lien") => {
-      const modelKey = type === "photo" ? "photos" : "liens";
-      const source = config?.informationSources?.dataSources?.models[modelKey];
-      // Cette galerie legacy ne respecte pas les politiques par champ ni la sélection unifiée.
-      // Une politique explicite désactive ce chemin indépendant pour le modèle concerné.
-      if (
-        (typeof link.currentConfigId === "string" && config === null) ||
-        source?.fieldUsage !== undefined
-      ) {
-        return Promise.resolve([]);
-      }
-      return (
-        deps.medias.listActivesByTypeForChatLink?.(link.organizationId, type, link.id) ??
-        Promise.resolve([])
-      );
-    };
-    const [photos, liens] = await Promise.all([listFor("photo"), listFor("lien")]);
-    media = {
-      photos: photos.map((m) => ({
-        id: m.id,
-        libelle: m.libelle,
-        url: signedMediaUrl(m.id, link.organizationId),
-      })),
-      liens: liens.map((m) => ({ id: m.id, libelle: m.libelle, url: m.url ?? "" })),
-    };
-  }
   let modelForm: TemplateFormField[] | null = null;
   let collectionForm: TemplateContextPayload["state"]["collectionForm"];
   if (caps.includes("modelForm")) {
@@ -244,7 +209,8 @@ export async function buildLinkContext(
     status: "en_cours",
     messages: input.messages,
     typing: false,
-    media,
+    // Compatibilité de forme uniquement : les données hors conversation passent par les contrats.
+    media: { photos: [], liens: [] },
     modelForm,
     ...(collectionForm === undefined ? {} : { collectionForm }),
     pendingAttachments: [],

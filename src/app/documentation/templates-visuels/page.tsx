@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 /** Description de chaque capacité (le tableau est généré depuis le domaine). */
 const CAPABILITY_DESCRIPTIONS: Record<TemplateCapability, { text: string; field: string }> = {
   messages: { text: "Historique de la conversation", field: "ctx.state.messages" },
-  media: { text: "Photos et liens proposés", field: "ctx.resources.media" },
+  media: { text: "Galerie historique (dépréciée, vide)", field: "ctx.resources.media" },
   modelForm: { text: "Champs du modèle de raisonnement", field: "ctx.resources.modelForm" },
   theme: { text: "Tokens de thème du lien", field: "ctx.theme" },
   userState: {
@@ -397,17 +397,17 @@ export default function TemplateDocsPage() {
               </td>
             </tr>
             <tr>
-              <td>Photos et liens proposés</td>
+              <td>Galerie, bibliothèque, catalogue</td>
               <td>
-                <code>ctx.resources.media</code> (capacité <code>media</code>), ouverture via{" "}
-                <code>ctx.actions.openMedia(url)</code>
+                Contrats de données liés aux fiches (capacité <code>data</code>) :{" "}
+                <code>ctx.resources.data</code> ou <code>ctx.data.load(key)</code>
               </td>
             </tr>
             <tr>
               <td>Photos attachées à une réponse</td>
               <td>
-                <code>message.medias</code>, alimenté par l&apos;hôte (recherche asynchrone ou
-                source Médias en mode <code>illustration</code>)
+                <code>message.sources</code> ; <code>message.medias</code> reste un contrat
+                historique de message pendant la transition.
               </td>
             </tr>
             <tr>
@@ -649,12 +649,20 @@ export default function TemplateDocsPage() {
         correspondante sur le lien (état du visiteur activé / source connaissances cochée).
       </p>
 
-      <h3>Médias, photothèque et réponses illustrées</h3>
+      <h3>Données dynamiques et ressources des messages</h3>
       <p>
-        La capacité <code>media</code> ne branche pas la photothèque « en direct » : elle expose
-        seulement les photos et liens <strong>actifs rattachés au chatbot du lien</strong>. Un média
-        global (<code>chat_link_ids</code> vide) est visible par tous ; un média ciblé doit contenir
-        l&apos;identifiant du lien.
+        Pour une galerie, un album ou une bibliothèque, déclarez la capacité <code>data</code> et un
+        contrat dans le manifeste. L’exploitant associe ce contrat à un modèle de fiches et
+        configure les mappings et filtres dans le CMS. Les données eager sont disponibles dans{" "}
+        <code>ctx.resources.data</code> ; pour les données lazy, utilisez{" "}
+        <code>ctx.data.load(key)</code>.
+      </p>
+      <p>
+        Pour les réponses conversationnelles, affichez <code>message.sources</code> et tenez compte
+        de <code>message.sourceEnrichment</code>. Les URL projetées sont fournies par l’hôte : ne
+        les reconstruisez pas. La galerie historique <code>ctx.resources.media</code> et{" "}
+        <code>actions.request(&quot;media&quot;)</code> ne sont plus alimentées et renvoient deux
+        listes vides. La capability <code>media</code> reste acceptée pour les anciens manifestes.
       </p>
       <div className="table-scroll">
         <table className="table">
@@ -769,7 +777,8 @@ export default function TemplateDocsPage() {
                 <code>{`{ capability }`}</code>
               </td>
               <td>
-                renvoie <code>media</code>, <code>modelForm</code> ou <code>theme</code>
+                renvoie notamment <code>modelForm</code> ou <code>theme</code> ; <code>media</code>{" "}
+                est dépréciée
               </td>
             </tr>
             <tr>
@@ -1052,13 +1061,10 @@ export default function TemplateDocsPage() {
         </dd>
         <dt>Le contexte est vide.</dt>
         <dd>La donnée n&apos;est fournie que si la capacité est déclarée dans le manifeste.</dd>
-        <dt>La photothèque contient des photos mais le template n&apos;affiche rien.</dt>
+        <dt>Ma galerie ne contient aucune donnée.</dt>
         <dd>
-          Vérifier <code>capabilities: [&quot;media&quot;]</code>, le rattachement des médias au
-          chatbot (<code>chat_link_ids</code>), la source Médias et son mode (
-          <code>illustration</code> pour l&apos;attachement automatique, <code>on_demand</code> pour
-          la galerie), puis rendre explicitement <code>ctx.resources.media</code> ou{" "}
-          <code>message.medias</code>.
+          La galerie historique est vide. Vérifiez le contrat de données, son binding vers un modèle
+          de fiches, les mappings et les filtres. Prévoyez un état vide pour un contrat non lié.
         </dd>
         <dt>Mes modifications n&apos;apparaissent pas.</dt>
         <dd>

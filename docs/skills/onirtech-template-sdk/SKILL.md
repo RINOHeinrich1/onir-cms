@@ -25,8 +25,8 @@ le template est une interface UI-only.
    `defineVueTemplate` doit être **identique** à `ui.element` du manifeste.
 4. Ne modifie **jamais** `onirtech.template.json` à la main : il est généré par le
    build (React/Vue) ou par le générateur (vanilla).
-5. Déclare dans `capabilities` chaque donnée utilisée (`messages`, `media`,
-   `modelForm`, `theme`, `userState`, `knowledge`).
+5. Déclare dans `capabilities` chaque donnée utilisée (`messages`, `data`,
+   `modelForm`, `theme`, `userState`, etc.).
 6. Les `params` sont **publics** : jamais de secret, jamais de token.
 7. Pour une mise à jour : incrémente `version` **dans le manifeste**, rebuild,
    revalide, repack, réimporte et sélectionne la nouvelle version sur le lien.
@@ -120,7 +120,7 @@ Capacités et données :
 | Capacité | Donnée | Si absente |
 | --- | --- | --- |
 | `messages` | `state.messages`, dont `message.sources` si disponibles | liste vide |
-| `media` | `resources.media` | `{ photos: [], liens: [] }` |
+| `media` (dépréciée) | `resources.media` (compatibilité de forme uniquement) | toujours `{ photos: [], liens: [] }` |
 | `modelForm` | `resources.modelForm` | `null` |
 | `theme` | `theme` | objet vide |
 | `userState` | `message.userState` | absent (double garde lien) |
@@ -145,24 +145,30 @@ rendre :
   actions du host ;
 - le fallback host ne change jamais le mode effectif du lien.
 
-## Médias et photothèque (contrat historique)
+## Données d’affichage dynamiques : galerie, album, bibliothèque, catalogue
 
-- `media` expose **uniquement les photos/liens actifs rattachés au chatbot** :
-  `chat_link_ids` vide = média global ; sinon l'id du lien doit être présent.
-- `resources.media.photos` sert la galerie/catalogue du template. Aucune galerie
-  n'est créée automatiquement : le template doit rendre les photos et appeler
-  `actions.openMedia(url)`.
-- `message.medias` sert aux images jointes à une réponse. L'hôte peut les
-  récupérer après coup quand `mediaPending === true` (`POST /api/chat/media`).
-- Pour les configurations historiques, mode `illustration` : le runtime peut illustrer automatiquement les réponses
-  (jusqu'à **5 photos**, plafond `maxResults` 1..5).
-- Pour les configurations historiques, mode `on_demand` : pas d'attachement automatique ; les photos restent dans
-  `resources.media` pour la galerie ou `actions.request("media")`.
-- Les URL sont signées/proxifiées (`/api/medias/:id/file`) : ne jamais
-  reconstruire un chemin ni coder une URL directe.
-- Une photo seulement importée/labellisée dans la photothèque, sans
-  rattachement au chatbot ou avec la source Médias désactivée, n'arrive jamais
-  dans le contexte.
+Toutes les données métier proviennent des fiches. Une galerie est une présentation
+choisie par le template, pas une source spéciale du CMS.
+
+- Déclarer la capacité `data` et un contrat de données dans `data.contracts`
+  du manifeste (schéma, clé, `inputs: []` et mode `eager` ou `lazy`). L’exploitant associe le
+  contrat à un modèle de fiches et configure les mappings et filtres dans le CMS
+  (paramètres d’affichage dynamiques, ADR-0161).
+- Pour un contrat `eager`, lire `ctx.resources.data?.[key]` ; pour un contrat
+  `lazy`, appeler `ctx.data.load(key)` et traiter `status: "ok"` ou `"error"`.
+  Ne jamais lire les fiches ou le stockage directement depuis le template.
+- `ctx.params` contient les paramètres visuels résolus ; les bindings de fiches
+  restent côté serveur et leurs résultats passent par les contrats de données.
+- Rendre les ressources retournées sans reconstruire leurs URL. Respecter les
+  champs projetés, les limites et les erreurs du contrat ; prévoir un état vide.
+- Pour illustrer une réponse de chat, utiliser `message.sources` et
+  `message.sourceEnrichment` (voir ci-dessous), pas les contrats d’affichage
+  pour compléter artificiellement une sélection conversationnelle.
+- La galerie historique `ctx.resources.media` et `actions.request("media")`
+  ne sont plus alimentées par l’hôte : elles renvoient des tableaux vides.
+  La capacité `media` reste acceptée pour les anciens manifestes mais ne doit
+  plus être utilisée dans un nouveau template. `message.medias` est un contrat
+  historique de message distinct, encore présent pendant la transition.
 
 ## Sources conversationnelles génériques (v1/v2 du dépôt)
 
@@ -185,10 +191,8 @@ du modèle ou, à défaut de configuration exploitable, ses champs indexables ;
 aucun champ `titre` ou `libelle` implicite n’est requis dans le runtime unifié.
 Un index sans champ autorisé et exploitable ne produit pas de sélection. Ne pas
 compenser un résultat vide par une récupération directe depuis le template.
-Une donnée de contexte peut toujours
-être reformulée dans le texte. Pour un modèle média ayant une politique explicite,
-la galerie legacy `resources.media` indépendante n'est plus alimentée ; lire les
-ressources associées aux messages, sans essayer de reconstituer cette galerie.
+Une donnée de contexte peut toujours être reformulée dans le texte. Lire les
+ressources associées aux messages sans reconstituer une galerie indépendante.
 
 ```ts
 // Types exportés par le SDK de cette branche
@@ -394,7 +398,7 @@ export default defineManifest({
     element: "onirtech-template-mon-template",
     shadowDom: "open",
   },
-  capabilities: ["messages", "media", "theme"],
+  capabilities: ["messages", "theme"],
   params: [
     { key: "titre", label: "Titre", type: "string", default: "Discutons…", maxLength: 80 },
     { key: "logo", label: "Logo", type: "image", default: "" },
@@ -447,14 +451,11 @@ const { phase, messages, params, actions } = useTemplate();
 Vanilla :
 
 ```js
-import { defineTemplate, h, param, hasCapability } from "@onirtech/template-sdk";
+import { defineTemplate, h, param } from "@onirtech/template-sdk";
 
 defineTemplate("onirtech-template-mon-template", (ctx) =>
   h("section", {},
     h("h2", { text: param(ctx, "titre", "Discussion") }),
-    hasCapability(ctx, "media")
-      ? h("p", { text: `${ctx.resources.media.photos.length} photos` })
-      : null,
     ...ctx.state.messages.map((m) => h("p", { text: m.content })),
   ),
   { css: ":host { display: block; }" },
@@ -468,7 +469,7 @@ defineTemplate("onirtech-template-mon-template", (ctx) =>
 | `submitIdentity({ nom, email, contacts?, consentement? })` | phase identité | `POST /api/chat/session`, crée la conversation |
 | `sendMessage(texte)` | phase chat | `POST /api/chat`, LLM + RAG, réponse |
 | `finish()` | fin | `POST /api/chat/finish`, statut `finalisee` |
-| `request(capability)` | à la demande | renvoie une ressource |
+| `request(capability)` | à la demande | renvoie une ressource du contexte ; `media` est dépréciée et vide |
 | `openMedia(url)` | clic média | nouvel onglet (http(s)) |
 | `resize(height)` | iframe | hauteur du cadre |
 
@@ -586,8 +587,9 @@ Contrôles de cohérence :
 | `params[N].default : défaut attendu : vide ou URL http(s)` | `type: "image"` sans `default`, avec `default: null` ou un chemin relatif | mettre `default: ""` ou une URL `http(s)` absolue |
 | `params[N].default : défaut attendu : ...` | `default` absent ou du mauvais type | fournir un `default` valide pour le type déclaré |
 | `params.x` undefined | paramètre non déclaré | déclarer + `default`, garder un repli |
-| `resources.media` vide | capacité absente, média non rattaché, source désactivée ou politique explicite du modèle | vérifier la configuration ; pour les modèles migrés, exploiter `message.sources` plutôt que la galerie indépendante |
-| Photos visibles en photothèque mais pas dans le chat | configuration historique (`on_demand`, `mediaPending`) ou champ non restituable / fiche non sélectionnée en mode unifié | vérifier le chemin actif ; en mode unifié, configurer les champs et exploiter les sources du message. La publication 05.A et la recherche 05.B facultatives concernent les compléments structurés ; exploiter `message.sources` et `sourceEnrichment` |
+| `resources.media` vide | galerie historique retirée | déclarer un contrat `data` et le lier à un modèle de fiches |
+| Ressource dynamique absente | contrat non lié, désactivé ou données non projetables | vérifier le binding, les mappings, les filtres et le résultat de `ctx.data.load` |
+| Réponse sans ressource | aucune source retenue ou champ non restituable | vérifier la configuration des sources et exploiter `message.sources` / `sourceEnrichment` |
 | `ctx.params.x` est une chaîne JSON au lieu d'un objet | type `string`/`text` au lieu de `object`/`array` | déclarer le type structuré + `properties`/`items`, puis retirer `JSON.parse` |
 | `params[N].properties[...].key : clé en minuscules...` | clé `camelCase`/`kebab-case` recopiée du JSON, à n'importe quelle profondeur | renommer en `snake_case` (`startPage` → `start_page`) ; garder les identifiants comme valeurs |
 | `Invalid hook call` | deux copies de React | supprimer `node_modules`, réinstaller |

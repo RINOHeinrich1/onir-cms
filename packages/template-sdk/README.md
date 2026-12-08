@@ -198,8 +198,12 @@ résolues dans `ctx.params`.
 
 Un template peut déclarer des **ressources structurées** (bibliothèque, galerie,
 plan…) et les charger à l'exécution. Le cœur ne connaît aucun nom métier : il
-valide les données contre le **contrat** déclaré et exécute la source liée par
-l'exploitant (SQL en v1).
+valide les données contre le **contrat** déclaré et projette les fiches du modèle
+lié par l'exploitant (paramètres d’affichage dynamiques, ADR-0161).
+La galerie historique `ctx.resources.media` et `actions.request("media")` restent
+acceptées pour les anciens templates mais l’hôte ne les alimente plus : les deux
+listes sont vides. Utilisez les contrats de données pour les contenus hors
+conversation et `message.sources` pour les ressources d’une réponse.
 
 ### Déclarer un contrat
 
@@ -215,7 +219,7 @@ export default defineManifest({
         description: "Livres et pages",
         version: 1,
         loading: "lazy", // ou "eager" (≤ 64 Ko, injecté dans ctx.resources.data)
-        inputs: [{ key: "book_id", type: "string", required: false }],
+        inputs: [], // fournisseur de fiches : aucun input
         schema: {
           type: "object",
           required: ["books"],
@@ -263,9 +267,7 @@ export default defineManifest({
 ### Charger une ressource
 
 ```ts
-const result = await ctx.data.load<{ books: Book[] }>("library", {
-  inputs: { book_id: selectedId },
-});
+const result = await ctx.data.load<{ books: Book[] }>("library");
 
 if (result.status === "ok") {
   render(result.data.books);
@@ -279,8 +281,8 @@ if (result.status === "ok") {
 
 - `ctx.data` est **injecté par l'hôte** avec les actions ; le template ne voit
   jamais SQL, base ou credentials.
-- `inputs` : uniquement les clés **déclarées** dans le contrat (≤ 10). Elles sont
-  validées côté hôte et transmises en paramètres SQL par l'exploitant.
+- Le fournisseur de fiches exige `inputs: []` ; les mappings et conditions du
+  binding sont configurés côté serveur.
 - **Eager** : `ctx.resources.data[key]` contient l'instantané au chargement
   (absent si le contrat n'est pas lié).
 - Erreur typée : ne supposez jamais une ressource disponible, prévoyez un repli.
