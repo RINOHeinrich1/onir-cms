@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import { ValidationError } from "@/application/errors";
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
 import {
   type ChatbotBehaviorMode,
@@ -146,6 +147,17 @@ export function pgChatbotConfigRepository(
     },
 
     async createVersion(organizationId, chatLinkId, input, createdBy) {
+      const models = input.informationSources?.dataSources?.models;
+      if (
+        models === undefined ||
+        models === null ||
+        typeof models !== "object" ||
+        Array.isArray(models)
+      ) {
+        throw new ValidationError(
+          "La configuration doit utiliser informationSources.dataSources.models (conversion 08.A requise)",
+        );
+      }
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
