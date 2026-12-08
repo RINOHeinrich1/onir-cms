@@ -221,18 +221,12 @@ export default function ActionsDocsPage() {
         </li>
         <li>
           Le serveur persiste le message, borne l&apos;historique à 20 tours, construit le prompt,
-          sélectionne les connaissances (mini-RAG, si la source est active), appelle le LLM,
+          récupère les fiches autorisées, formule la réponse et sélectionne les sources, puis
           persiste la réponse.
         </li>
         <li>
-          Réponse : <code>{`{ message, connaissances, mediaPending }`}</code>. Les{" "}
-          <code>connaissances</code> ne sont que des références (titre + identifiant), jamais le
-          contenu interne.
-        </li>
-        <li>
-          Si <code>mediaPending</code> : <code>POST /api/chat/media</code> avec{" "}
-          <code>{`{ conversationId, messageId }`}</code> pour attacher photos/liens — le texte
-          n&apos;attend pas cette recherche.
+          Rendre <code>message.sources</code> avec le texte de la réponse. Les fichiers sont chargés
+          indépendamment par le navigateur ; aucune recherche complémentaire.
         </li>
         <li>
           L&apos;hôte ajoute la réponse, <code>typing = false</code>, puis réassigne le contexte.
@@ -257,12 +251,6 @@ export default function ActionsDocsPage() {
                 message utilisateur conservé, pas de réponse, bandeau d&apos;erreur ; vous pouvez
                 réessayer
               </td>
-            </tr>
-            <tr>
-              <td>
-                <code>mediaPending</code>
-              </td>
-              <td>médias attachés après coup à la réponse</td>
             </tr>
             <tr>
               <td>Mock</td>
@@ -434,7 +422,7 @@ offState(); offRes(); // désabonnement`}</Code>
         <dt>La réponse arrive sans photo.</dt>
         <dd>
           Vérifiez les sources configurées, les champs restituables et les fiches sélectionnées.
-          Rendre <code>message.sources</code> et suivre <code>message.sourceEnrichment</code>.
+          Rendre <code>message.sources</code> et utiliser les URLs fournies par le Host.
         </dd>
         <dt>Les connaissances ne sont pas visibles.</dt>
         <dd>

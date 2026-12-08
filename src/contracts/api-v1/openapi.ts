@@ -932,7 +932,7 @@ export function openapiDocument(): JsonSchema {
               type: "array",
               items: { type: "object", additionalProperties: true },
             },
-            mediaPending: { type: "boolean" },
+            mediaPending: { type: "boolean", deprecated: true, enum: [false] },
             mode: { type: "string", enum: ["ai", "human"] },
           },
         },

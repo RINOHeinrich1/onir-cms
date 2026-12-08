@@ -308,7 +308,7 @@ describe("sendMessage — mission inform", () => {
     expect(aiClient.complete).toHaveBeenCalledTimes(
       variant === "unified-hybrid" ? 3 : hasCandidates ? 2 : 1,
     );
-    expect(result.mediaPending).toBe(false);
+    expect(result.message?.blocks.some((block) => block.type === "source_enrichment")).toBe(false);
     expect(appendMessage).toHaveBeenCalledTimes(2);
     expect(aiClient.complete).toHaveBeenCalled();
   });

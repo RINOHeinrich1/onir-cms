@@ -189,7 +189,7 @@ export async function sendMessageForApi(
     userMessage: messageDto(result.userMessage),
     message: result.message === null ? null : messageDto(result.message),
     connaissances: result.connaissances,
-    mediaPending: result.mediaPending,
+    mediaPending: false, // Compatibilité historique, aucune recherche complémentaire.
     mode: result.mode,
   };
 }
