@@ -100,7 +100,9 @@ export async function analyzeChatbotIntent(input: {
           "Ajoute explicitResourceRequest (booléen) et deferredModelKeys (tableau de clés). Une demande explicite de fiche, liste, recommandation, document ou ressource, une référence à une réponse précédente, ou toute incertitude => deferredModelKeys=[].",
           "Ne reporte un modèle que si ses données sont strictement facultatives, sans incidence sur la justesse ou la complétude du texte. Ne reporte jamais les modèles nécessaires à établir la réponse. En cas de doute, retourne une liste vide.",
         ]),
-    'Format : {"intent":"inform|collect|clarify","confidence":0..1,"needsSources":true|false,"sources":[{"source":"data","query":"..."}]}',
+    deferredEligible.length === 0
+      ? 'Format : {"intent":"inform|collect|clarify","confidence":0..1,"needsSources":true|false,"sources":[{"source":"data","query":"..."}]}'
+      : 'Format : {"intent":"inform|collect|clarify","confidence":0..1,"needsSources":true|false,"sources":[{"source":"data","query":"..."}],"explicitResourceRequest":true|false,"deferredModelKeys":["..."]}',
   ].join("\n");
   let raw: string;
   try {

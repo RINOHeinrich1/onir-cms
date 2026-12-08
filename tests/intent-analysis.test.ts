@@ -126,3 +126,50 @@ describe("analyse d'intention", () => {
     expect(result.sources).toEqual([{ source: "data", query: input.message }]);
   });
 });
+
+describe("construction du prompt de routage", () => {
+  it("ajoute explicitResourceRequest et deferredModelKeys seulement si des modèles sont éligibles", async () => {
+    let captured = "";
+    const result = await analyzeChatbotIntent({
+      ...input,
+      allowedSources: ["data"],
+      deferredEligibleModels: ["photos"],
+      ai: {
+        complete: async ({ system }: { system: string }) => {
+          captured = system;
+          return JSON.stringify({
+            intent: "inform",
+            confidence: 0.99,
+            needsSources: true,
+            sources: [{ source: "data", query: "x" }],
+            explicitResourceRequest: false,
+            deferredModelKeys: ["photos"],
+          });
+        },
+      } as never,
+    });
+    expect(result.deferredModelKeys).toEqual(["photos"]);
+    expect(captured).toContain("explicitResourceRequest");
+    expect(captured).toContain("deferredModelKeys");
+  });
+  it("n'ajoute pas les propriétés différées sans modèle éligible", async () => {
+    let captured = "";
+    await analyzeChatbotIntent({
+      ...input,
+      allowedSources: ["data"],
+      ai: {
+        complete: async ({ system }: { system: string }) => {
+          captured = system;
+          return JSON.stringify({
+            intent: "inform",
+            confidence: 0.9,
+            needsSources: false,
+            sources: [],
+          });
+        },
+      } as never,
+    });
+    expect(captured).not.toContain("explicitResourceRequest");
+    expect(captured).not.toContain("deferredModelKeys");
+  });
+});
