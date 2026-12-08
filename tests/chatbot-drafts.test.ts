@@ -3,8 +3,7 @@ import type {
   ChatbotDraft,
   ChatbotDraftRepository,
 } from "@/application/ports/chatbot-draft-repository";
-import type { MediaRepository } from "@/application/ports/media-repository";
-import type { MediaStorage } from "@/application/ports/media-storage";
+import type { FicheRepository } from "@/application/ports/fiche-repository";
 import {
   createChatbotDraft,
   deleteChatbotDraft,
@@ -13,7 +12,6 @@ import {
 } from "@/application/use-cases/chatbot-drafts/manage-chatbot-drafts";
 import type { ChatbotDataDraft } from "@/components/links/chatbot-data-draft";
 import { submitChatbotDataDraft } from "@/components/links/chatbot-data-draft";
-import type { Media } from "@/domain/entities/media";
 
 const ACTOR = {
   id: "user-1",
@@ -71,76 +69,19 @@ function memoryDrafts(): ChatbotDraftRepository & { store: Map<string, ChatbotDr
   return repo;
 }
 
-function media({ id, ...overrides }: Partial<Media> & Pick<Media, "id">): Media {
-  return {
-    id,
-    organizationId: "org-1",
-    type: "photo",
-    libelle: `Média ${id}`,
-    description: "",
-    chatLinkIds: [],
-    actif: false,
-    fichier: `files/${id}.png`,
-    mime: "image/png",
-    url: null,
-    createdBy: "user-1",
-    createdAt: new Date(0).toISOString(),
-    updatedAt: new Date(0).toISOString(),
-    ...overrides,
-  };
-}
-
-function memoryMedias(initial: Media[]): {
-  repo: MediaRepository;
-  removed: string[];
-  store: Map<string, Media>;
-} {
-  const store = new Map(initial.map((entry) => [entry.id, entry]));
+function memoryTemporaryFiches(ids: string[]) {
+  const store = new Set(ids);
   const removed: string[] = [];
-  const repo: MediaRepository = {
-    async findById(organizationId, id) {
-      const found = store.get(id);
-      return found !== undefined && found.organizationId === organizationId ? found : null;
-    },
-    async findByIdPublic(id) {
-      return store.get(id) ?? null;
-    },
-    async findByLibelle() {
-      return null;
-    },
-    async list(organizationId) {
-      return [...store.values()].filter((entry) => entry.organizationId === organizationId);
-    },
-    async create() {
-      throw new Error("non utilisé");
-    },
-    async update() {
-      return null;
-    },
-    async delete(organizationId, id) {
-      const found = store.get(id);
-      if (found === undefined || found.organizationId !== organizationId) return false;
-      store.delete(id);
+  const repo: Pick<FicheRepository, "deleteTemporaryDraft"> = {
+    async deleteTemporaryDraft(org, id, creator) {
+      if (org !== "org-1" || creator !== "user-1" || id !== "temp" || !store.delete(id))
+        return false;
       removed.push(id);
       return true;
     },
   };
   return { repo, removed, store };
 }
-
-const storage: MediaStorage = {
-  async save() {
-    return "files/new.png";
-  },
-  async read() {
-    return null;
-  },
-  async remove(key) {
-    removedFiles.push(key);
-  },
-};
-
-const removedFiles: string[] = [];
 
 describe("gestion des brouillons de chatbot", () => {
   it("crée, liste, met à jour et isole par organisation", async () => {
@@ -193,22 +134,14 @@ describe("gestion des brouillons de chatbot", () => {
         },
       },
     });
-    const medias = memoryMedias([
-      media({ id: "temp", actif: false, chatLinkIds: [] }),
-      media({ id: "already-active", actif: true, chatLinkIds: [] }),
-      media({ id: "already-scoped", actif: false, chatLinkIds: ["link-1"] }),
-    ]);
-    removedFiles.length = 0;
-
-    await deleteChatbotDraft({ drafts, medias: medias.repo, storage }, ACTOR, created.id);
+    const fiches = memoryTemporaryFiches(["temp", "already-active", "already-scoped"]);
+    await deleteChatbotDraft({ drafts, fiches: fiches.repo }, ACTOR, created.id);
 
     expect(await drafts.findById("org-1", created.id)).toBeNull();
-    // Après finalisation, la liste ne contient plus de brouillon (pas de doublon).
     expect(await listChatbotDrafts({ drafts }, ACTOR)).toEqual([]);
-    expect(medias.removed).toEqual(["temp"]);
-    expect(removedFiles).toEqual(["files/temp.png"]);
-    expect(medias.store.has("already-active")).toBe(true);
-    expect(medias.store.has("already-scoped")).toBe(true);
+    expect(fiches.removed).toEqual(["temp"]);
+    expect(fiches.store.has("already-active")).toBe(true);
+    expect(fiches.store.has("already-scoped")).toBe(true);
   });
 
   it("conserve une photo dont la finalisation a échoué", async () => {
@@ -216,17 +149,14 @@ describe("gestion des brouillons de chatbot", () => {
     const created = await createChatbotDraft({ drafts }, ACTOR, {
       state: { dataDraft: { photos: [{ id: "p1", mediaId: "temp" }] } },
     });
-    const medias = memoryMedias([media({ id: "temp", actif: false, chatLinkIds: [] })]);
-    removedFiles.length = 0;
-
-    await deleteChatbotDraft({ drafts, medias: medias.repo, storage }, ACTOR, created.id, {
+    const fiches = memoryTemporaryFiches(["temp"]);
+    await deleteChatbotDraft({ drafts, fiches: fiches.repo }, ACTOR, created.id, {
       keepMediaIds: ["temp"],
     });
 
     expect(await drafts.findById("org-1", created.id)).toBeNull();
-    expect(medias.store.has("temp")).toBe(true);
-    expect(medias.removed).toEqual([]);
-    expect(removedFiles).toEqual([]);
+    expect(fiches.store.has("temp")).toBe(true);
+    expect(fiches.removed).toEqual([]);
   });
 
   it("refuse la suppression d'un brouillon inconnu", async () => {

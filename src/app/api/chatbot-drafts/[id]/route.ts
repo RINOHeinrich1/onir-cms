@@ -5,9 +5,8 @@ import {
   updateChatbotDraft,
 } from "@/application/use-cases/chatbot-drafts/manage-chatbot-drafts";
 import { pgChatbotDraftRepository } from "@/infrastructure/db/chatbot-draft-repository";
-import { pgMediaRepository } from "@/infrastructure/db/media-repository";
+import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { mediaStorage } from "@/infrastructure/storage";
 import { errorResponse } from "../../_lib/errors";
 import { readJsonObject } from "../../_lib/http";
 import { requireRole } from "../../_lib/require-user";
@@ -65,8 +64,7 @@ export async function DELETE(request: Request, context: RouteContext): Promise<N
     await deleteChatbotDraft(
       {
         drafts: pgChatbotDraftRepository(pool),
-        medias: pgMediaRepository(pool),
-        storage: mediaStorage(actor.organizationId ?? undefined),
+        fiches: pgFicheRepository(pool),
       },
       actor,
       id,

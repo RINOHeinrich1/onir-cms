@@ -1,10 +1,5 @@
-/**
- * Extraction des médias photo TEMPORAIRES référencés par un brouillon de
- * chatbot. Un média temporaire est une photo `actif = false` sans portée :
- * il ne doit jamais être supprimé s'il a déjà été finalisé (rattaché à un
- * chatbot) entre-temps.
- */
-export function collectTemporaryPhotoMediaIds(state: unknown): string[] {
+/** Références historiques de fiches temporaires dans un brouillon. */
+export function collectTemporaryFicheIds(state: unknown): string[] {
   if (state === null || typeof state !== "object" || Array.isArray(state)) return [];
   const dataDraft = (state as Record<string, unknown>).dataDraft;
   if (dataDraft === null || typeof dataDraft !== "object" || Array.isArray(dataDraft)) {

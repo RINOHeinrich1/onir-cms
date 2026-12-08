@@ -163,18 +163,21 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
 
     async create(organizationId, input: CreateFicheInput): Promise<Fiche> {
       const chatLinkIds = [...new Set(input.chatLinkIds ?? [])];
+      if (input.draftTemporary && (input.scopeMode !== "none" || chatLinkIds.length > 0)) {
+        throw new Error("Une fiche temporaire doit être sans accès chatbot");
+      }
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
         const inserted = await client.query<{ id: string }>(
           `INSERT INTO fiches
-             (organization_id, conversation_id, prospect_id, created_by, definition, data, config_id, fiche_key, fiche_collecte_id, fiche_instance_key, conversation_fiche_instance_id, qualification_status_key, qualification_status_updated_at, qualification_status_updated_by, scope_mode)
+             (organization_id, conversation_id, prospect_id, created_by, definition, data, config_id, fiche_key, fiche_collecte_id, fiche_instance_key, conversation_fiche_instance_id, qualification_status_key, qualification_status_updated_at, qualification_status_updated_by, scope_mode, archivee, draft_temporary)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
                    COALESCE($9::uuid, (
                      SELECT m.id FROM fiche_collectes m
                       WHERE m.organization_id = $1 AND m.key = $8
                    )),
-                   $10, $11, $12, CASE WHEN $12::text IS NULL THEN NULL ELSE now() END, CASE WHEN $12::text IS NULL THEN NULL ELSE $4::uuid END, $13)
+                   $10, $11, $12, CASE WHEN $12::text IS NULL THEN NULL ELSE now() END, CASE WHEN $12::text IS NULL THEN NULL ELSE $4::uuid END, $13, $14, $14)
            RETURNING id`,
           [
             organizationId,
@@ -192,6 +195,7 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
             input.conversationFicheInstanceId ?? null,
             input.qualificationStatusKey ?? null,
             input.scopeMode ?? "inherit",
+            input.draftTemporary === true,
           ],
         );
         const id = inserted.rows[0]?.id;
@@ -240,6 +244,14 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
           await client.query("ROLLBACK");
           return null;
         }
+        if (input.archivee !== undefined) {
+          await client.query(
+            `UPDATE fiches SET archivee = $1,
+                draft_temporary = CASE WHEN $1 THEN draft_temporary ELSE false END
+              WHERE organization_id = $2 AND id = $3`,
+            [input.archivee, organizationId, id],
+          );
+        }
         if (input.data !== undefined) {
           await client.query(
             `UPDATE fiches SET data = $1::jsonb WHERE organization_id = $2 AND id = $3`,
@@ -248,7 +260,9 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
         }
         if (input.scopeMode !== undefined) {
           await client.query(
-            `UPDATE fiches SET scope_mode = $1 WHERE organization_id = $2 AND id = $3`,
+            `UPDATE fiches SET scope_mode = $1,
+                draft_temporary = CASE WHEN $1 = 'none' THEN draft_temporary ELSE false END
+              WHERE organization_id = $2 AND id = $3`,
             [input.scopeMode, organizationId, id],
           );
         }
@@ -376,9 +390,38 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
       return rows[0] ? toEntity(rows[0]) : null;
     },
 
+    async deleteTemporaryDraft(organizationId, id, createdBy): Promise<boolean> {
+      // Lock the same row as update() before checking links, so a concurrent
+      // finalisation cannot leave a now-active fiche deleted by draft cleanup.
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query(
+          "SELECT id FROM fiches WHERE organization_id = $1 AND id::text = $2 FOR UPDATE",
+          [organizationId, id],
+        );
+        const result = await client.query(
+          `DELETE FROM fiches f
+            WHERE f.organization_id = $1 AND f.id::text = $2 AND f.created_by = $3
+              AND f.draft_temporary AND f.archivee AND f.scope_mode = 'none'
+              AND f.conversation_id IS NULL AND f.prospect_id IS NULL AND f.config_id IS NULL
+              AND NOT EXISTS (SELECT 1 FROM fiche_chat_links l WHERE l.fiche_id = f.id)`,
+          [organizationId, id, createdBy],
+        );
+        await client.query("COMMIT");
+        return (result.rowCount ?? 0) > 0;
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+
     async setArchivee(organizationId, id, archivee): Promise<Fiche | null> {
       const { rows } = await pool.query<FicheRow>(
-        `UPDATE fiches SET archivee = $1
+        `UPDATE fiches SET archivee = $1,
+            draft_temporary = CASE WHEN $1 THEN draft_temporary ELSE false END
           WHERE organization_id = $2 AND id = $3
           RETURNING ${COLUMNS}`,
         [archivee, organizationId, id],

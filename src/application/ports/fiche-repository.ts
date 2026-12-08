@@ -2,6 +2,8 @@ import type { TemplateDefinition } from "@/domain/entities/chat-template";
 import type { Fiche, FicheArchiveFilter } from "@/domain/entities/fiche";
 
 export type CreateFicheInput = {
+  /** Création temporaire : archivée, sans portée dès l’insertion. */
+  draftTemporary?: boolean;
   conversationId: string | null;
   prospectId: string | null;
   createdBy: string | null;
@@ -31,6 +33,7 @@ export type BulkUpdateFichesInput = {
 };
 
 export type UpdateFicheInput = {
+  archivee?: boolean;
   data?: Record<string, unknown>;
   chatLinkIds?: string[];
   scopeMode?: "inherit" | "global" | "restricted" | "none";
@@ -50,6 +53,8 @@ export interface FicheRepository {
   create(organizationId: string, input: CreateFicheInput): Promise<Fiche>;
   /** Met à jour les valeurs, la portée et les catégories d'une fiche. */
   update(organizationId: string, id: string, input: UpdateFicheInput): Promise<Fiche | null>;
+  /** Supprime uniquement une fiche temporaire non finalisée appartenant au créateur. */
+  deleteTemporaryDraft?(organizationId: string, id: string, createdBy: string): Promise<boolean>;
   /** Archive / désarchive une fiche ; null si introuvable. */
   setArchivee(organizationId: string, id: string, archivee: boolean): Promise<Fiche | null>;
   /** Met à jour le statut de qualification ; null si introuvable. */

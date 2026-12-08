@@ -4,18 +4,16 @@ import type {
   ChatbotDraft,
   ChatbotDraftRepository,
 } from "@/application/ports/chatbot-draft-repository";
-import type { MediaRepository } from "@/application/ports/media-repository";
-import type { MediaStorage } from "@/application/ports/media-storage";
+import type { FicheRepository } from "@/application/ports/fiche-repository";
 import { isBuilderDraftState } from "@/domain/chatbot-builder";
-import { collectTemporaryPhotoMediaIds } from "@/domain/entities/chatbot-draft";
+import { collectTemporaryFicheIds } from "@/domain/entities/chatbot-draft";
 
 const LABEL_MAX = 120;
 
 export type ChatbotDraftsDependencies = {
   drafts: ChatbotDraftRepository;
-  /** Nettoyage des photos temporaires à la suppression du brouillon. */
-  medias?: MediaRepository;
-  storage?: MediaStorage;
+  /** Nettoyage des fiches explicitement temporaires. */
+  fiches?: Pick<FicheRepository, "deleteTemporaryDraft">;
 };
 
 function parseState(input: unknown): Record<string, unknown> {
@@ -103,8 +101,8 @@ export async function updateChatbotDraft(
 }
 
 /**
- * Supprime un brouillon et ses photos temporaires.
- * Les photos déjà finalisées (actives ou rattachées à un chatbot) sont
+ * Supprime un brouillon et ses fiches temporaires.
+ * Les fiches déjà finalisées (actives ou rattachées à un chatbot) sont
  * conservées : la suppression du brouillon ne peut jamais casser un chatbot.
  */
 export async function deleteChatbotDraft(
@@ -121,16 +119,14 @@ export async function deleteChatbotDraft(
   const deleted = await deps.drafts.delete(organizationId, id);
   if (!deleted) throw new NotFoundError("Brouillon introuvable");
 
-  if (deps.medias === undefined || deps.storage === undefined) return;
+  const cleanup = deps.fiches?.deleteTemporaryDraft;
+  if (cleanup === undefined || existing.createdBy === null) return;
   const keep = new Set(options.keepMediaIds ?? []);
-  for (const mediaId of collectTemporaryPhotoMediaIds(existing.state)) {
-    if (keep.has(mediaId)) continue;
+  for (const ficheId of collectTemporaryFicheIds(existing.state)) {
+    if (keep.has(ficheId)) continue;
     try {
-      const media = await deps.medias.findById(organizationId, mediaId);
-      if (media === null || media.type !== "photo") continue;
-      if (media.actif || media.chatLinkIds.length > 0) continue;
-      if (!(await deps.medias.delete(organizationId, mediaId))) continue;
-      if (media.fichier !== null) await deps.storage.remove(media.fichier);
+      await cleanup(organizationId, ficheId, existing.createdBy);
+      // Ne pas supprimer un objet de stockage : une autre fiche peut le référencer.
     } catch {
       // Nettoyage best-effort : la suppression du brouillon reste acquise.
     }

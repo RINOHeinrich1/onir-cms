@@ -43,6 +43,7 @@ export async function createFicheData(
   key: string,
   data: Record<string, unknown>,
   chatLinkIds: string[] = [],
+  options: { draftTemporary?: boolean } = {},
 ): Promise<FicheApiItem> {
   const modelId = await ficheModelId(key);
   const response = await fetch("/api/fiches", {
@@ -51,7 +52,12 @@ export async function createFicheData(
     body: JSON.stringify({
       ficheCollecteId: modelId,
       data,
-      scopeMode: chatLinkIds.length === 0 ? "global" : "restricted",
+      scopeMode: options.draftTemporary
+        ? "none"
+        : chatLinkIds.length === 0
+          ? "global"
+          : "restricted",
+      ...(options.draftTemporary ? { draftTemporary: true } : {}),
       chatLinkIds,
     }),
   });
@@ -88,11 +94,15 @@ export async function uploadDraftFichePhoto(input: {
   const uploadJson = (await uploaded.json().catch(() => ({}))) as { key?: string; error?: string };
   if (!uploaded.ok || typeof uploadJson.key !== "string")
     throw new Error(uploadJson.error ?? "Import de la photo impossible.");
-  const fiche = await createFicheData("photos", {
-    libelle: input.libelle,
-    description: input.description,
-    fichier: uploadJson.key,
-  });
-  await archiveFiche(fiche.id);
+  const fiche = await createFicheData(
+    "photos",
+    {
+      libelle: input.libelle,
+      description: input.description,
+      fichier: uploadJson.key,
+    },
+    [],
+    { draftTemporary: true },
+  );
   return fiche.id;
 }

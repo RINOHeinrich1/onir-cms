@@ -133,3 +133,29 @@ describe("fiche qualification — persistance et isolation", () => {
     expect(cleared.qualificationStatusUpdatedAt).toBeNull();
   });
 });
+
+// La création temporaire et la finalisation ne traversent jamais une portée globale.
+it("isole les fiches temporaires et protège les fiches finalisées du nettoyage", async () => {
+  const repo = pgFicheRepository(pool);
+  const create = () =>
+    repo.create(orgA, {
+      conversationId: null,
+      prospectId: null,
+      createdBy: userId,
+      definition: DEFINITION,
+      data: { ville: "Tana" },
+      scopeMode: "none",
+      draftTemporary: true,
+    });
+  const temporary = await create();
+  expect(temporary).toMatchObject({ archivee: true, scopeMode: "none" });
+  expect(await repo.deleteTemporaryDraft?.(orgB, temporary.id, userId)).toBe(false);
+  expect(await repo.deleteTemporaryDraft?.(orgA, temporary.id, userId)).toBe(true);
+  const finalized = await create();
+  await repo.update(orgA, finalized.id, { scopeMode: "global", archivee: false });
+  expect(await repo.deleteTemporaryDraft?.(orgA, finalized.id, userId)).toBe(false);
+  expect(await repo.findById(orgA, finalized.id)).toMatchObject({
+    archivee: false,
+    scopeMode: "global",
+  });
+});

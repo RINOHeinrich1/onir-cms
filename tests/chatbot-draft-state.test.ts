@@ -6,7 +6,7 @@ import {
   isChatbotDraftStateMeaningful,
   serializeChatbotDraftState,
 } from "@/components/links/chatbot-draft-state";
-import { collectTemporaryPhotoMediaIds } from "@/domain/entities/chatbot-draft";
+import { collectTemporaryFicheIds } from "@/domain/entities/chatbot-draft";
 
 describe("état de brouillon de chatbot", () => {
   it("considère le wizard vierge comme non significatif", () => {
@@ -196,7 +196,7 @@ describe("état de brouillon de chatbot", () => {
 
   it("extrait uniquement les photos temporaires référencées", () => {
     expect(
-      collectTemporaryPhotoMediaIds({
+      collectTemporaryFicheIds({
         dataDraft: {
           photos: [
             { id: "p1", mediaId: "media-1" },
@@ -207,7 +207,7 @@ describe("état de brouillon de chatbot", () => {
         },
       }),
     ).toEqual(["media-1"]);
-    expect(collectTemporaryPhotoMediaIds(null)).toEqual([]);
-    expect(collectTemporaryPhotoMediaIds({ dataDraft: { photos: "x" } })).toEqual([]);
+    expect(collectTemporaryFicheIds(null)).toEqual([]);
+    expect(collectTemporaryFicheIds({ dataDraft: { photos: "x" } })).toEqual([]);
   });
 });

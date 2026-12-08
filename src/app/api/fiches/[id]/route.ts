@@ -20,7 +20,12 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Ne
     if (body === null) {
       return NextResponse.json({ error: "Requête invalide" }, { status: 400 });
     }
-    if (typeof body.archivee === "boolean") {
+    if (
+      typeof body.archivee === "boolean" &&
+      body.data === undefined &&
+      body.scopeMode === undefined &&
+      body.chatLinkIds === undefined
+    ) {
       const fiche = await setFicheArchivee(
         { fiches: pgFicheRepository(getPool()) },
         actor,

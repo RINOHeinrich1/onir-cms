@@ -75,7 +75,12 @@ export async function createFiche(
     throw new ValidationError("Une fiche restreinte doit cibler au moins un chatbot");
   }
 
+  const draftTemporary = source.draftTemporary === true;
+  if (draftTemporary && (scopeMode !== "none" || chatLinkIds.length !== 0)) {
+    throw new ValidationError("Une fiche temporaire doit être sans accès chatbot");
+  }
   return deps.fiches.create(organizationId, {
+    ...(draftTemporary ? { draftTemporary: true } : {}),
     conversationId: null,
     prospectId: typeof source.prospectId === "string" ? source.prospectId : null,
     createdBy: actor.id,
@@ -120,6 +125,7 @@ export async function updateFiche(
       ? (input as Record<string, unknown>)
       : {};
   const patch: UpdateFicheInput = {};
+  if (typeof source.archivee === "boolean") patch.archivee = source.archivee;
 
   if (source.data !== undefined) {
     const rawData =
