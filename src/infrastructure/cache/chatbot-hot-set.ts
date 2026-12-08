@@ -67,12 +67,6 @@ export class ChatbotHotSet implements ChatbotHotSetPort {
     await this.store.invalidateLocalPrefix(
       this.store.prefixFor("link-config", target.organizationId, target.chatLinkId),
     );
-    await this.store.invalidateLocalPrefix(
-      this.store.prefixFor("knowledge", target.organizationId, target.chatLinkId),
-    );
-    await this.store.invalidateLocalPrefix(
-      this.store.prefixFor("media", target.organizationId, target.chatLinkId),
-    );
     if (configId !== null) {
       await this.store.deleteLocalKey(this.store.key("config", target.organizationId, configId));
     }

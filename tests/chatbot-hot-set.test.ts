@@ -57,13 +57,7 @@ describe("hot set LRU des chatbots (ADR-0094)", () => {
     expect([...fake.scores.keys()]).toEqual(["org-1:link-2", "org-1:link-3"]);
     expect(fake.configIds.has("org-1:link-1")).toBe(false);
     expect(fake.deletedKeys).toContain("config:org-1:cfg-1");
-    expect(fake.purgedPrefixes).toEqual(
-      expect.arrayContaining([
-        "link-config:org-1:link-1",
-        "knowledge:org-1:link-1",
-        "media:org-1:link-1",
-      ]),
-    );
+    expect(fake.purgedPrefixes).toEqual(["link-config:org-1:link-1"]);
   });
 
   it("met à jour le score sans changer la taille", async () => {

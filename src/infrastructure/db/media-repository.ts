@@ -5,8 +5,6 @@ import type {
   UpdateMediaInput,
 } from "@/application/ports/media-repository";
 import type { Media, TypeMedia } from "@/domain/entities/media";
-import { getRuntimeCache } from "@/infrastructure/cache/runtime-cache";
-import { cachedMediaRepository } from "@/infrastructure/db/runtime-cache-repositories";
 
 type Row = {
   fiche_id: string;
@@ -298,6 +296,5 @@ export function pgMediaRepository(pool: Pool): MediaRepository {
       return (result.rowCount ?? 0) > 0;
     },
   };
-  const cache = getRuntimeCache();
-  return cache === null ? base : cachedMediaRepository(base, cache);
+  return base;
 }

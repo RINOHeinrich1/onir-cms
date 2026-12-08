@@ -244,8 +244,6 @@ export type RuntimeCacheConfig = {
   prefix: string;
   configTtlMs: number;
   linkConfigTtlMs: number;
-  knowledgeTtlMs: number;
-  mediaTtlMs: number;
   modelTtlMs: number;
   modelEnabled: boolean;
   modelWarmEnabled: boolean;
@@ -262,8 +260,6 @@ export function runtimeCacheConfig(): RuntimeCacheConfig {
     prefix: env("RUNTIME_CACHE_PREFIX") ?? "onir:runtime:v1",
     configTtlMs: positiveInt("RUNTIME_CACHE_CONFIG_TTL_MS", 60 * 60 * 1000),
     linkConfigTtlMs: positiveInt("RUNTIME_CACHE_LINK_CONFIG_TTL_MS", 30_000),
-    knowledgeTtlMs: positiveInt("RUNTIME_CACHE_KNOWLEDGE_TTL_MS", 60_000),
-    mediaTtlMs: positiveInt("RUNTIME_CACHE_MEDIA_TTL_MS", 60_000),
     modelTtlMs: positiveInt("RUNTIME_CACHE_MODEL_TTL_MS", 300_000),
     modelEnabled: booleanEnv("RUNTIME_CACHE_MODEL_ENABLED", false),
     modelWarmEnabled: booleanEnv("RUNTIME_CACHE_MODEL_WARM_ENABLED", false),

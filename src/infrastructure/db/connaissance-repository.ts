@@ -5,8 +5,6 @@ import type {
   UpdateConnaissanceInput,
 } from "@/application/ports/connaissance-repository";
 import type { Connaissance } from "@/domain/entities/connaissance";
-import { getRuntimeCache } from "@/infrastructure/cache/runtime-cache";
-import { cachedConnaissanceRepository } from "@/infrastructure/db/runtime-cache-repositories";
 
 type Row = {
   fiche_id: string;
@@ -282,6 +280,5 @@ export function pgConnaissanceRepository(pool: Pool): ConnaissanceRepository {
       return result.rowCount ?? 0;
     },
   };
-  const cache = getRuntimeCache();
-  return cache === null ? base : cachedConnaissanceRepository(base, cache);
+  return base;
 }
