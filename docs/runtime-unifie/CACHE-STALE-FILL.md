@@ -36,8 +36,13 @@ cache mutable sur des nœuds rollbackés sans accepter les anciennes limites.
 Tests ciblés : `npm test -- tests/runtime-cache.test.ts` puis, sur base jetable,
 `npm run test:integration -- tests/integration/runtime-cache-revisions.test.ts`.
 Ces tests utilisent deux caches L1 indépendants pour simuler une notification
-manquée, et de vraies écritures PostgreSQL pour les tests d'intégration. La
-qualification finale sur deux nœuds et deux Valkey locaux reste nécessaire.
+manquée, et de vraies écritures PostgreSQL pour les tests d'intégration.
+
+Qualification préprod du 2026-12-08 : migration 0129 appliquée avant le code,
+image `rapid-preprod-12246d4cdf87` déployée sur les deux nœuds (3200/3201).
+Insertion et suppression SQL directes d'un modèle et d'une configuration
+visibles sur le nœud 2 sans redémarrage ; retour à la version précédente après
+suppression. L’invalidation de cache deux nœuds est validée pour les chemins testés.
 
 ## Mesures ciblées
 

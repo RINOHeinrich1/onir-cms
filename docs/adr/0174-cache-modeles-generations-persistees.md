@@ -204,9 +204,19 @@ ancienne n’est jamais réutilisée après le commit de B.
 
 ### Multi-nœuds
 
-La qualification finale conserve deux nœuds et deux Valkey locaux. Les tests
-d’intégration simulent au minimum deux caches L1 indépendants et une notification
-manquée.
+Qualification préprod du 2026-12-08 sur les nœuds 3200 et 3201, image
+`rapid-preprod-12246d4cdf87` :
+
+- insertion puis suppression SQL directe d’un modèle : visible sur le nœud 2 ;
+- insertion puis suppression SQL directe d’une configuration : version 11
+  visible sur le nœud 2, retour à la version 10 après suppression ;
+- aucune notification Pub/Sub nécessaire pour ces lectures ;
+- deux caches L1 indépendants et les tests d’intégration PostgreSQL couvrent
+  les remplissages tardifs et les notifications manquées.
+
+Deux Valkey locaux et la qualification de bascule restent à couvrir lors du
+déploiement de production ; le test préprod ci-dessus valide le comportement
+applicatif deux nœuds.
 
 ## Rollout
 
