@@ -22,7 +22,6 @@ export type MissionSourceResult = {
 };
 
 export async function executeMissionSource(input: {
-  modelKeys?: readonly string[];
   searchV2Turn?: SearchV2Turn;
   deps: MissionSourceDependencies;
   organizationId: string;
@@ -46,7 +45,6 @@ export async function executeMissionSource(input: {
     link: input.link,
     config: input.config,
     question: input.plan.query.trim() === "" ? input.content : input.plan.query,
-    ...(input.modelKeys === undefined ? {} : { modelKeys: input.modelKeys }),
     conversationId: input.conversationId,
     ...(input.searchV2Turn === undefined ? {} : { searchV2Turn: input.searchV2Turn }),
     ai: input.ai,

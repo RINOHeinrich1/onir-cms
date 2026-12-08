@@ -400,12 +400,11 @@ pour `tableau_de_fiches` un tableau de ces objets ; rendre récursivement les
 champs en conservant les lignes. Les objets enfants n'ont pas d'ID autonome.
 Les politiques d'exploitation peuvent cibler des chemins de composition. Les
 anciens messages v1 restent lisibles ; le SDK étend l'union des valeurs.
-Le Host peut publier des sources complémentaires sur le même message. Le champ
-optionnel `sourceEnrichment` indique `pending`, `completed` ou `empty`. Rendre le
-texte sans attendre, remplacer les données du même message à chaque contexte,
-et ne pas effectuer d’appel de récupération depuis le template. Selon la configuration, la sélection peut être effectuée après la réponse (05.B).
-`pending` inclut le traitement réservé, `empty` peut aussi signaler expiration ou
-échec facultatif. Les compléments 05.B ne sont transmis que dans `sources`.
+Les fiches sélectionnées sont fournies avec la réponse. Le template ne relance
+aucune recherche de fiches. Il charge indépendamment les binaires : images
+`loading="lazy"`, audio/vidéo `preload="none"`, documents au clic.
+`sourceEnrichment` est déprécié et ne concerne que la lecture historique.
+Les anciens plans en attente ne sont pas relancés ; les sources publiées restent lisibles.
 Les ressources internes autorisées peuvent être
 racine ou imbriquées ; leurs URL sont signées et revalidées. `mime` est indicatif,
 notamment absent pour une liste hétérogène. Les images, PDF/DOCX/TXT UTF-8 (téléchargement),
@@ -413,9 +412,9 @@ audio et vidéo compatibles sont supportés (nouveaux imports 10 Mio maximum).
 Prévoir un repli par lien et un état indisponible ; ne jamais reconstruire un
 jeton ni une clé. Les champs inconnus ont besoin d'un rendu de repli. Voir `/documentation/conversation-sources`.
 
-Le mock `createMockContext` conserve `message.sourceEnrichment` (`pending`,
-`completed`, `empty` ou absent). Tester la mise à jour du même identifiant,
-sans ajouter un second message ni récupérer de nouvelles sources côté template.
+Le mock `createMockContext` conserve les anciens états `sourceEnrichment` pour
+les tests de compatibilité. Tester le remplacement du même identifiant sans
+doublon ni nouvelle recherche.
 
 ### Formats personnalisés : le template choisit son rendu
 

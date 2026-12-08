@@ -211,14 +211,6 @@ describe("Search V2 D1 — runtime pilote", () => {
     expect(result.degraded).toBe(true);
     expect(f.calls.list + f.calls.create).toBe(0);
   });
-  it("refuse une configuration V2 de récupération différée", async () => {
-    const f = fixture();
-    if (!f.sources.dataSources) throw new Error("fixture");
-    f.sources.dataSources.models.products = { ...policy, retrievalTiming: "deferred" };
-    const result = await executeUnifiedDataSources({ ...f.input, searchV2Turn: f.turn });
-    expect(result.degraded).toBe(true);
-    expect(f.calls.list + f.calls.create).toBe(0);
-  });
   it("aucun chargement global ni fallback après révocation", async () => {
     const f = fixture();
     f.reader.observe = async () => ({ ok: false, code: "UNAUTHORIZED" });

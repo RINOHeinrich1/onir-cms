@@ -21,10 +21,6 @@ import {
   parseLinkQuotas,
 } from "@/application/use-cases/links/link-fields";
 import {
-  assertSearchV2SourcePolicies,
-  type SearchV2SourceModels,
-} from "@/application/use-cases/links/search-v2-source-policy";
-import {
   type ChatLink,
   type ChatLinkChannels,
   type ChatLinkType,
@@ -57,7 +53,6 @@ export type CreateChatLinkDependencies = {
   provisioner?: ChatbotProvisioningRepository;
   /** Bibliothèque des fiches réutilisables (publication automatique). */
   ficheCollectes?: FicheCollecteRepository;
-  searchV2Models?: SearchV2SourceModels;
 };
 
 export type CreatedChatLink = {
@@ -178,11 +173,6 @@ export async function createChatLinkForOrganization(
   if (configInput.ok === false) {
     throw new ValidationError(configInput.errors.join(" ; "));
   }
-  await assertSearchV2SourcePolicies(
-    deps.searchV2Models ?? deps.ficheCollectes,
-    organizationId,
-    configInput.value,
-  );
   assertPublicSearchToolConfig(
     channels,
     configInput.value.informationSources?.fiches ??

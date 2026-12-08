@@ -74,7 +74,6 @@ export function chatbotWriteDeps() {
     aiProviders: pgAiProviderRepository(pool),
     aiModels: pgAiProviderModelRepository(pool),
     configs: pgChatbotConfigRepository(pool),
-    searchV2Models: pgFicheCollecteRepository(pool),
   };
 }
 

@@ -189,7 +189,6 @@ describe("publication différée : gardes SQL de restitution", () => {
           mode: "all",
           ficheIds: [],
           fieldUsage: { nom: "context_and_source" },
-          restitutionTiming: "deferred",
         },
       },
     };

@@ -161,8 +161,7 @@ choisie par le template, pas une source spéciale du CMS.
   restent côté serveur et leurs résultats passent par les contrats de données.
 - Rendre les ressources retournées sans reconstruire leurs URL. Respecter les
   champs projetés, les limites et les erreurs du contrat ; prévoir un état vide.
-- Pour illustrer une réponse de chat, utiliser `message.sources` et
-  `message.sourceEnrichment` (voir ci-dessous), pas les contrats d’affichage
+- Pour illustrer une réponse de chat, utiliser `message.sources` (voir ci-dessous), pas les contrats d’affichage
   pour compléter artificiellement une sélection conversationnelle.
 - La galerie historique `ctx.resources.media` et `actions.request("media")`
   ne sont plus alimentées par l’hôte : elles renvoient des tableaux vides.
@@ -216,7 +215,7 @@ import type { ConversationSource, SourceField, SourceObject } from "@onirtech/te
 - La projection v2 borne la profondeur à 3, les objets à 40 champs et les collections à 20 lignes ; elle applique un budget par source. Un tableau n'est pas nécessairement exhaustif. Les descendants ne sont pas indexables à ce stade.
 - Le bloc de persistance v2 n'est pas exposé comme bloc visuel ; le Host fournit toujours `message.sources`. Le SDK de cette branche doit être publié avant son utilisation externe.
 - Les configurations historiques peuvent encore fournir `medias`, `knowledge`, `blocks` ; ne pas afficher deux fois une même ressource. Ne pas déduire une liste complète de médias de `sources`.
-- Un message peut être actualisé avec des sources complémentaires. `message.sourceEnrichment` est optionnel : `pending` (complément en attente), `completed` (complément publié), `empty` (aucun complément). Son absence est normale. Afficher le texte immédiatement et rendre les sources courantes ; remplacer l'état du même message par son `id`, ne pas créer de nouvelle bulle ni lancer soi-même `/api/chat/sources`. Le Host gère la publication et la reprise. Les sources immédiates sont conservées. Ne jamais attendre le complément pour afficher le texte. Selon la configuration du modèle, la récupération elle-même peut être différée (05.B). Le statut `pending` couvre aussi un traitement réservé, et `empty` peut signifier expiration ou échec facultatif. Les compléments 05.B sont exclusivement dans `message.sources` ; les médias legacy ne sont pas ajoutés tardivement par ce mécanisme.
+- Les sources sélectionnées et leurs URLs sont transmises avec la réponse. Ne déclencher aucune recherche complémentaire. Charger les fichiers indépendamment du texte : image avec `loading="lazy"`, audio/vidéo avec `preload="none"`, document au clic. `message.sourceEnrichment` est un contrat historique déprécié ; les anciens états en attente sont neutralisés, les sources déjà publiées sont conservées. Remplacer le snapshot du même `id` sans créer de doublon.
 - Prendre en charge `sources` dans le widget et la pleine page. Tester aussi les messages sans sources et la réouverture d'une conversation.
 
 Exemple de rendu conceptuel :
@@ -589,7 +588,7 @@ Contrôles de cohérence :
 | `params.x` undefined | paramètre non déclaré | déclarer + `default`, garder un repli |
 | `resources.media` vide | galerie historique retirée | déclarer un contrat `data` et le lier à un modèle de fiches |
 | Ressource dynamique absente | contrat non lié, désactivé ou données non projetables | vérifier le binding, les mappings, les filtres et le résultat de `ctx.data.load` |
-| Réponse sans ressource | aucune source retenue ou champ non restituable | vérifier la configuration des sources et exploiter `message.sources` / `sourceEnrichment` |
+| Réponse sans ressource | aucune source retenue ou champ non restituable | vérifier la configuration des sources et exploiter `message.sources` |
 | `ctx.params.x` est une chaîne JSON au lieu d'un objet | type `string`/`text` au lieu de `object`/`array` | déclarer le type structuré + `properties`/`items`, puis retirer `JSON.parse` |
 | `params[N].properties[...].key : clé en minuscules...` | clé `camelCase`/`kebab-case` recopiée du JSON, à n'importe quelle profondeur | renommer en `snake_case` (`startPage` → `start_page`) ; garder les identifiants comme valeurs |
 | `Invalid hook call` | deux copies de React | supprimer `node_modules`, réinstaller |
@@ -615,13 +614,13 @@ Contrôles de cohérence :
   ADR-0024 (SDK), ADR-0095 (paramètres structurés `object`/`array`),
   ADR-0105 (curseur d’inspection et zones).
 
-### Cycle de vie des sources — rappel lot 06
+### Cycle de vie des sources
 
-Le Host remplace le snapshot du même message (`id`) ; un enrichissement terminal
-ne revient pas à `pending`. Ne pas ajouter une carte/message en double ni fusionner
-les sources localement. `createMockContext` conserve `sourceEnrichment` : tester
-les états absent, `pending`, `completed` et `empty`, y compris une mise à jour
-sans nouvelle source. Aucun accès direct aux endpoints internes.
+Le Host fournit le snapshot courant du même message (`id`). Ne pas ajouter une
+carte/message en double ni fusionner les sources localement. Les nouveaux messages
+ne contiennent pas de plan d’enrichissement. Tester le rendu immédiat et le
+chargement indépendant des fichiers, ainsi que la lecture des messages historiques.
+Aucun accès direct aux endpoints internes.
 
 ### Formats personnalisés : le template choisit son rendu
 

@@ -135,39 +135,24 @@ export default function ConversationSourcesPage() {
         Pour les données hors conversation, utiliser les contrats de données liés aux fiches ; pour
         les réponses, utiliser les ressources associées au message.
       </p>
-      <h2>Publication complémentaire différée</h2>
+      <h2>Chargement des ressources</h2>
       <p>
-        Pour un modèle disposant d’une politique explicite, le réglage{" "}
-        <code>restitutionTiming</code>
-        peut autoriser une publication différée. Le Host affiche le texte et les sources immédiates,
-        puis complète le même message. La propriété optionnelle{" "}
-        <code>message.sourceEnrichment</code>
-        vaut <code>pending</code>, <code>completed</code> ou <code>empty</code>. Son absence
-        signifie qu’aucun traitement complémentaire n’est planifié. Une source nécessaire à la
-        réponse reste immédiate. Le complément facultatif peut être choisi lors de la génération ou
-        recherché après la réponse si le modèle autorise aussi la récupération différée.
+        Le moteur sélectionne les fiches et transmet leurs champs autorisés avec la réponse. Le
+        template charge les binaires indépendamment du message : image avec loading lazy, audio et
+        vidéo avec preload none, document au clic. Aucune nouvelle recherche de fiches ou sélection
+        IA ne doit être déclenchée après la réponse.
       </p>
       <p>
-        Le Host prend en charge la requête et la reprise de l’état. Le template rend l’état courant
-        de chaque message et peut indiquer une recherche complémentaire en attente. Il ne doit pas
-        déclencher une nouvelle récupération ni créer un deuxième message. Une mise à jour peut
-        ajouter des sources, ou se terminer sans résultat. Le texte initial reste disponible.
-      </p>
-      <p>
-        Le Host fusionne les snapshots par identifiant et ne rétablit pas un état en attente après
-        un état terminal. Utiliser le snapshot courant sans fusionner les listes de sources côté
-        template. Le mock SDK permet de tester les trois états et leur absence.
+        Les anciens messages enrichis restent lisibles. Les compléments historiques encore en
+        attente ne sont pas relancés ; le Host les expose comme terminaux sans effacer les sources
+        déjà publiées. Les snapshots du même identifiant remplacent les données précédentes.
       </p>
       <h2>Limites de cette version</h2>
       <p>
-        Le réglage optionnel <code>retrievalTiming</code> autorise une recherche facultative après
-        réponse. Les demandes explicites ou ambiguës restent synchrones selon l’analyse d’intention.
-        Un complément peut expirer ou ne produire aucun résultat ; cette recherche peut consommer
-        des appels IA supplémentaires. Les clients sans opt-in et les configurations historiques
-        restent synchrones par défaut. Le streaming de gros fichiers n’est pas pris en charge. Les
-        ressources externes restent hors du contrôle du backend. Les anciens templates doivent être
-        adaptés pour exploiter sources. Les types SDK de cette branche nécessitent une publication
-        avant utilisation externe.
+        Le streaming de gros fichiers n’est pas pris en charge. Les ressources externes restent hors
+        du contrôle du backend. Les URL signées peuvent expirer ; prévoir un état indisponible et
+        utiliser les nouvelles URL fournies lors de la reprise. Les types SDK de cette branche
+        nécessitent une publication avant utilisation externe.
       </p>
       <p>
         Voir également le <a href="/documentation/skill">skill SDK</a> et le{" "}

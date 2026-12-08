@@ -136,12 +136,7 @@ async function authorize(
   if (!parsed.ok) throw new SearchReadError("UNAUTHORIZED");
   const models = parsed.value.dataSources?.models;
   const source = models && Object.hasOwn(models, row.model_key) ? models[row.model_key] : undefined;
-  if (
-    !source?.enabled ||
-    source.retrievalTiming === "deferred" ||
-    source.restitutionTiming === "deferred"
-  )
-    throw new SearchReadError("UNAUTHORIZED");
+  if (!source?.enabled) throw new SearchReadError("UNAUTHORIZED");
   if (
     identity.expectedSource !== undefined &&
     canonicalJson(source) !== canonicalJson(identity.expectedSource)

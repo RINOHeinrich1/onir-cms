@@ -194,7 +194,6 @@ export async function sendMessage(
     conversationId: string;
     content: unknown;
     attachmentIds?: unknown;
-    deferSources?: boolean;
     clientMessageId?: unknown;
     signal?: AbortSignal;
   },
@@ -453,7 +452,6 @@ export async function sendMessage(
       ...(searchV2Turn === undefined ? {} : { searchV2Turn }),
       activeInstance,
       runtimeContext,
-      deferSources: input.deferSources === true,
     });
     if (missionResult !== null) {
       const refreshed = await deps.links.findById(organizationId, link.id);
@@ -570,7 +568,6 @@ ${attachmentContext}`;
         messages,
         maxTokens: replyMaxTokens,
         candidates: unifiedCandidates,
-        allowDeferred: input.deferSources === true,
         trace: {
           organizationId,
           linkId: link.id,
@@ -579,10 +576,7 @@ ${attachmentContext}`;
         },
       });
       answer = selected.answer;
-      const projection = projectFinalSourceSelection(
-        selected,
-        input.deferSources === true ? config.id : undefined,
-      );
+      const projection = projectFinalSourceSelection(selected);
       blocks = projection.blocks;
       connaissances = projection.connaissances;
       unifiedMedias = projection.medias.map((media) => toLegacyMessageMedia(media, organizationId));

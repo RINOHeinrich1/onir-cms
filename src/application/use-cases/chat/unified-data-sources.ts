@@ -79,7 +79,6 @@ type UnifiedInput = {
   ai: AiClient;
   recordUsage: RecordAiUsage;
   conversationId?: string;
-  modelKeys?: readonly string[];
   phase?: "immediate" | "deferred";
   searchV2Turn?: SearchV2Turn;
 };
@@ -89,7 +88,7 @@ function traceBase(input: Omit<UnifiedInput, "deps">) {
     organizationId: input.organizationId,
     linkId: input.link.id,
     configId: input.config.id,
-    phase: input.phase ?? "immediate",
+    phase: "immediate" as const,
     ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
   };
 }
@@ -101,7 +100,6 @@ type RetrievedSource = {
   model: FicheCollecte;
   publicFields?: string[];
   explicitPolicy?: boolean;
-  allowDeferred?: boolean;
 };
 type RetrievedData = UnifiedDataSourcesResult & { retrieved: RetrievedSource[] };
 
@@ -125,7 +123,6 @@ function compatibleResult(
       entry.ref,
       entry.publicSource,
       projectLegacySources([entry], [], organizationId, linkId),
-      entry.allowDeferred === true,
     ),
   );
   // Disponibilité candidate, et non promesse d'une pièce effectivement jointe.
@@ -189,13 +186,12 @@ export async function resolveUnifiedDataSources(
 /** Exécute les sources unifiées avec des ports obligatoires. */
 export async function executeUnifiedDataSources(input: UnifiedInput): Promise<RetrievedData> {
   const startedAt = performance.now();
+  // Aucun appel tardif, même si un ancien appelant interne fournit encore cette phase.
+  if (input.phase === "deferred") return emptyResult(true);
   const dataSources: ChatbotDataSources | undefined = input.config.informationSources?.dataSources;
   if (dataSources === undefined) return emptyResult(false);
   const trace = traceBase(input);
-  const enabled = Object.entries(dataSources.models).filter(
-    ([key, entry]) =>
-      entry.enabled && (input.modelKeys === undefined || input.modelKeys.includes(key)),
-  );
+  const enabled = Object.entries(dataSources.models).filter(([, entry]) => entry.enabled);
   if (enabled.length === 0) return emptyResult(false);
   traceDataSource({ ...trace, stage: "routing", status: "ok", count: enabled.length });
   const modelsStartedAt = performance.now();
@@ -283,14 +279,8 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
     }
     let useful: readonly Fiche[];
     if (retrieval.mode === "search_v2") {
-      // No global listing, including failures, disabled pilot or deferred paths.
-      if (
-        input.searchV2Turn === undefined ||
-        input.phase === "deferred" ||
-        source.retrievalTiming === "deferred" ||
-        source.restitutionTiming === "deferred" ||
-        retrieval.indexFields.length === 0
-      ) {
+      // No global listing, including failures or disabled pilot.
+      if (input.searchV2Turn === undefined || retrieval.indexFields.length === 0) {
         degraded = true;
         traceDataSource({
           ...modelTrace,
@@ -412,11 +402,7 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
             maxResults: retrieval.maxResults ?? 5,
           }),
         index: {
-          ai: withAiUsage(
-            input.ai,
-            input.recordUsage,
-            dataSourceSelectionOperation(input.phase ?? "immediate"),
-          ),
+          ai: withAiUsage(input.ai, input.recordUsage, dataSourceSelectionOperation("immediate")),
           question,
           candidates,
           fields: indexFields,
@@ -451,11 +437,6 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
         publicSource,
         fiche,
         model: contextModel,
-        ...(retrieval.mode !== "search_v2" &&
-        source.restitutionTiming === "deferred" &&
-        source.fieldUsage !== undefined
-          ? { allowDeferred: true }
-          : {}),
         ...(source.fieldUsage === undefined && source.publicFields === undefined
           ? {}
           : { publicFields }),

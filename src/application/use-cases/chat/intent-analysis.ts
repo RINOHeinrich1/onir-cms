@@ -17,8 +17,6 @@ export type IntentAnalysis = {
   needsSources: boolean;
   sources: SourcePlan[];
   fallback: boolean;
-  explicitResourceRequest?: boolean;
-  deferredModelKeys?: string[];
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -66,7 +64,6 @@ export async function analyzeChatbotIntent(input: {
   sources: ChatbotInformationSources;
   allowedSources: InformationSourceKey[];
   collectionActive: boolean;
-  deferredEligibleModels?: readonly string[];
 }): Promise<IntentAnalysis> {
   const allowed = input.allowedSources.filter((source) => source === "data");
   const allowedIntents =
@@ -75,7 +72,6 @@ export async function analyzeChatbotIntent(input: {
     .slice(-8)
     .map((message) => `${message.role === "user" ? "Visiteur" : "Assistant"} : ${message.content}`)
     .join("\n");
-  const deferredEligible = input.deferredEligibleModels ?? [];
   const system = [
     "Tu es un routeur d'intention pour un chatbot.",
     "Tu ne réponds jamais à la question du visiteur.",
@@ -93,13 +89,6 @@ export async function analyzeChatbotIntent(input: {
     "Sources disponibles :",
     sourceCatalog(input.sources, allowed),
     "",
-    ...(deferredEligible.length === 0
-      ? []
-      : [
-          `Modèles autorisés à être recherchés après la réponse : ${JSON.stringify(deferredEligible)}.`,
-          "Ajoute explicitResourceRequest (booléen) et deferredModelKeys (tableau de clés). Une demande explicite de fiche, liste, recommandation, document ou ressource, une référence à une réponse précédente, ou toute incertitude => deferredModelKeys=[].",
-          "Ne reporte un modèle que si ses données sont strictement facultatives, sans incidence sur la justesse ou la complétude du texte. Ne reporte jamais les modèles nécessaires à établir la réponse. En cas de doute, retourne une liste vide.",
-        ]),
     'Format : {"intent":"inform|collect|clarify","confidence":0..1,"needsSources":true|false,"sources":[{"source":"data","query":"..."}]}',
   ].join("\n");
   let raw: string;
@@ -156,14 +145,6 @@ export async function analyzeChatbotIntent(input: {
     needsSources,
     sources: needsSources ? sources : [],
     fallback: false,
-    ...(deferredEligible.length > 0 && typeof parsed.explicitResourceRequest === "boolean"
-      ? { explicitResourceRequest: parsed.explicitResourceRequest }
-      : {}),
-    ...(deferredEligible.length > 0 &&
-    Array.isArray(parsed.deferredModelKeys) &&
-    parsed.deferredModelKeys.every((key): key is string => typeof key === "string")
-      ? { deferredModelKeys: parsed.deferredModelKeys }
-      : {}),
   };
 }
 
