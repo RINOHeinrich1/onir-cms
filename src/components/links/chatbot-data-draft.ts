@@ -1,194 +1,108 @@
-/**
- * Brouillons de données saisis dans l'étape « Données » du wizard chatbot.
- * Connaissances et liens restent en JSONB dans le brouillon et sont créés à la
- * finalisation (`chatLinkIds: [id]`). Les photos, elles, sont importées
- * immédiatement comme médias temporaires puis finalisées à la création.
- */
+import { createFicheData, listFichesForModel, updateFicheData } from "@/lib/fiche-data-client";
 
-import {
-  createFicheData,
-  listFichesForModel,
-  updateFicheData,
-  uploadDraftFichePhoto,
-} from "@/lib/fiche-data-client";
-
-export type ConnaissanceDraftInput = { titre: string; contenu: string };
-export type ConnaissanceDraft = ConnaissanceDraftInput & { id: string };
-export type LienDraftInput = { libelle: string; url: string; description: string };
-export type LienDraft = LienDraftInput & { id: string };
-export type PhotoDraftInput = { fichier: File | null; libelle: string; description: string };
-/**
- * Photo du brouillon. En mode wizard, le fichier est importé immédiatement
- * comme média temporaire (`actif = false`, sans portée) et seul `mediaId` est
- * conservé dans l'état sérialisé. `fichier` reste supporté pour les usages
- * hors wizard (import différé à la création).
- */
-export type PhotoDraft = {
+export type DraftRecord = {
   id: string;
-  libelle: string;
-  description: string;
-  fichier?: File;
-  mediaId?: string;
+  modelKey: string;
+  data: Record<string, unknown>;
+  ficheId?: string;
 };
-/** Photo sérialisable : le fichier n'est jamais persisté en JSONB. */
-export type PersistedPhotoDraft = {
-  id: string;
-  libelle: string;
-  description: string;
-  mediaId: string;
-};
-
-let draftSequence = 0;
-
-/** Identifiant local stable (clé React), jamais persisté. */
+export type ChatbotDataDraft = { records: DraftRecord[] };
+export const EMPTY_CHATBOT_DATA_DRAFT: ChatbotDataDraft = { records: [] };
+let sequence = 0;
 export function nextDraftId(): string {
-  draftSequence += 1;
-  return `draft-${Date.now()}-${draftSequence}`;
+  return `draft-${Date.now()}-${++sequence}`;
 }
-
-export type ChatbotDataDraft = {
-  connaissances: ConnaissanceDraft[];
-  liens: LienDraft[];
-  photos: PhotoDraft[];
-};
-
-export type PersistedChatbotDataDraft = {
-  connaissances: ConnaissanceDraft[];
-  liens: LienDraft[];
-  photos: PersistedPhotoDraft[];
-};
-
-export const EMPTY_CHATBOT_DATA_DRAFT: ChatbotDataDraft = {
-  connaissances: [],
-  liens: [],
-  photos: [],
-};
-
-/** État sérialisable (JSONB) : les `File` ne sont jamais persistés. */
-export function serializeChatbotDataDraft(draft: ChatbotDataDraft): PersistedChatbotDataDraft {
-  return {
-    connaissances: draft.connaissances.map((item) => ({
-      id: item.id,
-      titre: item.titre,
-      contenu: item.contenu,
-    })),
-    liens: draft.liens.map((item) => ({
-      id: item.id,
-      libelle: item.libelle,
-      url: item.url,
-      description: item.description,
-    })),
-    photos: draft.photos
-      .filter((item): item is PhotoDraft & { mediaId: string } => typeof item.mediaId === "string")
-      .map((item) => ({
-        id: item.id,
-        libelle: item.libelle,
-        description: item.description,
-        mediaId: item.mediaId,
-      })),
-  };
+function record(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
 }
-
 function text(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
-
-/** Recharge un brouillon sérialisé (tolérant aux états partiels/legacy). */
 export function hydrateChatbotDataDraft(input: unknown): ChatbotDataDraft {
-  if (input === null || typeof input !== "object" || Array.isArray(input)) {
-    return EMPTY_CHATBOT_DATA_DRAFT;
-  }
-  const source = input as Record<string, unknown>;
-  const connaissances = Array.isArray(source.connaissances)
-    ? source.connaissances.flatMap((entry) => {
-        if (entry === null || typeof entry !== "object" || Array.isArray(entry)) return [];
-        const item = entry as Record<string, unknown>;
+  const source = record(input);
+  if (!source) return EMPTY_CHATBOT_DATA_DRAFT;
+  if (Array.isArray(source.records)) {
+    return {
+      records: source.records.flatMap((entry): DraftRecord[] => {
+        const item = record(entry);
+        if (!item || !text(item.modelKey).trim() || !record(item.data)) return [];
+        const ficheId = text(item.ficheId).trim();
         return [
           {
             id: text(item.id) || nextDraftId(),
-            titre: text(item.titre),
-            contenu: text(item.contenu),
+            modelKey: text(item.modelKey),
+            data: record(item.data) ?? {},
+            ...(ficheId ? { ficheId } : {}),
           },
         ];
-      })
-    : [];
-  const liens = Array.isArray(source.liens)
-    ? source.liens.flatMap((entry) => {
-        if (entry === null || typeof entry !== "object" || Array.isArray(entry)) return [];
-        const item = entry as Record<string, unknown>;
-        return [
-          {
-            id: text(item.id) || nextDraftId(),
+      }),
+    };
+  }
+  // Compatibilité de lecture uniquement pour les brouillons déjà enregistrés.
+  const records: DraftRecord[] = [];
+  for (const key of ["connaissances", "liens", "photos"] as const) {
+    const items = source[key];
+    if (!Array.isArray(items)) continue;
+    for (const entry of items) {
+      const item = record(entry);
+      if (!item) continue;
+      const id = text(item.id) || nextDraftId();
+      if (key === "connaissances")
+        records.push({
+          id,
+          modelKey: key,
+          data: { titre: text(item.titre), contenu: text(item.contenu) },
+        });
+      if (key === "liens")
+        records.push({
+          id,
+          modelKey: key,
+          data: {
             libelle: text(item.libelle),
             url: text(item.url),
             description: text(item.description),
           },
-        ];
-      })
-    : [];
-  const photos = Array.isArray(source.photos)
-    ? source.photos.flatMap((entry) => {
-        if (entry === null || typeof entry !== "object" || Array.isArray(entry)) return [];
-        const item = entry as Record<string, unknown>;
-        const mediaId = text(item.mediaId).trim();
-        if (mediaId === "") return [];
-        return [
-          {
-            id: text(item.id) || nextDraftId(),
-            libelle: text(item.libelle),
-            description: text(item.description),
-            mediaId,
-          },
-        ];
-      })
-    : [];
-  return { connaissances, liens, photos };
-}
-
-export function chatbotDataDraftCount(draft: ChatbotDataDraft): number {
-  return draft.connaissances.length + draft.liens.length + draft.photos.length;
-}
-
-/** Validation minimale d'une connaissance brouillon. */
-export function validateConnaissanceDraft(input: ConnaissanceDraftInput): string | null {
-  if (input.titre.trim() === "") return "Le titre de la connaissance est obligatoire.";
-  if (input.titre.trim().length > 120) return "Titre trop long (120 caractères maximum).";
-  if (input.contenu.trim() === "") return "Le contenu de la connaissance est obligatoire.";
-  return null;
-}
-
-/** Validation minimale d'un lien média brouillon. */
-export function validateLienDraft(input: LienDraftInput): string | null {
-  if (input.libelle.trim() === "") return "Le libellé du lien est obligatoire.";
-  if (input.libelle.trim().length > 120) return "Libellé trop long (120 caractères maximum).";
-  const url = input.url.trim();
-  if (url === "") return "L'URL du lien est obligatoire.";
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return "L'URL doit commencer par http:// ou https://.";
+        });
+      if (key === "photos" && text(item.mediaId).trim())
+        records.push({
+          id,
+          modelKey: key,
+          ficheId: text(item.mediaId).trim(),
+          data: { libelle: text(item.libelle), description: text(item.description) },
+        });
     }
-  } catch {
-    return "URL invalide.";
   }
-  return null;
+  return { records };
 }
-
-/** Validation minimale d'une photo brouillon. */
-export function validatePhotoDraft(input: PhotoDraftInput): string | null {
-  if (input.fichier === null || input.fichier.size === 0) return "Choisissez un fichier image.";
-  if (input.libelle.trim() === "") return "Le libellé de la photo est obligatoire.";
-  if (input.libelle.trim().length > 120) return "Libellé trop long (120 caractères maximum).";
-  return null;
+export function serializeChatbotDataDraft(draft: ChatbotDataDraft): ChatbotDataDraft {
+  return {
+    records: draft.records.map(({ id, modelKey, data, ficheId }) => ({
+      id,
+      modelKey,
+      data,
+      ...(ficheId ? { ficheId } : {}),
+    })),
+  };
 }
-
-async function errorMessage(response: Response, fallback: string): Promise<string> {
-  try {
-    const json = (await response.json()) as { error?: string };
-    return json.error ?? fallback;
-  } catch {
-    return fallback;
-  }
+export function chatbotDataDraftCount(draft: ChatbotDataDraft): number {
+  return draft.records.length;
+}
+/** La résolution de doublons par titre reste une fonctionnalité de présentation existante. */
+export function knowledgeDraftItems(
+  draft: ChatbotDataDraft,
+): Array<{ titre: string; contenu: string }> {
+  return draft.records
+    .filter((item) => item.modelKey === "connaissances")
+    .map((item) => ({ titre: text(item.data.titre), contenu: text(item.data.contenu) }));
+}
+export function draftRecordLabel(item: DraftRecord): string {
+  return (
+    Object.values(item.data).find(
+      (value): value is string => typeof value === "string" && value.trim() !== "",
+    ) ?? item.modelKey
+  );
 }
 
 export async function checkConnaissanceConflicts(
@@ -198,7 +112,8 @@ export async function checkConnaissanceConflicts(
   const normalize = (value: string) => value.trim().toLocaleLowerCase("fr");
   return items.flatMap((item) => {
     const existing = fiches.find(
-      (fiche) => normalize(String(fiche.data.titre ?? "")) === normalize(item.titre),
+      (fiche) =>
+        !fiche.archivee && normalize(String(fiche.data.titre ?? "")) === normalize(item.titre),
     );
     if (existing === undefined) return [];
     const ids = existing.chatLinkIds ?? [];
@@ -207,9 +122,9 @@ export async function checkConnaissanceConflicts(
         titre: item.titre,
         existingId: existing.id,
         existingTitre: String(existing.data.titre ?? item.titre),
-        existingContenuPreview: String(existing.data.contenu ?? "").slice(0, 160),
+        existingContenuPreview: String(existing.data.contenu ?? "").slice(0, 180),
         existingChatLinkIds: ids,
-        affectedChatbots: ids.map((id) => ({ id, label: id })),
+        affectedChatbots: [],
       },
     ];
   });
@@ -227,41 +142,32 @@ export type SubmitChatbotDataResult = {
   updated: number;
   skipped: string[];
   failures: string[];
-  /**
-   * Photos temporaires dont la finalisation a échoué : elles ne doivent pas
-   * être nettoyées avec le brouillon, pour ne pas perdre le fichier importé.
-   */
-  failedPhotoMediaIds: string[];
+  failedFicheIds: string[];
 };
-
-/**
- * Persiste les brouillons en les rattachant au chatbot créé.
- * Un échec n'interrompt pas les autres ajouts : les erreurs sont accumulées
- * pour être signalées sans perdre le chatbot déjà créé.
- */
 export async function submitChatbotDataDraft(
   draft: ChatbotDataDraft,
   chatLinkId: string,
   conflictResolutions: readonly ConnaissanceConflictResolution[] = [],
 ): Promise<SubmitChatbotDataResult> {
-  const failures: string[] = [];
-  const skipped: string[] = [];
-  const failedPhotoMediaIds: string[] = [];
-  let created = 0;
-  let updated = 0;
-  const chatLinkIds = [chatLinkId];
+  const result: SubmitChatbotDataResult = {
+    created: 0,
+    updated: 0,
+    skipped: [],
+    failures: [],
+    failedFicheIds: [],
+  };
   const resolutions = new Map(
-    conflictResolutions.map((resolution) => [
-      resolution.titre.trim().toLocaleLowerCase("fr"),
-      resolution,
-    ]),
+    conflictResolutions.map((r) => [r.titre.trim().toLocaleLowerCase("fr"), r]),
   );
-
-  for (const connaissance of draft.connaissances) {
+  for (const item of draft.records) {
+    const label = draftRecordLabel(item);
     try {
-      const conflict = resolutions.get(connaissance.titre.trim().toLocaleLowerCase("fr"));
+      const conflict =
+        item.modelKey === "connaissances"
+          ? resolutions.get(text(item.data.titre).trim().toLocaleLowerCase("fr"))
+          : undefined;
       if (conflict?.action === "keep") {
-        skipped.push(connaissance.titre.trim());
+        result.skipped.push(label);
         continue;
       }
       if (conflict?.action === "update") {
@@ -270,94 +176,25 @@ export async function submitChatbotDataDraft(
             ? undefined
             : [...new Set([...conflict.existingChatLinkIds, chatLinkId])];
         await updateFicheData(conflict.existingId, {
-          data: { titre: connaissance.titre.trim(), contenu: connaissance.contenu.trim() },
+          data: item.data,
           ...(scope === undefined ? {} : { scopeMode: "restricted", chatLinkIds: scope }),
         });
-        updated += 1;
-        continue;
+        result.updated++;
+      } else if (item.ficheId !== undefined) {
+        await updateFicheData(item.ficheId, {
+          scopeMode: "restricted",
+          chatLinkIds: [chatLinkId],
+          archivee: false,
+        });
+        result.created++;
+      } else {
+        await createFicheData(item.modelKey, item.data, [chatLinkId]);
+        result.created++;
       }
-      await createFicheData(
-        "connaissances",
-        {
-          titre: connaissance.titre.trim(),
-          contenu: connaissance.contenu.trim(),
-        },
-        chatLinkIds,
-      );
-      created += 1;
     } catch {
-      failures.push(`Connaissance « ${connaissance.titre.trim()} » : erreur réseau`);
+      if (item.ficheId !== undefined) result.failedFicheIds.push(item.ficheId);
+      result.failures.push(`Fiche « ${label} » (${item.modelKey}) : enregistrement impossible`);
     }
   }
-
-  for (const lien of draft.liens) {
-    try {
-      await createFicheData(
-        "liens",
-        {
-          libelle: lien.libelle.trim(),
-          description: lien.description.trim(),
-          url: lien.url.trim(),
-        },
-        chatLinkIds,
-      );
-      created += 1;
-    } catch {
-      failures.push(`Lien « ${lien.libelle.trim()} » : erreur réseau`);
-    }
-  }
-
-  for (const photo of draft.photos) {
-    const label = photo.libelle.trim();
-    try {
-      if (photo.mediaId !== undefined) {
-        // Photo déjà importée en média temporaire : on la finalise en la
-        // rattachant au chatbot et en l'activant. Un retry couvre un incident
-        // réseau transitoire ; un échec définitif est signalé explicitement.
-        try {
-          await updateFicheData(photo.mediaId, {
-            scopeMode: "restricted",
-            chatLinkIds,
-            archivee: false,
-          });
-        } catch {
-          failedPhotoMediaIds.push(photo.mediaId);
-          failures.push(`Photo « ${label} » : finalisation impossible`);
-          continue;
-        }
-        created += 1;
-        continue;
-      }
-      if (photo.fichier === undefined) {
-        failures.push(`Photo « ${label} » : fichier introuvable`);
-        continue;
-      }
-      await uploadDraftFichePhoto({
-        fichier: photo.fichier,
-        libelle: label,
-        description: photo.description.trim(),
-      });
-      created += 1;
-    } catch {
-      failures.push(`Photo « ${label} » : erreur réseau`);
-    }
-  }
-
-  return { created, updated, skipped, failures, failedPhotoMediaIds };
-}
-
-/**
- * Données proposées à la sélection : globales + (édition seulement) celles déjà
- * scopées au chatbot courant. Les données scopées à un autre chatbot ne sont
- * jamais proposées, pour éviter un partage silencieux.
- */
-export function selectableDataForChatbot<T extends { chatLinkIds: string[] }>(
-  items: T[],
-  chatLinkId?: string | null,
-): T[] {
-  const current = chatLinkId?.trim() ?? "";
-  return items.filter(
-    (item) =>
-      item.chatLinkIds.length === 0 || (current !== "" && item.chatLinkIds.includes(current)),
-  );
+  return result;
 }

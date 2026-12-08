@@ -25,8 +25,13 @@ describe("état de brouillon de chatbot", () => {
     expect(isChatbotDraftStateMeaningful(selected)).toBe(true);
 
     const withPhoto = defaultChatbotDraftState();
-    withPhoto.dataDraft.photos = [
-      { id: "p1", libelle: "Photo", description: "", mediaId: "media-1" },
+    withPhoto.dataDraft.records = [
+      {
+        id: "p1",
+        modelKey: "photos",
+        data: { libelle: "Photo", description: "" },
+        ficheId: "media-1",
+      },
     ];
     expect(isChatbotDraftStateMeaningful(withPhoto)).toBe(true);
   });
@@ -76,9 +81,21 @@ describe("état de brouillon de chatbot", () => {
     };
     state.ai = { aiProviderId: "provider-1", aiModel: "model-1" };
     state.dataDraft = {
-      connaissances: [{ id: "c1", titre: "Titre", contenu: "Contenu" }],
-      liens: [{ id: "l1", libelle: "Lien", url: "https://example.com", description: "d" }],
-      photos: [{ id: "p1", libelle: "Photo", description: "pd", mediaId: "media-1" }],
+      records: [
+        { id: "c1", modelKey: "connaissances", data: { titre: "Titre", contenu: "Contenu" } },
+        {
+          id: "l1",
+          modelKey: "liens",
+          data: { libelle: "Lien", url: "https://example.com", description: "d" },
+        },
+        {
+          id: "p1",
+          modelKey: "photos",
+          data: { libelle: "Photo", description: "pd" },
+          ficheId: "media-1",
+        },
+        { id: "h1", modelKey: "hotel", data: { nom: "Tana", chambres: 12 } },
+      ],
     };
     const serialized = serializeChatbotDraftState(state);
     expect(JSON.stringify(serialized)).not.toContain('"fichier"');
@@ -86,25 +103,7 @@ describe("état de brouillon de chatbot", () => {
       step: 3,
       type: "standard",
       label: "Mon brouillon",
-      dataDraft: {
-        connaissances: [{ id: "c1", titre: "Titre", contenu: "Contenu" }],
-        liens: [
-          {
-            id: "l1",
-            libelle: "Lien",
-            url: "https://example.com",
-            description: "d",
-          },
-        ],
-        photos: [
-          {
-            id: "p1",
-            libelle: "Photo",
-            description: "pd",
-            mediaId: "media-1",
-          },
-        ],
-      },
+      dataDraft: state.dataDraft,
     });
 
     const hydrated = hydrateChatbotDraftState(serialized, defaultChatbotDraftState());
@@ -146,7 +145,7 @@ describe("état de brouillon de chatbot", () => {
     expect(hydrated.step).toBe(6);
     expect(hydrated.type).toBe("standard");
     expect(hydrated.channels.page.enabled).toBe(true);
-    expect(hydrated.dataDraft.photos).toEqual([]);
+    expect(hydrated.dataDraft.records).toEqual([]);
   });
 
   it("mappe les anciens numéros d’étape vers la structure courante", () => {

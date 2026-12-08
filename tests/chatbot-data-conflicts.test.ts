@@ -2,9 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { submitChatbotDataDraft } from "@/components/links/chatbot-data-draft";
 
 const draft = {
-  connaissances: [{ id: "d1", titre: "Horaires", contenu: "Nouveau contenu" }],
-  liens: [],
-  photos: [],
+  records: [
+    {
+      id: "d1",
+      modelKey: "connaissances",
+      data: { titre: "Horaires", contenu: "Nouveau contenu" },
+    },
+  ],
 };
 function ficheFetch() {
   return vi.fn(async (url: string | URL | Request, init?: RequestInit) => {

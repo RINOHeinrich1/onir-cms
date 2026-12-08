@@ -42,13 +42,11 @@ export function builderGenerationToDraftState(
       lien: false,
     },
     dataDraft: {
-      connaissances: generation.draft.knowledge.map((item, index) => ({
+      records: generation.draft.knowledge.map((item, index) => ({
         id: `builder-${index + 1}`,
-        titre: item.titre,
-        contenu: item.contenu,
+        modelKey: "connaissances",
+        data: { titre: item.titre, contenu: item.contenu },
       })),
-      liens: [],
-      photos: [],
     },
   };
 }

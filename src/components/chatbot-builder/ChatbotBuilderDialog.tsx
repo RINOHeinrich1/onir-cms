@@ -12,6 +12,7 @@ import {
   type ConnaissanceConflictResolution,
   chatbotDataDraftCount,
   checkConnaissanceConflicts,
+  knowledgeDraftItems,
   submitChatbotDataDraft,
 } from "@/components/links/chatbot-data-draft";
 import type { ConnaissanceConflict } from "@/components/links/connaissance-conflict-types";
@@ -522,10 +523,10 @@ export function ChatbotBuilderDialog({ open, onClose }: { open: boolean; onClose
     if (
       conflictAction === undefined &&
       state.config.mission !== "collect" &&
-      state.dataDraft.connaissances.length > 0
+      knowledgeDraftItems(state.dataDraft).length > 0
     ) {
       try {
-        const found = await checkConnaissanceConflicts(state.dataDraft.connaissances);
+        const found = await checkConnaissanceConflicts(knowledgeDraftItems(state.dataDraft));
         if (found.length > 0) {
           setConflicts(found);
           return;
@@ -1114,8 +1115,10 @@ export function ChatbotBuilderDialog({ open, onClose }: { open: boolean; onClose
               </dd>
               <dt>Connaissances</dt>
               <dd>
-                {generatedState?.dataDraft.connaissances.length
-                  ? generatedState.dataDraft.connaissances.map((item) => item.titre).join(" · ")
+                {generatedState && knowledgeDraftItems(generatedState.dataDraft).length
+                  ? knowledgeDraftItems(generatedState.dataDraft)
+                      .map((item) => item.titre)
+                      .join(" · ")
                   : "Aucune"}
               </dd>
               <dt>Comportement</dt>

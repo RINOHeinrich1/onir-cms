@@ -290,3 +290,13 @@ export async function getFiche(
   }
   return fiche;
 }
+
+/** Suppression limitée aux fiches créées temporairement par cet acteur. */
+export async function deleteTemporaryFiche(
+  deps: ReadFichesDependencies,
+  actor: Actor,
+  id: string,
+): Promise<boolean> {
+  assertCan(actor, "project:write");
+  return (await deps.fiches.deleteTemporaryDraft?.(organizationOf(actor), id, actor.id)) === true;
+}

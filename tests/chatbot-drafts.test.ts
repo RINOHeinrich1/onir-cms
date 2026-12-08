@@ -151,7 +151,7 @@ describe("gestion des brouillons de chatbot", () => {
     });
     const fiches = memoryTemporaryFiches(["temp"]);
     await deleteChatbotDraft({ drafts, fiches: fiches.repo }, ACTOR, created.id, {
-      keepMediaIds: ["temp"],
+      keepFicheIds: ["temp"],
     });
 
     expect(await drafts.findById("org-1", created.id)).toBeNull();
@@ -172,11 +172,21 @@ describe("finalisation des données du brouillon", () => {
 
   function draft(): ChatbotDataDraft {
     return {
-      connaissances: [{ id: "c1", titre: "Titre", contenu: "Contenu" }],
-      liens: [
-        { id: "l1", libelle: "Lien", url: "https://example.com", description: "Description" },
+      records: [
+        { id: "c1", modelKey: "connaissances", data: { titre: "Titre", contenu: "Contenu" } },
+        {
+          id: "l1",
+          modelKey: "liens",
+          data: { libelle: "Lien", url: "https://example.com", description: "Description" },
+        },
+        {
+          id: "p1",
+          modelKey: "photos",
+          data: { libelle: "Photo", description: "Desc" },
+          ficheId: "media-1",
+        },
+        { id: "h1", modelKey: "hotels", data: { nom: "Tana", chambres: 12 } },
       ],
-      photos: [{ id: "p1", libelle: "Photo", description: "Desc", mediaId: "media-1" }],
     };
   }
 
@@ -194,6 +204,7 @@ describe("finalisation des données du brouillon", () => {
                 { id: "mk", key: "connaissances" },
                 { id: "ml", key: "liens" },
                 { id: "mp", key: "photos" },
+                { id: "mh", key: "hotels" },
               ],
             }),
           );
@@ -206,16 +217,17 @@ describe("finalisation des données du brouillon", () => {
     const result = await submitChatbotDataDraft(draft(), "link-1");
 
     expect(result).toEqual({
-      created: 3,
+      created: 4,
       updated: 0,
       skipped: [],
       failures: [],
-      failedPhotoMediaIds: [],
+      failedFicheIds: [],
     });
     const created = calls.filter(
       (call) => call.url === "/api/fiches" && call.init.method === "POST",
     );
-    expect(created).toHaveLength(2);
+    expect(created).toHaveLength(3);
+    expect(created.some((call) => String(call.init.body).includes("chambres"))).toBe(true);
     const connaissance = created.find((call) => String(call.init.body).includes("Titre"));
     expect(connaissance).toBeDefined();
     const lien = created.find((call) => String(call.init.body).includes("example.com"));
@@ -244,9 +256,14 @@ describe("finalisation des données du brouillon", () => {
 
     const result = await submitChatbotDataDraft(
       {
-        connaissances: [],
-        liens: [],
-        photos: [{ id: "p1", libelle: "Photo", description: "", mediaId: "media-1" }],
+        records: [
+          {
+            id: "p1",
+            modelKey: "photos",
+            data: { libelle: "Photo", description: "" },
+            ficheId: "media-1",
+          },
+        ],
       },
       "link-1",
     );
@@ -254,7 +271,7 @@ describe("finalisation des données du brouillon", () => {
     expect(result.created).toBe(0);
     expect(result.failures).toHaveLength(1);
     expect(result.failures[0]).toMatch(/Photo/);
-    expect(result.failedPhotoMediaIds).toEqual(["media-1"]);
+    expect(result.failedFicheIds).toEqual(["media-1"]);
     expect(calls.filter((url) => url === "/api/fiches/media-1")).toHaveLength(1);
   });
 });

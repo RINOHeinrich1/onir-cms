@@ -12,7 +12,6 @@ import {
   type ChatLinkType,
   isPublicChatLink,
 } from "@/domain/entities/chat";
-import { archiveFiche, uploadDraftFichePhoto } from "@/lib/fiche-data-client";
 import type { LinkAiValue } from "./AiAssignmentField";
 import { AiUsageOverridesField } from "./AiUsageOverridesField";
 import { ChatbotBehaviorFields } from "./ChatbotBehaviorFields";
@@ -36,6 +35,7 @@ import {
   type ConnaissanceConflictResolution,
   chatbotDataDraftCount,
   checkConnaissanceConflicts,
+  knowledgeDraftItems,
   submitChatbotDataDraft,
 } from "./chatbot-data-draft";
 import {
@@ -142,11 +142,6 @@ export function ChatbotCreateForm({
   const [userStateEnabled, setUserStateEnabled] = useState(initial.userStateEnabled);
   const [quota, setQuota] = useState<LinkQuotaDraft>(initial.quota);
   const [dataDraft, setDataDraft] = useState<ChatbotDataDraft>(initial.dataDraft);
-  const [globalDataCounts, setGlobalDataCounts] = useState({
-    connaissances: 0,
-    photos: 0,
-    liens: 0,
-  });
   const [ai] = useState<LinkAiValue>(initial.ai);
   const [aiUsage, setAiUsage] = useState<Partial<Record<AiLinkUsage, AiLinkTarget>>>(
     initial.aiUsage,
@@ -197,9 +192,9 @@ export function ChatbotCreateForm({
       sources,
       userStateEnabled,
       quota,
-      ai,
-      aiUsage,
       dataDraft,
+      aiUsage,
+      ai,
     ],
   );
   const draftSignature = useMemo(() => chatbotDraftStateSignature(draftState), [draftState]);
@@ -343,27 +338,6 @@ export function ChatbotCreateForm({
     };
   }, []);
 
-  const uploadDraftPhoto = useCallback(
-    async (input: {
-      fichier: File;
-      libelle: string;
-      description: string;
-    }): Promise<{ mediaId: string }> => ({
-      mediaId: await uploadDraftFichePhoto(input),
-    }),
-    [],
-  );
-
-  const removeDraftPhoto = useCallback(
-    (photo: { mediaId?: string }): void => {
-      if (photo.mediaId === undefined) return;
-      void archiveFiche(photo.mediaId).catch(() =>
-        toast.warning("La photo temporaire n'a pas pu être supprimée."),
-      );
-    },
-    [toast],
-  );
-
   const validateStep = (index: number): string | null => {
     if (index === 0) {
       if (label.trim() === "") {
@@ -486,11 +460,11 @@ export function ChatbotCreateForm({
     }
     if (
       conflictAction === undefined &&
-      dataDraft.connaissances.length > 0 &&
+      knowledgeDraftItems(dataDraft).length > 0 &&
       config.mission !== "collect"
     ) {
       try {
-        const found = await checkConnaissanceConflicts(dataDraft.connaissances);
+        const found = await checkConnaissanceConflicts(knowledgeDraftItems(dataDraft));
         if (found.length > 0) {
           setConnaissanceConflicts(found);
           return;
@@ -512,7 +486,7 @@ export function ChatbotCreateForm({
         conflictAction === "update" && connaissanceConflicts !== null
           ? connaissanceConflicts.map((conflict) => conflict.existingId)
           : [];
-      const configForCreate =
+      const baseConfigForCreate =
         conflictIds.length > 0 && config.dataSelection.mode === "selected"
           ? {
               ...config,
@@ -524,6 +498,25 @@ export function ChatbotCreateForm({
               },
             }
           : config;
+      const selectedKnowledge = baseConfigForCreate.dataSources?.models.connaissances;
+      const configForCreate =
+        conflictIds.length > 0 &&
+        selectedKnowledge?.enabled &&
+        selectedKnowledge.mode === "selected" &&
+        baseConfigForCreate.dataSources !== undefined
+          ? {
+              ...baseConfigForCreate,
+              dataSources: {
+                models: {
+                  ...baseConfigForCreate.dataSources.models,
+                  connaissances: {
+                    ...selectedKnowledge,
+                    ficheIds: [...new Set([...selectedKnowledge.ficheIds, ...conflictIds])],
+                  },
+                },
+              },
+            }
+          : baseConfigForCreate;
       const response = await fetch("/api/links", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -556,7 +549,9 @@ export function ChatbotCreateForm({
         return;
       }
       let failures: string[] = [];
-      let failedPhotoMediaIds: string[] = [];
+      let failedFicheIds: string[] = dataDraft.records.flatMap((item) =>
+        item.ficheId ? [item.ficheId] : [],
+      );
       const resolutions: ConnaissanceConflictResolution[] =
         conflictAction === undefined || connaissanceConflicts === null
           ? []
@@ -570,7 +565,7 @@ export function ChatbotCreateForm({
         try {
           const result = await submitChatbotDataDraft(dataDraft, json.link.id, resolutions);
           failures = result.failures;
-          failedPhotoMediaIds = result.failedPhotoMediaIds;
+          failedFicheIds = result.failedFicheIds;
           if (result.created > 0) {
             toast.success(`${result.created} donnée(s) rattachée(s) au chatbot.`);
           }
@@ -591,14 +586,14 @@ export function ChatbotCreateForm({
       const finalizedDraftId = draftIdRef.current;
       draftIdRef.current = null;
       if (finalizedDraftId !== null) {
-        // Les photos dont la finalisation a échoué ne sont pas nettoyées avec
+        // Les fiches dont la finalisation a échoué ne sont pas nettoyées avec
         // le brouillon : le fichier importé reste récupérable.
-        const keepMedia =
-          failedPhotoMediaIds.length > 0
-            ? `?keepMedia=${encodeURIComponent(failedPhotoMediaIds.join(","))}`
+        const keepFiches =
+          failedFicheIds.length > 0
+            ? `?keepFiches=${encodeURIComponent(failedFicheIds.join(","))}`
             : "";
         try {
-          const deleted = await fetch(`/api/chatbot-drafts/${finalizedDraftId}${keepMedia}`, {
+          const deleted = await fetch(`/api/chatbot-drafts/${finalizedDraftId}${keepFiches}`, {
             method: "DELETE",
           });
           if (!deleted.ok) {
@@ -844,36 +839,11 @@ export function ChatbotCreateForm({
                 onMediaSelectionChange={(mediaSelection) =>
                   setConfig((current) => ({ ...current, mediaSelection }))
                 }
-                mediaAccess={config.mediaAccess}
-                onMediaAccessChange={(mediaAccess) =>
-                  setConfig((current) => ({ ...current, mediaAccess }))
-                }
-                mediaMaxResults={config.mediaMaxResults}
-                onMediaMaxResultsChange={(mediaMaxResults) =>
-                  setConfig((current) => ({ ...current, mediaMaxResults }))
-                }
-                onGlobalCountsChange={setGlobalDataCounts}
-                onUploadPhoto={uploadDraftPhoto}
-                onRemovePhoto={removeDraftPhoto}
-                searchTool={config.searchTool}
-                onSearchToolChange={(searchTool) =>
-                  setConfig((current) => ({ ...current, searchTool }))
-                }
-                fiches={config.fiches}
-                publicLink={publicLink}
                 sources={sources}
                 onSourcesChange={setSources}
                 dataSources={config.dataSources}
                 onDataSourcesChange={(dataSources) =>
                   setConfig((current) => ({ ...current, dataSources }))
-                }
-                modelSources={config.modelSources}
-                onModelSourcesChange={(modelSources) =>
-                  setConfig((current) => ({ ...current, modelSources }))
-                }
-                usageHint={config.ficheUsageHint}
-                onUsageHintChange={(ficheUsageHint) =>
-                  setConfig((current) => ({ ...current, ficheUsageHint }))
                 }
               />
             </section>
@@ -1011,29 +981,12 @@ export function ChatbotCreateForm({
                         .join(", ") || "Aucune source active"}
                 </dd>
                 <dt>Contenus ajoutés</dt>
-                <dd>
-                  {pendingDataCount === 0
-                    ? "Aucune"
-                    : [
-                        dataDraft.connaissances.length > 0
-                          ? `${dataDraft.connaissances.length} connaissance(s)`
-                          : "",
-                        dataDraft.liens.length > 0 ? `${dataDraft.liens.length} lien(s)` : "",
-                        dataDraft.photos.length > 0 ? `${dataDraft.photos.length} photo(s)` : "",
-                      ]
-                        .filter((entry) => entry !== "")
-                        .join(" · ")}
-                </dd>
+                <dd>{pendingDataCount === 0 ? "Aucune" : `${pendingDataCount} fiche(s)`}</dd>
                 <dt>Sources d’information</dt>
                 <dd>
-                  Connaissances :{" "}
-                  {config.dataSelection.mode === "all"
-                    ? `global + ce chatbot (${globalDataCounts.connaissances})`
-                    : `${config.dataSelection.connaissanceIds.length} sélectionnée(s)`}
-                  {" · "}Médias :{" "}
-                  {config.mediaSelection.mode === "all"
-                    ? `global + ce chatbot (${globalDataCounts.photos + globalDataCounts.liens})`
-                    : `${config.mediaSelection.mediaIds.length} sélectionné(s)`}
+                  {config.dataSources === undefined
+                    ? "Sélection historique"
+                    : `${Object.values(config.dataSources.models).filter((source) => source.enabled).length} modèle(s) actif(s)`}
                 </dd>
                 <dt>Configuration IA</dt>
                 <dd>

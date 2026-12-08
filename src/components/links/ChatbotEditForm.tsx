@@ -11,7 +11,6 @@ import {
   chatLinkQuota,
   isPublicChatLink,
 } from "@/domain/entities/chat";
-import { archiveFiche, uploadDraftFichePhoto } from "@/lib/fiche-data-client";
 import type { LinkAiValue } from "./AiAssignmentField";
 import { AiUsageOverridesField } from "./AiUsageOverridesField";
 import { ChatbotBehaviorFields } from "./ChatbotBehaviorFields";
@@ -135,21 +134,6 @@ export function ChatbotEditForm({
   const activeTemplate = parseVisualTemplateSelection(channels[activeChannel].visualTemplate);
   const widgetDisplay = widgetDisplayForSelection(visualTemplates, channels.widget.visualTemplate);
   const publicLink = isPublicChatLink(channels);
-
-  const uploadDraftPhoto = async (input: {
-    fichier: File;
-    libelle: string;
-    description: string;
-  }): Promise<{ mediaId: string }> => ({
-    mediaId: await uploadDraftFichePhoto(input),
-  });
-
-  const removeDraftPhoto = (photo: { mediaId?: string }): void => {
-    if (photo.mediaId === undefined) return;
-    void archiveFiche(photo.mediaId).catch(() =>
-      toast.warning("La photo temporaire n'a pas pu être supprimée."),
-    );
-  };
 
   useEffect(() => {
     if (link.currentConfigId === null || link.currentConfigId === undefined) return;
@@ -511,43 +495,13 @@ export function ChatbotEditForm({
                     current === null ? current : { ...current, mediaSelection },
                   )
                 }
-                mediaAccess={config.mediaAccess}
-                onMediaAccessChange={(mediaAccess) =>
-                  setConfig((current) => (current === null ? current : { ...current, mediaAccess }))
-                }
-                mediaMaxResults={config.mediaMaxResults}
-                onMediaMaxResultsChange={(mediaMaxResults) =>
-                  setConfig((current) =>
-                    current === null ? current : { ...current, mediaMaxResults },
-                  )
-                }
-                chatLinkId={link.id}
-                onUploadPhoto={uploadDraftPhoto}
-                onRemovePhoto={removeDraftPhoto}
-                searchTool={config.searchTool}
-                onSearchToolChange={(searchTool) =>
-                  setConfig((current) => (current === null ? current : { ...current, searchTool }))
-                }
-                fiches={config.fiches}
-                publicLink={publicLink}
                 sources={sources}
                 onSourcesChange={setSources}
                 dataSources={config.dataSources}
                 onDataSourcesChange={(dataSources) =>
                   setConfig((current) => (current === null ? current : { ...current, dataSources }))
                 }
-                modelSources={config.modelSources}
-                onModelSourcesChange={(modelSources) =>
-                  setConfig((current) =>
-                    current === null ? current : { ...current, modelSources },
-                  )
-                }
-                usageHint={config.ficheUsageHint}
-                onUsageHintChange={(ficheUsageHint) =>
-                  setConfig((current) =>
-                    current === null ? current : { ...current, ficheUsageHint },
-                  )
-                }
+                chatLinkId={link.id}
               />
             )}
           </section>

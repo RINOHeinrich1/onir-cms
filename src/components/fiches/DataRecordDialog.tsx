@@ -380,16 +380,18 @@ function RecordFields({
   });
 }
 
-function DataRecordForm({
+export function DataRecordForm({
   model,
   fiche,
   schemas,
   onClose,
+  onDraftCreated,
 }: {
   model: FicheCollecteDto;
   fiche?: FicheDto | undefined;
   schemas?: Schemas | undefined;
   onClose: () => void;
+  onDraftCreated?: (fiche: FicheDto) => void;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -406,6 +408,7 @@ function DataRecordForm({
   useToastOnMessage(error);
 
   useEffect(() => {
+    if (onDraftCreated !== undefined) return;
     void (async () => {
       try {
         setLinks(await loadChatLinkOptions());
@@ -413,7 +416,7 @@ function DataRecordForm({
         setError(cause instanceof Error ? cause.message : "Erreur de chargement");
       }
     })();
-  }, []);
+  }, [onDraftCreated]);
 
   const uploadResource: Upload = async (
     field,
@@ -468,6 +471,7 @@ function DataRecordForm({
 
   async function save(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    event.stopPropagation();
     if (uploading !== null || pending) return;
     setPending(true);
     setError(null);
@@ -480,13 +484,21 @@ function DataRecordForm({
           body: JSON.stringify({
             ...(fiche === undefined ? { ficheCollecteId: model.id } : {}),
             data: values,
-            chatLinkIds: scopeMode === "restricted" ? chatLinkIds : [],
-            scopeMode,
+            chatLinkIds:
+              onDraftCreated !== undefined ? [] : scopeMode === "restricted" ? chatLinkIds : [],
+            scopeMode: onDraftCreated !== undefined ? "none" : scopeMode,
+            ...(onDraftCreated === undefined ? {} : { draftTemporary: true }),
           }),
         },
       );
-      const json = (await response.json()) as { error?: string };
+      const json = (await response.json()) as { error?: string; fiche?: FicheDto };
       if (!response.ok) throw new Error(json.error ?? "Enregistrement impossible");
+      if (onDraftCreated !== undefined) {
+        if (json.fiche === undefined) throw new Error("Fiche temporaire introuvable");
+        onDraftCreated(json.fiche);
+        onClose();
+        return;
+      }
       toast.success(fiche === undefined ? "Fiche créée." : "Fiche mise à jour.");
       onClose();
       router.refresh();
@@ -510,30 +522,37 @@ function DataRecordForm({
         onUpload={uploadResource}
       />
 
-      <label className="field">
-        Portée
-        <select
-          value={scopeMode}
-          disabled={pending}
-          onChange={(event) => setScopeMode(event.target.value as ScopeMode)}
-        >
-          <option value="global">Partagée avec tous les chatbots</option>
-          <option value="restricted">Restreinte à certains chatbots</option>
-          <option value="none">Sans accès chatbot</option>
-        </select>
-      </label>
-      {scopeMode === "restricted" ? (
-        <div className="field">
-          <span>Chatbots autorisés *</span>
-          <ChatLinkPicker
-            options={links}
-            value={chatLinkIds}
-            onChange={setChatLinkIds}
-            disabled={pending}
-          />
-        </div>
-      ) : null}
-
+      {onDraftCreated === undefined ? (
+        <>
+          <label className="field">
+            Portée
+            <select
+              value={scopeMode}
+              disabled={pending}
+              onChange={(event) => setScopeMode(event.target.value as ScopeMode)}
+            >
+              <option value="global">Partagée avec tous les chatbots</option>
+              <option value="restricted">Restreinte à certains chatbots</option>
+              <option value="none">Sans accès chatbot</option>
+            </select>
+          </label>
+          {scopeMode === "restricted" ? (
+            <div className="field">
+              <span>Chatbots autorisés *</span>
+              <ChatLinkPicker
+                options={links}
+                value={chatLinkIds}
+                onChange={setChatLinkIds}
+                disabled={pending}
+              />
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <p className="hint">
+          La fiche reste archivée et sans accès chatbot jusqu’à la finalisation.
+        </p>
+      )}
       <div className="actions">
         <button type="button" className="btn ghost small" disabled={pending} onClick={onClose}>
           Annuler

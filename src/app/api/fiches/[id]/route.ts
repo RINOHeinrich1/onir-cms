@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { ficheResourceMetadata } from "@/app/api/_lib/fiche-resource-metadata";
-import { setFicheArchivee, updateFiche } from "@/application/use-cases/fiche/manage-fiches";
+import {
+  deleteTemporaryFiche,
+  setFicheArchivee,
+  updateFiche,
+} from "@/application/use-cases/fiche/manage-fiches";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { errorResponse } from "../../_lib/errors";
@@ -47,6 +51,18 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Ne
       body,
     );
     return NextResponse.json({ fiche });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
+/** DELETE — uniquement les fiches temporaires appartenant à l'appelant. */
+export async function DELETE(request: Request, context: RouteContext): Promise<NextResponse> {
+  try {
+    const actor = await requireRole(request, "project:write");
+    const { id } = await context.params;
+    const deleted = await deleteTemporaryFiche({ fiches: pgFicheRepository(getPool()) }, actor, id);
+    return NextResponse.json({ deleted });
   } catch (error) {
     return errorResponse(error);
   }

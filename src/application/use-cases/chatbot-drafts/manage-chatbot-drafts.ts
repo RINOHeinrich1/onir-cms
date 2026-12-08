@@ -109,7 +109,7 @@ export async function deleteChatbotDraft(
   deps: ChatbotDraftsDependencies,
   actor: Actor,
   id: string,
-  options: { keepMediaIds?: readonly string[] } = {},
+  options: { keepFicheIds?: readonly string[] } = {},
 ): Promise<void> {
   assertCan(actor, "links:revoke");
   const organizationId = organizationOf(actor);
@@ -121,7 +121,7 @@ export async function deleteChatbotDraft(
 
   const cleanup = deps.fiches?.deleteTemporaryDraft;
   if (cleanup === undefined || existing.createdBy === null) return;
-  const keep = new Set(options.keepMediaIds ?? []);
+  const keep = new Set(options.keepFicheIds ?? []);
   for (const ficheId of collectTemporaryFicheIds(existing.state)) {
     if (keep.has(ficheId)) continue;
     try {

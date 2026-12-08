@@ -33,7 +33,7 @@ function isEligible(
   return false;
 }
 
-function initialSources(
+export function initialSources(
   models: FicheCollecteDto[],
   value: ChatbotDataSources | undefined,
   sources: ChatLinkSources,

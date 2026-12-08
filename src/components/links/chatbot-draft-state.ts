@@ -86,7 +86,7 @@ export function defaultChatbotDraftState(defaultConfidentialiteId = ""): Chatbot
     },
     ai: { aiProviderId: null, aiModel: null },
     aiUsage: {},
-    dataDraft: { connaissances: [], liens: [], photos: [] },
+    dataDraft: { records: [] },
   };
 }
 
@@ -307,11 +307,7 @@ export function isChatbotDraftStateMeaningful(state: ChatbotDraftState): boolean
   }
   if (state.ai.aiProviderId !== null || state.ai.aiModel !== null) return true;
   if (Object.keys(state.aiUsage).length > 0) return true;
-  if (
-    state.dataDraft.connaissances.length > 0 ||
-    state.dataDraft.liens.length > 0 ||
-    state.dataDraft.photos.length > 0
-  ) {
+  if (state.dataDraft.records.length > 0) {
     return true;
   }
   if (

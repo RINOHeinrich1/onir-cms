@@ -56,7 +56,8 @@ export async function DELETE(request: Request, context: RouteContext): Promise<N
   try {
     const actor = await requireRole(request, "links:revoke");
     const { id } = await context.params;
-    const keepMediaIds = (new URL(request.url).searchParams.get("keepMedia") ?? "")
+    const params = new URL(request.url).searchParams;
+    const keepFicheIds = (params.get("keepFiches") ?? params.get("keepMedia") ?? "")
       .split(",")
       .map((entry) => entry.trim())
       .filter((entry) => entry !== "");
@@ -68,7 +69,7 @@ export async function DELETE(request: Request, context: RouteContext): Promise<N
       },
       actor,
       id,
-      { keepMediaIds },
+      { keepFicheIds },
     );
     return NextResponse.json({ ok: true });
   } catch (error) {
