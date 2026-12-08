@@ -7,14 +7,21 @@ import { configRef, planLegacySourceConfig } from "./legacy-source-conversion.mj
 const args = process.argv.slice(2);
 let applyHash;
 let policyPath;
+let materializePath;
 let maintenanceConfirmed = false;
 for (let index = 0; index < args.length; index++) {
   const arg = args[index];
   if (arg === "--apply" && applyHash === undefined) applyHash = args[++index];
   else if (arg === "--tool-policies" && policyPath === undefined) policyPath = args[++index];
+  else if (arg === "--materialize-empty" && materializePath === undefined)
+    materializePath = args[++index];
   else if (arg === "--maintenance-confirmed") maintenanceConfirmed = true;
   else throw new Error(`Argument inconnu : ${arg}`);
-  if ((arg === "--apply" && !applyHash) || (arg === "--tool-policies" && !policyPath))
+  if (
+    (arg === "--apply" && !applyHash) ||
+    (arg === "--tool-policies" && !policyPath) ||
+    (arg === "--materialize-empty" && !materializePath)
+  )
     throw new Error(`Valeur requise : ${arg}`);
 }
 if (applyHash !== undefined && (!/^[0-9a-f]{64}$/.test(applyHash) || !maintenanceConfirmed)) {
@@ -31,6 +38,19 @@ if (
   )
 )
   throw new Error("Fichier de politiques invalide");
+const materialize =
+  materializePath === undefined ? {} : JSON.parse(await readFile(materializePath, "utf8"));
+if (
+  !materialize ||
+  typeof materialize !== "object" ||
+  Array.isArray(materialize) ||
+  Object.values(materialize).some((value) =>
+    Array.isArray(value)
+      ? value.some((key) => typeof key !== "string")
+      : !value || typeof value !== "object" || Array.isArray(value),
+  )
+)
+  throw new Error("Fichier de matérialisation invalide");
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
 const client = await pool.connect();
@@ -93,14 +113,22 @@ try {
   const knownRefs = new Set(configs.map((row) => configRef(row.id)));
   if (Object.keys(policies).some((ref) => !knownRefs.has(ref)))
     throw new Error("Politique associée à une configuration inconnue");
-  const plans = configs.map((row) =>
-    planLegacySourceConfig(
+  if (Object.keys(materialize).some((ref) => !knownRefs.has(ref)))
+    throw new Error("Matérialisation associée à une configuration inconnue");
+  const plans = configs.map((row) => {
+    const ref = configRef(row.id);
+    const keys = materialize[ref];
+    const materializeEmpty = Array.isArray(keys)
+      ? Object.fromEntries(keys.map((key) => [key, true]))
+      : (keys ?? {});
+    return planLegacySourceConfig(
       row,
       modelMap.get(row.organization_id) ?? [],
       recordMap.get(row.organization_id) ?? [],
-      Object.hasOwn(policies, configRef(row.id)) ? policies[configRef(row.id)] : {},
-    ),
-  );
+      Object.hasOwn(policies, ref) ? policies[ref] : {},
+      { materializeEmpty },
+    );
+  });
   const hash = createHash("sha256")
     .update(JSON.stringify({ configs, models, records, plans }))
     .digest("hex");

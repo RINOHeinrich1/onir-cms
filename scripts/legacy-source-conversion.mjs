@@ -91,7 +91,13 @@ function validSelection(raw, legacy = false) {
 }
 
 /** One-time migration planner; never reads fiche values or changes a scope. */
-export function planLegacySourceConfig(row, models, records, reviewedToolFields = {}) {
+export function planLegacySourceConfig(
+  row,
+  models,
+  records,
+  reviewedToolFields = {},
+  options = {},
+) {
   const info = row.information_sources;
   const ref = configRef(row.id);
   if (object(info?.dataSources?.models)) return { ref, status: "unified" };
@@ -100,6 +106,7 @@ export function planLegacySourceConfig(row, models, records, reviewedToolFields 
   const counts = Object.create(null);
   const toolFieldsForReview = Object.create(null);
   const sources = Object.create(null);
+  const materializeEmpty = options.materializeEmpty ?? {};
   const catalog = new Map(models.map((model) => [model.key, model]));
   const missionRoute = row.mission != null && object(info);
   const flags = row.link_sources ?? {};
@@ -175,6 +182,15 @@ export function planLegacySourceConfig(row, models, records, reviewedToolFields 
     const legacyEligible = records.filter(
       (f) => f.model_key === key && visible(f, model, row.chat_link_id),
     );
+    let materializedEmpty = false;
+    if (sel.mode === "selected" && sel.ids.length === 0 && materializeEmpty[key] === true) {
+      canonical = {
+        mode: "selected",
+        ficheIds: [...new Set(legacyEligible.map((f) => f.id))].sort(),
+      };
+      materializedEmpty = true;
+      warnings.push(`selected_empty_materialized:${key}`);
+    }
     // The current historical illustration endpoint also reads data_selection.
     // Keep the more restrictive of the stored source selection and that selection.
     if (missionRoute && key !== "connaissances" && mediaAccess === "illustration") {
@@ -223,7 +239,12 @@ export function planLegacySourceConfig(row, models, records, reviewedToolFields 
     };
     if (after < adapterCount) warnings.push(`historical_adapter_scope_reduced:${key}`);
     if (canonical.ficheIds.length > 2000) blockers.push(`too_many_selected_ids:${key}`);
-    if (canonical.mode === "selected" && canonical.ficheIds.length === 0 && adapterCount > 0)
+    if (
+      canonical.mode === "selected" &&
+      canonical.ficheIds.length === 0 &&
+      adapterCount > 0 &&
+      !materializedEmpty
+    )
       warnings.push(`selected_empty_now_excludes_all:${key}`);
     if (
       sel.mode === "selected" &&

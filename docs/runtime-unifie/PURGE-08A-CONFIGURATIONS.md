@@ -42,6 +42,25 @@ node --env-file=.env scripts/migrate-legacy-source-configs.mjs \
   --tool-policies /tmp/onir-08a-policies.json > /tmp/onir-08a-review.json
 ```
 
+### Matérialisation explicite des sélections vides
+
+Une liste d'approbation séparée peut matérialiser, pour des configurations explicitement approuvées, les IDs réellement visibles avant conversion dans `ficheIds`. Le format est :
+
+```json
+{
+  "<empreinte-config>": ["connaissances"]
+}
+```
+
+La commande est :
+
+```sh
+node --env-file=.env scripts/migrate-legacy-source-configs.mjs \
+  --materialize-empty /tmp/onir-08a-materialize.json
+```
+
+Sans ce fichier, une sélection `selected` vide reste vide. Avec une configuration approuvée, la conversion conserve `mode=selected` et remplit uniquement les IDs éligibles selon la portée, les restrictions et l'archivage existants. Elle ne produit jamais `mode=all`. Toute configuration non listée reste vide. Le rapport émet `selected_empty_materialized:<modèle>` et ne doit pas être appliqué sans revue des populations.
+
 Le rapport doit être approuvé (y compris les différences de population, de restitution et de plafonds), `blocked=0`. Si les sélections historiques vides correspondent à un besoin réel de données restreintes, il faut une décision explicite et une correction contrôlée de la sélection avant conversion, pas une réparation automatique. Les cas bloqués ne sont jamais convertis partiellement.
 
 ## Application volontaire, après revue et sauvegarde

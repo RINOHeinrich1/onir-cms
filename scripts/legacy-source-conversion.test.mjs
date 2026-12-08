@@ -218,3 +218,25 @@ test("IDs selected for one media model do not count as an empty historical selec
   assert.equal(plan.counts.liens.selectedEligible, 0);
   assert.deepEqual(source(plan, "liens").ficheIds, []);
 });
+
+test("materialization is explicit per approved config and never becomes all", () => {
+  const selectedEmpty = {
+    ...base.information_sources,
+    connaissances: { enabled: true, selection: { mode: "selected", ids: [] } },
+  };
+  const notApproved = run({ information_sources: selectedEmpty });
+  assert.deepEqual(source(notApproved, "connaissances").ficheIds, []);
+  const approved = planLegacySourceConfig(
+    { ...base, information_sources: selectedEmpty },
+    models,
+    records,
+    {},
+    { materializeEmpty: { connaissances: true } },
+  );
+  assert.equal(approved.status, "ready");
+  assert.equal(source(approved, "connaissances").mode, "selected");
+  assert.deepEqual(source(approved, "connaissances").ficheIds, ["k1", "k2"]);
+  assert.equal(source(approved, "connaissances").mode === "all", false);
+  assert.ok(approved.warnings.includes("selected_empty_materialized:connaissances"));
+  assert.ok(!approved.warnings.includes("selected_empty_now_excludes_all:connaissances"));
+});
