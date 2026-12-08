@@ -17,7 +17,7 @@ import {
 } from "@/domain/template-contract";
 import type { TemplateDataResult } from "@/domain/template-data";
 import { fetchChatWithIdempotentRetry } from "@/lib/idempotent-chat-fetch";
-import { mergeTemplateMessages, waitForSourceRetry } from "./template-message-sync";
+import { completePendingSourceMessages, mergeTemplateMessages } from "./template-message-sync";
 
 type TemplateIdentity = {
   nom: string;
@@ -359,57 +359,15 @@ export function TemplateHost({
     const ids = JSON.parse(pendingSourceIds) as string[];
     if (ids.length === 0) return;
     const controller = new AbortController();
-    const run = async (): Promise<void> => {
-      for (const id of ids) {
-        // Une recherche 05.B réservée par un autre client peut durer plusieurs secondes.
-        // Reprises bornées et espacées, sans nouvelle consommation IA côté serveur.
-        const delays = [1000, 2000, 5000, 10_000, 20_000, 40_000, 60_000, 60_000, 60_000, 60_000];
-        for (
-          let attempt = 0;
-          attempt <= delays.length && !controller.signal.aborted;
-          attempt += 1
-        ) {
-          if (conversationRef.current !== conversationId) return;
-          let retryAfter = 0;
-          try {
-            const response = await fetch(`${platform}/sources`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              signal: controller.signal,
-              body: JSON.stringify({ conversationId, messageId: id }),
-            });
-            if (response.ok) {
-              const json = (await response.json()) as { message?: ApiChatMessage };
-              if (
-                !controller.signal.aborted &&
-                conversationRef.current === conversationId &&
-                json.message?.id === id &&
-                (json.message.sourceEnrichment === "completed" ||
-                  json.message.sourceEnrichment === "empty")
-              ) {
-                receiveMessages([fromApiMessage(json.message, allowAttachments)]);
-                break;
-              }
-            } else if (response.status === 429) {
-              const seconds = Number(response.headers.get("Retry-After"));
-              retryAfter = Number.isFinite(seconds)
-                ? Math.max(0, Math.min(seconds * 1000, 300_000))
-                : 0;
-            } else if (
-              response.status === 404 ||
-              response.status === 403 ||
-              response.status === 400
-            )
-              break;
-          } catch {
-            /* La réponse initiale reste utilisable. */
-          }
-          const delay = delays[attempt];
-          if (!controller.signal.aborted && delay !== undefined)
-            await waitForSourceRetry(Math.max(delay, retryAfter), controller.signal);
-        }
-      }
-    };
+    const run = () =>
+      completePendingSourceMessages<ApiChatMessage>({
+        platform,
+        conversationId,
+        ids,
+        signal: controller.signal,
+        isCurrent: () => conversationRef.current === conversationId,
+        receive: (message) => receiveMessages([fromApiMessage(message, allowAttachments)]),
+      });
     // Laisser le navigateur peindre le texte avant la requête complémentaire.
     const timer = window.setTimeout(() => void run(), 0);
     return () => {
@@ -865,7 +823,6 @@ export function TemplateHost({
             const json = (await response.json()) as {
               userMessage?: ApiChatMessage;
               message?: ApiChatMessage | null;
-              mediaPending?: boolean;
               connaissances?: TemplateMessage["knowledge"];
               error?: string;
             };
@@ -901,28 +858,6 @@ export function TemplateHost({
                   : fromApiMessage(json.message, allowAttachments);
             if (answer !== null) {
               receiveMessages([answer]);
-              if (json.mediaPending === true) {
-                const media = await fetch(`${platform}/media`, {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    conversationId: activeConversationId,
-                    messageId: answer.id,
-                  }),
-                }).catch(() => null);
-                if (media?.ok === true && conversationRef.current === activeConversationId) {
-                  const mediaJson = (await media.json()) as { medias?: TemplateMessage["medias"] };
-                  if (mediaJson.medias !== undefined) {
-                    setMessages((prev) =>
-                      prev.map((entry) =>
-                        entry.id === answer.id
-                          ? { ...entry, medias: mediaJson.medias ?? [] }
-                          : entry,
-                      ),
-                    );
-                  }
-                }
-              }
             }
           } catch {
             if (conversationRef.current === activeConversationId) {

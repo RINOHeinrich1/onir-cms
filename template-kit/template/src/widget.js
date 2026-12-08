@@ -1,6 +1,8 @@
 // Widget de référence (starter) — surface `widget` (ADR-0040).
 // Le launcher et le panneau restent sous la responsabilité du template. Le
 // cœur ne fournit que l'iframe, les actions et les bornes de taille.
+import { messageRenderSignature, renderMessageSources, SOURCE_STYLE } from "./conversation-sources.js";
+import { enhanceRichContent } from "./rich-content.js";
 const ELEMENT = "onirtech-widget-starter";
 const OPEN_SIZE = { width: 420, height: 680 };
 const DEFAULT_COLORS = {
@@ -315,6 +317,7 @@ const STYLE = `
   .md-h1 { font-size: 15px; }
   .md-h2 { font-size: 14px; }
   .md hr { margin: 9px 0; border: 0; border-top: 1px solid var(--onir-border); }
+  ${SOURCE_STYLE}
   .media-list { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 7px 0 0; padding: 0; }
   .media { padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: none; cursor: zoom-in; line-height: 0; }
   .media img { display: block; width: 100%; max-width: 210px; max-height: 170px; object-fit: cover; border-radius: 8px; border: 1px solid var(--onir-border); }
@@ -666,11 +669,6 @@ function renderMarkdown(target, content) {
   flushList();
   target.appendChild(root);
   void enhanceRichContent(root);
-}
-
-function messageSignature(message) {
-  const media = (message.medias ?? []).map((entry) => `${entry.type}:${entry.url}`).join("|");
-  return `${message.id}|${message.role}|${message.authorName ?? ""}|${message.content}|${media}|${message.at}`;
 }
 
 function generatedDownloads(ctx) {
@@ -1325,7 +1323,7 @@ class StarterWidget extends HTMLElement {
       }
     }
     for (const message of messages) {
-      const signature = messageSignature(message);
+      const signature = messageRenderSignature(message);
       let node = this.#messageNodes.get(message.id);
       if (node !== undefined && node.__onirSignature !== signature) {
         const replacement = this.#messageNode(message);
@@ -1353,47 +1351,18 @@ class StarterWidget extends HTMLElement {
     const body = el("div", { class: "msg-body" }, [
       ...(author === null ? [] : [el("span", { class: "msg-author", text: author })]),
       bubble,
-      ...(message.medias?.length ? [this.#mediaList(message.medias)] : []),
+      isUser ? null : renderMessageSources(message, el, (url) => this.#ctx?.actions.openMedia(url)),
       el("span", { class: "msg-time", text: formatTime(message.at) }),
     ]);
     const kind = isUser ? "user" : author === null ? "assistant" : "operator";
     const avatar = isUser
       ? el("span", { class: "avatar", "aria-hidden": "true", text: "Moi" })
       : author === null
-        ? assistantAvatar(ctx)
+        ? assistantAvatar(this.#ctx)
         : el("span", { class: "avatar", "aria-hidden": "true", text: "Hum." });
     const node = el("li", { class: `msg ${kind}` }, [avatar, body]);
-    node.__onirSignature = messageSignature(message);
+    node.__onirSignature = messageRenderSignature(message);
     return node;
-  }
-
-  #mediaList(medias) {
-    const list = el("ul", { class: "media-list" });
-    for (const media of medias) {
-      const item = el("li");
-      if (media.type === "photo") {
-        item.appendChild(
-          el("button", {
-            class: "media",
-            type: "button",
-            "aria-label": `Agrandir : ${media.libelle}`,
-            onclick: () => this.#ctx?.actions.openMedia(media.url),
-          }, [el("img", { src: media.url, alt: media.libelle, loading: "lazy" })]),
-        );
-      } else {
-        item.appendChild(
-          el("a", {
-            class: "media-link",
-            href: media.url,
-            target: "_blank",
-            rel: "noopener noreferrer",
-            text: media.libelle,
-          }),
-        );
-      }
-      list.appendChild(item);
-    }
-    return list;
   }
 
   #submit() {

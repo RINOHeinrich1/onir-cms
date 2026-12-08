@@ -2112,3 +2112,32 @@ body:has(.widget-page) {
     height: 1.1rem;
   }
 }
+
+/* Restitution conversationnelle générique (indépendante du modèle de fiche). */
+.chat-sources,
+.chat-source-card,
+.chat-source-field {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chat-sources {
+  margin-top: 0.5rem;
+}
+
+.chat-source-card {
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.5rem;
+}
+
+.chat-source-field > span {
+  white-space: pre-wrap;
+}
+
+.chat-source-field audio,
+.chat-source-field video {
+  max-width: 100%;
+}

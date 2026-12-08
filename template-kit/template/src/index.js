@@ -7,6 +7,7 @@ import {
   renderFallbackText,
   resolveBlock,
 } from "./blocks.js";
+import { renderMessageSources, SOURCE_STYLE } from "./conversation-sources.js";
 import { enhanceRichContent } from "./rich-content.js";
 
 const ELEMENT = "onirtech-template-starter";
@@ -474,6 +475,7 @@ class StarterTemplate extends HTMLElement {
         .bubble .md blockquote { margin: .5em 0; padding-left: .8em; border-left: 3px solid color-mix(in srgb, currentColor 30%, transparent); opacity: .9; }
         .bubble .md hr { border: 0; border-top: 1px solid color-mix(in srgb, currentColor 22%, transparent); margin: .7em 0; }
         .bubble .md a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+        ${SOURCE_STYLE}
         .media { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
         .media img { max-width: 220px; border-radius: 9px; display: block; }
         .media a { color: var(--page-primary); font-size: 12px; }
@@ -749,11 +751,6 @@ class StarterTemplate extends HTMLElement {
 
   #chat(ctx, finalised, header) {
     const items = ctx.state.messages.map((message) => {
-      const media = (message.medias ?? []).map((m) =>
-        m.type === "photo"
-          ? el("img", { src: m.url, alt: m.libelle })
-          : el("a", { href: m.url, target: "_blank", rel: "noopener", text: m.libelle }),
-      );
       const author =
         typeof message.authorName === "string"
           ? el("div", { class: "msg-author", text: message.authorName })
@@ -767,7 +764,7 @@ class StarterTemplate extends HTMLElement {
       const bubble = el("div", { class: "bubble" }, [
         ...(author === null ? [] : [author]),
         content,
-        media.length > 0 ? el("div", { class: "media" }, media) : null,
+        message.role === "user" ? null : renderMessageSources(message, el, (url) => ctx.actions.openMedia(url)),
       ]);
       return el("li", { class: `message ${message.role}${author === null ? "" : " operator"}` }, [bubble]);
     });

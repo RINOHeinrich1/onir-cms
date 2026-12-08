@@ -16,7 +16,8 @@
     "test:immersive": "node --test template-immersive/tests/*.test.mjs",
     "smoke:immersive": "node bin/test-immersive-flow.mjs --baseline=template-immersive/docs/baseline-4.24.1.json",
     "build:vendor": "node bin/build-three-loaders.mjs",
-    "test:template": "node --test template/tests/*.test.mjs"
+    "test:template": "node --test template/tests/*.test.mjs",
+    "smoke:starter-sources": "node bin/test-starter-sources.mjs"
   },
   "dependencies": {
     "fflate": "^0.8.3"

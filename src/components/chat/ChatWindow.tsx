@@ -5,12 +5,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ChatAttachmentDto } from "@/application/use-cases/attachments/attachment-dto";
+import { completePendingSourceMessages } from "@/components/templates/template-message-sync";
 import { confirmDialog } from "@/components/ui/confirm";
 import { Lightbox, type LightboxImage } from "@/components/ui/Lightbox";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
-import type { ChatMessageMedia, ConversationInterventionMode } from "@/domain/entities/chat";
+import type { ConversationInterventionMode } from "@/domain/entities/chat";
 import type { TemplateFormField } from "@/domain/template-contract";
 import { fetchChatWithIdempotentRetry } from "@/lib/idempotent-chat-fetch";
+import { ConversationSourceList } from "./ConversationSourceList";
 import type { ChatMessageDto } from "./types";
 
 type Message = ChatMessageDto;
@@ -25,7 +27,16 @@ const POLL_MS = 4000;
 
 function mergeMessages(current: Message[], incoming: Message[]): Message[] {
   const byId = new Map(current.map((message) => [message.id, message]));
-  for (const message of incoming) byId.set(message.id, message);
+  for (const message of incoming) {
+    const previous = byId.get(message.id);
+    if (
+      previous !== undefined &&
+      (previous.sourceEnrichment === "completed" || previous.sourceEnrichment === "empty") &&
+      previous.sourceEnrichment !== message.sourceEnrichment
+    )
+      continue;
+    byId.set(message.id, message);
+  }
   return [...byId.values()].sort((a, b) =>
     a.createdAt === b.createdAt ? a.id.localeCompare(b.id) : a.createdAt.localeCompare(b.createdAt),
   );
@@ -195,6 +206,32 @@ export function ChatWindow({
     }
   }, []);
 
+  const pendingSourceIds = JSON.stringify(
+    messages
+      .filter((message) => message.sourceEnrichment === "pending")
+      .map((message) => message.id),
+  );
+  useEffect(() => {
+    if (activeConversationId === null) return;
+    const ids = JSON.parse(pendingSourceIds) as string[];
+    if (ids.length === 0) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void completePendingSourceMessages<Message>({
+        platform: "/api/chat",
+        conversationId: activeConversationId,
+        ids,
+        signal: controller.signal,
+        isCurrent: () => conversationRef.current === activeConversationId,
+        receive: (message) => receiveMessages([message]),
+      });
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [activeConversationId, pendingSourceIds, receiveMessages]);
+
   // Temps réel visiteur (ADR-0043) : SSE nominal, polling 4 s en secours.
   useEffect(() => {
     if (activeConversationId === null) return;
@@ -296,11 +333,6 @@ export function ChatWindow({
     el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
   }, [draft]);
 
-  /**
-   * Recherche asynchrone des médias d'une réponse (US-MEDIA-001) : déclenchée
-   * seulement si la réponse a signalé `mediaPending`. L'image s'affiche après
-   * le texte, une fois la sélection revenue (idempotente côté serveur).
-   */
   const ensureConversation = async (): Promise<string | null> => {
     if (conversationRef.current !== null) return conversationRef.current;
     if (token === undefined) return null;
@@ -334,26 +366,6 @@ export function ChatWindow({
       return await promise;
     } finally {
       sessionPromiseRef.current = null;
-    }
-  };
-
-  const loadMedia = async (message: Message, conversationId: string): Promise<void> => {
-    try {
-      const response = await fetch("/api/chat/media", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ conversationId, messageId: message.id }),
-      });
-      if (!response.ok) return;
-      const json = (await response.json()) as { medias?: ChatMessageMedia[] };
-      if (json.medias === undefined || json.medias.length === 0) return;
-      setMessages((previous) =>
-        previous.map((entry) =>
-          entry.id === message.id ? { ...entry, medias: json.medias as ChatMessageMedia[] } : entry,
-        ),
-      );
-    } catch {
-      // Échec silencieux : la réponse texte reste affichée sans média.
     }
   };
 
@@ -494,11 +506,11 @@ export function ChatWindow({
         content,
         clientMessageId,
         attachmentIds: attachments.map((attachment) => attachment.id),
+        deferSources: true,
       });
       const json = (await response.json()) as {
         userMessage?: Message;
         message?: Message | null;
-        mediaPending?: boolean;
         mode?: ConversationInterventionMode;
         error?: string;
       };
@@ -529,9 +541,6 @@ export function ChatWindow({
       const answer = json.message ?? null;
       if (answer !== null) {
         receiveMessages([answer]);
-        if (json.mediaPending === true) {
-          void loadMedia(answer, activeId);
-        }
       }
     } catch {
       removeLocal();
@@ -659,7 +668,10 @@ export function ChatWindow({
                     <div className="md">
                       <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
                     </div>
-                    {message.medias.length > 0 ? (
+                    <ConversationSourceList message={message} onImage={setLightbox} />
+                    {message.sources === undefined &&
+                    message.sourceEnrichment === undefined &&
+                    message.medias.length > 0 ? (
                       <ul className="chat-media">
                         {message.medias.map((media) =>
                           media.type === "photo" ? (

@@ -44,3 +44,59 @@ export function waitForSourceRetry(ms: number, signal: AbortSignal): Promise<voi
     signal.addEventListener("abort", done, { once: true });
   });
 }
+
+/** Reprise bornée des sources différées, commune aux deux hôtes publics. */
+export async function completePendingSourceMessages<
+  T extends {
+    id: string;
+    sourceEnrichment?: "pending" | "completed" | "empty";
+  },
+>(input: {
+  platform: string;
+  conversationId: string;
+  ids: string[];
+  signal: AbortSignal;
+  isCurrent: () => boolean;
+  receive: (message: T) => void;
+}): Promise<void> {
+  const { platform, conversationId, ids, signal, isCurrent, receive } = input;
+  const delays = [1000, 2000, 5000, 10_000, 20_000, 40_000, 60_000, 60_000, 60_000, 60_000];
+  for (const id of ids) {
+    for (let attempt = 0; attempt <= delays.length && !signal.aborted; attempt += 1) {
+      if (!isCurrent()) return;
+      let retryAfter = 0;
+      try {
+        const response = await fetch(`${platform}/sources`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal,
+          body: JSON.stringify({ conversationId, messageId: id }),
+        });
+        if (response.ok) {
+          const json = (await response.json()) as { message?: T };
+          if (
+            !signal.aborted &&
+            isCurrent() &&
+            json.message?.id === id &&
+            (json.message.sourceEnrichment === "completed" ||
+              json.message.sourceEnrichment === "empty")
+          ) {
+            receive(json.message);
+            break;
+          }
+        } else if (response.status === 429) {
+          const seconds = Number(response.headers.get("Retry-After"));
+          retryAfter = Number.isFinite(seconds)
+            ? Math.max(0, Math.min(seconds * 1000, 300_000))
+            : 0;
+        } else if ([400, 403, 404].includes(response.status)) break;
+      } catch {
+        // Le texte et les sources immédiates restent disponibles.
+      }
+      if (!isCurrent()) return;
+      const delay = delays[attempt];
+      if (!signal.aborted && delay !== undefined)
+        await waitForSourceRetry(Math.max(delay, retryAfter), signal);
+    }
+  }
+}
