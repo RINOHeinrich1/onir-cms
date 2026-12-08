@@ -142,7 +142,7 @@ export function KnowledgeImportDialog({ onClose }: { onClose: () => void }) {
       const formData = new FormData();
       for (const file of files) formData.append("files", file);
       formData.append("urls", JSON.stringify(urls));
-      const response = await fetch("/api/connaissances/ai/extract", {
+      const response = await fetch("/api/assistant/knowledge/extract", {
         method: "POST",
         body: formData,
       });

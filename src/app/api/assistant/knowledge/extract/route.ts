@@ -44,7 +44,7 @@ function websiteUrls(formData: FormData): string[] {
   return values.map((entry) => entry.trim()).filter((entry) => entry !== "");
 }
 
-/** POST /api/connaissances/ai/extract — extraction de connaissances candidates. */
+/** POST /api/assistant/knowledge/extract — extraction de connaissances candidates. */
 export async function POST(request: Request): Promise<NextResponse> {
   try {
     const actor = await requireRole(request, "connaissances:create");
