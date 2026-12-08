@@ -158,6 +158,8 @@ export function pgChatbotConfigRepository(
           "La configuration doit utiliser informationSources.dataSources.models (conversion 08.A requise)",
         );
       }
+      const information = parseChatbotInformationSources(input.informationSources);
+      if (!information.ok) throw new ValidationError(information.errors.join(" ; "));
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
@@ -191,9 +193,7 @@ export function pgChatbotConfigRepository(
             input.collectionMode ?? DEFAULT_CHATBOT_COLLECTION_MODE,
             JSON.stringify(input.searchTool ?? defaultSearchToolConfig()),
             input.mission ?? null,
-            input.informationSources === undefined
-              ? null
-              : JSON.stringify(input.informationSources),
+            JSON.stringify(information.value),
             input.replyMaxTokens ?? 400,
             createdBy,
           ],

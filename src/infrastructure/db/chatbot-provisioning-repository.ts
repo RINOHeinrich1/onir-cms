@@ -14,6 +14,7 @@ import {
   DEFAULT_CHATBOT_REPLY_MAX_TOKENS,
   defaultChatbotFallback,
 } from "@/domain/entities/chatbot-config";
+import { parseChatbotInformationSources } from "@/domain/entities/chatbot-information";
 import { defaultSearchToolConfig } from "@/domain/fiche-search-tool-config";
 import { validateTemplateData } from "@/domain/validate-template-data";
 import { rethrowOrganizationChatbotLimit } from "./chatbot-limit";
@@ -269,6 +270,9 @@ export function pgChatbotProvisioningRepository(pool: Pool): ChatbotProvisioning
           "La configuration doit utiliser informationSources.dataSources.models (conversion 08.A requise)",
         );
       }
+      const information = parseChatbotInformationSources(input.config.informationSources);
+      if (!information.ok) throw new ValidationError(information.errors.join(" ; "));
+      input = { ...input, config: { ...input.config, informationSources: information.value } };
       const client = await pool.connect();
       try {
         await client.query("BEGIN");

@@ -48,10 +48,6 @@ export type ChatbotDataSource = {
   publicFields?: string[];
   /** Politique explicite par champ ou chemin de composition (ex. variantes.couleur). Tout champ non déclaré est exclu. */
   fieldUsage?: Record<string, FieldUsage>;
-  /** Autorise une publication différée des sources complémentaires, jamais du contexte IA. */
-  restitutionTiming?: "immediate" | "deferred";
-  /** Opt-in supplémentaire : autorise la recherche facultative après réponse. */
-  retrievalTiming?: "immediate" | "deferred";
 };
 
 /** Une politique explicite prime sur publicFields, même si elle est vide. */
@@ -293,6 +289,7 @@ function parseModelSources(input: unknown, errors: string[]): ChatbotModelSource
   };
 }
 
+/** Les anciennes propriétés de timing sont volontairement ignorées (08.D2). */
 function parseDataSource(input: unknown, errors: string[], field: string): ChatbotDataSource {
   const raw = record(input);
   if (raw.mode !== undefined && raw.mode !== "all" && raw.mode !== "selected") {
@@ -304,20 +301,6 @@ function parseDataSource(input: unknown, errors: string[], field: string): Chatb
       raw.publicFields.some((field) => typeof field !== "string"))
   ) {
     errors.push(`${field} : champs restituables invalides`);
-  }
-  if (
-    raw.restitutionTiming !== undefined &&
-    raw.restitutionTiming !== "immediate" &&
-    raw.restitutionTiming !== "deferred"
-  ) {
-    errors.push(`${field} : moment de restitution invalide`);
-  }
-  if (
-    raw.retrievalTiming !== undefined &&
-    raw.retrievalTiming !== "immediate" &&
-    raw.retrievalTiming !== "deferred"
-  ) {
-    errors.push(`${field} : moment de récupération invalide`);
   }
   let fieldUsage: Record<string, FieldUsage> | undefined;
   if (raw.fieldUsage !== undefined) {
@@ -344,12 +327,6 @@ function parseDataSource(input: unknown, errors: string[], field: string): Chatb
     ficheIds: ids(raw.ficheIds),
     ...(raw.publicFields === undefined ? {} : { publicFields: ids(raw.publicFields).slice(0, 40) }),
     ...(fieldUsage === undefined ? {} : { fieldUsage }),
-    ...(raw.retrievalTiming === "immediate" || raw.retrievalTiming === "deferred"
-      ? { retrievalTiming: raw.retrievalTiming }
-      : {}),
-    ...(raw.restitutionTiming === "immediate" || raw.restitutionTiming === "deferred"
-      ? { restitutionTiming: raw.restitutionTiming }
-      : {}),
   };
 }
 

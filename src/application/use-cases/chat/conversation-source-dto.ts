@@ -25,7 +25,8 @@ export function conversationSourcePayload(
   let sourceEnrichment: SourceEnrichmentStatus | undefined;
   for (const block of blocks) {
     if (block.type === "source_enrichment") {
-      sourceEnrichment = block.status;
+      // Les anciens compléments non publiés sont abandonnés, sans effacer les sources déjà jointes.
+      sourceEnrichment = block.status === "pending" ? "empty" : block.status;
       continue;
     }
     if (block.type !== "conversation_sources") {

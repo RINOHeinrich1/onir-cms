@@ -993,7 +993,8 @@ export function openapiDocument(): JsonSchema {
               type: "string",
               enum: ["pending", "completed", "empty"],
               description:
-                "État de publication complémentaire éventuelle initiée par le Host. Les envois API v1 restent synchrones.",
+                "Compatibilité de lecture historique. Les nouveaux envois sont synchrones ; un ancien pending est neutralisé en empty.",
+              deprecated: true,
             },
             medias: { type: "array", items: { type: "object", additionalProperties: true } },
             attachments: { type: "array", items: { type: "object", additionalProperties: true } },

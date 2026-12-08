@@ -38,9 +38,7 @@ export function createSearchV2Turn(input: {
         (channelId !== "page" && channelId !== "widget") ||
         model.organizationId !== conversation.organizationId ||
         model.retrieval?.mode !== "search_v2" ||
-        !source.enabled ||
-        source.retrievalTiming === "deferred" ||
-        source.restitutionTiming === "deferred"
+        !source.enabled
       )
         return { status: "failed", records: [], aiCalls: 0, code: "UNAUTHORIZED" };
       claimed = true;

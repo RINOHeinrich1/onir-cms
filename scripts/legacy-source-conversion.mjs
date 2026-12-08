@@ -218,8 +218,6 @@ export function planLegacySourceConfig(
       enabled: true,
       ...canonical,
       fieldUsage,
-      retrievalTiming: "immediate",
-      restitutionTiming: "immediate",
     };
     const selected = new Set(canonical.ficheIds);
     const after =
@@ -315,8 +313,6 @@ export function planLegacySourceConfig(
         mode: "all",
         ficheIds: [],
         fieldUsage: policy,
-        retrievalTiming: "immediate",
-        restitutionTiming: "immediate",
       };
       counts[key] = {
         scopeEligible: records.filter(

@@ -101,7 +101,7 @@ export type TemplateMessage = {
   blocks?: TemplateMessageBlock[];
   /** Sources typées restituables (v1/v2, capacité messages). */
   sources?: ConversationSource[];
-  /** État de publication complémentaire ; absent pour les messages synchrones. */
+  /** @deprecated Compatibilité de lecture des anciens messages ; absent pour les nouveaux envois. */
   sourceEnrichment?: "pending" | "completed" | "empty";
   medias: TemplateMessageMedia[];
   /** Pièces jointes du message (capacité `attachments`, ADR-0034). */

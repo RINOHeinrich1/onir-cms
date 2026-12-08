@@ -221,56 +221,6 @@ export function ChatbotUnifiedDataSources({
                   {source.enabled && isOpen ? (
                     <fieldset className="chatbot-unified-fiches">
                       <legend>Exploitation des champs</legend>
-                      <label>
-                        Restitution des sources complémentaires
-                        <select
-                          disabled={source.fieldUsage === undefined}
-                          value={source.restitutionTiming ?? "immediate"}
-                          onChange={(event) =>
-                            update(model.key, {
-                              restitutionTiming:
-                                event.target.value === "deferred" ? "deferred" : "immediate",
-                              ...(event.target.value === "deferred"
-                                ? {}
-                                : { retrievalTiming: "immediate" }),
-                            })
-                          }
-                        >
-                          <option value="immediate">Immédiate (par défaut)</option>
-                          <option value="deferred">Publication différée si facultative</option>
-                        </select>
-                      </label>
-                      <p className="hint">
-                        La publication différée s’applique aux sources structurées avec politique
-                        explicite, si l’IA les sélectionne comme complément non utilisé pour
-                        répondre. Les anciens médias et clients restent synchrones. La recherche
-                        reste effectuée avant la réponse sauf option ci-dessous.
-                      </p>
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={
-                            source.retrievalTiming === "deferred" &&
-                            source.restitutionTiming === "deferred" &&
-                            source.fieldUsage !== undefined
-                          }
-                          disabled={
-                            source.fieldUsage === undefined ||
-                            source.restitutionTiming !== "deferred"
-                          }
-                          onChange={(event) =>
-                            update(model.key, {
-                              retrievalTiming: event.target.checked ? "deferred" : "immediate",
-                            })
-                          }
-                        />
-                        Autoriser la recherche après réponse (compléments facultatifs)
-                      </label>
-                      <p className="hint">
-                        Les données nécessaires restent synchrones. Une analyse d’intention décide
-                        du report ; un appel IA supplémentaire est possible. Aucun report en cas de
-                        doute.
-                      </p>
                       <p className="hint">
                         Exclu : ni recherche ni contexte IA ni restitution. Information : l’IA peut
                         reformuler la valeur dans sa réponse. Information et restitution : la valeur
@@ -283,10 +233,8 @@ export function ChatbotUnifiedDataSources({
                             pas ces réglages. L’activation ou la première modification exclut tous
                             les champs non publics, y compris ceux utilisés auparavant par l’IA.
                             Réactivez les champs utiles individuellement. Information n’est pas
-                            confidentiel : l’IA peut reformuler sa valeur. La galerie historique de
-                            ce modèle sera désactivée, même si tous ses champs sont autorisés. Les
-                            médias et citations joints aux réponses nécessitent une autorisation
-                            explicite.
+                            confidentiel : l’IA peut reformuler sa valeur. Les champs transmis au
+                            template nécessitent une autorisation explicite.
                           </p>
                           <button
                             type="button"
@@ -303,8 +251,7 @@ export function ChatbotUnifiedDataSources({
                       ) : null}
                       {source.fieldUsage !== undefined ? (
                         <p className="hint">
-                          Les nouveaux champs sont exclus par défaut. La galerie historique
-                          indépendante est désactivée pour ce modèle. Les données déjà communiquées
+                          Les nouveaux champs sont exclus par défaut. Les données déjà communiquées
                           ne sont pas effacées.
                         </p>
                       ) : null}

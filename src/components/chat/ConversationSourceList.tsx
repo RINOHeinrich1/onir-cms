@@ -112,7 +112,7 @@ export function ConversationSourceList({
   onImage: (image: LightboxImage) => void;
 }) {
   const sources = message.sources ?? [];
-  if (sources.length === 0 && message.sourceEnrichment !== "pending") return null;
+  if (sources.length === 0) return null;
   return (
     <section className="chat-sources" aria-label="Sources de la réponse">
       {sources.map((source) => (
@@ -121,9 +121,6 @@ export function ConversationSourceList({
           <Fields fields={source.fields} onImage={onImage} />
         </div>
       ))}
-      {message.sourceEnrichment === "pending" ? (
-        <span role="status">Sources complémentaires en cours…</span>
-      ) : null}
     </section>
   );
 }

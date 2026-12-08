@@ -97,7 +97,6 @@ export async function POST(request: Request): Promise<NextResponse> {
         conversationId,
         content: body.content,
         attachmentIds: body.attachmentIds,
-        deferSources: body.deferSources === true,
         clientMessageId: body.clientMessageId,
         signal: request.signal,
       },

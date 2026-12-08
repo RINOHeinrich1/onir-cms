@@ -17,7 +17,7 @@ import {
 } from "@/domain/template-contract";
 import type { TemplateDataResult } from "@/domain/template-data";
 import { fetchChatWithIdempotentRetry } from "@/lib/idempotent-chat-fetch";
-import { completePendingSourceMessages, mergeTemplateMessages } from "./template-message-sync";
+import { mergeTemplateMessages } from "./template-message-sync";
 
 type TemplateIdentity = {
   nom: string;
@@ -346,43 +346,6 @@ export function TemplateHost({
         lastAtRef.current = message.at;
     }
   }, []);
-
-  // Publication complémentaire : reprise des pending issus de la réponse,
-  // de la restauration ou du SSE. Le serveur garantit l'idempotence.
-  const pendingSourceIds = JSON.stringify(
-    messages
-      .filter((message) => message.sourceEnrichment === "pending")
-      .map((message) => message.id),
-  );
-  useEffect(() => {
-    if (preview || conversationId === null || phase !== "chat") return;
-    const ids = JSON.parse(pendingSourceIds) as string[];
-    if (ids.length === 0) return;
-    const controller = new AbortController();
-    const run = () =>
-      completePendingSourceMessages<ApiChatMessage>({
-        platform,
-        conversationId,
-        ids,
-        signal: controller.signal,
-        isCurrent: () => conversationRef.current === conversationId,
-        receive: (message) => receiveMessages([fromApiMessage(message, allowAttachments)]),
-      });
-    // Laisser le navigateur peindre le texte avant la requête complémentaire.
-    const timer = window.setTimeout(() => void run(), 0);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [
-    allowAttachments,
-    conversationId,
-    pendingSourceIds,
-    phase,
-    platform,
-    preview,
-    receiveMessages,
-  ]);
 
   // Temps réel (ADR-0043) : SSE nominal, polling 4 s en secours.
   useEffect(() => {
@@ -818,7 +781,6 @@ export function TemplateHost({
               content: text,
               clientMessageId: crypto.randomUUID(),
               attachmentIds: attachments.map((attachment) => attachment.id),
-              deferSources: true,
             });
             const json = (await response.json()) as {
               userMessage?: ApiChatMessage;

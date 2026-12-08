@@ -5,7 +5,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ChatAttachmentDto } from "@/application/use-cases/attachments/attachment-dto";
-import { completePendingSourceMessages } from "@/components/templates/template-message-sync";
 import { confirmDialog } from "@/components/ui/confirm";
 import { Lightbox, type LightboxImage } from "@/components/ui/Lightbox";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
@@ -205,32 +204,6 @@ export function ChatWindow({
       lastAtRef.current = latest.createdAt;
     }
   }, []);
-
-  const pendingSourceIds = JSON.stringify(
-    messages
-      .filter((message) => message.sourceEnrichment === "pending")
-      .map((message) => message.id),
-  );
-  useEffect(() => {
-    if (activeConversationId === null) return;
-    const ids = JSON.parse(pendingSourceIds) as string[];
-    if (ids.length === 0) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void completePendingSourceMessages<Message>({
-        platform: "/api/chat",
-        conversationId: activeConversationId,
-        ids,
-        signal: controller.signal,
-        isCurrent: () => conversationRef.current === activeConversationId,
-        receive: (message) => receiveMessages([message]),
-      });
-    }, 0);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [activeConversationId, pendingSourceIds, receiveMessages]);
 
   // Temps réel visiteur (ADR-0043) : SSE nominal, polling 4 s en secours.
   useEffect(() => {
@@ -506,7 +479,6 @@ export function ChatWindow({
         content,
         clientMessageId,
         attachmentIds: attachments.map((attachment) => attachment.id),
-        deferSources: true,
       });
       const json = (await response.json()) as {
         userMessage?: Message;

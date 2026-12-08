@@ -29,8 +29,6 @@ const unified: ChatbotDataSources = {
       ficheIds: ["p1"],
       fieldUsage: { nom: "context", prix: "context_and_source", secret: "excluded" },
       publicFields: ["secret"],
-      restitutionTiming: "deferred",
-      retrievalTiming: "immediate",
     },
     hotels: { enabled: false, mode: "selected", ficheIds: [], fieldUsage: {} },
   },

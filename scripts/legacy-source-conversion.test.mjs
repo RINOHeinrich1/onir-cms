@@ -99,7 +99,7 @@ test("media IDs are split by model and old aliases are resolved", () => {
   assert.deepEqual(source(plan, "photos").ficheIds, ["p1"]);
   assert.deepEqual(source(plan, "liens").ficheIds, ["l1"]);
   assert.equal(source(plan, "photos").fieldUsage.fichier, "context_and_source");
-  assert.equal(source(plan, "photos").retrievalTiming, "immediate");
+  assert.equal(Object.hasOwn(source(plan, "photos"), "retrievalTiming"), false);
 });
 test("illustration respects both stored restrictions and the link flags", () => {
   const plan = run({
