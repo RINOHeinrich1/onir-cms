@@ -4,7 +4,7 @@
   "id": "starter",
   "name": "Starter",
   "description": "Template de référence (identité, chat, sources génériques) avec un widget de discussion soigné.",
-  "version": "1.8.1",
+  "version": "1.8.2",
   "publisher": {
     "id": "onirtech",
     "name": "ONIRTECH",
@@ -53,7 +53,6 @@
   "capabilities": [
     "messages",
     "attachments",
-    "media",
     "theme",
     "modelForm",
     "fallback"

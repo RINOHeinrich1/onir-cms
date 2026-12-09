@@ -51,11 +51,15 @@ test("déduplication exacte des médias, sans confusion des jetons", () => {
   assert.deepEqual(visibleLegacyMedia(m, seen).map((x) => x.url), ["https://cdn.example/a.png?t=2"]);
 });
 test("signature détecte les sources imbriquées et les états sans changer la base", () => {
-  const m = { ...message, sources: [group([field("x", "text", "a")])], sourceEnrichment: "pending" };
+  const m = { ...message, sources: [group([field("x", "text", "a")])] };
   const next = structuredClone(m); next.sources[0].fields[0].value = "b";
   assert.notEqual(messageSignature(m), messageSignature(next));
   assert.equal(messageBaseSignature(m), messageBaseSignature(next));
-  for (const state of ["completed", "empty"]) assert.notEqual(messageSignature(m), messageSignature({ ...m, sourceEnrichment: state }));
+});
+
+test("un message avec sources génériques n'expose plus le legacy media", () => {
+  const m = { ...message, sources: [group([field("x", "text", "a")])], medias: [{ type: "photo", url: "https://cdn.example/a.png" }] };
+  assert.deepEqual(visibleLegacyMedia(m, new Set()), []);
 });
 test("une nouvelle source dédupliquant un média impose la réconciliation du legacy", () => {
   const m = { ...message, medias: [{ type: "photo", url: "https://cdn.example/a.png" }] };

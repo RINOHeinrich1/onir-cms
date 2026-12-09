@@ -87,14 +87,10 @@ export function updateSources(root, message, locale = "fr") {
   });
   for (const [key, card] of previous) if (!next.has(key)) card.remove();
   root.__sourceCards = next;
-  const pending = message.sourceEnrichment === "pending";
-  let status = root.querySelector(".source-pending");
-  if (pending && !status) {
-    status = node("div", "source-pending", "Recherche de compléments…");
-    status.setAttribute("role", "status");
-    root.append(status);
-  } else if (!pending && status) status.remove();
-  root.hidden = groups.length === 0 && !pending;
+  // Les états différés historiques ne sont plus rendus : les sources publiées
+  // avec la réponse sont la seule source de vérité.
+  root.querySelector(".source-pending")?.remove();
+  root.hidden = groups.length === 0;
 }
 
 export const SOURCE_STYLE = `
@@ -109,7 +105,7 @@ export const SOURCE_STYLE = `
   .source-preview, .tool-image, .block-image { display:block; max-width:100%; width:auto; max-height:300px; border-radius:6px; }
   audio.source-preview, video.source-preview { width:100%; min-width:0; }
   .source-link { color:inherit; text-decoration:underline; overflow-wrap:anywhere; font-size:.9em; }
-  .source-pending, .source-unavailable { font-size:.85em; opacity:.8; }
+  .source-unavailable { font-size:.85em; opacity:.8; }
   .tool-results { display:grid; gap:6px; margin-top:6px; }
   .tool-value { overflow-wrap:anywhere; }
 `;

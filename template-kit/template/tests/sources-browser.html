@@ -8,10 +8,10 @@ const result = document.querySelector("#result");
 const check = (condition, label) => { if (!condition) throw new Error(label); };
 const video = { key:"v", label:"Vidéo", type:"file", mime:"video/mp4", value:"http://localhost/api/chat/source-resource?t=test" };
 const source = { id:"s1", modelKey:"unrelated", label:"Catalogue", fields:[video, { key:"n", label:"Poids", type:"number", value:0, unit:"kg" }, { key:"flag", label:"État", type:"boolean", value:false }, { key:"unsafe", label:"Invalide", type:"url", value:"javascript:alert(1)" }] };
-const initial = { id:"m1", role:"assistant", content:"Bonjour", medias:[], at:"2026-12-05T10:00:00Z", sources:[source], sourceEnrichment:"pending" };
-const completed = { ...initial, sourceEnrichment:"completed", sources:[source, { id:"s2", modelKey:"anything", label:"Complément", fields:[{ key:"t", label:"Texte", type:"text", value:"<script>" }] }] };
+const initial = { id:"m1", role:"assistant", content:"Bonjour", medias:[], at:"2026-12-05T10:00:00Z", sources:[source] };
+const completed = { ...initial, sources:[source, { id:"s2", modelKey:"anything", label:"Complément", fields:[{ key:"t", label:"Texte", type:"text", value:"<script>" }] }] };
 const actions = new Proxy({}, { get: () => () => {} });
-const context = (messages, surface, conversation = "c1") => ({ host:{protocol:"onirtech.template-host.v1",version:1}, surface, locale:"fr", link:{type:"standard",label:"Mock"}, brand:{name:"Test",logoUrl:null}, theme:{}, params:{}, consent:null, capabilities:["messages","media","attachments","fallback","modelForm"], state:{phase:"chat",status:"en_cours",activeConversationId:conversation,messages,typing:false}, resources:{media:{photos:[],liens:[]},modelForm:[]}, actions });
+const context = (messages, surface, conversation = "c1") => ({ host:{protocol:"onirtech.template-host.v1",version:1}, surface, locale:"fr", link:{type:"standard",label:"Mock"}, brand:{name:"Test",logoUrl:null}, theme:{}, params:{}, consent:null, capabilities:["messages","attachments","fallback","modelForm"], state:{phase:"chat",status:"en_cours",activeConversationId:conversation,messages,typing:false}, resources:{modelForm:[]}, actions });
 try {
   for (const surface of ["page","widget"]) {
     const tag = surface === "page" ? "onirtech-template-starter" : "onirtech-widget-starter";
@@ -22,7 +22,7 @@ try {
     const root = element.shadowRoot;
     const player = root.querySelector("video");
     check(player?.controls && player.preload === "none", `${surface}: lecteur`);
-    check(root.querySelector(".source-pending"), `${surface}: pending`);
+    check(!root.querySelector(".source-pending"), `${surface}: aucun état différé`);
     check(root.querySelector(".source-list").textContent.includes("0 kg"), `${surface}: zéro`);
     check(root.querySelector(".source-list").textContent.includes("Non"), `${surface}: false`);
     check(!root.querySelector('a[href^="javascript:"]'), `${surface}: URL hostile`);
@@ -31,7 +31,10 @@ try {
     element.onirtechContext = context([completed], surface);
     check(root.querySelector("video") === player, `${surface}: lecteur recréé`);
     check(root.querySelectorAll(".source-card").length === 2, `${surface}: enrichissement`);
-    check(!root.querySelector(".source-pending"), `${surface}: terminal`);
+    check(!root.querySelector(".source-pending"), `${surface}: toujours aucun état différé`);
+    element.onirtechContext = context([{ ...initial, medias:[{type:"photo",url:"http://localhost/legacy.png"}] }], surface);
+    check(root.querySelectorAll(".source-list .source-card").length === 1, `${surface}: sources génériques prioritaires`);
+    check(!root.textContent.includes("legacy.png"), `${surface}: legacy masqué`);
     if (input) check(root.querySelector("textarea") === input && input.value === "Brouillon", `${surface}: saisie perdue`);
     element.onirtechContext = context([{ id:"m2", role:"assistant", content:"Historique", medias:[], at:initial.at, blocks:[{type:"text",text:"Historique"}] }], surface, "c2");
     check(!root.querySelector("video") && !root.querySelector(".source-card"), `${surface}: conversation précédente`);

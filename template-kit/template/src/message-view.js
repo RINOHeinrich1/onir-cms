@@ -10,7 +10,14 @@ function el(tag, props = {}) {
   return element;
 }
 
+export function hasGenericSources(message) {
+  return Array.isArray(message.sources) && message.sources.length > 0;
+}
+
 export function visibleLegacyMedia(message, seen) {
+  // Fallback historique uniquement lorsque le message ne porte pas de sources
+  // génériques. Un tableau sources vide ne doit jamais être complété par le legacy.
+  if (hasGenericSources(message)) return [];
   return (Array.isArray(message.medias) ? message.medias : []).filter((media) => {
     const href = sourceUrl(media?.url, undefined, true);
     if (!href || seen.has(href)) return false;
@@ -41,7 +48,7 @@ export function messageBaseSignature(message, ctx) {
 }
 
 export function messageSignature(message, ctx) {
-  return JSON.stringify([messageBaseSignature(message, ctx), message.sources, message.sourceEnrichment]);
+  return JSON.stringify([messageBaseSignature(message, ctx), message.sources]);
 }
 
 export function reconcileMessages(list, cache, messages, ctx, create, update) {
@@ -51,7 +58,7 @@ export function reconcileMessages(list, cache, messages, ctx, create, update) {
   for (const message of messages) {
     let item = cache.get(message.id);
     const base = messageBaseSignature(message, ctx);
-    const signature = JSON.stringify([base, message.sources, message.sourceEnrichment]);
+    const signature = JSON.stringify([base, message.sources]);
     if (!item || item.__baseSignature !== base) {
       const old = item;
       item = create(message);
@@ -124,6 +131,7 @@ function renderToolSearchResult(container, block, seen) {
  */
 export function appendMessageBlocks(container, message, renderMarkdown, seen) {
   const blocks = Array.isArray(message.blocks) ? message.blocks : [];
+  const genericSources = hasGenericSources(message);
   let renderedText = false;
   let renderedRich = false;
   for (const block of blocks) {
@@ -137,6 +145,7 @@ export function appendMessageBlocks(container, message, renderMarkdown, seen) {
       continue;
     }
     if (resolved.type === "image") {
+      if (genericSources) continue;
       const url = sourceUrl(resolved.url, undefined, true);
       if (url === null || seen.has(url)) continue;
       seen.add(url);
@@ -145,6 +154,7 @@ export function appendMessageBlocks(container, message, renderMarkdown, seen) {
       continue;
     }
     if (resolved.type === "tool_search_result") {
+      if (genericSources) continue;
       renderedRich = renderToolSearchResult(container, resolved, seen) > 0 || renderedRich;
     }
   }

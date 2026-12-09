@@ -28,9 +28,9 @@ globalThis.document = { createElement: (tag) => new Node(tag) };
 globalThis.location = { origin: "https://cms.example" };
 const video = { key: "v", label: "Vidéo", type: "file", value: "/api/chat/source-resource?t=test", mime: "video/mp4" };
 const source = { id: "a", modelKey: "arbitrary", label: "<script>", fields: [video] };
-const message = { id: "m", role: "assistant", content: "Texte", medias: [], sources: [source], sourceEnrichment: "pending" };
+const message = { id: "m", role: "assistant", content: "Texte", medias: [], sources: [source] };
 
-test("groupes et lecteurs stables lors d'un enrichissement, retrait du pending", () => {
+test("groupes et lecteurs stables lors d'un enrichissement", () => {
   const root = new Node("div");
   updateSources(root, message);
   const player = root.querySelector("video");
@@ -38,12 +38,12 @@ test("groupes et lecteurs stables lors d'un enrichissement, retrait du pending",
   assert.equal(player.controls, true);
   assert.equal(player.preload, "none");
   assert.equal(root.querySelector(".source-title").textContent, "<script>");
-  assert.ok(root.querySelector(".source-pending"));
-  updateSources(root, { ...message, sourceEnrichment: "completed", sources: [source, { ...source, id: "b", fields: [{ key: "x", label: "Valeur", type: "text", value: "nouvelle" }] }] });
+  assert.equal(root.querySelector(".source-pending"), null);
+  updateSources(root, { ...message, sources: [source, { ...source, id: "b", fields: [{ key: "x", label: "Valeur", type: "text", value: "nouvelle" }] }] });
   assert.equal(root.querySelector("video"), player);
   assert.equal(root.querySelectorAll(".source-card").length, 2);
   assert.equal(root.querySelector(".source-pending"), null);
-  updateSources(root, { ...message, sourceEnrichment: "empty" });
+  updateSources(root, { ...message, sources: [source] });
   assert.equal(root.querySelector("video"), player);
   assert.equal(root.querySelectorAll(".source-card").length, 1);
 });
@@ -61,13 +61,13 @@ test("ressource hostile, opaque et MIME absent ne créent pas de lecteur", () =>
 test("réconciliation de messages : même nœud, ordre et suppression", () => {
   const list = new Node("ul"), cache = new Map();
   const create = () => new Node("li");
-  const update = (item, m) => { item.value = m.sourceEnrichment; };
+  const update = (item, m) => { item.value = m.sources?.[0]?.id; };
   reconcileMessages(list, cache, [message], {}, create, update);
   const first = list.firstChild;
   const second = { ...message, id: "m2" };
-  reconcileMessages(list, cache, [second, { ...message, sourceEnrichment: "completed" }], {}, create, update);
+  reconcileMessages(list, cache, [second, message], {}, create, update);
   assert.equal(list.childNodes[1], first);
-  assert.equal(first.value, "completed");
+  assert.equal(first.value, "a");
   reconcileMessages(list, cache, [second], {}, create, update);
   assert.equal(cache.has("m"), false);
   assert.equal(list.childNodes.length, 1);
@@ -76,9 +76,9 @@ test("bloc historique image déjà présent dans une source : texte préservé",
   const root = new Node("div");
   const markdown = (target, text) => { const n = new Node("p"); n.textContent = text; target.append(n); };
   const url = "https://cdn.example/a.png";
-  appendMessageBlocks(root, { ...message, blocks: [{ type: "image", url }] }, markdown, new Set([url]));
+  appendMessageBlocks(root, { ...message, sources: undefined, blocks: [{ type: "image", url }] }, markdown, new Set([url]));
   assert.equal(root.querySelector("img"), null);
   assert.equal(root.querySelector("p").textContent, "Texte");
-  appendMessageBlocks(root, { ...message, blocks: [{ type: "image", url }] }, markdown, new Set());
+  appendMessageBlocks(root, { ...message, sources: undefined, blocks: [{ type: "image", url }] }, markdown, new Set());
   assert.ok(root.querySelector("img"));
 });
