@@ -5,6 +5,7 @@ import {
   type ConfigurationGraphReader,
   exportConfigurationGraph,
 } from "@/application/use-cases/chatbot-bundle/export-configuration-graph";
+import type { RecordAssetReader } from "@/application/use-cases/chatbot-bundle/export-record-assets";
 import {
   exportRecordData,
   type RecordExportOptions,
@@ -16,7 +17,7 @@ import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
 import { parseBundle } from "@/infrastructure/chatbot-bundle/parse-bundle";
 import example from "../docs/examples/chatbot-bundle-hotel-v1.json";
 
-const org = "tenant-a-internal";
+const org = "4c1d7ea7-6acc-42b8-9c1a-9cb0c6729d43";
 const link = "link-a-internal";
 const actor: Actor = {
   id: "actor-internal",
@@ -353,10 +354,11 @@ describe("B02.C1 — explicit record export", () => {
       includeRecords: true,
       selections: [{ modelRef: "catalogue", recordId: row.id }],
     };
-    async function run(o = options, who = admin) {
+    async function run(o = options, who = admin, assets?: RecordAssetReader) {
       return exportRecordData(
         {
           models: f.reader,
+          ...(assets === undefined ? {} : { assets }),
           records: {
             async findEligible(...args) {
               reads.push(args);
@@ -515,6 +517,76 @@ describe("B02.C1 — explicit record export", () => {
     );
     t.row.data = { ancien: "Démonstration", adresse: { ville: "/api/fiches/photo?key=secret" } };
     await refuses(() => t.run());
+  });
+  it("projects nested record assets only after opt-in and validates the composed bundle", async () => {
+    const t = await setup();
+    const def = t.row.definition;
+    if (def == null) throw new Error("Missing fixture");
+    def.fields = [
+      ...def.fields,
+      { name: "adresse", type: "fiche", label: "Adresse", required: true, ficheKey: "adresse" },
+    ];
+    def.subFiches = [
+      {
+        key: "adresse",
+        label: "Adresse",
+        description: "",
+        systemPrompt: "",
+        renderTemplate: "{{photo}}",
+        fields: [{ name: "photo", label: "Photo", type: "image", required: true }],
+      },
+    ];
+    const key = `orgs/${org}/fiche-resources/8c1d7ea7-6acc-42b8-9c1a-9cb0c6729d43.png`;
+    t.row.data = {
+      ancien: "Démonstration",
+      adresse: { photo: `/api/fiches/resource?key=${encodeURIComponent(key)}` },
+    };
+    let reads = 0;
+    const reader: RecordAssetReader = {
+      async readVerified(organizationId, resource) {
+        reads++;
+        expect(organizationId).toBe(org);
+        expect(resource).toBe(key);
+        return {
+          organizationId,
+          key: resource,
+          mime: "image/png",
+          sizeBytes: 8,
+          sha256: "a".repeat(64),
+        };
+      },
+    };
+    await refuses(() => t.run(t.options, t.admin, reader));
+    await refuses(() => t.run({ ...t.options, includeRecordAssets: true }, actor, reader));
+    expect(reads).toBe(0);
+    const out = await t.run({ ...t.options, includeRecordAssets: true }, t.admin, reader);
+    expect(first(out.records).data).toEqual({
+      ancien: "Démonstration",
+      adresse: { photo: { $asset: "asset-record-1" } },
+    });
+    expect(out.assets.length).toBe(1);
+    expect(reads).toBe(1);
+    expect(JSON.stringify(out).includes(key)).toBe(false);
+    expect(JSON.stringify(out).includes(org)).toBe(false);
+    expect(
+      parseBundle(
+        JSON.stringify({
+          ...example,
+          chatbot: { ...example.chatbot, config: out.graph.config },
+          dependencies: {
+            ...example.dependencies,
+            models: out.graph.models,
+            modelVersions: out.graph.modelVersions,
+            recordReferences: out.graph.recordReferences,
+            assets: out.assets,
+            secrets: [],
+          },
+          records: out.records,
+          bindings: [],
+          webhooks: [],
+        }),
+      ).ok,
+    ).toBe(true);
   });
   it("keeps an explicit empty selection for all mode without reading any rows", async () => {
     const t = await setup();

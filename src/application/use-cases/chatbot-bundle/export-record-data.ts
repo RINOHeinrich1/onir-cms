@@ -1,6 +1,6 @@
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { ValidationError } from "@/application/errors";
-import { isExternalSourceUrl } from "@/domain/conversation-sources";
+import { dataFileConstraints } from "@/domain/data-file-constraints";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
 import type { ChatbotConfig } from "@/domain/entities/chatbot-config";
 import type { Fiche } from "@/domain/entities/fiche";
@@ -11,6 +11,7 @@ import type {
   exportConfigurationGraph,
 } from "./export-configuration-graph";
 import { rejectKnownLocalResource } from "./export-presentation-assets";
+import { type RecordAssetReader, recordAssetProjection } from "./export-record-assets";
 import { BUNDLE_LIMITS } from "./validate-bundle";
 
 type Graph = Awaited<ReturnType<typeof exportConfigurationGraph>>;
@@ -46,45 +47,81 @@ function checkValue(value: unknown): void {
   )
     unavailable();
 }
-function checkData(definition: TemplateDefinition, data: Record<string, unknown>, depth = 0): void {
+async function projectData(
+  definition: TemplateDefinition,
+  data: Record<string, unknown>,
+  assets: ReturnType<typeof recordAssetProjection>,
+  depth = 0,
+): Promise<{ portable: Record<string, unknown>; validation: Record<string, unknown> }> {
   if (depth > 3) unavailable();
+  const portable: Record<string, unknown> = {};
+  const validation: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(data)) {
     if (["__proto__", "constructor", "prototype"].includes(key)) unavailable();
     const field = definition.fields.find((f) => f.name === key);
-    if (field === undefined) unavailable(); // no silent loss of unknown legacy fields
-    if (value === null) continue;
+    if (field === undefined) unavailable();
+    if (value === null) {
+      portable[key] = validation[key] = value;
+      continue;
+    }
     if (field.type === "fiche" || field.type === "tableau_de_fiches") {
       const child = definition.subFiches?.find((s) => s.key === field.ficheKey);
       if (child === undefined) unavailable();
-      if (field.type === "fiche" && obj(value)) checkData(child, value, depth + 1);
-      else if (field.type === "tableau_de_fiches" && Array.isArray(value)) {
+      if (field.type === "fiche" && obj(value)) {
+        const row = await projectData(child, value, assets, depth + 1);
+        portable[key] = row.portable;
+        validation[key] = row.validation;
+      } else if (field.type === "tableau_de_fiches" && Array.isArray(value)) {
+        const rows = [];
         for (const row of value) {
           if (!obj(row)) unavailable();
-          checkData(child, row, depth + 1);
+          rows.push(await projectData(child, row, assets, depth + 1));
         }
+        portable[key] = rows.map((row) => row.portable);
+        validation[key] = rows.map((row) => row.validation);
       } else unavailable();
+    } else if (field.type === "file" || field.type === "image") {
+      if (Array.isArray(value)) {
+        if (
+          field.type !== "file" ||
+          value.length > dataFileConstraints(field, definition.key === "photos").maxFiles
+        )
+          unavailable();
+        const entries = [];
+        for (const entry of value) {
+          if (typeof entry !== "string" || entry.trim() === "") unavailable();
+          entries.push(await assets.value(entry, field, definition));
+        }
+        portable[key] = entries.map((entry) => entry.portable);
+        validation[key] = entries.map((entry) => entry.validation);
+      } else {
+        const entry = await assets.value(value, field, definition);
+        portable[key] = entry.portable;
+        validation[key] = entry.validation;
+      }
     } else {
       const values = Array.isArray(value) ? value : [value];
       for (const entry of values) {
         if (entry !== null && !["string", "number", "boolean"].includes(typeof entry))
           unavailable();
         checkValue(entry);
-        if (
-          (field.type === "file" || field.type === "image") &&
-          (typeof entry !== "string" || (entry.trim() !== "" && !isExternalSourceUrl(entry)))
-        )
-          throw new ValidationError("Ressource de fiche non portable : traitement B02.C2 requis");
       }
+      portable[key] = validation[key] = value;
     }
   }
-  if (!validateTemplateData(definition, data, {}, true).ok) unavailable();
+  if (!validateTemplateData(definition, validation, {}, true).ok) unavailable();
+  return { portable, validation };
 }
 
 /** Internal read-only component. Initial graph and rebuild must come from the
- * same authorized read snapshot. No implicit export for mode all; no assets
- * or customer collection histories. B02.D validates the final whole bundle. */
+ * same authorized read snapshot. No implicit export for mode all; no customer collection histories.
+ * Assets require separate opt-in. B02.D validates the final whole bundle. */
 export async function exportRecordData(
-  readers: { models: ConfigurationGraphReader; records: RecordExportReader },
+  readers: {
+    models: ConfigurationGraphReader;
+    records: RecordExportReader;
+    assets?: RecordAssetReader;
+  },
   actor: Actor,
   linkId: string,
   config: ChatbotConfig,
@@ -100,13 +137,16 @@ export async function exportRecordData(
   if (config.organizationId !== org || config.chatLinkId !== linkId) unavailable();
   if (!options.includeRecords) {
     if (options.selections.length > 0 || options.includeRecordAssets) unavailable();
-    return { graph, records: [] };
+    return { graph, records: [], assets: [] };
   }
   assertCan(actor, "links:export_data");
-  if (options.includeRecordAssets)
-    throw new ValidationError("Export des assets de fiches non disponible dans B02.C1");
+  if (options.includeRecordAssets && readers.assets === undefined) unavailable();
+  const assetProjection = recordAssetProjection(
+    org,
+    options.includeRecordAssets ? readers.assets : undefined,
+  );
   if (options.selections.length > 500) unavailable();
-  if (options.selections.length === 0) return { graph, records: [] };
+  if (options.selections.length === 0) return { graph, records: [], assets: [] };
 
   // Recover the deterministic opaque refs of B02.A from its native selected
   // source ordering. Raw identifiers stay local and never enter the output.
@@ -141,6 +181,7 @@ export async function exportRecordData(
   }
   const rows: {
     row: Fiche;
+    data: Record<string, unknown>;
     definition: TemplateDefinition;
     modelRef: string;
     ref: string;
@@ -193,13 +234,14 @@ export async function exportRecordData(
     // Bound the aggregate before rebuilding the graph or traversing nested data.
     bytes += new TextEncoder().encode(JSON.stringify([definition, row.data])).length;
     if (bytes > BUNDLE_LIMITS.bytes) unavailable();
-    checkData(definition, row.data);
+    const { portable } = await projectData(definition, row.data, assetProjection);
     if (row.qualificationStatusKey != null) {
       const status = findFicheStatus(definition.statuses, row.qualificationStatusKey);
       if (status === null || status.archivedAt !== null) unavailable();
     }
     rows.push({
       row,
+      data: portable,
       definition,
       modelRef: model.key,
       ref: byId.get(row.id)?.ref ?? `record-data-${rows.length + 1}`,
@@ -212,7 +254,7 @@ export async function exportRecordData(
     enriched.recordSnapshots.length !== rows.length
   )
     unavailable();
-  const records = rows.map(({ row, ref, modelRef, scope }, i) => {
+  const records = rows.map(({ row, data, ref, modelRef, scope }, i) => {
     const definitionSnapshot = enriched.recordSnapshots[i];
     if (definitionSnapshot === undefined) return unavailable();
     return {
@@ -222,7 +264,7 @@ export async function exportRecordData(
       ...(definitionSnapshot.sourceModelVersionRef === undefined
         ? {}
         : { modelVersionRef: definitionSnapshot.sourceModelVersionRef }),
-      data: row.data,
+      data,
       scope,
       qualificationStatusKey: row.qualificationStatusKey ?? null,
       archivee: false,
@@ -230,8 +272,10 @@ export async function exportRecordData(
   });
   const delivered = new Set(records.map((r) => r.ref));
   const recordReferences = enriched.recordReferences.filter((r) => !delivered.has(r.ref));
+  const assets = assetProjection.assets();
   return {
     records,
+    assets,
     graph: {
       ...enriched,
       recordReferences,
@@ -244,6 +288,18 @@ export async function exportRecordData(
                   code: "records_not_included",
                   path: "/dependencies/recordReferences",
                   message: "Certaines sélections restent à résoudre dans l’organisation cible.",
+                },
+              ]
+            : [],
+        )
+        .concat(
+          assets.length > 0
+            ? [
+                {
+                  code: "record_assets_required",
+                  path: "/dependencies/assets",
+                  message:
+                    "Fichiers de fiches à fournir lors de la résolution ; le JSON ne transporte pas les octets.",
                 },
               ]
             : [],

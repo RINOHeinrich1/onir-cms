@@ -814,7 +814,7 @@ describe("B02.C1 — binding and explicit record composition", () => {
         label: f.root.label,
         description: f.root.description,
         systemPrompt: "",
-        fields: [f.root.fields[0]!],
+        fields: [first(f.root.fields)],
         statuses: [],
         renderTemplate: f.root.renderTemplate,
       },
