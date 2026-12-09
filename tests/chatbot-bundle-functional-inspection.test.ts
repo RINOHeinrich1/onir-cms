@@ -12,6 +12,7 @@ import {
   type FunctionalInspectionReaders,
   inspectFunctionalDependencies,
 } from "@/application/use-cases/chatbot-bundle/inspect-functional-dependencies";
+import { inspectRecords } from "@/application/use-cases/chatbot-bundle/inspect-records";
 import type { StructuralInspectionReaders } from "@/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
 import type { AiProviderModel } from "@/domain/entities/ai-model";
 import type { AiProvider } from "@/domain/entities/ai-provider";
@@ -643,5 +644,188 @@ describe("B03.B2 — real installed manifest with dataContracts", () => {
       "binding_omitted_unbound",
     ]);
     expect(JSON.stringify(result)).not.toContain("bundle-preview:");
+  });
+});
+
+const targetRecordId = "c4186ee1-b6c6-4917-9dea-5e4952507ddd";
+function recordFixture() {
+  const f = bindingFixture();
+  f.bundle.bindings.length = 0;
+  f.version.manifest.dataContracts = [];
+  const reads: string[][] = [];
+  let foreign = false;
+  const run = async (
+    dataOptions: unknown = {},
+    bindingOptions: unknown = inherit,
+    who: Actor = actor,
+  ) => {
+    const result = await inspectRecords(
+      {
+        ...f.readers,
+        bindings: {
+          async findPublished() {
+            return null;
+          },
+        },
+        recordTargets: {
+          async findReusable(org, modelId, id) {
+            reads.push([org, modelId, id]);
+            return { id, organizationId: foreign ? "tenant-b" : org, modelId };
+          },
+        },
+      },
+      who,
+      JSON.stringify(f.bundle),
+      bindingOptions,
+      dataOptions,
+    );
+    if (!result.ok) throw new Error(JSON.stringify(result.issues));
+    return result;
+  };
+  function externalize() {
+    const record = first(f.bundle.records);
+    f.bundle.records.shift();
+    (f.bundle.dependencies.recordReferences as unknown[]).push({
+      ref: record.ref,
+      modelRef: record.modelRef,
+    });
+  }
+  return {
+    ...f,
+    run,
+    reads,
+    externalize,
+    setForeign: () => {
+      foreign = true;
+    },
+  };
+}
+describe("B03.C1 record inspection", () => {
+  it("does not include delivered data by default or silently remove selections", async () => {
+    const f = recordFixture();
+    const r = await f.run();
+    expect(r.records).toHaveLength(0);
+    expect(r.readyToImport).toBe(false);
+    expect(r.decisions.filter((d) => d.code === "record_import_or_omission_required")).toHaveLength(
+      2,
+    );
+    expect(first(r.selections).recordRefs).toEqual(["chambre-standard", "chambre-suite"]);
+    expect(f.reads).toHaveLength(0);
+  });
+  it("plans two distinct confined records after explicit opt-in", async () => {
+    const f = recordFixture();
+    const r = await f.run({ includeRecords: true });
+    expect(r.records).toHaveLength(2);
+    expect(first(r.records).scope).toEqual({ mode: "restricted", links: ["self"] });
+    expect(r.modelScopes).toHaveLength(2);
+    expect(f.reads).toHaveLength(0);
+  });
+  it("keeps selected empty after explicit omission", async () => {
+    const f = recordFixture();
+    const r = await f.run({ omitRecordRefs: ["chambre-standard", "chambre-suite"] });
+    expect(first(r.selections)).toEqual({
+      modelRef: "chambre-demo",
+      mode: "selected",
+      recordRefs: [],
+    });
+    expect(r.records).toHaveLength(0);
+  });
+  it("blocks an inaccessible selected record even when import is requested", async () => {
+    const f = recordFixture();
+    first(f.bundle.records).scope.mode = "none";
+    first(f.bundle.records).scope.links.length = 0;
+    const r = await f.run({ includeRecords: true });
+    expect(r.decisions.some((d) => d.code === "record_selection_inaccessible")).toBe(true);
+  });
+  it("evaluates inherit against model scope, not default scope", async () => {
+    const f = recordFixture();
+    first(f.bundle.records).scope.mode = "inherit";
+    first(f.bundle.records).scope.links.length = 0;
+    first(f.bundle.dependencies.models).defaultScope.mode = "none";
+    first(f.bundle.dependencies.models).defaultScope.links.length = 0;
+    const r = await f.run({ includeRecords: true });
+    expect(first(r.records).scope).toEqual({ mode: "restricted", links: ["self"] });
+    expect(first(r.modelScopes).defaultScope).toEqual({ mode: "none" });
+  });
+  it("does not look up an external reference without an explicit mapping", async () => {
+    const f = recordFixture();
+    f.externalize();
+    const r = await f.run({ includeRecords: true });
+    expect(r.decisions.some((d) => d.code === "record_mapping_required")).toBe(true);
+    expect(f.reads).toHaveLength(0);
+  });
+  it("requires explicit review before exposing local records on a reused model", async () => {
+    const f = recordFixture();
+    f.reuse();
+    f.externalize();
+    const r = await f.run(
+      { recordMappings: [{ ref: "chambre-standard", recordId: targetRecordId }] },
+      { ...inherit, reuseModelRefs: ["chambre-demo"] },
+    );
+    expect(r.decisions.some((d) => d.code === "target_exposure_review_required")).toBe(true);
+    expect(f.reads).toHaveLength(0);
+  });
+  it("resolves an explicitly chosen target with tenant and model checks", async () => {
+    const f = recordFixture();
+    f.reuse();
+    f.externalize();
+    const r = await f.run(
+      {
+        recordMappings: [{ ref: "chambre-standard", recordId: targetRecordId }],
+        approveExposureRefs: ["chambre-demo"],
+      },
+      { ...inherit, reuseModelRefs: ["chambre-demo"] },
+    );
+    expect(r.recordTargets).toEqual([
+      { ref: "chambre-standard", modelRef: "chambre-demo", id: targetRecordId },
+    ]);
+    expect(f.reads).toEqual([["tenant-a", f.current.id, targetRecordId]]);
+    f.setForeign();
+    const denied = await f.run(
+      {
+        recordMappings: [{ ref: "chambre-standard", recordId: targetRecordId }],
+        approveExposureRefs: ["chambre-demo"],
+      },
+      { ...inherit, reuseModelRefs: ["chambre-demo"] },
+    );
+    expect(denied.recordTargets).toHaveLength(0);
+    expect(denied.decisions.some((d) => d.code === "record_target_unavailable")).toBe(true);
+  });
+  it("keeps mode all dynamic without enumerating local records", async () => {
+    const f = recordFixture();
+    f.reuse();
+    const source = f.bundle.chatbot.config.informationSources.dataSources.models["chambre-demo"];
+    source.mode = "all";
+    source.recordRefs = [];
+    const r = await f.run({}, { ...inherit, reuseModelRefs: ["chambre-demo"] });
+    expect(first(r.selections)).toEqual({ modelRef: "chambre-demo", mode: "all", recordRefs: [] });
+    expect(r.records).toHaveLength(0);
+    expect(r.decisions.some((d) => d.code === "target_exposure_review_required")).toBe(true);
+    expect(f.reads).toHaveLength(0);
+  });
+  it("requires an additional opt-in for archived unselected records", async () => {
+    const f = recordFixture();
+    const source = f.bundle.chatbot.config.informationSources.dataSources.models["chambre-demo"];
+    source.recordRefs = ["chambre-suite"];
+    first(f.bundle.records).archivee = true;
+    const r = await f.run({ includeRecords: true });
+    expect(r.records).toHaveLength(1);
+    expect(r.decisions.some((d) => d.code === "record_archive_confirmation_required")).toBe(true);
+    const included = await f.run({ includeRecords: true, includeArchivedRecords: true });
+    expect(first(included.records).archivee).toBe(true);
+  });
+  it("rejects unknown and conflicting choices before reading dependencies", async () => {
+    const f = recordFixture();
+    await expect(f.run({ omitRecordRefs: ["unknown"] })).rejects.toThrow();
+    await expect(f.run({ includeRecords: true, extra: true })).rejects.toThrow();
+    expect(f.calls).toHaveLength(0);
+    expect(f.reads).toHaveLength(0);
+  });
+  it("requires permission before reading dependencies", async () => {
+    const f = recordFixture();
+    await expect(
+      f.run({ includeRecords: true }, inherit, { ...actor, role: "lecteur" }),
+    ).rejects.toThrow();
+    expect(f.calls).toHaveLength(0);
   });
 });

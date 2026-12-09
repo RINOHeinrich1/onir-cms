@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
+import { bundleRecordTargetReader } from "@/infrastructure/db/chatbot-bundle-record-target-reader";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { bundleRecordReader } from "@/infrastructure/db/fiche-repository";
 import { makeOrganization, makeUser, setupDb } from "./helpers/db";
@@ -176,5 +177,64 @@ describe("B02.C1 bundleRecordReader", () => {
   it("rejects an invalid id before SQL", async () => {
     const reader = bundleRecordReader(pool);
     expect(await reader.findEligible(orgA, linkA, globalModel, "not-a-uuid")).toBeNull();
+  });
+});
+
+describe("B03.C1 bundleRecordTargetReader", () => {
+  it("only resolves metadata for records already visible to a future link", async () => {
+    const reader = bundleRecordTargetReader(pool);
+    const global = await insertFiche({ scope: "global", modelId: globalModel });
+    expect(await reader.findReusable(orgA, globalModel, global)).toEqual({
+      id: global,
+      organizationId: orgA,
+      modelId: globalModel,
+    });
+    const inherited = await insertFiche({ scope: "inherit", modelId: globalModel });
+    expect((await reader.findReusable(orgA, globalModel, inherited))?.id).toBe(inherited);
+    expect(await reader.findReusable(orgB, globalModel, global)).toBeNull();
+    expect(await reader.findReusable(orgA, restrictedModel, global)).toBeNull();
+    const restricted = await insertFiche({ scope: "restricted", modelId: globalModel });
+    await pool.query(
+      "INSERT INTO fiche_chat_links (fiche_id, chat_link_id, organization_id) VALUES ($1, $2, $3)",
+      [restricted, linkA, orgA],
+    );
+    expect(await reader.findReusable(orgA, globalModel, restricted)).toBeNull();
+    const inheritedRestricted = await insertFiche({ scope: "inherit", modelId: restrictedModel });
+    expect(await reader.findReusable(orgA, restrictedModel, inheritedRestricted)).toBeNull();
+    const none = await insertFiche({ scope: "none", modelId: globalModel });
+    expect(await reader.findReusable(orgA, globalModel, none)).toBeNull();
+  });
+  it("rejects archived, temporary, conversation, prospect, legacy, malformed and invalid IDs", async () => {
+    const reader = bundleRecordTargetReader(pool);
+    const conversation = await pool.query<{ id: string }>(
+      "INSERT INTO conversations (link_id, organization_id, channel) VALUES ($1, $2, 'page') RETURNING id",
+      [linkA, orgA],
+    );
+    const prospect = await pool.query<{ id: string }>(
+      "INSERT INTO prospects (nom, nature, email, organization_id) VALUES ('Target', 'physique', 'target@example.test', $1) RETURNING id",
+      [orgA],
+    );
+    const cases = [
+      await insertFiche({ scope: "global", modelId: globalModel, extra: { archivee: true } }),
+      await insertFiche({ scope: "global", modelId: globalModel, extra: { draftTemporary: true } }),
+      await insertFiche({ scope: "global", modelId: globalModel, data: [] }),
+      await insertFiche({
+        scope: "global",
+        modelId: globalModel,
+        extra: { legacyId: randomUUID(), legacyKind: "media_photo" },
+      }),
+      await insertFiche({
+        scope: "global",
+        modelId: globalModel,
+        extra: { conversationId: conversation.rows[0]?.id },
+      }),
+      await insertFiche({
+        scope: "global",
+        modelId: globalModel,
+        extra: { prospectId: prospect.rows[0]?.id },
+      }),
+    ];
+    for (const id of cases) expect(await reader.findReusable(orgA, globalModel, id)).toBeNull();
+    expect(await reader.findReusable(orgA, globalModel, "invalid")).toBeNull();
   });
 });
