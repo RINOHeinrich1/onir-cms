@@ -1,6 +1,6 @@
 # ADR 0153 — Publication différée des sources conversationnelles (lot 05.A)
 
-- Statut : Proposé, implémentation à challenger.
+- Statut : Remplacé par la décision 08.D2 (45ddd34, a695911). Historique uniquement : plus de récupération ni de restitution différée des fiches.
 - Base : `onir-cms-challenge-generic-resources.zip`, commit annoncé 88560c9d0cb6f3716710661758d41061024c63c7.
 - Prérequis : ADR 0148, 0149, 0150, 0151, 0152.
 

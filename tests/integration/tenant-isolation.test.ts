@@ -3,10 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatOperatorScopeRepository } from "@/infrastructure/db/chat-operator-scope-repository";
 import { pgConfidentialiteRepository } from "@/infrastructure/db/confidentialite-repository";
-import { pgConnaissanceRepository } from "@/infrastructure/db/connaissance-repository";
 import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
-import { pgMediaRepository } from "@/infrastructure/db/media-repository";
 import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { addMembership, makeOrganization, makeUser, setupDb } from "./helpers/db";
 
@@ -297,7 +295,7 @@ describe("isolation croisée SQL — liens et conversations", () => {
   });
 });
 
-describe("isolation croisée SQL — fiches, médias, connaissances, confidentialités, modèles", () => {
+describe("isolation croisée SQL — fiches et confidentialités", () => {
   it("fiches scopées", async () => {
     const links = pgChatLinkRepository(pool);
     const conversations = pgConversationRepository(pool);
@@ -342,76 +340,8 @@ describe("isolation croisée SQL — fiches, médias, connaissances, confidentia
     expect(await fiches.setArchivee(orgA, ficheB.id, true)).toBeNull();
   });
 
-  it("médias : unicités locales + accès croisé interdit", async () => {
-    const repo = pgMediaRepository(pool);
-    const a = await repo.create(orgA, {
-      type: "lien",
-      libelle: "Partagé",
-      description: "",
-      chatLinkIds: [],
-      actif: true,
-      fichier: null,
-      mime: null,
-      url: "https://a.example.com",
-      createdBy: null,
-    });
-    const b = await repo.create(orgB, {
-      type: "lien",
-      libelle: "Partagé",
-      description: "",
-      chatLinkIds: [],
-      actif: true,
-      fichier: null,
-      mime: null,
-      url: "https://b.example.com",
-      createdBy: null,
-    });
-
-    expect(await repo.findById(orgA, b.id)).toBeNull();
-    expect((await repo.findByLibelle(orgA, "lien", "Partagé"))?.id).toBe(a.id);
-    expect(await repo.update(orgA, b.id, { libelle: "piraté" })).toBeNull();
-    expect(await repo.delete(orgA, b.id)).toBe(false);
-    await expect(
-      repo.create(orgA, {
-        type: "lien",
-        libelle: "Partagé",
-        description: "",
-        chatLinkIds: [],
-        actif: true,
-        fichier: null,
-        mime: null,
-        url: "https://doublon.example.com",
-        createdBy: null,
-      }),
-    ).rejects.toThrow();
-  });
-
-  it("connaissances et confidentialités : unicités et accès locaux", async () => {
-    const connaissances = pgConnaissanceRepository(pool);
+  it("confidentialités : unicités et accès locaux", async () => {
     const confidentialites = pgConfidentialiteRepository(pool);
-
-    const ca = await connaissances.create(orgA, {
-      titre: "Tarifs",
-      contenu: "A",
-      chatLinkIds: [],
-      createdBy: null,
-    });
-    const cb = await connaissances.create(orgB, {
-      titre: "Tarifs",
-      contenu: "B",
-      chatLinkIds: [],
-      createdBy: null,
-    });
-    expect((await connaissances.findByTitre(orgA, "Tarifs"))?.id).toBe(ca.id);
-    expect(await connaissances.findById(orgA, cb.id)).toBeNull();
-    await expect(
-      connaissances.create(orgA, {
-        titre: "Tarifs",
-        contenu: "doublon",
-        chatLinkIds: [],
-        createdBy: null,
-      }),
-    ).rejects.toThrow();
 
     const pa = await confidentialites.create(orgA, {
       titre: "Politique",
@@ -430,6 +360,15 @@ describe("isolation croisée SQL — fiches, médias, connaissances, confidentia
     expect((await confidentialites.findByTitre(orgA, "Politique"))?.id).toBe(pa.id);
     expect(await confidentialites.findById(orgA, pb.id)).toBeNull();
     expect(await confidentialites.delete(orgA, pb.id)).toBe(false);
+    await expect(
+      confidentialites.create(orgA, {
+        titre: "Politique",
+        texte: "Doublon",
+        lien: "",
+        actif: true,
+        createdBy: null,
+      }),
+    ).rejects.toThrow();
   });
 });
 
