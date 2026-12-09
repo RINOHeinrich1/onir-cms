@@ -133,7 +133,9 @@ export default function ConversationSourcesPage() {
         adaptateurs. Un template natif évite la double présentation des mêmes ressources. La galerie
         historique <code>resources.media</code> n’est plus alimentée, quelle que soit la politique.
         Pour les données hors conversation, utiliser les contrats de données liés aux fiches ; pour
-        les réponses, utiliser les ressources associées au message.
+        les réponses, utiliser les ressources associées au message. Les photos du format historique
+        utilisent également la route signée générique lorsque leur champ est restituable. Les
+        anciennes URLs vers la route médias supprimée ne sont pas régénérées.
       </p>
       <h2>Chargement des ressources</h2>
       <p>

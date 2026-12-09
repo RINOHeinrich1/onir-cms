@@ -574,7 +574,7 @@ ${attachmentContext}`;
       const projection = projectFinalSourceSelection(selected);
       blocks = projection.blocks;
       connaissances = projection.connaissances;
-      unifiedMedias = projection.medias.map((media) => toLegacyMessageMedia(media, organizationId));
+      unifiedMedias = projection.medias.map(toLegacyMessageMedia);
     } catch (error) {
       if (error instanceof AppError) throw error;
       throw new BadGatewayError("Service IA momentanément indisponible, réessayez");
