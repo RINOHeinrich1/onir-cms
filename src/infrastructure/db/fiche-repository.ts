@@ -5,6 +5,7 @@ import type {
   FicheRepository,
   UpdateFicheInput,
 } from "@/application/ports/fiche-repository";
+import type { RecordExportReader } from "@/application/use-cases/chatbot-bundle/export-record-data";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
 import type { Fiche, FicheArchiveFilter } from "@/domain/entities/fiche";
 import { FICHE_RUNTIME_SCOPE_SQL } from "@/infrastructure/db/fiche-runtime-scope";
@@ -451,6 +452,32 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
       );
       const row = rows[0];
       return row ? toEntity(row) : null;
+    },
+  };
+}
+
+/** B02.C1 only. Supply the executor of the coherent export read transaction.
+ * SQL restricts before reading the data column; no legacy aliases or bulk enumeration. */
+export function bundleRecordReader(db: Pick<Pool, "query">): RecordExportReader {
+  return {
+    async findEligible(organizationId, linkId, modelId, id) {
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
+      const { rows } = await db.query<FicheRow>(
+        `SELECT ${RUNTIME_COLUMNS}
+         FROM fiches JOIN fiche_collectes m ON m.id = fiches.fiche_collecte_id
+         WHERE fiches.organization_id = $1 AND m.organization_id = $1
+           AND m.id = $3 AND fiches.id = $4
+           AND NOT fiches.archivee AND NOT fiches.draft_temporary
+           AND fiches.conversation_id IS NULL AND fiches.prospect_id IS NULL
+           AND fiches.config_id IS NULL AND fiches.conversation_fiche_instance_id IS NULL
+           AND fiches.fiche_instance_key IS NULL AND fiches.legacy_id IS NULL AND fiches.legacy_kind IS NULL
+           AND jsonb_typeof(fiches.data) = 'object'
+           AND jsonb_typeof(fiches.definition) = 'object'
+           AND octet_length(fiches.data::text) + octet_length(fiches.definition::text) <= 5242880
+           AND ${FICHE_RUNTIME_SCOPE_SQL}`,
+        [organizationId, linkId, modelId, id],
+      );
+      return rows.length === 1 && rows[0] !== undefined ? toEntity(rows[0]) : null;
     },
   };
 }

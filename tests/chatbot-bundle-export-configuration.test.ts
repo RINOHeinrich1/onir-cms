@@ -5,8 +5,13 @@ import {
   type ConfigurationGraphReader,
   exportConfigurationGraph,
 } from "@/application/use-cases/chatbot-bundle/export-configuration-graph";
+import {
+  exportRecordData,
+  type RecordExportOptions,
+} from "@/application/use-cases/chatbot-bundle/export-record-data";
 import type { ChatbotConfig, FicheDefinition } from "@/domain/entities/chatbot-config";
 import { defaultChatbotInformationSources } from "@/domain/entities/chatbot-information";
+import type { Fiche } from "@/domain/entities/fiche";
 import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
 import { parseBundle } from "@/infrastructure/chatbot-bundle/parse-bundle";
 import example from "../docs/examples/chatbot-bundle-hotel-v1.json";
@@ -313,5 +318,227 @@ describe("B02.A — configuration graph (no records)", () => {
     const f = fixture();
     delete f.config.mission;
     await refuses(() => exportConfigurationGraph(f.reader, actor, link, f.config));
+  });
+});
+
+describe("B02.C1 — explicit record export", () => {
+  async function setup() {
+    const f = fixture();
+    const admin: Actor = { ...actor, role: "admin" };
+    const graph = await exportConfigurationGraph(f.reader, admin, link, f.config);
+    const row: Fiche = {
+      id: "record-id-internal",
+      organizationId: org,
+      ficheCollecteId: f.root.id,
+      conversationId: null,
+      prospectId: null,
+      createdBy: "creator-internal",
+      archivee: false,
+      createdAt: f.root.createdAt,
+      scopeMode: "inherit",
+      definition: {
+        key: f.root.key,
+        label: f.historical.label,
+        description: "",
+        systemPrompt: "",
+        fields: f.historical.fields,
+        renderTemplate: f.historical.renderTemplate,
+        sourceFicheId: f.root.id,
+        sourceVersion: 1,
+      },
+      data: { ancien: "Démonstration" },
+    };
+    const reads: string[][] = [];
+    const options: RecordExportOptions = {
+      includeRecords: true,
+      selections: [{ modelRef: "catalogue", recordId: row.id }],
+    };
+    async function run(o = options, who = admin) {
+      return exportRecordData(
+        {
+          models: f.reader,
+          records: {
+            async findEligible(...args) {
+              reads.push(args);
+              return row;
+            },
+          },
+        },
+        who,
+        link,
+        f.config,
+        graph,
+        o,
+        (defs) => exportConfigurationGraph(f.reader, who, link, f.config, [], defs),
+      );
+    }
+    return { f, admin, row, reads, options, graph, run };
+  }
+  it("does not read data by default or with an empty explicit selection", async () => {
+    const t = await setup();
+    expect((await t.run({ includeRecords: false, selections: [] }, actor)).records).toEqual([]);
+    expect((await t.run({ includeRecords: true, selections: [] })).records).toEqual([]);
+    expect(t.reads).toEqual([]);
+  });
+  it("requires cumulative data export permission before any record read", async () => {
+    const t = await setup();
+    await refuses(() => t.run(t.options, actor));
+    await refuses(() => t.run(t.options, { ...t.admin, organizationSuspended: true }));
+    await refuses(() => t.run({ ...t.options, includeRecords: false }));
+    await refuses(() => t.run({ ...t.options, includeRecordAssets: true }));
+    expect(t.reads).toEqual([]);
+  });
+  it("keeps selected refs exact and preserves historical snapshots, without provenance", async () => {
+    const t = await setup();
+    const out = await t.run();
+    expect(t.reads).toEqual([[org, link, t.f.root.id, t.row.id]]);
+    expect(first(out.records).ref).toBe("record-1");
+    expect(first(out.records).scope).toEqual({ mode: "restricted", links: ["self"] });
+    expect(first(out.records).modelVersionRef).toBe("version-1");
+    expect(first(out.records).data).toEqual({ ancien: "Démonstration" });
+    expect(out.graph.recordReferences).toEqual([{ ref: "record-2", modelRef: "catalogue" }]);
+    expect(JSON.stringify(out).includes("-internal")).toBe(false);
+    expect(
+      parseBundle(
+        JSON.stringify({
+          ...example,
+          chatbot: { ...example.chatbot, config: out.graph.config },
+          dependencies: {
+            ...example.dependencies,
+            models: out.graph.models,
+            modelVersions: out.graph.modelVersions,
+            recordReferences: out.graph.recordReferences,
+            secrets: [],
+          },
+          records: out.records,
+          bindings: [],
+          webhooks: [],
+        }),
+      ).ok,
+    ).toBe(true);
+  });
+  it("refuses foreign, archived, inaccessible, historical-client and legacy rows", async () => {
+    for (const change of [
+      { organizationId: "foreign" },
+      { ficheCollecteId: "foreign-model" },
+      { archivee: true },
+      { scopeMode: "none" as const },
+      { scopeMode: "restricted" as const, chatLinkIds: ["other"] },
+      { conversationId: "conversation" },
+      { prospectId: "prospect" },
+      { configId: "config" },
+      { conversationFicheInstanceId: "instance" },
+      { legacyId: "old" },
+      { definition: null },
+    ]) {
+      const t = await setup();
+      Object.assign(t.row, change);
+      await refuses(() => t.run());
+    }
+  });
+  it("rejects duplicate or unrelated selections before any record read", async () => {
+    const t = await setup();
+    await refuses(() =>
+      t.run({
+        includeRecords: true,
+        selections: [...t.options.selections, ...t.options.selections],
+      }),
+    );
+    await refuses(() =>
+      t.run({
+        includeRecords: true,
+        selections: [{ modelRef: "not-in-graph", recordId: t.row.id }],
+      }),
+    );
+    expect(t.reads).toEqual([]);
+  });
+  it("refuses unknown fields, internal resource URLs and storage keys", async () => {
+    for (const data of [
+      { ancien: "ok", extra: "unknown" },
+      { ancien: "/api/fiches/resource?key=secret" },
+      { ancien: "orgs/1234/fiche-resources/secret" },
+    ]) {
+      const t = await setup();
+      t.row.data = data;
+      await refuses(() => t.run());
+    }
+  });
+  it("exports an explicit record in all mode without converting the source to selected", async () => {
+    const t = await setup();
+    const sources = t.f.sources;
+    if (sources === undefined) throw new Error("Missing fixture");
+    sources.catalogue = { enabled: true, mode: "all", ficheIds: [], fieldUsage: {} };
+    const graph = await exportConfigurationGraph(t.f.reader, t.admin, link, t.f.config);
+    const out = await exportRecordData(
+      {
+        models: t.f.reader,
+        records: {
+          async findEligible() {
+            return t.row;
+          },
+        },
+      },
+      t.admin,
+      link,
+      t.f.config,
+      graph,
+      t.options,
+      (defs) => exportConfigurationGraph(t.f.reader, t.admin, link, t.f.config, [], defs),
+    );
+    expect(first(out.records).ref).toBe("record-data-1");
+    expect(out.graph.config.informationSources.dataSources.models.catalogue?.mode).toBe("all");
+    expect(out.graph.recordReferences).toEqual([]);
+  });
+  it("preserves embedded child snapshots and rejects internal files in nested rows", async () => {
+    const t = await setup();
+    const def = t.row.definition;
+    if (def == null) throw new Error("Missing fixture");
+    def.fields = [
+      ...def.fields,
+      { name: "adresse", type: "fiche", label: "Adresse", required: true, ficheKey: "adresse" },
+    ];
+    def.subFiches = [
+      {
+        key: "adresse",
+        label: "Adresse historique",
+        description: "",
+        systemPrompt: "",
+        renderTemplate: "{{ville}}",
+        fields: [{ name: "ville", type: "text", label: "Ville", required: true }],
+      },
+    ];
+    t.row.data = { ancien: "Démonstration", adresse: { ville: "Tana" } };
+    const result = await t.run();
+    expect(first(result.records).data).toEqual(t.row.data);
+    expect(first(first(result.records).definitionSnapshot.subFiches ?? []).label).toBe(
+      "Adresse historique",
+    );
+    t.row.data = { ancien: "Démonstration", adresse: { ville: "/api/fiches/photo?key=secret" } };
+    await refuses(() => t.run());
+  });
+  it("keeps an explicit empty selection for all mode without reading any rows", async () => {
+    const t = await setup();
+    const sources = t.f.sources;
+    if (sources === undefined) throw new Error("Missing fixture");
+    sources.catalogue = { enabled: true, mode: "all", ficheIds: [], fieldUsage: {} };
+    const graph = await exportConfigurationGraph(t.f.reader, t.admin, link, t.f.config);
+    const out = await exportRecordData(
+      {
+        models: t.f.reader,
+        records: {
+          async findEligible() {
+            throw new Error("No read expected");
+          },
+        },
+      },
+      t.admin,
+      link,
+      t.f.config,
+      graph,
+      { includeRecords: true, selections: [] },
+      async () => graph,
+    );
+    expect(out.records).toEqual([]);
+    expect(out.graph.config.informationSources.dataSources.models.catalogue?.mode).toBe("all");
   });
 });

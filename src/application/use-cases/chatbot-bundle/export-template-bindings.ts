@@ -19,6 +19,11 @@ import {
 } from "./export-configuration-graph";
 import type { exportLinkDependencies } from "./export-link-dependencies";
 import { rejectKnownLocalResource } from "./export-presentation-assets";
+import {
+  exportRecordData,
+  type RecordExportOptions,
+  type RecordExportReader,
+} from "./export-record-data";
 
 type Surface = "page" | "widget";
 type LinkProjection = Awaited<ReturnType<typeof exportLinkDependencies>>;
@@ -65,6 +70,7 @@ export async function exportTemplateBindings(
   link: ChatLink,
   config: ChatbotConfig,
   linkProjection: LinkProjection,
+  dataExport?: { reader: RecordExportReader; options: RecordExportOptions },
 ) {
   assertCan(actor, "links:export");
   assertCan(actor, "links:list");
@@ -200,9 +206,30 @@ export async function exportTemplateBindings(
       });
     }
   }
-  const graph = await exportConfigurationGraph(readers.models, actor, link.id, config, [
-    ...seeds.values(),
-  ]);
+  const buildGraph = (
+    definitions: readonly import("@/domain/entities/chat-template").TemplateDefinition[] = [],
+  ) =>
+    exportConfigurationGraph(
+      readers.models,
+      actor,
+      link.id,
+      config,
+      [...seeds.values()],
+      definitions,
+    );
+  const initialGraph = await buildGraph();
+  const { graph, records } =
+    dataExport === undefined
+      ? { graph: initialGraph, records: [] }
+      : await exportRecordData(
+          { models: readers.models, records: dataExport.reader },
+          actor,
+          link.id,
+          config,
+          initialGraph,
+          dataExport.options,
+          buildGraph,
+        );
   function refs(id: string, number: number) {
     const found = models.get(id);
     if (found === undefined) return unavailable();
@@ -252,5 +279,5 @@ export async function exportTemplateBindings(
   });
   // B03/B04 must materialize these effective states only at the new link scope.
   // An unbound source requires a disabled override if the target has a global binding.
-  return { graph, bindings };
+  return { graph, bindings, records };
 }

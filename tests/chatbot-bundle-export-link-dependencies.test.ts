@@ -10,6 +10,10 @@ import {
   exportLinkDependencies,
   type LinkDependencyReaders,
 } from "@/application/use-cases/chatbot-bundle/export-link-dependencies";
+import type {
+  RecordExportOptions,
+  RecordExportReader,
+} from "@/application/use-cases/chatbot-bundle/export-record-data";
 import { exportTemplateBindings } from "@/application/use-cases/chatbot-bundle/export-template-bindings";
 import {
   type ChatLink,
@@ -18,6 +22,7 @@ import {
 } from "@/domain/entities/chat";
 import type { ChatbotConfig } from "@/domain/entities/chatbot-config";
 import { defaultChatbotInformationSources } from "@/domain/entities/chatbot-information";
+import type { Fiche } from "@/domain/entities/fiche";
 import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
 import type { WebhookAuth, WebhookEndpoint } from "@/domain/entities/webhook";
 import type { TemplateFicheBinding, TemplateFicheBindingScope } from "@/domain/template-fiche-data";
@@ -579,7 +584,10 @@ function bindingFixture() {
       return m ? { ...m, id: "historical-internal", ficheCollecteId: m.id } : null;
     },
   };
-  async function run(actor: Actor = admin) {
+  async function run(
+    actor: Actor = admin,
+    dataExport?: { reader: RecordExportReader; options: RecordExportOptions },
+  ) {
     const projection = await exportLinkDependencies(f.readers, actor, f.link, {
       includeAiPreference: false,
       includeWebhooks: false,
@@ -590,6 +598,7 @@ function bindingFixture() {
       f.link,
       config,
       projection,
+      dataExport,
     );
     const bundle = {
       ...example,
@@ -604,11 +613,12 @@ function bindingFixture() {
         recordReferences: result.graph.recordReferences,
         secrets: [],
       },
-      records: [],
+      records: result.records,
       webhooks: [],
       bindings: result.bindings,
     };
-    expect(parseBundle(JSON.stringify(bundle)).ok).toBe(true);
+    const validation = parseBundle(JSON.stringify(bundle));
+    expect(validation.ok).toBe(true);
     return result;
   }
   return { f, root, child, global, fiches, models, config, calls, run };
@@ -787,5 +797,57 @@ describe("B02.B2 — portable presentation assets", () => {
     });
     expect(out.assets).toEqual([]);
     expect(f.calls).toEqual([]);
+  });
+});
+
+describe("B02.C1 — binding and explicit record composition", () => {
+  it("composes bindings with an explicitly exported record without exposing internal IDs", async () => {
+    const f = bindingFixture();
+    const row: Fiche = {
+      id: "record-composition-internal",
+      organizationId: org,
+      conversationId: null,
+      prospectId: null,
+      createdBy: null,
+      definition: {
+        key: f.root.key,
+        label: f.root.label,
+        description: f.root.description,
+        systemPrompt: "",
+        fields: [f.root.fields[0]!],
+        statuses: [],
+        renderTemplate: f.root.renderTemplate,
+      },
+      data: { nom: "Fiche composée" },
+      archivee: false,
+      configId: null,
+      ficheKey: f.root.key,
+      ficheCollecteId: f.root.id,
+      legacyId: null,
+      legacyKind: null,
+      scopeMode: "global",
+      ficheInstanceKey: null,
+      conversationFicheInstanceId: null,
+      qualificationStatusKey: null,
+      qualificationStatusUpdatedAt: null,
+      qualificationStatusUpdatedBy: null,
+      chatLinkIds: [],
+      createdAt: date,
+    };
+    const out = await f.run(admin, {
+      reader: {
+        async findEligible() {
+          return row;
+        },
+      },
+      options: {
+        includeRecords: true,
+        selections: [{ modelRef: f.root.key, recordId: row.id }],
+      },
+    });
+    expect(out.records).toHaveLength(1);
+    expect(out.bindings.length).toBe(2);
+    expect(out.graph.recordSnapshots).toHaveLength(1);
+    expect(JSON.stringify(out).includes("-internal")).toBe(false);
   });
 });

@@ -5,7 +5,7 @@ import type {
   FicheCollecteVersion,
 } from "@/application/ports/fiche-collecte-repository";
 import { listSourceFieldPaths } from "@/domain/conversation-source-fields";
-import type { TemplateField } from "@/domain/entities/chat-template";
+import type { TemplateDefinition, TemplateField } from "@/domain/entities/chat-template";
 import type { ChatbotConfig, FicheDefinition } from "@/domain/entities/chatbot-config";
 import {
   DEFAULT_CHATBOT_REPLY_MAX_TOKENS,
@@ -50,6 +50,14 @@ type PortableSource = {
   recordRefs?: string[];
   fieldUsage: Record<string, FieldUsage>;
 };
+type PortableRecordSnapshot = Omit<
+  TemplateDefinition,
+  "sourceFicheId" | "sourceVersion" | "subFiches"
+> & {
+  sourceModelRef?: string;
+  sourceModelVersionRef?: string;
+  subFiches?: PortableRecordSnapshot[];
+};
 const MAX_MODELS = 20;
 const MAX_RECORD_REFS = 2000;
 const MAX_VERSIONS = 100;
@@ -91,6 +99,7 @@ export async function exportConfigurationGraph(
   chatLinkId: string,
   config: ChatbotConfig,
   additionalModels: readonly { modelId: string; modelVersion: number }[] = [],
+  recordDefinitions: readonly TemplateDefinition[] = [],
 ) {
   assertCan(actor, "links:export");
   assertCan(actor, "links:list");
@@ -280,6 +289,41 @@ export async function exportConfigurationGraph(
     await visit(model);
     await version(model, entry.modelVersion);
   }
+  // B02.C1: preserve native record snapshots, including their own historical
+  // child definitions. Append dependencies after bindings so their refs remain stable.
+  async function recordSnapshot(
+    input: TemplateDefinition,
+    ancestors: string[] = [],
+  ): Promise<PortableRecordSnapshot> {
+    if (ancestors.includes(input.key) || ancestors.length > 3) return unavailable();
+    let origin: { sourceModelRef?: string; sourceModelVersionRef?: string } = {};
+    if (input.sourceFicheId !== undefined) {
+      const model = await loadId(input.sourceFicheId);
+      if (model.key !== input.key) return unavailable();
+      await visit(model);
+      origin = { sourceModelRef: model.key };
+      if (input.sourceVersion !== undefined)
+        origin.sourceModelVersionRef = await version(model, input.sourceVersion);
+    } else if (input.sourceVersion !== undefined) return unavailable();
+    const subFiches: PortableRecordSnapshot[] = [];
+    for (const child of input.subFiches ?? [])
+      subFiches.push(await recordSnapshot(child, [...ancestors, input.key]));
+    return {
+      key: input.key,
+      label: input.label,
+      description: input.description,
+      systemPrompt: input.systemPrompt,
+      fields: input.fields,
+      renderTemplate: input.renderTemplate,
+      ...(input.simple === undefined ? {} : { simple: input.simple }),
+      ...(input.statuses === undefined ? {} : { statuses: input.statuses }),
+      ...(input.subFiches === undefined ? {} : { subFiches }),
+      ...origin,
+    };
+  }
+  if (recordDefinitions.length > 500) return unavailable();
+  const recordSnapshots: PortableRecordSnapshot[] = [];
+  for (const input of recordDefinitions) recordSnapshots.push(await recordSnapshot(input));
   if (recordReferences.length > 0)
     warnings.push({
       code: "records_not_included",
@@ -302,6 +346,7 @@ export async function exportConfigurationGraph(
     models: [...models.values()],
     modelVersions: [...versions.values()],
     recordReferences,
+    recordSnapshots,
     warnings,
   };
 }
