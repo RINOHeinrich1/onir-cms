@@ -5,6 +5,10 @@ import type {
   VisualTemplate,
   VisualTemplateVersion,
 } from "@/application/ports/visual-template-repository";
+import {
+  exportChatbot,
+  parseExportOptions,
+} from "@/application/use-cases/chatbot-bundle/export-chatbot";
 import type { ConfigurationGraphReader } from "@/application/use-cases/chatbot-bundle/export-configuration-graph";
 import {
   exportLinkDependencies,
@@ -29,7 +33,7 @@ import type { TemplateFicheBinding, TemplateFicheBindingScope } from "@/domain/t
 import { parseBundle } from "@/infrastructure/chatbot-bundle/parse-bundle";
 import example from "../docs/examples/chatbot-bundle-hotel-v1.json";
 
-const org = "org-internal";
+const org = "4c1d7ea7-6acc-42b8-9c1a-9cb0c6729d45";
 const admin: Actor = {
   id: "admin-internal",
   organizationId: org,
@@ -607,7 +611,7 @@ function bindingFixture() {
         ...example.dependencies,
         templates: projection.templates,
         privacyPolicies: projection.privacyPolicies,
-        assets: projection.assets,
+        assets: [...projection.assets, ...result.assets],
         models: result.graph.models,
         modelVersions: result.graph.modelVersions,
         recordReferences: result.graph.recordReferences,
@@ -849,5 +853,291 @@ describe("B02.C1 — binding and explicit record composition", () => {
     expect(out.bindings.length).toBe(2);
     expect(out.graph.recordSnapshots).toHaveLength(1);
     expect(JSON.stringify(out).includes("-internal")).toBe(false);
+  });
+});
+
+const reviewed = { acknowledgeSensitiveContent: true, includeWebhooks: false };
+const recordId = "8c1d7ea7-6acc-42b8-9c1a-9cb0c6729d43";
+function composedFixture() {
+  const b = bindingFixture();
+  const readers = { ...b.f.readers, models: b.models, fiches: b.fiches };
+  return {
+    ...b,
+    readers,
+    export: (input: unknown = reviewed, actor: Actor = admin) =>
+      exportChatbot(readers, actor, b.f.link, b.config, input, parseBundle),
+  };
+}
+
+describe("B02.D1 — final JSON composition", () => {
+  it("exports a validated configuration without reading records or omitted dependencies", async () => {
+    const f = composedFixture();
+    const out = await f.export(reviewed, { ...admin, role: "marketeur" });
+    const bundle = JSON.parse(out.text);
+    expect(out.recordCount).toBe(0);
+    expect(out.assetCount).toBe(0);
+    expect(bundle.records).toEqual([]);
+    expect(bundle.bindings.length).toBe(2);
+    expect(bundle.dependencies.models.length).toBe(2);
+    expect(bundle.exportReport.complete).toBe(false);
+    expect(bundle.exportReport.options.includeRecords).toBe(false);
+    expect(
+      bundle.exportReport.omissions.some(
+        (d: { code: string }) => d.code === "records_not_requested",
+      ),
+    ).toBe(true);
+    expect(f.f.reads.includes("webhooks")).toBe(false);
+    expect(f.f.reads.includes("provider")).toBe(false);
+    expect(out.text.includes(org)).toBe(false);
+    expect(out.text.includes("-internal")).toBe(false);
+    expect(parseBundle(out.text).ok).toBe(true);
+  });
+  it("rejects invalid options, denied roles, tenant mismatch before any dependency read", async () => {
+    const f = composedFixture();
+    for (const input of [
+      {},
+      { ...reviewed, organizationId: org },
+      { ...reviewed, includeRecords: "true" },
+      { ...reviewed, includeTemplatePackages: true },
+      { ...reviewed, includeRecordAssets: true },
+      { ...reviewed, selections: [{ modelRef: "catalogue", recordId }] },
+      {
+        ...reviewed,
+        includeRecords: true,
+        selections: [{ modelRef: "catalogue", recordId: "invalid" }],
+      },
+      {
+        ...reviewed,
+        includeRecords: true,
+        selections: [
+          { modelRef: "catalogue", recordId },
+          { modelRef: "adresse", recordId },
+        ],
+      },
+    ])
+      await refuses(() => f.export(input));
+    await refuses(() =>
+      f.export({ ...reviewed, includeRecords: true }, { ...admin, role: "marketeur" }),
+    );
+    await refuses(() =>
+      f.export({ ...reviewed, includeWebhooks: true }, { ...admin, role: "marketeur" }),
+    );
+    await refuses(() => f.export(reviewed, { ...admin, role: "lecteur" }));
+    await refuses(() => f.export(reviewed, { ...admin, organizationSuspended: true }));
+    await refuses(() => f.export(reviewed, { ...admin, organizationId: null, isSuperAdmin: true }));
+    f.config.organizationId = "foreign";
+    await refuses(() => f.export());
+    expect(f.f.reads).toEqual([]);
+    expect(f.calls).toEqual([]);
+  });
+  it("preserves requested webhook and preference with no HTTP secrets", async () => {
+    const f = composedFixture();
+    f.config.mission = "hybrid";
+    f.config.fiches = [
+      {
+        key: "reservation-demo",
+        label: "Réservation",
+        description: "",
+        intent: "Réserver",
+        fields: [{ name: "nom", label: "Nom", type: "text", required: true }],
+        renderTemplate: "{{nom}}",
+        instructions: "Demander le nom.",
+      },
+    ];
+    const out = await f.export({ ...reviewed, includeWebhooks: true, includeAiPreference: true });
+    const bundle = JSON.parse(out.text);
+    expect(bundle.webhooks.length).toBe(1);
+    expect(bundle.dependencies.secrets.length > 0).toBe(true);
+    expect(bundle.chatbot.ai.mode).toBe("preferred");
+    expect(out.text.includes("secret-url-value")).toBe(false);
+    expect(out.text.includes("secret-bearer-value")).toBe(false);
+    expect(out.text.includes("secret-body-value")).toBe(false);
+    expect(out.text.includes("secret-unmarked")).toBe(false);
+  });
+  it("rejects known internal and private-key markers in free text at the final boundary", async () => {
+    for (const value of [
+      `Consulter /api/chat/source-resource?key=interne`,
+      `Document orgs/${org}/private`,
+      "-----BEGIN PRIVATE KEY-----\nnot-a-real-key",
+      "https://example.invalid/?X-Amz-Credential=secret",
+    ]) {
+      const f = composedFixture();
+      f.config.systemPrompt = value;
+      await refuses(() => f.export());
+    }
+  });
+  it("fails closed when final validation rejects the actual serialized document", async () => {
+    const f = composedFixture();
+    let validated = false;
+    await refuses(() =>
+      exportChatbot(f.readers, admin, f.f.link, f.config, reviewed, (text) => {
+        validated = text.includes('"formatVersion":1');
+        return { ok: false, issues: [{ code: "test", path: "/" }] };
+      }),
+    );
+    expect(validated).toBe(true);
+  });
+  it("normalizes UUID selections and does not require data or asset inclusion by default", () => {
+    const defaults = parseExportOptions({ acknowledgeSensitiveContent: true });
+    expect(defaults.includeWebhooks).toBe(true);
+    expect(defaults.includeRecords).toBe(false);
+    expect(defaults.includeAssets).toBe(false);
+    expect(defaults.includeRecordAssets).toBe(false);
+    expect(defaults.selections).toEqual([]);
+    const selected = parseExportOptions({
+      ...reviewed,
+      includeRecords: true,
+      selections: [{ modelRef: "catalogue", recordId: recordId.toUpperCase() }],
+    });
+    expect(selected.selections).toEqual([{ modelRef: "catalogue", recordId }]);
+  });
+  it("composes a fiche asset and presentation asset in one final validated document", async () => {
+    const f = composedFixture();
+    f.f.version.manifest.params = [
+      { key: "photo", label: "Photo", description: "", type: "image", default: "" },
+    ];
+    f.f.page.visualTemplateParams = { photo: imageUrl };
+    f.f.widget.visualTemplateParams = { photo: imageUrl };
+    const image = { name: "photo", label: "Photo", type: "image" as const, required: true };
+    f.root.fields.push(image);
+    const key = `orgs/${org}/fiche-resources/${recordId}.png`;
+    const row: Fiche = {
+      id: recordId,
+      organizationId: org,
+      conversationId: null,
+      prospectId: null,
+      createdBy: null,
+      definition: {
+        key: f.root.key,
+        label: f.root.label,
+        description: "",
+        systemPrompt: "",
+        fields: [first(f.root.fields), image],
+        statuses: [],
+        renderTemplate: "{{nom}}",
+      },
+      data: { nom: "Fiche", photo: key },
+      archivee: false,
+      configId: null,
+      ficheKey: f.root.key,
+      ficheCollecteId: f.root.id,
+      legacyId: null,
+      legacyKind: null,
+      scopeMode: "global",
+      ficheInstanceKey: null,
+      conversationFicheInstanceId: null,
+      qualificationStatusKey: null,
+      qualificationStatusUpdatedAt: null,
+      qualificationStatusUpdatedBy: null,
+      chatLinkIds: [],
+      createdAt: date,
+    };
+    const calls: string[] = [];
+    const readers = {
+      ...f.readers,
+      records: {
+        async findEligible() {
+          calls.push("record");
+          return row;
+        },
+      },
+      presentationAssets: {
+        async readVerified(organizationId: string, id: string) {
+          calls.push("presentation");
+          return { organizationId, id, mime: "image/png", sizeBytes: 100, sha256: "a".repeat(64) };
+        },
+      },
+      recordAssets: {
+        async readVerified(organizationId: string, key: string) {
+          calls.push("asset");
+          return { organizationId, key, mime: "image/png", sizeBytes: 200, sha256: "b".repeat(64) };
+        },
+      },
+    };
+    const input = {
+      ...reviewed,
+      includeRecords: true,
+      includeAssets: true,
+      includeRecordAssets: true,
+      selections: [{ modelRef: f.root.key, recordId }],
+    };
+    const out = await exportChatbot(readers, admin, f.f.link, f.config, input, parseBundle);
+    const bundle = JSON.parse(out.text);
+    expect(out.assetCount).toBe(2);
+    expect(out.recordCount).toBe(1);
+    expect(calls).toEqual(["presentation", "record", "asset"]);
+    expect(bundle.dependencies.assets.map((a: { kind: string }) => a.kind)).toEqual([
+      "template_param",
+      "fiche_resource",
+    ]);
+    expect(bundle.records[0].data.photo).toEqual({ $asset: "asset-record-1" });
+    expect(bundle.chatbot.channels.page.params.photo).toEqual({ $asset: "asset-param-1" });
+    expect(bundle.exportReport.options.includeRecordAssets).toBe(true);
+    expect(out.text.includes(key)).toBe(false);
+    expect(out.text.includes(recordId)).toBe(false);
+    expect(out.text.includes(assetId)).toBe(false);
+    expect(parseBundle(out.text).ok).toBe(true);
+    calls.length = 0;
+    await refuses(() =>
+      exportChatbot(
+        readers,
+        admin,
+        f.f.link,
+        f.config,
+        { ...input, includeRecordAssets: false },
+        parseBundle,
+      ),
+    );
+    expect(calls.includes("asset")).toBe(false);
+    // With 2 Mio of presentation assets and six distinct 10 Mio fiche assets,
+    // the seventh fiche read must receive only the remaining 2 Mio budget.
+    const mib = 1024 * 1024;
+    readers.presentationAssets.readVerified = async (organizationId, id) => ({
+      organizationId,
+      id,
+      mime: "image/png",
+      sizeBytes: 2 * mib,
+      sha256: "a".repeat(64),
+    });
+    const ids = Array.from({ length: 7 }, (_, i) => `8c1d7ea7-6acc-42b8-9c1a-9cb0c6729d4${i}`);
+    const budgets: number[] = [];
+    const manyReaders = {
+      ...readers,
+      records: {
+        async findEligible(_org: string, _link: string, _model: string, id: string) {
+          return {
+            ...row,
+            id,
+            data: { ...row.data, photo: `orgs/${org}/fiche-resources/${id}.png` },
+          };
+        },
+      },
+      recordAssets: {
+        async readVerified(organizationId: string, key: string, maxBytes: number) {
+          budgets.push(maxBytes);
+          return {
+            organizationId,
+            key,
+            mime: "image/png",
+            sizeBytes: 10 * mib,
+            sha256: "b".repeat(64),
+          };
+        },
+      },
+    };
+    await refuses(() =>
+      exportChatbot(
+        manyReaders,
+        admin,
+        f.f.link,
+        f.config,
+        {
+          ...input,
+          selections: ids.map((id) => ({ modelRef: f.root.key, recordId: id })),
+        },
+        parseBundle,
+      ),
+    );
+    expect(budgets).toEqual([10, 10, 10, 10, 10, 10, 2].map((n) => n * mib));
   });
 });

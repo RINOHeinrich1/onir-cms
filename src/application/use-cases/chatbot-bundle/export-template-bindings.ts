@@ -19,6 +19,7 @@ import {
 } from "./export-configuration-graph";
 import type { exportLinkDependencies } from "./export-link-dependencies";
 import { rejectKnownLocalResource } from "./export-presentation-assets";
+import type { RecordAssetReader } from "./export-record-assets";
 import {
   exportRecordData,
   type RecordExportOptions,
@@ -70,7 +71,11 @@ export async function exportTemplateBindings(
   link: ChatLink,
   config: ChatbotConfig,
   linkProjection: LinkProjection,
-  dataExport?: { reader: RecordExportReader; options: RecordExportOptions },
+  dataExport?: {
+    reader: RecordExportReader;
+    options: RecordExportOptions;
+    assets?: RecordAssetReader;
+  },
 ) {
   assertCan(actor, "links:export");
   assertCan(actor, "links:list");
@@ -218,11 +223,15 @@ export async function exportTemplateBindings(
       definitions,
     );
   const initialGraph = await buildGraph();
-  const { graph, records } =
+  const { graph, records, assets } =
     dataExport === undefined
-      ? { graph: initialGraph, records: [] }
+      ? { graph: initialGraph, records: [], assets: [] }
       : await exportRecordData(
-          { models: readers.models, records: dataExport.reader },
+          {
+            models: readers.models,
+            records: dataExport.reader,
+            ...(dataExport.assets === undefined ? {} : { assets: dataExport.assets }),
+          },
           actor,
           link.id,
           config,
@@ -279,5 +288,5 @@ export async function exportTemplateBindings(
   });
   // B03/B04 must materialize these effective states only at the new link scope.
   // An unbound source requires a disabled override if the target has a global binding.
-  return { graph, bindings, records };
+  return { graph, bindings, records, assets };
 }
