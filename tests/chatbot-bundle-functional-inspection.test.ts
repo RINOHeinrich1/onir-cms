@@ -2,10 +2,12 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Actor } from "@/application/actor";
+import type { FicheCollecteVersion } from "@/application/ports/fiche-collecte-repository";
 import type {
   VisualTemplate,
   VisualTemplateVersion,
 } from "@/application/ports/visual-template-repository";
+import { inspectBindings } from "@/application/use-cases/chatbot-bundle/inspect-bindings";
 import {
   type FunctionalInspectionReaders,
   inspectFunctionalDependencies,
@@ -14,6 +16,9 @@ import type { StructuralInspectionReaders } from "@/application/use-cases/chatbo
 import type { AiProviderModel } from "@/domain/entities/ai-model";
 import type { AiProvider } from "@/domain/entities/ai-provider";
 import type { Confidentialite } from "@/domain/entities/confidentialite";
+import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
+import { validateTemplateManifest } from "@/domain/entities/visual-template";
+import type { TemplateFicheBinding, TemplateFicheBindingScope } from "@/domain/template-fiche-data";
 import { parseBundle } from "@/infrastructure/chatbot-bundle/parse-bundle";
 import example from "../docs/examples/chatbot-bundle-hotel-v1.json";
 
@@ -203,7 +208,20 @@ function fixture() {
     });
     params[key] = { $asset: "logo-file" };
   }
-  return { bundle, calls, provider, providers, model, policy, version, run, params, asset };
+  return {
+    bundle,
+    calls,
+    provider,
+    providers,
+    model,
+    policy,
+    version,
+    run,
+    params,
+    asset,
+    readers,
+    template,
+  };
 }
 async function inspected(f: ReturnType<typeof fixture>, opts: unknown = {}) {
   const r = await f.run(opts);
@@ -339,5 +357,291 @@ describe("B03.B1 — real installed Starter manifest", () => {
     expect(result.readyToImport).toBe(false);
     expect(code(result, "channel_native_validated")).toBe(true);
     expect(JSON.stringify(result)).not.toContain("secret");
+  });
+});
+
+function bindingFixture() {
+  const f = fixture();
+  const model = first(f.bundle.dependencies.models);
+  const {
+    key: modelKey,
+    label,
+    description,
+    intent,
+    fields,
+    statuses,
+    renderTemplate,
+    instructions,
+  } = model.definition;
+  const definition = {
+    key: modelKey,
+    label,
+    description,
+    intent,
+    fields,
+    statuses,
+    renderTemplate,
+    instructions,
+  };
+  const version = { ref: "chambre-v1", modelRef: model.ref, sourceVersion: 1, definition };
+  (f.bundle.dependencies.modelVersions as unknown[]).push(version);
+  const key = { surface: "page", templateRef: "starter-ui", contractKey: "catalogue" };
+  const binding = {
+    ...key,
+    mode: "fiche_model",
+    modelRef: model.ref,
+    modelVersionRef: version.ref,
+    mapping: { collection: "items", item: { name: { kind: "field", field: "nom" } } },
+    conditions: [{ field: "nom", operator: "notEmpty" }],
+  };
+  (f.bundle.bindings as unknown[]).push(binding);
+  f.version.manifest.dataContracts = [
+    {
+      key: "catalogue",
+      label: "Catalogue",
+      description: "",
+      version: 1,
+      loading: "lazy",
+      inputs: [],
+      schema: {
+        type: "object",
+        required: ["items"],
+        properties: {
+          items: {
+            type: "array",
+            items: { type: "object", required: ["name"], properties: { name: { type: "string" } } },
+          },
+        },
+      },
+    },
+  ];
+  const scope: TemplateFicheBindingScope = {
+    organizationId: "tenant-a",
+    templateVersionId: f.version.id,
+    contractKey: "catalogue",
+    linkId: null,
+    surface: null,
+  };
+  const global: TemplateFicheBinding = {
+    ...scope,
+    id: "global-internal",
+    revision: 7,
+    mode: "fiche_model",
+    modelId: "global-model-internal",
+    modelVersion: 1,
+    mapping: {
+      collection: "items",
+      item: { name: { kind: "constant", value: "private-global-value" } },
+    },
+    maxRows: 100,
+  };
+  let targetDefault: TemplateFicheBinding | null = null;
+  const reads: TemplateFicheBindingScope[] = [];
+  const current: FicheCollecte = {
+    ...(model.definition as FicheCollecte),
+    id: "model-internal",
+    organizationId: "tenant-a",
+    version: 7,
+    scopeMode: "global",
+    createdBy: null,
+    createdAt: "",
+    updatedAt: "revision-7",
+  };
+  const history: FicheCollecteVersion = {
+    ...current,
+    id: "history-internal",
+    ficheCollecteId: current.id,
+  };
+  function reuse() {
+    f.readers.models.findByKey = async (_org, key) => (key === current.key ? current : null);
+    f.readers.models.listVersions = async (_org, id) => (id === current.id ? [history] : []);
+  }
+  async function run(who: Actor = { ...actor, role: "admin" }, opts: unknown = inherit) {
+    const r = await inspectBindings(
+      {
+        ...f.readers,
+        bindings: {
+          async findPublished(s) {
+            reads.push(s);
+            return targetDefault;
+          },
+        },
+      },
+      who,
+      JSON.stringify(f.bundle),
+      opts,
+    );
+    if (!r.ok) throw new Error(JSON.stringify(r.issues));
+    return r;
+  }
+  function unbound() {
+    (f.bundle.bindings as unknown[]).splice(0, 1, { ...key, mode: "unbound" });
+  }
+  function disabled() {
+    (f.bundle.bindings as unknown[]).splice(0, 1, { ...key, mode: "disabled" });
+  }
+  return {
+    ...f,
+    binding,
+    current,
+    history,
+    versionDefinition: version.definition,
+    reads,
+    global,
+    reuse,
+    run,
+    unbound,
+    disabled,
+    setGlobal: (value: TemplateFicheBinding | null) => {
+      targetDefault = value;
+    },
+  };
+}
+
+describe("B03.B2 binding inspection", () => {
+  it("compiles a binding for a planned model without leaking synthetic IDs", async () => {
+    const f = bindingFixture();
+    const r = await f.run();
+    expect(r.readyToImport).toBe(false);
+    expect(first(r.decisions).code).toBe("binding_compiled");
+    expect(first(r.overrides).mode).toBe("fiche_model");
+    expect(JSON.stringify(r.overrides)).not.toContain("bundle-preview:");
+    expect(f.reads).toHaveLength(0);
+  });
+  it("compiles a nested portable mapping using both planned current models", async () => {
+    const f = bindingFixture();
+    // Current definition and version fixture share the fields array.
+    (first(f.bundle.dependencies.models).definition.fields as unknown[]).push({
+      name: "details",
+      label: "Details",
+      type: "fiche",
+      required: false,
+      ficheKey: "reservation-demo",
+    });
+    Object.assign(f.binding.mapping.item, {
+      details: {
+        kind: "object",
+        field: "details",
+        modelRef: "reservation-demo",
+        modelVersionRef: "reservation-demo-v1",
+        item: { guest: { kind: "field", field: "nom" } },
+      },
+    });
+    const properties = first(f.version.manifest.dataContracts ?? []).schema.properties;
+    const item = properties?.items?.items;
+    if (!item?.properties) throw new Error("Missing contract fixture");
+    item.properties.details = {
+      type: "object",
+      required: ["guest"],
+      properties: { guest: { type: "string" } },
+    };
+    const r = await f.run();
+    expect(first(r.decisions).code).toBe("binding_compiled");
+    expect(JSON.stringify(r.overrides)).not.toContain("bundle-preview:");
+  });
+  it("rejects a mapping incompatible with the exact target contract", async () => {
+    const f = bindingFixture();
+    f.binding.mapping.item.name.field = "prix";
+    const r = await f.run();
+    expect(first(r.decisions).code).toBe("binding_compile_failed");
+    expect(r.overrides).toHaveLength(0);
+  });
+  it("rejects a declared contract absent from the target manifest", async () => {
+    const f = bindingFixture();
+    f.version.manifest.dataContracts = [];
+    expect(first((await f.run()).decisions).code).toBe("binding_contract_unresolved");
+  });
+  it("does not inherit a target global binding for an unbound source", async () => {
+    const f = bindingFixture();
+    f.unbound();
+    f.setGlobal(f.global);
+    const r = await f.run();
+    expect(first(r.decisions).code).toBe("binding_mask_target_default");
+    expect(first(r.overrides).mode).toBe("disabled");
+    expect(f.reads).toEqual([
+      {
+        organizationId: "tenant-a",
+        templateVersionId: f.version.id,
+        contractKey: "catalogue",
+        linkId: null,
+        surface: null,
+      },
+    ]);
+    expect(JSON.stringify(r)).not.toContain("private-global-value");
+  });
+  it("blocks masking a global binding without the native write permission", async () => {
+    const f = bindingFixture();
+    f.unbound();
+    f.setGlobal(f.global);
+    const r = await f.run(actor);
+    expect(first(r.decisions).code).toBe("binding_write_forbidden");
+    expect(r.overrides).toHaveLength(0);
+  });
+  it("preserves an explicit disabled binding without consulting target defaults", async () => {
+    const f = bindingFixture();
+    f.disabled();
+    const r = await f.run();
+    expect(first(r.decisions).code).toBe("binding_disabled");
+    expect(f.reads).toHaveLength(0);
+  });
+  it("leaves an omitted contract unbound only if no target default exists", async () => {
+    const f = bindingFixture();
+    f.bundle.bindings.length = 0;
+    const r = await f.run();
+    expect(first(r.decisions).code).toBe("binding_omitted_unbound");
+    expect(r.overrides).toHaveLength(0);
+  });
+  it("requires review of target data exposure when reusing a current model", async () => {
+    const f = bindingFixture();
+    f.reuse();
+    const r = await f.run(
+      { ...actor, role: "admin" },
+      { ...inherit, reuseModelRefs: ["chambre-demo"] },
+    );
+    expect(first(r.decisions).code).toBe("binding_compiled");
+    expect(r.exposureReviewRequired).toEqual(["chambre-demo"]);
+  });
+  it("blocks a historical version even when its content is identical to current", async () => {
+    const f = bindingFixture();
+    f.reuse();
+    f.history.version = 6;
+    const r = await f.run(
+      { ...actor, role: "admin" },
+      { ...inherit, reuseModelRefs: ["chambre-demo"] },
+    );
+    expect(first(r.decisions).code).toBe("binding_model_unresolved");
+  });
+  it("rejects a foreign global binding before any local override can be planned", async () => {
+    const f = bindingFixture();
+    f.unbound();
+    f.setGlobal({ ...f.global, organizationId: "tenant-b" });
+    await expect(f.run()).rejects.toThrow();
+  });
+});
+
+describe("B03.B2 — real installed manifest with dataContracts", () => {
+  it("walks real Immersive contracts without resolving or writing bindings", async () => {
+    const f = bindingFixture();
+    const rawManifest = JSON.parse(
+      readFileSync("template-kit/template-immersive/onirtech.template.json", "utf8"),
+    );
+    const parsedManifest = validateTemplateManifest(rawManifest);
+    if (!parsedManifest.ok) throw new Error(JSON.stringify(parsedManifest.errors));
+    const manifest = parsedManifest.value;
+    f.version.manifest = manifest;
+    f.version.version = manifest.version;
+    f.template.key = manifest.id;
+    const dep = f.bundle.dependencies.templates[0];
+    if (dep === undefined) throw new Error("Missing template dependency");
+    dep.key = manifest.id;
+    dep.version = manifest.version;
+    f.bundle.bindings.length = 0;
+    const result = await f.run();
+    expect(result.readyToImport).toBe(false);
+    expect(result.decisions.map((d) => d.code)).toEqual([
+      "binding_omitted_unbound",
+      "binding_omitted_unbound",
+    ]);
+    expect(JSON.stringify(result)).not.toContain("bundle-preview:");
   });
 });
