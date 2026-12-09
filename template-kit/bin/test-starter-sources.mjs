@@ -26,7 +26,7 @@ try {
   const result = await page.locator("#result").textContent();
   if (result !== "PASS") throw new Error(result ?? "fixture FAIL");
   if (errors.length) throw new Error(errors.join("\n"));
-  console.log("Starter 1.8.1 page + widget : DOM OK (pending, completed, empty, historique, sources typées)");
+  console.log("Starter 1.8.2 page + widget : DOM OK (sources typées, legacy isolé, historique)");
 } finally {
   await browser.close();
 }
