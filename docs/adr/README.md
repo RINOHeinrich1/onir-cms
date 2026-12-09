@@ -167,3 +167,4 @@ ADR qui remplace la précédente.
 | [0172](./0172-chemins-generation-finale-conversationnelle.md) | Chemins de génération finale conversationnelle | Accepté |
 | [0173](./0173-idempotence-messages-conversationnels.md) | Idempotence des messages conversationnels | Accepté — phase 1 |
 | [0174](./0174-cache-modeles-generations-persistees.md) | Caches des modèles et de la configuration courante — révisions transactionnelles et clés versionnées | Accepté — implémenté |
+| [0175](./0175-portabilite-chatbots-import-export.md) | Import/export portable des chatbots et de leurs dépendances | Proposé — révision 2 |
