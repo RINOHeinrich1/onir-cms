@@ -38,14 +38,7 @@ describe("provisioning d'organisation vide (ADR-0025 §7/§9)", () => {
     expect(assigned.rows[0]?.count).toBe(1);
 
     // Aucune donnée métier clonée.
-    for (const table of [
-      "prospects",
-      "chat_links",
-      "conversations",
-      "fiches",
-      "medias",
-      "base_connaissances",
-    ]) {
+    for (const table of ["prospects", "chat_links", "conversations", "fiches", "fiche_resources"]) {
       const { rows } = await pool.query<{ count: number }>(
         `SELECT count(*)::int AS count FROM ${table} WHERE organization_id = $1`,
         [organizationId],

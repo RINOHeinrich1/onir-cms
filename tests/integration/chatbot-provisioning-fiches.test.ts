@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import type { ProvisionChatbotInput } from "@/application/ports/chatbot-provisioning-repository";
 import { DEFAULT_LINK_SOURCES, emptyChatLinkChannel } from "@/domain/entities/chat";
 import { defaultChatbotDataSelection } from "@/domain/entities/chatbot-config";
+import { defaultChatbotInformationSources } from "@/domain/entities/chatbot-information";
 import { pgChatbotProvisioningRepository } from "@/infrastructure/db/chatbot-provisioning-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { makeOrganization, setupDb } from "./helpers/db";
@@ -71,6 +72,19 @@ function input(): ProvisionChatbotInput {
       },
       fiches: [],
       dataSelection: defaultChatbotDataSelection(),
+      informationSources: {
+        ...defaultChatbotInformationSources(),
+        dataSources: {
+          models: {
+            "catalogue-test": {
+              enabled: true,
+              mode: "selected",
+              ficheIds: [],
+              fieldUsage: { nom: "context_and_source" },
+            },
+          },
+        },
+      },
       collectionMode: "semi_heuristic",
       replyMaxTokens: 850,
     },
@@ -90,6 +104,19 @@ it("crée une fiche de modèle arbitraire avec sa portée et préserve la config
     [result.linkId],
   );
   expect(config.rows).toEqual([{ collection_mode: "semi_heuristic", reply_max_tokens: 850 }]);
+  const selected = await pool.query<{ id: string; source: unknown }>(
+    `SELECT f.id, c.information_sources->'dataSources'->'models'->'catalogue-test' AS source
+     FROM fiches f JOIN fiche_chat_links l ON l.fiche_id = f.id
+     JOIN chatbot_configs c ON c.chat_link_id = l.chat_link_id
+     WHERE l.chat_link_id = $1`,
+    [result.linkId],
+  );
+  expect(selected.rows[0]?.source).toMatchObject({
+    enabled: true,
+    mode: "selected",
+    ficheIds: [selected.rows[0]?.id],
+    fieldUsage: { nom: "context_and_source" },
+  });
 });
 it("annule le lien et les fiches lorsque le modèle suivant est introuvable", async () => {
   const request = input();
@@ -100,6 +127,18 @@ it("annule le lien et les fiches lorsque le modèle suivant est introuvable", as
   );
   const after = await pool.query("SELECT count(*) FROM fiches WHERE organization_id = $1", [org]);
   expect(after.rows).toEqual(before.rows);
+  const links = await pool.query("SELECT id FROM chat_links WHERE token_hash = $1", [
+    request.link.tokenHash,
+  ]);
+  expect(links.rowCount).toBe(0);
+});
+
+it("refuse encore une configuration historique avant toute écriture", async () => {
+  const request = input();
+  delete request.config.informationSources;
+  await expect(pgChatbotProvisioningRepository(pool).create(request)).rejects.toThrow(
+    /conversion 08.A requise/,
+  );
   const links = await pool.query("SELECT id FROM chat_links WHERE token_hash = $1", [
     request.link.tokenHash,
   ]);

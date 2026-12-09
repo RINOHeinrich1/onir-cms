@@ -92,3 +92,43 @@ describe("PostgreSQL — projection runtime et portée", () => {
     expect(await runtime(org, link, "runtime-test", [restricted.id])).toEqual([]);
   });
 });
+
+// Remplace les anciens tests sur base_connaissances et medias : les garanties
+// d'isolation et de sélection appartiennent maintenant au lecteur générique.
+describe("PostgreSQL — modèles par défaut et portée générique", () => {
+  it.each(["connaissances", "photos", "liens"] as const)(
+    "préserve l'unicité locale et refuse les accès croisés pour %s",
+    async (key) => {
+      const repo = pgFicheRepository(pool);
+      const data =
+        key === "connaissances" ? { titre: "Partagé", contenu: "A" } : { libelle: "Partagé" };
+      const input = {
+        conversationId: null,
+        prospectId: null,
+        createdBy: null,
+        ficheKey: key,
+        scopeMode: "global" as const,
+        data,
+      };
+      const a = await repo.create(org, input);
+      const b = await repo.create(other, input);
+      await expect(repo.create(org, input)).rejects.toThrow();
+      expect(await repo.findById(org, b.id)).toBeNull();
+      expect(await repo.update(org, b.id, { data: {} })).toBeNull();
+      expect(await repo.setArchivee(org, b.id, true)).toBeNull();
+      expect((await repo.findById(other, b.id))?.data).toEqual(data);
+      const runtime = repo.listForModelRuntime;
+      if (runtime === undefined) throw new Error("Méthode runtime absente");
+      expect((await runtime(org, link, key, [a.id, b.id])).map((f) => f.id)).toEqual([a.id]);
+      expect(await runtime(org, link, key, [])).toEqual([]);
+      await repo.update(org, a.id, { scopeMode: "restricted", chatLinkIds: [link, second] });
+      expect((await runtime(org, link, key, null)).map((f) => f.id)).toContain(a.id);
+      expect((await runtime(org, second, key, null)).map((f) => f.id)).toContain(a.id);
+      await repo.update(org, a.id, { chatLinkIds: [second] });
+      expect(await runtime(org, link, key, [a.id])).toEqual([]);
+      expect((await runtime(org, second, key, [a.id])).map((f) => f.id)).toEqual([a.id]);
+      await repo.update(org, a.id, { scopeMode: "global", chatLinkIds: [] });
+      expect((await runtime(org, link, key, [a.id])).map((f) => f.id)).toEqual([a.id]);
+    },
+  );
+});

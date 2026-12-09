@@ -1,5 +1,10 @@
 # Challenge — contrat conversationnel générique
 
+> État actuel (08.D2) : récupération et restitution des fiches avant la fin de la
+> réponse, via `message.sources`. Les lots 05.A/05.B ci-dessous sont historiques :
+> leurs endpoints et traitements différés ont été supprimés. Le chargement des
+> fichiers relève du template ; `ctx.data.load()` reste disponible.
+
 Base : archive `onir-cms-challenge-unified-data-runtime(1).zip`.
 
 ## Périmètre de ce patch

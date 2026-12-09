@@ -17,7 +17,6 @@ beforeAll(async () => {
 beforeEach(async () => {
   await pool.query("DELETE FROM fiche_resources WHERE organization_id = $1", [orgId]);
   await pool.query("DELETE FROM fiches WHERE organization_id = $1", [orgId]);
-  await pool.query("DELETE FROM medias WHERE organization_id = $1", [orgId]);
   await pool.query("DELETE FROM conversation_attachments WHERE organization_id = $1", [orgId]);
   await pool.query("DELETE FROM template_param_assets WHERE organization_id = $1", [orgId]);
   await pool.query("UPDATE organizations SET max_storage_bytes = NULL WHERE id = $1", [orgId]);
@@ -30,10 +29,11 @@ afterAll(async () => {
 describe("quota global de stockage", () => {
   it("bloque quand le quota est dépassé", async () => {
     await pool.query("UPDATE organizations SET max_storage_bytes = 100 WHERE id = $1", [orgId]);
-    await pool.query(
-      `INSERT INTO medias (organization_id, type, libelle, fichier, mime, size_bytes)
-       VALUES ($1, 'photo', 'photo test', 'k', 'image/png', 60)`,
-      [orgId],
+    await pgFicheResourceRepository(pool).register(
+      orgId,
+      `orgs/${orgId}/fiche-resources/${randomUUID()}.png`,
+      "image/png",
+      60,
     );
     const quotas = pgStorageQuotaRepository(pool);
     await expect(quotas.assertCanStore(orgId, 40)).resolves.toBeUndefined();
