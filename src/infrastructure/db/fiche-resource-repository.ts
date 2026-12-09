@@ -2,7 +2,7 @@ import type { Pool } from "pg";
 import { ficheResourceKeyInfo } from "@/domain/fiche-resource";
 import { pgStorageQuotaRepository } from "./storage-quota-repository";
 
-export function pgFicheResourceRepository(pool: Pool) {
+export function pgFicheResourceRepository(pool: Pick<Pool, "query" | "connect">) {
   return {
     async find(
       organizationId: string,

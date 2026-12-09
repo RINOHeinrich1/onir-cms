@@ -147,7 +147,9 @@ function toInstallation(row: InstallationRow): VisualTemplateInstallation {
 }
 
 /** Adapter PostgreSQL du port `VisualTemplateRepository`. */
-export function pgVisualTemplateRepository(pool: Pool): VisualTemplateRepository {
+export function pgVisualTemplateRepository(
+  pool: Pick<Pool, "query" | "connect">,
+): VisualTemplateRepository {
   async function findInstallation(
     organizationId: string,
     templateId: string,

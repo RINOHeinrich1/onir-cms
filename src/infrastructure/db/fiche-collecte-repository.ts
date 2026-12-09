@@ -143,7 +143,7 @@ async function insertVersion(
 
 /** Lecture directe du modèle, y compris dans une transaction détenue par l'appelant. */
 export async function readFicheModelByKey(
-  db: import("pg").Pool | import("pg").PoolClient,
+  db: Pick<Pool, "query">,
   organizationId: string,
   key: string,
 ): Promise<FicheCollecte | null> {
@@ -187,7 +187,7 @@ async function insertModel(
 
 /** Adapter PostgreSQL des fiches de collecte réutilisables (ADR-0049). */
 export function pgFicheCollecteRepository(
-  pool: Pool,
+  pool: Pick<Pool, "query" | "connect">,
   options: { bypassCache?: boolean } = {},
 ): FicheCollecteRepository & FicheModelBundleWriter {
   const base: FicheCollecteRepository & FicheModelBundleWriter = {

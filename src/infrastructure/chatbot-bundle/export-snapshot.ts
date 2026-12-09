@@ -1,0 +1,78 @@
+import type { Pool } from "pg";
+import type { Actor } from "@/application/actor";
+import { NotFoundError, ValidationError } from "@/application/errors";
+import type { MediaStorage } from "@/application/ports/media-storage";
+import {
+  assertChatbotExportAccess,
+  exportChatbot,
+  parseExportOptions,
+} from "@/application/use-cases/chatbot-bundle/export-chatbot";
+import { pgAiProviderModelRepository } from "@/infrastructure/db/ai-model-repository";
+import { pgAiProviderRepository } from "@/infrastructure/db/ai-provider-repository";
+import { readChatLinkForBundle } from "@/infrastructure/db/chat-link-repository";
+import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
+import { pgConfidentialiteRepository } from "@/infrastructure/db/confidentialite-repository";
+import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
+import { bundleRecordReader } from "@/infrastructure/db/fiche-repository";
+import { pgFicheResourceRepository } from "@/infrastructure/db/fiche-resource-repository";
+import { pgTemplateFicheBindingRepository } from "@/infrastructure/db/template-fiche-data-repository";
+import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
+import { pgWebhookEndpointRepository } from "@/infrastructure/db/webhook-endpoint-repository";
+import { parseBundle } from "./parse-bundle";
+import { presentationAssetReader } from "./read-presentation-asset";
+import { recordAssetReader } from "./read-record-asset";
+import { withBundleReadSnapshot } from "./read-snapshot";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Internal read boundary. No HTTP exposure: the caller still needs fresh
+ * authorization, dependency revalidation and an audit before delivery (D2B).
+ * PostgreSQL is snapshotted; the object store is not transactional. */
+export async function exportChatbotSnapshot(
+  pool: Pick<Pool, "connect">,
+  actor: Actor,
+  linkId: string,
+  input: unknown,
+  storageFor: (organizationId: string) => Pick<MediaStorage, "read">,
+) {
+  const options = parseExportOptions(input);
+  const org = assertChatbotExportAccess(actor, options);
+  if (!UUID.test(linkId)) throw new NotFoundError("Chatbot introuvable");
+  return withBundleReadSnapshot(pool, org, async (db) => {
+    const link = await readChatLinkForBundle(db, org, linkId.toLowerCase());
+    if (link === null || link.organizationId !== org)
+      throw new NotFoundError("Chatbot introuvable");
+    const config = await pgChatbotConfigRepository(db, { bypassCache: true }).currentForLink(
+      org,
+      link.id,
+    );
+    if (config === null || config.id !== link.currentConfigId)
+      throw new ValidationError("Configuration courante absente ou incohérente");
+    const storage = options.includeAssets || options.includeRecordAssets ? storageFor(org) : null;
+    return exportChatbot(
+      {
+        templates: pgVisualTemplateRepository(db),
+        privacy: pgConfidentialiteRepository(db),
+        aiProviders: pgAiProviderRepository(db),
+        aiModels: pgAiProviderModelRepository(db),
+        webhooks: pgWebhookEndpointRepository(db),
+        fiches: pgTemplateFicheBindingRepository(db),
+        models: pgFicheCollecteRepository(db, { bypassCache: true }),
+        ...(options.includeRecords ? { records: bundleRecordReader(db) } : {}),
+        ...(options.includeAssets && storage !== null
+          ? { presentationAssets: presentationAssetReader(db, storage) }
+          : {}),
+        ...(options.includeRecordAssets && storage !== null
+          ? {
+              recordAssets: recordAssetReader({ registry: pgFicheResourceRepository(db), storage }),
+            }
+          : {}),
+      },
+      actor,
+      link,
+      config,
+      { ...options, acknowledgeSensitiveContent: true },
+      parseBundle,
+    );
+  });
+}

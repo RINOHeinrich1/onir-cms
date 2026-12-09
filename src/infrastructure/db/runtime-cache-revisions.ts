@@ -7,7 +7,7 @@ export type RuntimeCacheRevisionReader = (
 
 /** Lecture fraîche sur PostgreSQL primaire, jamais mémorisée dans Valkey/L1. */
 export function pgRuntimeCacheRevisionReader(
-  pool: Pool,
+  pool: Pick<Pool, "query">,
   namespace: "model-meta" | "link-config",
 ): RuntimeCacheRevisionReader {
   return async (organizationId, scopeId) => {

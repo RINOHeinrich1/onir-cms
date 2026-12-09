@@ -231,7 +231,7 @@ function channelsFromInput(input: {
 }
 
 async function loadChannels(
-  pool: Pool,
+  pool: Pick<Pool, "query">,
   rows: ChatLinkRow[],
 ): Promise<Map<string, ChatLinkChannels>> {
   const result = new Map<string, ChatLinkChannels>();
@@ -322,17 +322,27 @@ async function deleteLinks(pool: Pool, organizationId: string, ids: string[]): P
   }
 }
 
+/** Read configuration without resetting token counters. The bundle must use a
+ * read-only snapshot; the ordinary findById retains its quota-reset behavior. */
+export async function readChatLinkForBundle(
+  db: Pick<Pool, "query">,
+  organizationId: string,
+  id: string,
+): Promise<ChatLink | null> {
+  const { rows } = await db.query<ChatLinkRow>(
+    `SELECT ${COLUMNS} FROM chat_links WHERE organization_id = $1 AND id = $2`,
+    [organizationId, id],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  return toEntity(row, (await loadChannels(db, [row])).get(row.id) ?? fallbackChannels(row));
+}
+
 export function pgChatLinkRepository(pool: Pool): ChatLinkRepository {
   return {
     async findById(organizationId, id): Promise<ChatLink | null> {
       await resetExpiredTokenPeriod(pool, "organization_id = $1 AND id = $2", [organizationId, id]);
-      const { rows } = await pool.query<ChatLinkRow>(
-        `SELECT ${COLUMNS} FROM chat_links WHERE organization_id = $1 AND id = $2`,
-        [organizationId, id],
-      );
-      const row = rows[0];
-      if (!row) return null;
-      return toEntity(row, (await loadChannels(pool, [row])).get(row.id) ?? fallbackChannels(row));
+      return readChatLinkForBundle(pool, organizationId, id);
     },
 
     async findByTokenHash(tokenHash): Promise<ChatLink | null> {

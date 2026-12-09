@@ -113,7 +113,7 @@ function toConfig(row: Row): ChatbotConfig {
 }
 
 export function pgChatbotConfigRepository(
-  pool: Pool,
+  pool: Pick<Pool, "query" | "connect">,
   options: { bypassCache?: boolean } = {},
 ): ChatbotConfigRepository {
   const base: ChatbotConfigRepository = {

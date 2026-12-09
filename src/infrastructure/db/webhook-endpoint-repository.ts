@@ -246,7 +246,9 @@ async function replaceTriggers(
 }
 
 /** Adapter PostgreSQL des endpoints de webhooks, scopé organisation. */
-export function pgWebhookEndpointRepository(pool: Pool): WebhookEndpointRepository {
+export function pgWebhookEndpointRepository(
+  pool: Pick<Pool, "query" | "connect">,
+): WebhookEndpointRepository {
   return {
     async list(organizationId, filter = {}) {
       const clauses = ["organization_id = $1", "deleted_at IS NULL"];

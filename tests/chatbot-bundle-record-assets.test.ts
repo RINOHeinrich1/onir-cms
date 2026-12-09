@@ -38,12 +38,6 @@ function fixture() {
         reads.push(`${namespace}:${resource}`);
         return file;
       },
-      async save() {
-        throw new Error("no write");
-      },
-      async remove() {
-        throw new Error("no write");
-      },
     },
   });
   return {
