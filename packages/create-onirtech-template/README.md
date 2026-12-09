@@ -13,7 +13,7 @@ Stacks disponibles : `vanilla` (défaut), `react`, `vue`.
 
 - le **manifeste** (`onirtech.template.json` ou `src/manifest.ts`) ;
 - l'**entrée** qui enregistre le Custom Element ;
-- une **interface de référence** (formulaire d'identité + discussion) ;
+- une **interface de référence** (formulaire d'identité + discussion et sources génériques) ;
 - les **styles** (en chaîne pour vanilla, `?inline` pour React/Vue) ;
 - les **tests** Vitest + `happy-dom` ;
 - le **harness** local (hôte simulé, hors-ligne) ;
@@ -35,11 +35,11 @@ npm run validate
 npm run pack     # release/<id>-<version>.onirtech-template
 ```
 
-Le projet importe `@onirtech/template-sdk` (publié sur npm).
+Le projet cible `@onirtech/template-sdk` en `^0.3.0`. Vérifiez la publication de cette version et du générateur actualisé. Sinon utilisez le générateur du dépôt et installez le tarball du SDK construit localement.
 
 ## Prérequis
 
-- Node.js 18 ou plus.
+- Node.js 20.19+ ou 22.12+ (Vite pour React/Vue).
 - npm.
 
 ## Licence

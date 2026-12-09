@@ -14,10 +14,12 @@ const TREE = `mon-premier-template/
 ├─ src/
 │  ├─ index.js          enregistre le Custom Element (une ligne)
 │  ├─ Aurora.jsx        votre interface (formulaire + chat)
+│  ├─ sources.js        rendu générique des sources conversationnelles
 │  ├─ styles.css        styles, inlinés dans le bundle
 │  └─ manifest.ts       manifeste typé (id, version, params)
 ├─ tests/
-│  └─ template.test.jsx tests unitaires (Vitest + happy-dom)
+│  ├─ template.test.jsx tests unitaires (Vitest + happy-dom)
+│  └─ sources.test.js   rendu, sécurité et mise à jour des sources
 ├─ harness/host.mjs     hôte simulé pour npm run dev
 ├─ tools/               validate, pack et orchestrateur dev
 ├─ vite.config.ts       build correct (SDK)
@@ -26,10 +28,11 @@ const TREE = `mon-premier-template/
 
 const ENTRY = `// src/index.js
 import css from "./styles.css?inline";
+import { SOURCE_STYLE } from "./sources.js";
 import { defineReactTemplate } from "@onirtech/template-sdk/react";
 import { Aurora } from "./Aurora";
 
-defineReactTemplate("onirtech-template-mon-premier-template", Aurora, { css });`;
+defineReactTemplate("onirtech-template-mon-premier-template", Aurora, { css: css + SOURCE_STYLE });`;
 
 const MANIFEST = `// src/manifest.ts
 import { defineManifest } from "@onirtech/template-sdk";
@@ -149,15 +152,15 @@ export default function FirstTemplatePage() {
         <div>
           <span className="eyebrow">Guide</span>
           <h1 className="text-title">
-            Your first package <span className="badge">vérifié avec le SDK 0.1.3</span>
+            Your first package <span className="badge">SDK 0.3.0 du dépôt</span>
           </h1>
         </div>
       </div>
 
       <p>
         Ce guide crée un template <strong>React</strong> complet. Les variantes <strong>Vue</strong>{" "}
-        et <strong>HTML/CSS/JS</strong> sont détaillées à l&apos;étape 12. Chaque commande a été
-        exécutée et vérifiée sur un projet neuf.
+        et <strong>HTML/CSS/JS</strong> sont détaillées à l&apos;étape 12. Utilisez le générateur
+        actualisé du dépôt tant que sa publication npm n’est pas confirmée.
       </p>
 
       <h2 id="avant">Avant de commencer</h2>

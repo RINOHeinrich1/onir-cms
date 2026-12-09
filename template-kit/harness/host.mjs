@@ -74,7 +74,8 @@ function hostPage(manifest, opts = {}) {
     : { texte: "J'accepte la politique de confidentialité", lien: "https://example.com/confidentialite" };
   const ctx = {
     host: { protocol: "onirtech.template-host.v1", version: 1 },
-    link: { type: "standard", label: "Campagne (mock)" },
+    surface: "page",
+    link: { type: "standard", label: "Campagne (mock)", userStateEnabled: false },
     locale: "fr",
     brand: { name: "ONIRTECH (mock)", logoUrl: null },
     theme: { primary: "#023777" },
@@ -90,7 +91,7 @@ function hostPage(manifest, opts = {}) {
       typing: false,
     },
     resources: {
-      media: {
+      media: (manifest.capabilities ?? []).includes("media") ? {
         photos: [
           { id: "p1", libelle: "Façade de l'entreprise", url: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='800' height='560'%3E%3Crect width='800' height='560' fill='%23023777'/%3E%3Ctext x='40' y='300' fill='white' font-size='46' font-family='sans-serif'%3Ep1%3C/text%3E%3C/svg%3E" },
           { id: "p2", libelle: "Équipe en réunion", url: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='800' height='560'%3E%3Crect width='800' height='560' fill='%23b45309'/%3E%3Ctext x='40' y='300' fill='white' font-size='46' font-family='sans-serif'%3Ep2%3C/text%3E%3C/svg%3E" },
@@ -98,7 +99,7 @@ function hostPage(manifest, opts = {}) {
           { id: "p4", libelle: "Livraison / logistique", url: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='800' height='560'%3E%3Crect width='800' height='560' fill='%237c3aed'/%3E%3Ctext x='40' y='300' fill='white' font-size='46' font-family='sans-serif'%3Ep4%3C/text%3E%3C/svg%3E" },
         ],
         liens: [{ id: "l1", libelle: "Documentation (mock)", url: "https://example.com/doc" }],
-      },
+      } : { photos: [], liens: [] },
       modelForm: [
         { name: "sujet", label: "Sujet", type: "text", required: true },
         ...(opts.modelFile === true ? [{ name: "piece", label: "Pièce", type: "file", required: false }] : []),
@@ -122,6 +123,11 @@ function hostPage(manifest, opts = {}) {
   const manifest = ${JSON.stringify(manifest)};
   const ctx = ${JSON.stringify(ctx)};
   const clone = (v) => JSON.parse(JSON.stringify(v));
+  // Fixture générique sans réseau externe. Le jeton est fictif et local au harness.
+  const mockSources = [{ id: "mock-fiche", modelKey: "exemple", label: "Fiche de démonstration", fields: [
+    { key: "nom", label: "Nom", type: "text", value: "Exemple de source" },
+    { key: "illustration", label: "Illustration", type: "image", value: "/api/chat/source-resource?t=mock-image", mime: "image/png" }
+  ] }];
   const NL = String.fromCharCode(10);
   const LONG_REPLY = ["Voici un compte rendu détaillé, volontairement long, destiné à vérifier la pagination du dialogue : la bulle garde une hauteur fixe et le texte se feuillette avec les flèches.", "Le premier constat porte sur la lisibilité. Sur un écran de bureau, une page d'une dizaine de lignes reste confortable, à condition de conserver une largeur de colonne mesurée et une interligne généreuse. Tasser davantage le texte se paie immédiatement en fatigue visuelle.", "Le deuxième constat concerne le rythme de lecture. Une révélation caractère par caractère produit une sensation de frappe naturelle ; les pauses après la ponctuation forte marquent les respirations sans ralentir exagérément le propos.", "Le troisième constat touche à la navigation. Lorsqu'un message dépasse la page, un marqueur de continuation en tête de la page suivante et un marqueur de troncature en pied de la page précédente remplissent cette fonction, sans jamais afficher de barre de défilement.", "Le quatrième constat est technique. La pagination est mesurée dans le DOM réel, puis découpée au mot : on ne devine pas un nombre de caractères, on observe la boîte de rendu. Cela évite les débordements silencieux et les lignes orphelines.", "Le cinquième constat porte sur l'accessibilité. La bulle animée reste masquée aux lecteurs d'écran, tandis qu'un miroir en direct annonce le texte complet de la page affichée. La navigation au clavier reprend les flèches gauche et droite, sans piéger le focus."].join(NL + NL)
     + NL + NL + ["Largeur mesurée dans le DOM", "Découpe au mot, sans couper un mot en deux", "Marqueurs de continuation en tête et en pied", "Aucun défilement interne"].map((t) => "- " + t).join(NL) + NL;
@@ -143,7 +149,7 @@ function hostPage(manifest, opts = {}) {
       setTimeout(() => {
         ctx.state.typing = false;
         const reply = content.trim().startsWith("/long") ? LONG_REPLY : "(mock) Merci, noté : « " + content + " ».";
-        ctx.state.messages.push({ id: "a" + Date.now(), role: "assistant", content: reply, medias: ctx.resources.media.photos.slice(0, 1), at: new Date().toISOString() });
+        ctx.state.messages.push({ id: "a" + Date.now(), role: "assistant", content: reply, medias: ctx.resources.media.photos.slice(0, 1), ...((ctx.capabilities ?? []).includes("media") ? {} : { sources: clone(mockSources) }), at: new Date().toISOString() });
         render();
       }, 600);
     },
@@ -212,6 +218,12 @@ const server = createServer(async (req, res) => {
       };
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(hostPage(manifest, opts));
+      return;
+    }
+    // Ressource de démonstration locale ; aucune signature réelle ni accès au CMS.
+    if (url.pathname === "/api/chat/source-resource" && url.searchParams.get("t") === "mock-image") {
+      res.writeHead(200, { "Content-Type": "image/png" });
+      res.end(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/v3sAAAAASUVORK5CYII=", "base64"));
       return;
     }
     // SDK copié dans `node_modules` du projet : le stack vanilla (sans build)

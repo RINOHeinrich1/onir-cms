@@ -47,7 +47,7 @@ un projet complet et auto-suffisant, avec le nom d'élément cohérent entre le
 manifeste, l'entrée et les tests.
 
 ```bash
-# depuis le dépôt (le générateur n'est pas encore un paquet npm publié)
+# depuis le dépôt (version actualisée du générateur)
 node bin/create-onirtech-template.mjs aurora --stack react    # ou vue | vanilla
 
 cd aurora
@@ -65,11 +65,11 @@ npm run pack       # release/<id>-<version>.onirtech-template
 | `react` | Vite | `dist/index.js` | `styles.css?inline` |
 | `vue` | Vite | `dist/index.js` | `styles.css?inline` |
 
-Le SDK 0.1.0 est **implémenté** ; sa publication npm attend l'activation du scope
-`@onirtech` et du secret `NPM_TOKEN`. Après publication, le générateur s'exécutera via
-`npx create-onirtech-template` et le paquet s'installera avec
-`npm install @onirtech/template-sdk`. En attendant, les projets générés référencent
-`@onirtech/template-sdk` en `^0.1.0` et se consomment depuis le dépôt.
+Les projets générés ciblent le SDK `^0.3.0` du dépôt et rendent les champs
+`message.sources` par type (`src/sources.js`, testé par `tests/sources.test.js`).
+Vérifiez la publication npm de cette version et du générateur actualisé avant
+l'installation. Sinon, construisez le SDK (`npm install`, `npm run build`,
+`npm pack` dans `packages/template-sdk`) et installez son tarball dans le projet.
 
 - API et quick starts : [`../packages/template-sdk/README.md`](../packages/template-sdk/README.md)
 - Décision : [ADR-0024](../docs/adr/0024-sdk-javascript-templates.md)
@@ -90,16 +90,17 @@ Le template reçoit un **contexte gelé** `OnirtechTemplateContext` (via
 `element.onirtechContext`) et **appelle des actions** :
 
 - **lit** : `link`, `brand`, `theme`, `state` (phase `identity`/`chat`, messages,
-  statut, `fallback`), `resources` (`media`, `modelForm`) — filtrés par
+  statut, `fallback`, sources conversationnelles), `resources` (`data`, `modelForm`) — filtrés par
   `capabilities`.
 - **actions** : `submitIdentity`, `sendMessage`, `finish`, `selectFallback(id)`,
   `openCollectionForm`, `request(capability)`, `openMedia`, `resize`.
+  Pour les contrats de données déclarés : `ctx.data.load(key)`.
 
-Le template **n'accède jamais** à la base ni à l'API : c'est l'hôte qui exécute.
+Le template **n'accède jamais** à la base ni aux API métier : c'est l'hôte qui exécute. Il charge les ressources signées fournies par l’hôte.
 Le transport change (Web Component pour `official`/`verified`, iframe sandboxée
 pour `community`) mais **le contrat logique est identique**.
 
 ## Template de référence
 
 `template/` est un template **complet et fonctionnel** (formulaire d'identification,
-chat, affichage de médias) : servez-vous en comme point de départ.
+chat, affichage des sources génériques) : servez-vous en comme point de départ.

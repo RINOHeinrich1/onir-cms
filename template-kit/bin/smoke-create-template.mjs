@@ -117,6 +117,14 @@ try {
       check(existsSync(join(dir, file)), `${stack} : fichier manquant ${file}`);
     }
 
+    for (const file of ["src/sources.js", "tests/sources.test.js"]) {
+      check(existsSync(join(dir, file)), `${stack} : fichier commun manquant ${file}`);
+    }
+    for (const file of await walk(join(dir, "src"))) {
+      const source = await readFile(file, "utf8");
+      check(!/message\.(medias|knowledge|sourceEnrichment)|resources\.media/.test(source), `${stack} : ancien contrat dans ${file}`);
+    }
+
     // 2. Aucun jeton résiduel.
     for (const file of await walk(dir)) {
       const source = await readFile(file, "utf8");
@@ -127,6 +135,7 @@ try {
     // 3. package.json : nom + scripts conformes au stack.
     const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8"));
     check(pkg.name === id, `${stack} : package.name ≠ ${id}`);
+    check(pkg.dependencies?.["@onirtech/template-sdk"] === "^0.3.0", `${stack} : version SDK incorrecte`);
     for (const script of ["dev", "test", "validate", "pack"]) {
       check(typeof pkg.scripts?.[script] === "string", `${stack} : script ${script} absent`);
     }
@@ -140,6 +149,7 @@ try {
     if (stack === "vanilla") {
       const manifest = JSON.parse(await readFile(join(dir, "onirtech.template.json"), "utf8"));
       check(manifest.id === id, `vanilla : manifest.id ≠ ${id}`);
+      check(manifest.capabilities?.includes("messages") && !manifest.capabilities.some((cap) => ["media", "knowledge"].includes(cap)), "vanilla : capacités incorrectes");
       check(
         manifest.ui?.element === `onirtech-template-${id}`,
         "vanilla : ui.element incohérent",

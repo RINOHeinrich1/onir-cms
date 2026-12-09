@@ -1,11 +1,21 @@
 // Composant de référence : formulaire d'identification puis discussion.
 // `useTemplate()` fournit phase/messages/params/actions avec re-render
 // automatique à chaque mise à jour du contexte.
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useTemplate } from "@onirtech/template-sdk/react";
+import { updateSources } from "./sources.js";
+
+function Sources({ sources, locale }) {
+  const root = useRef(null);
+  // React possède le conteneur ; le renderer possède uniquement ses enfants.
+  useLayoutEffect(() => {
+    updateSources(root.current, sources, locale);
+  }, [sources, locale]);
+  return <div className="source-list" ref={root} />;
+}
 
 export function Aurora() {
-  const { phase, messages, params, actions } = useTemplate();
+  const { ctx, phase, messages, params, actions } = useTemplate();
   const [draft, setDraft] = useState("");
 
   if (phase === "identity") {
@@ -55,15 +65,7 @@ export function Aurora() {
         {messages.map((message) => (
           <li key={message.id} className={message.role}>
             <div>{message.content}</div>
-            {(message.medias ?? []).map((media, index) =>
-              media.type === "photo" ? (
-                <img key={index} src={media.url} alt={media.libelle} />
-              ) : (
-                <a key={index} href={media.url} target="_blank" rel="noopener noreferrer">
-                  {media.libelle}
-                </a>
-              ),
-            )}
+            <Sources sources={message.sources} locale={ctx.locale} />
           </li>
         ))}
       </ul>

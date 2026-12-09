@@ -4,8 +4,13 @@
 <script setup>
 import { ref } from "vue";
 import { useTemplate } from "@onirtech/template-sdk/vue";
+import { updateSources } from "./sources.js";
 
-const { phase, messages, params, actions } = useTemplate();
+// Vue possède le conteneur ; le renderer possède uniquement ses enfants.
+const render = (el, { value }) => updateSources(el, value.sources, value.locale);
+const vSources = { mounted: render, updated: render };
+
+const { ctx, phase, messages, params, actions } = useTemplate();
 const draft = ref("");
 
 function submitIdentity(event) {
@@ -55,12 +60,7 @@ function sendMessage() {
     <ul>
       <li v-for="message in messages" :key="message.id" :class="message.role">
         <div>{{ message.content }}</div>
-        <template v-for="(media, index) in message.medias ?? []" :key="index">
-          <img v-if="media.type === 'photo'" :src="media.url" :alt="media.libelle" />
-          <a v-else :href="media.url" target="_blank" rel="noopener noreferrer">
-            {{ media.libelle }}
-          </a>
-        </template>
+        <div class="source-list" v-sources="{ sources: message.sources, locale: ctx.locale }"></div>
       </li>
     </ul>
     <p v-if="messages.length === 0">Bonjour !</p>

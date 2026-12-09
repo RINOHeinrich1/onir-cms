@@ -1,6 +1,7 @@
 // Interface du template vanilla : les deux phases du contrat
 // (`identity` puis `chat`). Aucune dépendance hors SDK, aucun `innerHTML`.
-import { h, hasCapability, param } from "@onirtech/template-sdk";
+import { h, param } from "@onirtech/template-sdk";
+import { renderSources } from "./sources.js";
 
 /** Formulaire d'identification (phase `identity`). */
 export function identity(ctx) {
@@ -65,11 +66,7 @@ export function chat(ctx) {
       "li",
       { class: message.role },
       h("div", { text: message.content }),
-      ...(message.medias ?? []).map((media) =>
-        media.type === "photo"
-          ? h("img", { src: media.url, alt: media.libelle })
-          : h("a", { href: media.url, target: "_blank", rel: "noopener", text: media.libelle }),
-      ),
+      renderSources(message.sources, ctx.locale),
     ),
   );
 
@@ -77,7 +74,6 @@ export function chat(ctx) {
     "section",
     { class: "onirtech-chat" },
     h("h2", { text: param(ctx, "titre", "Discutons de votre projet") }),
-    hasCapability(ctx, "media") ? h("p", { class: "hint", text: "Photos et liens disponibles" }) : null,
     h(
       "ul",
       {},
