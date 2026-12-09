@@ -116,8 +116,10 @@ test("lien public : l'organisation du lien est résolue, org suspendue = 404", a
       surface: "page",
       identificationMode: "contact",
       label: "E2E public",
-      sources: { connaissances: true, phototheque: false, lien: false },
+      sources: { connaissances: false, phototheque: false, lien: false },
       config: {
+        mission: "collect",
+        informationSources: { dataSources: { models: {} } },
         behaviorMode: "guided",
         systemPrompt: "",
         simple: {
