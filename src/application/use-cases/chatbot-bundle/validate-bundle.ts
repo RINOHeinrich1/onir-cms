@@ -8,11 +8,15 @@ import {
 } from "@/application/use-cases/webhooks/parse-webhook-config";
 import schema from "@/domain/chatbot-bundle/schema-v1.json";
 import { listSourceFieldPaths } from "@/domain/conversation-source-fields";
+import { isExternalSourceUrl } from "@/domain/conversation-sources";
+import { dataFileConstraints, fileUploadConstraintError } from "@/domain/data-file-constraints";
 import type { TemplateDefinition, TemplateField } from "@/domain/entities/chat-template";
 import { parseChatbotConfigForPersistence } from "@/domain/entities/chatbot-config";
 import { validateFicheCollecte } from "@/domain/entities/fiche-collecte";
+import { findFicheStatus } from "@/domain/entities/fiche-status";
 import type { ExportedFicheModel } from "@/domain/fiche-model-bundle";
 import { validateTemplateDefinition } from "@/domain/template-schema";
+import { validateTemplateData } from "@/domain/validate-template-data";
 import { missingRequiredMappings } from "@/domain/webhook-trigger-contract";
 /** Provisional B01.B limits; no I/O, tenant resolution, or persistence. */
 export const BUNDLE_LIMITS = { bytes: 5 * 1024 * 1024, depth: 32, nodes: 100000 } as const;
@@ -57,9 +61,16 @@ type RecordRef = Ref & {
 };
 type DataRecord = RecordRef & {
   modelVersionRef?: string;
-  definitionSnapshot?: Snapshot;
+  definitionSnapshot?: Snapshot & TemplateDefinition;
   data: Obj;
   qualificationStatusKey?: string | null;
+};
+type Asset = Ref & {
+  kind: string;
+  mime: string;
+  sizeBytes: number;
+  customExtension?: string;
+  archivePath?: string;
 };
 type Channel = {
   templateRef: string | null;
@@ -108,9 +119,7 @@ type Bundle = {
     models: Model[];
     modelVersions: Version[];
     privacyPolicies: Ref[];
-    assets: (Ref & {
-      kind: string;
-    })[];
+    assets: Asset[];
     recordReferences: RecordRef[];
     secrets: Ref[];
   };
@@ -173,8 +182,12 @@ export function parseChatbotBundle(
     return fail("schema_validator_failed");
   }
   // The structural validator is a trusted dependency, not a caller-provided flag.
-  const issues = validateReferences(raw as Bundle);
-  return issues.length === 0 ? { ok: true, bundle: raw } : { ok: false, issues };
+  try {
+    const issues = validateReferences(raw as Bundle);
+    return issues.length === 0 ? { ok: true, bundle: raw } : { ok: false, issues };
+  } catch {
+    return fail("bundle_validation_failed");
+  }
 }
 function validateReferences(bundle: Bundle): BundleIssue[] {
   const issues: BundleIssue[] = [];
@@ -259,6 +272,23 @@ function validateReferences(bundle: Bundle): BundleIssue[] {
     visited.add(model.ref);
   }
   for (const model of d.models) visit(model);
+  // Match the native resolveModelDefinition depth limit. Check every path, not
+  // just the first visit of a node in a shared dependency DAG.
+  const depthCache = new Map<string, boolean>();
+  function exceedsDepth(model: Model, remaining: number): boolean {
+    const cacheKey = `${model.ref}:${remaining}`;
+    const cached = depthCache.get(cacheKey);
+    if (cached !== undefined) return cached;
+    const result = children(model.definition.fields).some((key) => {
+      const child = byKey.get(key);
+      return child !== undefined && (remaining === 0 || exceedsDepth(child, remaining - 1));
+    });
+    depthCache.set(cacheKey, result);
+    return result;
+  }
+  for (const [i, model] of d.models.entries()) {
+    if (exceedsDepth(model, 3)) add("model_depth", `/dependencies/models/${i}/definition/fields`);
+  }
   const sourceVersions = new Set<string>();
   for (const [i, v] of d.modelVersions.entries()) {
     const path = `/dependencies/modelVersions/${i}`;
@@ -266,6 +296,8 @@ function validateReferences(bundle: Bundle): BundleIssue[] {
     if (m !== undefined && v.definition.key !== m.definition.key)
       add("version_model_mismatch", `${path}/definition/key`);
     if (!validateFicheCollecte(v.definition).ok) add("version_invalid", `${path}/definition`);
+    if (children(v.definition.fields).includes(v.definition.key))
+      add("model_cycle", `${path}/definition/fields`);
     if (children(v.definition.fields).some((key) => !byKey.has(key)))
       add("missing_submodel", `${path}/definition/fields`);
     if (v.sourceVersion !== undefined) {
@@ -283,8 +315,10 @@ function validateReferences(bundle: Bundle): BundleIssue[] {
     if (version !== undefined && version.modelRef !== modelRef) add("version_model_mismatch", path);
     return version;
   }
-  function snapshot(s: Snapshot, path: string): void {
-    if (!validateTemplateDefinition({ systemPrompt: "validation", ...s }).ok)
+  function snapshot(s: Snapshot, path: string, ancestors: string[] = []): void {
+    if (ancestors.includes(s.key) || ancestors.length > 3)
+      add("snapshot_composition_invalid", path);
+    if (!validateTemplateDefinition({ ...s, systemPrompt: "validation" }).ok)
       add("snapshot_invalid", path);
     resolve(models, s.sourceModelRef, `${path}/sourceModelRef`);
     versionFor(s.sourceModelRef, s.sourceModelVersionRef, `${path}/sourceModelVersionRef`);
@@ -292,30 +326,192 @@ function validateReferences(bundle: Bundle): BundleIssue[] {
     for (const [i, child] of (s.subFiches ?? []).entries()) {
       if (keys.has(child.key)) add("duplicate_snapshot_key", `${path}/subFiches/${i}/key`);
       keys.add(child.key);
-      snapshot(child, `${path}/subFiches/${i}`);
+      snapshot(child, `${path}/subFiches/${i}`, [...ancestors, s.key]);
     }
     for (const key of children(s.fields))
       if (!keys.has(key)) add("missing_subsnapshot", `${path}/subFiches`);
+  }
+  // Reconstruct current definitions only for records without a frozen snapshot.
+  // A historical root with nested fields requires its own frozen subFiches;
+  // resolving them against today's catalog would silently change its semantics.
+  const definitionCache = new Map<ExportedFicheModel, TemplateDefinition>();
+  function currentDefinition(
+    model: ExportedFicheModel,
+    ancestors: string[],
+  ): TemplateDefinition | undefined {
+    if (ancestors.includes(model.key) || ancestors.length > 3) return undefined;
+    const cached = definitionCache.get(model);
+    if (cached !== undefined) return cached;
+    const subFiches: TemplateDefinition[] = [];
+    for (const key of new Set(children(model.fields))) {
+      const child = byKey.get(key);
+      if (child === undefined) return undefined;
+      const definition = currentDefinition(child.definition, [...ancestors, model.key]);
+      if (definition === undefined) return undefined;
+      subFiches.push(definition);
+    }
+    const definition = { ...model, systemPrompt: "", subFiches };
+    definitionCache.set(model, definition);
+    return definition;
+  }
+  // Validation projection only: native file/image validators consume strings.
+  // No fabricated ID or URL escapes this function or is persisted.
+  function resourceValue(
+    value: unknown,
+    field: TemplateField,
+    definition: TemplateDefinition,
+    path: string,
+  ): unknown {
+    if (isObject(value) && Object.hasOwn(value, "$asset")) {
+      if (Object.keys(value).length !== 1 || typeof value.$asset !== "string") {
+        add("invalid_asset_marker", path);
+        return null;
+      }
+      const asset = resolve(assets, value.$asset, path);
+      if (asset === undefined) return null;
+      if (asset.kind !== "fiche_resource") add("asset_kind_mismatch", path);
+      if (
+        fileUploadConstraintError(
+          dataFileConstraints(field, definition.key === "photos"),
+          asset.mime,
+          asset.sizeBytes,
+          asset.customExtension,
+        ) !== null
+      )
+        add("asset_constraints_invalid", path);
+      return `https://example.invalid/asset/${encodeURIComponent(asset.ref)}`;
+    }
+    if (typeof value !== "string" || !isExternalSourceUrl(value)) {
+      add("nonportable_resource", path);
+      return null;
+    }
+    const url = new URL(value);
+    // Known local resource routes and common presigned-object parameters are
+    // never portable data. B02/B03 must additionally check deployment-specific URLs.
+    if (
+      /^\/api\/(?:fiches\/(?:photo|resource)|chat\/source-resource|template-param-assets)(?:\/|$)/.test(
+        url.pathname,
+      ) ||
+      [...url.searchParams.keys()].some((key) =>
+        /^(?:x-amz-signature|x-goog-signature|awsaccesskeyid)$/i.test(key),
+      )
+    ) {
+      add("nonportable_resource", path);
+      return null;
+    }
+    return value;
+  }
+  function projectRecord(definition: TemplateDefinition, data: Obj, path: string): Obj {
+    const projected: Obj = {};
+    for (const [key, value] of Object.entries(data)) {
+      const p = `${path}/${pointer(key)}`;
+      const field = definition.fields.find((f) => f.name === key);
+      if (field === undefined) {
+        add("unknown_record_field", p);
+        continue;
+      }
+      if (value === null) {
+        projected[key] = value;
+        continue;
+      }
+      if (field.type === "fiche" || field.type === "tableau_de_fiches") {
+        const child = definition.subFiches?.find((f) => f.key === field.ficheKey);
+        if (child === undefined) {
+          add("missing_subsnapshot", p);
+          continue;
+        }
+        if (field.type === "fiche" && isObject(value))
+          projected[key] = projectRecord(child, value, p);
+        else if (field.type === "tableau_de_fiches" && Array.isArray(value)) {
+          projected[key] = value.map((row, i) => {
+            if (isObject(row)) return projectRecord(child, row, `${p}/${i}`);
+            add("record_value_invalid", `${p}/${i}`);
+            return row;
+          });
+        } else add("record_value_invalid", p);
+      } else if (field.type === "file" || field.type === "image") {
+        // An empty string retains native optional-field semantics.
+        if (typeof value === "string" && value.trim() === "") projected[key] = value;
+        else if (field.type === "file" && Array.isArray(value)) {
+          if (value.length > dataFileConstraints(field, definition.key === "photos").maxFiles)
+            add("asset_constraints_invalid", p);
+          projected[key] = value.map((entry, i) =>
+            resourceValue(entry, field, definition, `${p}/${i}`),
+          );
+        } else projected[key] = resourceValue(value, field, definition, p);
+      } else {
+        // The native normalizer may silently drop malformed multi values.
+        if (
+          field.type === "multi" &&
+          typeof value !== "string" &&
+          (!Array.isArray(value) || value.some((entry) => typeof entry !== "string"))
+        )
+          add("record_value_invalid", p);
+        projected[key] = value;
+      }
+    }
+    return projected;
   }
   for (const [i, r] of (bundle.records ?? []).entries()) {
     const path = `/records/${i}`;
     const model = resolve(models, r.modelRef, `${path}/modelRef`);
     const version = versionFor(r.modelRef, r.modelVersionRef, `${path}/modelVersionRef`);
+    let definition: TemplateDefinition | undefined;
     if (r.definitionSnapshot !== undefined) {
       snapshot(r.definitionSnapshot, `${path}/definitionSnapshot`);
-      if (!validateTemplateDefinition(r.definitionSnapshot).ok)
-        add("snapshot_invalid", `${path}/definitionSnapshot`);
+      // Manually provisioned native records may have an empty systemPrompt.
+      // Snapshot shape was validated above with a validation-only prompt.
+      definition = r.definitionSnapshot;
       if (
         r.definitionSnapshot.sourceModelRef !== undefined &&
         r.definitionSnapshot.sourceModelRef !== r.modelRef
       )
         add("snapshot_model_mismatch", `${path}/definitionSnapshot/sourceModelRef`);
+      if (
+        r.modelVersionRef !== undefined &&
+        r.definitionSnapshot.sourceModelVersionRef !== undefined &&
+        r.modelVersionRef !== r.definitionSnapshot.sourceModelVersionRef
+      )
+        add("snapshot_version_mismatch", `${path}/definitionSnapshot/sourceModelVersionRef`);
+    } else if (version !== undefined && children(version.definition.fields).length > 0) {
+      add("historical_subsnapshot_required", `${path}/definitionSnapshot`);
+    } else {
+      const source = version?.definition ?? model?.definition;
+      if (source !== undefined) definition = currentDefinition(source, []);
+      if (source !== undefined && definition === undefined) add("record_definition_invalid", path);
     }
-    const definition = r.definitionSnapshot ?? version?.definition ?? model?.definition;
     if (definition !== undefined) {
-      for (const key of Object.keys(r.data))
-        if (!definition.fields.some((f) => f.name === key))
-          add("unknown_record_field", `${path}/data/${pointer(key)}`);
+      const projected = projectRecord(definition, r.data, `${path}/data`);
+      if (!validateTemplateData(definition, projected, {}, true).ok)
+        add("record_data_invalid", `${path}/data`);
+      if (r.qualificationStatusKey != null) {
+        const status = findFicheStatus(definition.statuses, r.qualificationStatusKey);
+        if (status === null) add("record_status_invalid", `${path}/qualificationStatusKey`);
+        // An archived qualification cannot be newly assigned through the native use case.
+        else if (status.archivedAt != null)
+          add("record_status_archived", `${path}/qualificationStatusKey`);
+      }
+    }
+  }
+  const archivePaths = new Set<string>();
+  for (const [i, asset] of d.assets.entries()) {
+    const path = `/dependencies/assets/${i}`;
+    if (!Number.isSafeInteger(asset.sizeBytes)) add("asset_size_invalid", `${path}/sizeBytes`);
+    if (asset.archivePath !== undefined) {
+      const parts = asset.archivePath.split("/");
+      if (
+        parts.some(
+          (part) =>
+            part === "." ||
+            part === ".." ||
+            part.includes(":") ||
+            [...part].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127),
+        ) ||
+        parts[0] !== (asset.kind === "template_package" ? "templates" : "assets")
+      )
+        add("asset_path_invalid", `${path}/archivePath`);
+      if (archivePaths.has(asset.archivePath)) add("duplicate_asset_path", `${path}/archivePath`);
+      archivePaths.add(asset.archivePath);
     }
   }
   function assetRef(ref: string | undefined, kind: string, path: string): void {

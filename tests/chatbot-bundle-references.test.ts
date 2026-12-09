@@ -3,11 +3,11 @@ import {
   BUNDLE_LIMITS,
   parseChatbotBundle,
 } from "@/application/use-cases/chatbot-bundle/validate-bundle";
+import { parseBundle } from "@/infrastructure/chatbot-bundle/parse-bundle";
 import example from "../docs/examples/chatbot-bundle-hotel-v1.json";
 
-// B01.B1 isolates semantics from the structural adapter. Mutations below preserve
-// the B01.A structure. B01.B2 must run these with the real Draft 2020-12 adapter.
-const parse = (bundle: unknown) => parseChatbotBundle(JSON.stringify(bundle), () => true);
+// B01.B2 exercises the real Draft 2020-12 adapter for all semantic fixtures.
+const parse = (bundle: unknown) => parseBundle(JSON.stringify(bundle));
 const mutate = (change: (bundle: typeof example) => void) => {
   const bundle = structuredClone(example);
   change(bundle);
