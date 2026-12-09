@@ -32,7 +32,7 @@ export type WidgetTemplateInfo = {
  * un message métier précis avant l'écriture.
  */
 export async function validateWidgetLink(
-  visualTemplates: VisualTemplateRepository,
+  visualTemplates: Pick<VisualTemplateRepository, "findVersion" | "findAssignedById">,
   organizationId: string,
   input: WidgetLinkInput,
 ): Promise<WidgetTemplateInfo | null> {
