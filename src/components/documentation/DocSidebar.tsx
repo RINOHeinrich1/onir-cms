@@ -25,7 +25,10 @@ const SECTIONS = [
   },
   {
     title: "Pour les agents IA",
-    items: [{ href: "/documentation/skill", label: "Skill SDK" }],
+    items: [
+      { href: "/documentation/skill", label: "Skill SDK" },
+      { href: "/documentation/template-migration", label: "Adapter un ancien template" },
+    ],
   },
 ];
 

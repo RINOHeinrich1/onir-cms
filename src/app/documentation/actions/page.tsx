@@ -66,11 +66,12 @@ export default function ActionsDocsPage() {
       </div>
 
       <p>
-        Un template ne fait <strong>jamais</strong> de requête réseau. Il appelle une{" "}
-        <strong>action</strong> ; l&apos;hôte l&apos;exécute (API, base, LLM, médiathèque) puis met
-        à jour le contexte.
+        Un template ne fait <strong>jamais</strong> de requête métier directe. Il appelle une{" "}
+        <strong>action</strong> ou utilise un contrat de données ; l&apos;hôte gère les accès
+        métier. Les fichiers autorisés sont chargés selon le{" "}
+        <a href="/documentation/skill">skill SDK</a>.
       </p>
-      <Code>{`Template ──action──▶ Hôte ──HTTP──▶ API / PostgreSQL / LLM / médiathèque
+      <Code>{`Template ──action──▶ Hôte ──HTTP──▶ API / PostgreSQL / LLM
    ▲                    │
    └── nouveau contexte ◀┘`}</Code>
 
@@ -392,7 +393,7 @@ offState(); offRes(); // désabonnement`}</Code>
             <tr>
               <td>Aperçu du lien</td>
               <td>simulées</td>
-              <td>le contexte (médias, params, consentement)</td>
+              <td>le contexte (données, params, consentement)</td>
             </tr>
             <tr>
               <td>Lien public</td>
@@ -404,8 +405,8 @@ offState(); offRes(); // désabonnement`}</Code>
       </div>
       <p>
         Pour observer une action réelle : ouvrez le lien public, DevTools → Réseau, filtrez{" "}
-        <code>/api/chat</code>. Vous verrez <code>session</code>, <code>chat</code>,{" "}
-        <code>media</code>, <code>finish</code> et leurs réponses.
+        <code>/api/chat</code>. Vous verrez les appels de session, d’envoi et de fin, ainsi que les
+        éventuels accès aux ressources signées.
       </p>
 
       <h2 id="faq">11. Questions fréquentes</h2>
@@ -424,11 +425,10 @@ offState(); offRes(); // désabonnement`}</Code>
           Vérifiez les sources configurées, les champs restituables et les fiches sélectionnées.
           Rendre <code>message.sources</code> et utiliser les URLs fournies par le Host.
         </dd>
-        <dt>Les connaissances ne sont pas visibles.</dt>
+        <dt>Les sources ne sont pas visibles.</dt>
         <dd>
-          Elles arrivent dans <code>message.knowledge</code> uniquement si la capacité{" "}
-          <code>knowledge</code> est déclarée et la source active sur le lien. Le mock n&apos;en
-          fournit pas.
+          Vérifiez la capacité <code>messages</code>, les fiches sélectionnées et les politiques
+          <code>fieldUsage</code>. Le moteur peut répondre sans restituer de source structurée.
         </dd>
         <dt>Puis-je appeler l&apos;API directement ?</dt>
         <dd>

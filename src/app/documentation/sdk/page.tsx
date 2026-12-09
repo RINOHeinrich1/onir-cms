@@ -247,8 +247,8 @@ function chat(ctx) {
 
   return h("section", {},
     h("h2", { text: param(ctx, "titre", "Discutons de votre projet") }),
-    hasCapability(ctx, "media")
-      ? h("p", { text: "Photos et liens disponibles" })
+    hasCapability(ctx, "messages")
+      ? h("p", { text: "Conversation disponible" })
       : null,
     h("ul", {}, ...ctx.state.messages.map((message) =>
       h("li", { class: message.role, text: message.content }))),
@@ -354,8 +354,8 @@ export default function SdkDocsPage() {
       </div>
       <p>
         Le runtime unifié expose aussi des{" "}
-        <a href="/documentation/conversation-sources">sources conversationnelles typées</a>. Les
-        contrats médias historiques restent distincts.
+        <a href="/documentation/conversation-sources">sources conversationnelles typées</a>. Pour
+        les données hors conversation, utiliser les contrats de données liés aux fiches.
       </p>
 
       <div className="doc-callout">
@@ -617,8 +617,8 @@ export default function SdkDocsPage() {
           <code>param(ctx, &quot;titre&quot;, défaut)</code> : lit une variable avec repli.
         </li>
         <li>
-          <code>hasCapability(ctx, &quot;media&quot;)</code> : teste une capacité avant de lire la
-          donnée.
+          <code>hasCapability(ctx, &quot;messages&quot;)</code> : teste une capacité avant de lire
+          la donnée.
         </li>
       </ul>
 
@@ -919,9 +919,9 @@ export default function SdkDocsPage() {
         </dd>
         <dt>Une donnée du contexte est vide.</dt>
         <dd>
-          Déclarez la capacité correspondante (<code>messages</code>, <code>media</code>,{" "}
-          <code>modelForm</code>, <code>theme</code>, <code>userState</code>, <code>knowledge</code>
-          , <code>attachments</code>, <code>fallback</code>, <code>data</code>).
+          Déclarez la capacité correspondante (<code>messages</code>, <code>modelForm</code>,{" "}
+          <code>theme</code>, <code>userState</code>, <code>attachments</code>,{" "}
+          <code>fallback</code>, <code>data</code>, <code>history</code>).
         </dd>
       </dl>
 

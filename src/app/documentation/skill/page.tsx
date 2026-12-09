@@ -57,8 +57,8 @@ export default function SkillDocsPage() {
           autorisées.
         </li>
         <li>
-          <strong>Règles de sécurité</strong> : pas de réseau dans le template, pas de secret dans
-          les paramètres, token masqué.
+          <strong>Règles de sécurité</strong> : pas d’accès direct aux API métier, pas de secret
+          dans les paramètres, token masqué.
         </li>
         <li>
           <strong>Vérifications imposées</strong> : tests, build, validate, pack et contrôle
@@ -141,7 +141,8 @@ export default function SkillDocsPage() {
       <h2 id="regles">5. Règles clés (rappel)</h2>
       <ol>
         <li>
-          Aucune requête réseau dans le template : uniquement <code>actions</code>.
+          Aucun accès direct aux API métier : utiliser <code>actions</code> et les contrats de
+          données. Les fichiers autorisés sont chargés selon le skill.
         </li>
         <li>
           <code>ui.element</code> == nom du Custom Element.
@@ -150,9 +151,7 @@ export default function SkillDocsPage() {
         <li>
           Paramètres publics, avec <code>default</code> obligatoire.
         </li>
-        <li>
-          Ne jamais éditer <code>onirtech.template.json</code> à la main.
-        </li>
+        <li>Modifier le manifeste source, jamais le manifeste généré ni les signatures SRI.</li>
         <li>Vanilla sans build ; React/Vue/TS via Vite.</li>
         <li>
           Incrémenter <code>version</code> dans le manifeste pour toute mise à jour.
@@ -162,6 +161,14 @@ export default function SkillDocsPage() {
           <code>pack</code>.
         </li>
       </ol>
+
+      <div className="doc-callout">
+        <strong>Vous adaptez un template existant ?</strong>
+        <p>
+          Utilisez le <a href="/documentation/template-migration">prompt de migration séparé</a> en
+          complément du skill courant.
+        </p>
+      </div>
 
       <h2 id="fichier">6. Fichier complet</h2>
       <p>

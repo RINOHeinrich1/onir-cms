@@ -77,10 +77,9 @@ export default function ConversationSourcesPage() {
         <code>publicFields</code> reste applicable. Les informations utilisées en contexte peuvent
         être reformulées dans le texte : Information n’est pas confidentiel. L’activation explicite
         exclut les anciens champs non publics. Les champs non indexables sont ignorés par la
-        récupération et la galerie historique indépendante est désactivée pour les modèles migrés.
-        Les ressources internes compatibles (y compris imbriquées) sont résolues par le backend. Les
-        URL externes ne sont pas révocables par ONIR-CMS. Les anciennes réponses ne sont pas
-        purgées. Ne jamais reconstruire une URL de stockage.
+        récupération. Les ressources internes compatibles (y compris imbriquées) sont résolues par
+        le backend. Les URL externes ne sont pas révocables par ONIR-CMS. Les anciennes réponses ne
+        sont pas purgées. Ne jamais reconstruire une URL de stockage.
       </p>
       <p>
         Les URL signées internes expirent et sont revalidées lors de leur accès. Les URL externes ne
@@ -122,20 +121,16 @@ export default function ConversationSourcesPage() {
         informations ont alimenté la réponse. Le template ne doit ni rechercher les fiches
         manquantes ni déduire les sources à partir du texte.
       </p>
-      <h2>Rendu et compatibilité</h2>
+      <h2>Rendu</h2>
       <p>
         Le template rend chaque champ selon son type. Préserver les groupes par fiche, accepter les
         listes de ressources, prévoir un repli textuel pour les types inconnus et ne jamais injecter
         de HTML brut. Appliquer le même contrat en pleine page et dans le widget.
       </p>
       <p>
-        Les propriétés historiques medias, knowledge et blocks restent disponibles via des
-        adaptateurs. Un template natif évite la double présentation des mêmes ressources. La galerie
-        historique <code>resources.media</code> n’est plus alimentée, quelle que soit la politique.
         Pour les données hors conversation, utiliser les contrats de données liés aux fiches ; pour
-        les réponses, utiliser les ressources associées au message. Les photos du format historique
-        utilisent également la route signée générique lorsque leur champ est restituable. Les
-        anciennes URLs vers la route médias supprimée ne sont pas régénérées.
+        les réponses, utiliser les ressources associées au message. Pour adapter un template
+        existant, consulter le <a href="/documentation/template-migration">prompt de migration</a>.
       </p>
       <h2>Chargement des ressources</h2>
       <p>
@@ -145,9 +140,8 @@ export default function ConversationSourcesPage() {
         IA ne doit être déclenchée après la réponse.
       </p>
       <p>
-        Les anciens messages enrichis restent lisibles. Les compléments historiques encore en
-        attente ne sont pas relancés ; le Host les expose comme terminaux sans effacer les sources
-        déjà publiées. Les snapshots du même identifiant remplacent les données précédentes.
+        Les snapshots du même identifiant remplacent les données précédentes sans créer de doublon.
+        Conserver les lecteurs multimédias inchangés lorsque le message est actualisé.
       </p>
       <h2>Limites de cette version</h2>
       <p>
