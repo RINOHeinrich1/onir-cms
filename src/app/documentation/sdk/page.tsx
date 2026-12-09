@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   title: "Documentation — SDK des templates",
 };
 
-const OVERVIEW = `# SDK 0.1.2 — générateur inclus :
+const OVERVIEW = `# SDK 0.3.0 — générateur du dépôt (npm après publication) :
 npx @onirtech/create-onirtech-template aurora --stack react   # ou vue | vanilla
 
 cd aurora
@@ -340,7 +340,7 @@ function StepIO({ command, functions }: { command: ReactNode; functions: ReactNo
   );
 }
 
-/** Documentation du SDK livré et publié sur npm (v0.1.3). */
+/** Documentation du SDK 0.3.0 du dépôt. */
 export default function SdkDocsPage() {
   return (
     <Doc>
@@ -348,23 +348,25 @@ export default function SdkDocsPage() {
         <div>
           <span className="eyebrow">Documentation</span>
           <h1 className="text-title">
-            Créer un template avec le SDK <span className="badge">v0.1.3</span>
+            Créer un template avec le SDK <span className="badge">v0.3.0</span>
           </h1>
         </div>
       </div>
       <p>
         Le runtime unifié expose aussi des{" "}
         <a href="/documentation/conversation-sources">sources conversationnelles typées</a>. Pour
-        les données hors conversation, utiliser les contrats de données liés aux fiches.
+        les données hors conversation, utiliser les contrats de données liés aux fiches. Les
+        exemples de chat ci-dessous sont volontairement simplifiés (texte seul). Les trois scaffolds
+        fournissent en plus <code>src/sources.js</code> pour afficher les champs typés, et{" "}
+        <code>tests/sources.test.js</code> pour vérifier le rendu et les URL.
       </p>
 
       <div className="doc-callout">
-        <strong>SDK 0.1.3 et générateur publiés sur npm.</strong>
+        <strong>SDK 0.3.0 et générateurs alignés dans le dépôt.</strong>
         <p>
-          Installez le SDK avec <code>npm install @onirtech/template-sdk</code> (ou{" "}
-          <code>npm install -D @onirtech/template-sdk</code> pour le build), puis créez un projet
-          avec <code>npx @onirtech/create-onirtech-template aurora --stack react</code>. ADR-0024
-          est <strong>Accepté</strong>.
+          Vérifiez la disponibilité de la version 0.3.0 sur npm et du générateur actualisé. Utilisez{" "}
+          <code>npm install @onirtech/template-sdk@^0.3.0</code> après publication ; sinon,
+          construisez le SDK localement et utilisez le générateur du dépôt.
         </p>
       </div>
 
@@ -419,8 +421,8 @@ export default function SdkDocsPage() {
         </table>
       </div>
       <p className="hint">
-        Il faut Node.js 18 ou plus et npm. Aucune connaissance des Custom Elements, du Shadow DOM ou
-        du protocole hôte n&apos;est nécessaire.
+        Il faut Node.js 20.19+ ou 22.12+ et npm (Vite pour React/Vue). Aucune connaissance des
+        Custom Elements, du Shadow DOM ou du protocole hôte n&apos;est nécessaire.
       </p>
 
       <h2 id="workflow">2. Le workflow en un coup d&apos;œil</h2>

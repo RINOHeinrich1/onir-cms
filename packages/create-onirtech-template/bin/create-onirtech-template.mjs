@@ -122,6 +122,14 @@ for (const entry of await readdir(scaffoldDir)) {
   await cp(join(scaffoldDir, entry), join(dest, entry), { recursive: true });
 }
 
+// Le renderer générique et ses tests sont communs aux trois stacks.
+for (const directory of ["src", "tests"]) {
+  const common = join(kitRoot, "scaffold", "common", directory);
+  for (const entry of await readdir(common)) {
+    await cp(join(common, entry), join(dest, directory, entry), { recursive: true });
+  }
+}
+
 // 2. Harness MOCK copié (développement 100 % hors-ligne).
 const harnessDir = join(dest, "harness");
 await mkdir(harnessDir, { recursive: true });

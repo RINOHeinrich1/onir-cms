@@ -82,7 +82,8 @@ function hostPage(manifest, opts = {}) {
     : { texte: "J'accepte la politique de confidentialité", lien: "https://example.com/confidentialite" };
   const ctx = {
     host: { protocol: "onirtech.template-host.v1", version: 1 },
-    link: { type: "standard", label: "Campagne (mock)" },
+    surface: "page",
+    link: { type: "standard", label: "Campagne (mock)", userStateEnabled: false },
     locale: "fr",
     brand: { name: "ONIRTECH (mock)", logoUrl: null },
     theme: { primary: "#023777" },
@@ -98,7 +99,7 @@ function hostPage(manifest, opts = {}) {
       typing: false,
     },
     resources: {
-      media: {
+      media: (manifest.capabilities ?? []).includes("media") ? {
         photos: [
           { id: "p1", libelle: "Façade de l'entreprise", url: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='800' height='560'%3E%3Crect width='800' height='560' fill='%23023777'/%3E%3Ctext x='40' y='300' fill='white' font-size='46' font-family='sans-serif'%3Ep1%3C/text%3E%3C/svg%3E" },
           { id: "p2", libelle: "Équipe en réunion", url: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='800' height='560'%3E%3Crect width='800' height='560' fill='%23b45309'/%3E%3Ctext x='40' y='300' fill='white' font-size='46' font-family='sans-serif'%3Ep2%3C/text%3E%3C/svg%3E" },
@@ -106,7 +107,7 @@ function hostPage(manifest, opts = {}) {
           { id: "p4", libelle: "Livraison / logistique", url: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='800' height='560'%3E%3Crect width='800' height='560' fill='%237c3aed'/%3E%3Ctext x='40' y='300' fill='white' font-size='46' font-family='sans-serif'%3Ep4%3C/text%3E%3C/svg%3E" },
         ],
         liens: [{ id: "l1", libelle: "Documentation (mock)", url: "https://example.com/doc" }],
-      },
+      } : { photos: [], liens: [] },
       modelForm: [{ name: "sujet", label: "Sujet", type: "text", required: true }],
     },
   };
@@ -127,6 +128,11 @@ function hostPage(manifest, opts = {}) {
   const manifest = ${JSON.stringify(manifest)};
   const ctx = ${JSON.stringify(ctx)};
   const clone = (v) => JSON.parse(JSON.stringify(v));
+  // Fixture générique sans réseau externe. Le jeton est fictif et local au harness.
+  const mockSources = [{ id: "mock-fiche", modelKey: "exemple", label: "Fiche de démonstration", fields: [
+    { key: "nom", label: "Nom", type: "text", value: "Exemple de source" },
+    { key: "illustration", label: "Illustration", type: "image", value: "/api/chat/source-resource?t=mock-image", mime: "image/png" }
+  ] }];
   const listeners = new Map();
   const emit = (e, p) => (listeners.get(e) || new Set()).forEach((cb) => cb(p));
 
@@ -193,6 +199,12 @@ const server = createServer(async (req, res) => {
       };
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(hostPage(manifest, opts));
+      return;
+    }
+    // Ressource de démonstration locale ; aucune signature réelle ni accès au CMS.
+    if (url.pathname === "/api/chat/source-resource" && url.searchParams.get("t") === "mock-image") {
+      res.writeHead(200, { "Content-Type": "image/png" });
+      res.end(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/v3sAAAAASUVORK5CYII=", "base64"));
       return;
     }
     // SDK copié dans `node_modules` du projet : le stack vanilla (sans build)

@@ -22,7 +22,6 @@
   },
   "capabilities": [
     "messages",
-    "media",
     "theme"
   ],
   "network": [],

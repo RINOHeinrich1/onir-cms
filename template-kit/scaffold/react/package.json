@@ -12,7 +12,7 @@
     "pack": "node tools/onirtech-template.mjs pack ."
   },
   "dependencies": {
-    "@onirtech/template-sdk": "^0.1.0",
+    "@onirtech/template-sdk": "^0.3.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

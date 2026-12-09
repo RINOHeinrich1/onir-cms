@@ -6,10 +6,11 @@
 // ES module) car un navigateur ne peut pas importer un `.css` brut comme texte.
 import { defineTemplate } from "@onirtech/template-sdk";
 import { CSS } from "./styles.js";
+import { SOURCE_STYLE } from "./sources.js";
 import { chat, identity } from "./ui.js";
 
 defineTemplate(
   "__ELEMENT__",
   (ctx) => (ctx.state.phase === "identity" ? identity(ctx) : chat(ctx)),
-  { css: CSS },
+  { css: CSS + SOURCE_STYLE },
 );

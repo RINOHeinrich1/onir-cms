@@ -4,18 +4,17 @@ SDK TypeScript des **templates visuels ONIRTECH** (contrat `onirtech.template-ho
 ADR-0024). Le SDK est **embarqué dans le bundle du template** : l'hôte ne sert aucun
 runtime partagé (les templates sont isolés).
 
-> **Statut — 0.1.0 implémenté, publication npm à venir.** Le paquet n'est pas encore
-> publié sur npm : l'activation du scope `@onirtech` et le secret CI `NPM_TOKEN` sont
-> des prérequis humains. En attendant, consommez le paquet depuis le dépôt
-> (`packages/template-sdk`) et le générateur via
-> `node template-kit/bin/create-onirtech-template.mjs`. Les commandes `npm install
-> @onirtech/template-sdk` et `npx create-onirtech-template` ci-dessous sont la cible
-> **après publication**.
+> **Version du dépôt : 0.3.0.** Les nouveaux scaffolds ciblent `^0.3.0`.
+> Vérifiez la disponibilité sur npm (`npm view @onirtech/template-sdk@0.3.0 version`)
+> et la publication du générateur actualisé. À défaut, générez le projet depuis
+> `template-kit/bin/create-onirtech-template.mjs`, construisez et empaquetez le SDK
+> localement (`npm install`, `npm run build`, `npm pack` dans `packages/template-sdk`),
+> puis installez le tarball dans le projet généré.
 
 ## Installation
 
 ```bash
-npm install @onirtech/template-sdk
+npm install @onirtech/template-sdk@^0.3.0
 ```
 
 `react`, `react-dom`, `vue` et `vite` sont des **peer dependencies optionnelles** :

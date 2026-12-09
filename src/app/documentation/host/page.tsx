@@ -6,9 +6,10 @@ export const metadata: Metadata = {
   title: "Template ↔ hôte — données, actions et mode mock",
 };
 
-const CONTEXT = `// Ce que le template reçoit (sans les actions, ajoutées par l'hôte)
+const CONTEXT = `// Extrait du contexte reçu (sans les actions, ajoutées par l'hôte)
 {
   host: { protocol: "onirtech.template-host.v1", version: 1 },
+  surface: "page",
   link: { type: "standard", label: "…", userStateEnabled: false },
   locale: "fr",
   brand: { name: "ONIRTECH", logoUrl: null },
@@ -16,19 +17,26 @@ const CONTEXT = `// Ce que le template reçoit (sans les actions, ajoutées par 
   capabilities: ["messages", "data", "theme"],
   params: { titre: "…" },       // défauts ⊕ valeurs du lien (gelé)
   consent: { texte: "…", lien: "…" } | null,
-  state: { phase: "identity", status: "en_cours", messages: [], typing: false },
+  state: { phase: "chat", status: "en_cours", messages: [
+    { id: "m1", role: "assistant", content: "Voici la fiche", sources: [
+      { id: "f1", modelKey: "catalogue", label: "Produit", fields: [
+        { key: "nom", label: "Nom", type: "text", value: "Produit A" }
+      ] }
+    ] }
+  ], typing: false },
   resources: {
-    media: { photos: [], liens: [] }, // compatibilité historique
     data: { library: … },          // contrat eager lié à des fiches
     modelForm: [ { name, label, type, required } ] | null
   }
 }`;
 
 const USAGE = `// Côté template : on lit le contexte, on appelle les actions.
-const { state, resources, params, actions } = useTemplate();
+const { ctx, params, actions } = useTemplate(); // React
+const { state, resources } = ctx; // en Vue, dans le script : ctx.value
 
 if (state.typing) afficherIndicateur();
 const library = resources.data?.library; // rendu selon le contrat déclaré
+const sources = state.messages.at(-1)?.sources ?? [];
 
 actions.sendMessage("Bonjour");
 actions.finish();`;
@@ -109,9 +117,9 @@ export default function HostDocsPage() {
             </tr>
             <tr>
               <td>
-                <code>resources.media</code>
+                <code>resources.data</code>
               </td>
-              <td>tableaux vides (compatibilité historique)</td>
+              <td>instantanés des contrats eager déclarés</td>
               <td>l&apos;hôte</td>
             </tr>
             <tr>
@@ -198,7 +206,7 @@ export default function HostDocsPage() {
               <td>
                 <code>request(capability)</code>
               </td>
-              <td>renvoie une ressource à la demande (média, fiche, thème…)</td>
+              <td>renvoie les ressources prises en charge (formulaire, thème)</td>
             </tr>
             <tr>
               <td>
@@ -242,20 +250,18 @@ export default function HostDocsPage() {
                 <code>messages</code>
               </td>
               <td>
-                <code>state.messages</code>
+                <code>state.messages</code> et <code>message.sources</code>
               </td>
               <td>liste vide</td>
             </tr>
             <tr>
               <td>
-                <code>media</code> (dépréciée)
+                <code>data</code>
               </td>
               <td>
-                <code>resources.media</code> (toujours vide)
+                <code>resources.data</code> / <code>ctx.data.load(key)</code>
               </td>
-              <td>
-                <code>{`{ photos: [], liens: [] }`}</code>
-              </td>
+              <td>aucun contrat de données exposé</td>
             </tr>
             <tr>
               <td>
@@ -288,24 +294,14 @@ export default function HostDocsPage() {
                 champ absent <em>+ double garde lien</em>
               </td>
             </tr>
-            <tr>
-              <td>
-                <code>knowledge</code>
-              </td>
-              <td>
-                <code>message.knowledge</code> (messages assistant)
-              </td>
-              <td>
-                champ absent <em>+ double garde source</em>
-              </td>
-            </tr>
           </tbody>
         </table>
       </div>
       <p className="hint">
-        <code>userState</code> et <code>knowledge</code> sont soumis à une{" "}
-        <strong>double garde</strong> (ADR-0020) : capacité déclarée <em>et</em> option active sur
-        le lien (<code>link.userStateEnabled</code> / <code>sources.connaissances</code>).
+        <code>userState</code> est soumis à une <strong>double garde</strong> : capacité déclarée et
+        option <code>link.userStateEnabled</code> active. Les sources respectent les politiques
+        d’accès et de restitution du chatbot. Pour les anciens contrats, consultez le{" "}
+        <a href="/documentation/template-migration">guide de migration</a>.
       </p>
 
       <h2 id="mock">5. En mode mock (harness)</h2>
@@ -324,9 +320,9 @@ export default function HostDocsPage() {
           <tbody>
             <tr>
               <td>
-                <code>resources.media</code>
+                <code>message.sources</code>
               </td>
-              <td>Fixtures historiques du harness uniquement ; galerie vide en production.</td>
+              <td>fiche générique de démonstration et image locale dans les nouveaux scaffolds</td>
             </tr>
             <tr>
               <td>
@@ -474,10 +470,10 @@ export default function HostDocsPage() {
               </td>
             </tr>
             <tr>
-              <td>Connaissance</td>
-              <td>l&apos;exploitant (source du lien)</td>
+              <td>Source conversationnelle</td>
+              <td>le moteur (fiches autorisées)</td>
               <td>
-                <code>message.knowledge</code>
+                <code>message.sources</code>
               </td>
             </tr>
             <tr>

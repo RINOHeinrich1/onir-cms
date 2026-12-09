@@ -10,7 +10,10 @@ export const metadata: Metadata = {
 
 /** Description de chaque capacité (le tableau est généré depuis le domaine). */
 const CAPABILITY_DESCRIPTIONS: Record<TemplateCapability, { text: string; field: string }> = {
-  messages: { text: "Historique de la conversation", field: "ctx.state.messages" },
+  messages: {
+    text: "Historique et sources conversationnelles",
+    field: "ctx.state.messages / message.sources",
+  },
   media: { text: "Galerie historique (dépréciée, vide)", field: "ctx.resources.media" },
   modelForm: { text: "Champs du modèle de raisonnement", field: "ctx.resources.modelForm" },
   theme: { text: "Tokens de thème du lien", field: "ctx.theme" },
@@ -91,31 +94,20 @@ const MANIFEST_EXAMPLE = `{
   ]
 }`;
 
-const CONTEXT_EXAMPLE = `type ContexteTemplate = {
-  host: { protocol: "onirtech.template-host.v1"; version: 1 };
-  link: { type: "standard" | "specifique"; label: string; userStateEnabled: boolean };
-  locale: string;
-  brand: { name: string; logoUrl: string | null };
-  theme: Readonly<Record<string, string>>;
-  params: Readonly<Record<string, unknown>>;
-  capabilities: readonly string[];
-  consent: { texte: string; lien: string } | null;
-  state: {
-    phase: "identity" | "chat";
-    status: "en_cours" | "finalisee";
-    messages: { id: string; role: "user" | "assistant"; content: string;
-                medias: { type: "photo" | "lien"; libelle: string; url: string }[];
-                at: string; userState?: { label: string; confidence: number };
-                knowledge?: { ref: string; titre: string }[] }[];
-    typing: boolean;
-  };
-  resources: {
-    media: { photos: { id: string; libelle: string; url: string }[];
-             liens: { id: string; libelle: string; url: string }[] };
-    modelForm: { name: string; label: string; type: string; required: boolean;
-                 options?: string[] }[] | null;
-  };
-};`;
+const CONTEXT_EXAMPLE = `// Extrait du contexte live recommandé ; types fournis par le SDK.
+import type { OnirtechContext } from "@onirtech/template-sdk";
+
+function readContext(ctx: OnirtechContext) {
+  const messages = ctx.state.messages.map((message) => ({
+    id: message.id,
+    role: message.role,
+    content: message.content,
+    sources: message.sources ?? [],
+  }));
+  const displayData = ctx.resources.data; // contrats eager
+  // Pour un contrat lazy déclaré : await ctx.data.load("library")
+  return { messages, displayData, params: ctx.params, theme: ctx.theme };
+}`;
 
 const PARAMS_EXAMPLE = `// Déclaration (manifeste)
 "params": [
@@ -332,12 +324,12 @@ export default function TemplateDocsPage() {
       </p>
 
       <div className="doc-callout">
-        <strong>SDK JavaScript des templates — v0.1.3 publié sur npm.</strong>
+        <strong>SDK JavaScript des templates — version 0.3.0 du dépôt.</strong>
         <p>
-          Le SDK <code>@onirtech/template-sdk</code> 0.1.3 permet de créer un template en React, Vue
+          Le SDK <code>@onirtech/template-sdk</code> 0.3.0 permet de créer un template en React, Vue
           ou HTML/CSS/JS sans écrire le squelette du Custom Element :{" "}
-          <code>npm install @onirtech/template-sdk</code>. Créez un projet avec{" "}
-          <code>npx @onirtech/create-onirtech-template aurora --stack react</code>.{" "}
+          <code>npm install @onirtech/template-sdk@^0.3.0</code> si cette version est publiée. Créez
+          un projet avec <code>npx @onirtech/create-onirtech-template aurora --stack react</code>.{" "}
           <a href="/documentation/sdk">Voir le workflow développeur complet</a>.
         </p>
       </div>
@@ -404,10 +396,9 @@ export default function TemplateDocsPage() {
               </td>
             </tr>
             <tr>
-              <td>Photos attachées à une réponse</td>
+              <td>Sources associées à une réponse</td>
               <td>
-                <code>message.sources</code> ; <code>message.medias</code> reste un contrat
-                historique de message pendant la transition.
+                <code>message.sources</code> (capacité <code>messages</code>).
               </td>
             </tr>
             <tr>
@@ -429,10 +420,9 @@ export default function TemplateDocsPage() {
               </td>
             </tr>
             <tr>
-              <td>État du visiteur / connaissances</td>
+              <td>État du visiteur</td>
               <td>
-                <code>message.userState</code> (capacité <code>userState</code>),{" "}
-                <code>message.knowledge</code> (capacité <code>knowledge</code>)
+                <code>message.userState</code> (capacité <code>userState</code> et option du lien)
               </td>
             </tr>
             <tr>
