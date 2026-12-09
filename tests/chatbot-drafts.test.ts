@@ -230,7 +230,16 @@ describe("finalisation des données du brouillon", () => {
     expect(created.some((call) => String(call.init.body).includes("chambres"))).toBe(true);
     const connaissance = created.find((call) => String(call.init.body).includes("Titre"));
     expect(connaissance).toBeDefined();
-    const lien = created.find((call) => String(call.init.body).includes("example.com"));
+    const lien = created.find((call) => {
+      try {
+        return (
+          (JSON.parse(String(call.init.body)) as { data?: { url?: string } }).data?.url ===
+          "https://example.com"
+        );
+      } catch {
+        return false;
+      }
+    });
     expect(lien).toBeDefined();
     expect(JSON.parse(String(lien?.init.body))).toMatchObject({
       data: { libelle: "Lien", url: "https://example.com" },
