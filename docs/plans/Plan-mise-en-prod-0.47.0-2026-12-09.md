@@ -245,3 +245,18 @@ Landing :
 9. Vérifications /themes + téléchargements
 10. Surveillance et clôture
 ```
+
+## État d’avancement au 2026-12-09
+
+- [x] Backoffice commercial vérifié : `https://backoffice.onir-cms.tech` (`307`).
+- [x] Backup production réalisé :
+  - fichier : `/tmp/opencode/onir-cms-prod-before-0.47.0-20261209T113520Z.dump`
+  - taille : 1,5 Mio
+  - SHA-256 : `9e23325fbf55f94aefac4db02d36d10059269aed8301c7f1bbdc48593682eba7`
+- [x] `pg_restore --list` OK.
+- [x] Restauration sur `onir_prod_restore_check` : 75 tables restaurées.
+- [x] État production restauré : 128 migrations, dernière `0129_runtime_cache_revisions.sql`.
+- [x] Migration `0130_fiche_draft_temporary.sql` testée avec succès sur la base restaurée.
+- [ ] Sauvegarde du stockage média non encore réalisée.
+- [ ] Release `0.47.0` non encore créée.
+- [ ] Landing non modifiée.
