@@ -17,6 +17,10 @@ import {
 import { inspectRecords } from "@/application/use-cases/chatbot-bundle/inspect-records";
 import type { StructuralInspectionReaders } from "@/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
 import { inspectWebhooksAndQuotas } from "@/application/use-cases/chatbot-bundle/inspect-webhooks-and-quotas";
+import {
+  parsePreviewInput,
+  previewChatbotImport,
+} from "@/application/use-cases/chatbot-bundle/preview-import";
 import type { AiProviderModel } from "@/domain/entities/ai-model";
 import type { AiProvider } from "@/domain/entities/ai-provider";
 import type { Confidentialite } from "@/domain/entities/confidentialite";
@@ -1167,5 +1171,79 @@ describe("B03.C3 webhooks, secret slots and quotas", () => {
     expect(r.decisions.some((d) => d.code === "organization_chatbot_limit_reached")).toBe(true);
     expect(r.decisions.some((d) => d.code === "organization_storage_quota_exceeded")).toBe(true);
     expect(JSON.stringify(r)).not.toContain("private quota details");
+  });
+});
+
+describe("B03.D composed preview", () => {
+  function previewFixture() {
+    const f = recordFixture();
+    const run = (
+      dataOptions: unknown = {},
+      webhookOptions: unknown = {},
+      who: Actor = { ...actor, role: "admin" },
+    ) =>
+      previewChatbotImport(
+        {
+          ...f.readers,
+          bindings: {
+            async findPublished() {
+              return null;
+            },
+          },
+          recordTargets: {
+            async findReusable() {
+              throw new Error("Unexpected record lookup");
+            },
+          },
+          sha256Bytes: sha256BundleAsset,
+          chatbotCapacity: {
+            async read() {
+              return { maxChatbots: null, chatbotsCount: 0 };
+            },
+          },
+          storageQuota: { async assertCanStore() {} },
+        },
+        who,
+        parsePreviewInput({
+          bundle: JSON.stringify(f.bundle),
+          bindingOptions: inherit,
+          dataOptions,
+          webhookOptions,
+        }),
+      );
+    return { ...f, run };
+  }
+  it("does not promote an unresolved choice to readiness and omits native payloads", async () => {
+    const f = previewFixture();
+    const r = await f.run();
+    if (!r.ok) throw new Error("Invalid fixture");
+    expect(r.readyToImport).toBe(false);
+    expect(r.decisions.some((d) => d.code === "record_import_or_omission_required")).toBe(true);
+    expect(r.decisions.some((d) => d.code === "webhook_review_required")).toBe(true);
+    expect(JSON.stringify(r)).not.toContain("example.invalid/reservations");
+    expect(JSON.stringify(r)).not.toContain("template-target");
+    expect(JSON.stringify(r)).not.toContain("privacyTargets");
+    expect(JSON.stringify(r)).not.toContain("bundle-validation-placeholder");
+  });
+  it("preserves selected empty, requires secret values, and hashes choices", async () => {
+    const f = previewFixture();
+    const data = { omitRecordRefs: ["chambre-standard", "chambre-suite"] };
+    const reviewed = { reviewWebhookRefs: ["reservation-validation"] };
+    const r = await f.run(data, reviewed);
+    if (!r.ok) throw new Error("Invalid fixture");
+    expect(r.status).toBe("secrets_required");
+    expect(r.readyToImport).toBe(false);
+    expect(first(r.selections).recordRefs).toEqual([]);
+    expect(await f.run(data, reviewed)).toEqual(r);
+    const omitted = await f.run(data, { omitWebhookRefs: ["reservation-validation"] });
+    if (!omitted.ok) throw new Error("Invalid fixture");
+    expect(omitted.status).toBe("ready");
+    expect(omitted.readyToImport).toBe(true);
+    expect(omitted.planHash).not.toBe(r.planHash);
+    expect(omitted.secretSlots).toEqual([]);
+  });
+  it("rejects caller-supplied tenant, secret values and binary payload envelope", () => {
+    for (const key of ["organizationId", "secrets", "assets", "planHash"])
+      expect(() => parsePreviewInput({ bundle: "{}", [key]: {} })).toThrow();
   });
 });

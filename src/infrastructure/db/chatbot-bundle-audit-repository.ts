@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import type { ExportAudit } from "@/application/use-cases/chatbot-bundle/deliver-export";
+import type { PreviewAudit } from "@/application/use-cases/chatbot-bundle/deliver-preview";
 
 /** Append only, outside the read-only snapshot. Explicit columns only. */
 export async function recordBundleExportAudit(
@@ -26,6 +27,29 @@ export async function recordBundleExportAudit(
       event.includeWebhooks,
       event.recordCount,
       event.assetCount,
+    ],
+  );
+}
+
+/** Preview audit outside the read-only transaction; never persist the plan. */
+export async function recordBundlePreviewAudit(
+  db: Pick<Pool, "query">,
+  event: PreviewAudit,
+): Promise<void> {
+  await db.query(
+    `INSERT INTO chatbot_bundle_audit
+       (organization_id, actor_id, chat_link_id, correlation_id, operation, outcome, http_status,
+        include_records, include_assets, include_record_assets, include_ai_preference,
+        include_webhooks, record_count, asset_count)
+     VALUES ($1, $2, NULL, $3, 'preview', $4, $5, $6, false, false, false, false, $7, 0)`,
+    [
+      event.organizationId,
+      event.actorId,
+      event.correlationId,
+      event.outcome,
+      event.status,
+      event.includeRecords,
+      event.recordCount,
     ],
   );
 }

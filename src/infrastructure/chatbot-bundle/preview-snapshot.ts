@@ -1,0 +1,49 @@
+import { createHash } from "node:crypto";
+import type { Pool } from "pg";
+import type { Actor } from "@/application/actor";
+import {
+  assertPreviewAccess,
+  type PreviewInput,
+  previewChatbotImport,
+} from "@/application/use-cases/chatbot-bundle/preview-import";
+import { pgAiProviderModelRepository } from "@/infrastructure/db/ai-model-repository";
+import { pgAiProviderRepository } from "@/infrastructure/db/ai-provider-repository";
+import { pgChatbotBundleCapacityReader } from "@/infrastructure/db/chatbot-bundle-capacity-reader";
+import { bundleRecordTargetReader } from "@/infrastructure/db/chatbot-bundle-record-target-reader";
+import { pgConfidentialiteRepository } from "@/infrastructure/db/confidentialite-repository";
+import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
+import { pgStorageQuotaRepository } from "@/infrastructure/db/storage-quota-repository";
+import { pgTemplateFicheBindingRepository } from "@/infrastructure/db/template-fiche-data-repository";
+import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
+import { sha256BundleAsset } from "./hash-asset";
+import { parseBundle } from "./parse-bundle";
+import { withBundleReadSnapshot } from "./read-snapshot";
+
+export async function previewChatbotSnapshot(
+  pool: Pick<Pool, "connect">,
+  actor: Actor,
+  input: PreviewInput,
+) {
+  const org = assertPreviewAccess(actor);
+  return withBundleReadSnapshot(pool, org, (db) =>
+    previewChatbotImport(
+      {
+        models: pgFicheCollecteRepository(db, { bypassCache: true }),
+        templates: pgVisualTemplateRepository(db),
+        privacy: pgConfidentialiteRepository(db),
+        aiProviders: pgAiProviderRepository(db),
+        aiModels: pgAiProviderModelRepository(db),
+        bindings: pgTemplateFicheBindingRepository(db),
+        recordTargets: bundleRecordTargetReader(db),
+        chatbotCapacity: pgChatbotBundleCapacityReader(db),
+        storageQuota: pgStorageQuotaRepository(db),
+        parse: parseBundle,
+        sha256: (text) => createHash("sha256").update(text, "utf8").digest("hex"),
+        sha256Bytes: sha256BundleAsset,
+        customFileExtensions: process.env.ONIR_CUSTOM_FILE_EXTENSIONS ?? "",
+      },
+      actor,
+      input,
+    ),
+  );
+}
