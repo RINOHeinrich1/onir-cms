@@ -35,18 +35,19 @@ export function createBoardUI({ openMedia }) {
     messageId = id;
     const message = asst ?? {};
     const normalized = normalizeSources(message.sources);
-    const nextSignature = JSON.stringify([locale, normalized, message.sourceEnrichment]);
+    const sourcesPresent = normalized.length > 0;
+    const nextSignature = JSON.stringify([locale, normalized]);
     if (nextSignature !== signature) {
       updateSources(sources, message, locale);
       signature = nextSignature;
     }
 
-    // Les anciens médias et connaissances effectivement rattachés au message
-    // restent visibles. Les ressources globales de galerie ne sont PAS une
-    // sélection conversationnelle ; l'album et la bibliothèque les gardent.
+    // Les anciens médias et connaissances ne sont lus que si le message ne
+    // possède aucune source générique. Une liste sources vide ne doit pas être
+    // complétée par le legacy.
     const seen = sourceResourceUrls(normalized);
-    const medias = Array.isArray(message.medias) ? message.medias : [];
-    const knowledge = Array.isArray(message.knowledge) ? message.knowledge : [];
+    const medias = sourcesPresent ? [] : Array.isArray(message.medias) ? message.medias : [];
+    const knowledge = sourcesPresent ? [] : Array.isArray(message.knowledge) ? message.knowledge : [];
     const photos = [], links = [];
     for (const entry of medias) {
       const url = sourceUrl(entry?.url, undefined, true);
@@ -70,7 +71,7 @@ export function createBoardUI({ openMedia }) {
       legacySignature = nextLegacySignature;
     }
     hasContent = normalized.length > 0 || photos.length > 0 || links.length > 0 || knowledge.length > 0;
-    empty.hidden = hasContent || message.sourceEnrichment === "pending";
+    empty.hidden = hasContent;
   }
 
   return { el, render, clear, pause, get hasContent() { return hasContent; } };

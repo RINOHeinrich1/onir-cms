@@ -15,13 +15,42 @@
           },
           {
             "index": 2,
-            "text": "Sans binding actif, le template retombe automatiquement sur ses photos de médiathèque."
+            "text": "Sans binding actif, le template affiche un état vide ; la médiathèque historique n'est plus utilisée."
           },
           {
             "index": 3,
             "text": "Quatrième page de démonstration : la pagination et la navigation du livre restent identiques quel que soit l'origine des données."
           }
         ]
+      }
+    ]
+  },
+  "album": {
+    "title": "Album de démonstration",
+    "pages": [
+      {
+        "id": "page-1",
+        "image": null,
+        "title": "Bienvenue",
+        "text": "Bienvenue dans le livre du pupitre. Cette page provient du contrat album, lié aux fiches dans le CMS."
+      },
+      {
+        "id": "page-2",
+        "image": null,
+        "title": "Lecture",
+        "text": "Chaque page peut contenir du texte et une image. Le template ne lit ni la médiathèque ni le stockage."
+      },
+      {
+        "id": "page-3",
+        "image": null,
+        "title": "Navigation",
+        "text": "La pagination et la navigation restent identiques quel que soit le modèle lié au contrat."
+      },
+      {
+        "id": "page-4",
+        "image": null,
+        "title": "Fin",
+        "text": "Quatrième page de démonstration : le livre se ferme et se rouvre sans perdre son état."
       }
     ]
   }

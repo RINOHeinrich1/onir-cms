@@ -19,8 +19,6 @@ export function createHostAdapter(ctx) {
     messages: ctx?.state?.messages ?? [],
     pendingAttachments: ctx?.state?.pendingAttachments ?? [],
     modelForm: ctx?.resources?.modelForm ?? [],
-    photos: ctx?.resources?.media?.photos ?? [],
-    liens: ctx?.resources?.media?.liens ?? [],
     consent: ctx?.consent ?? null,
     brand: ctx?.brand ?? null,
     params: ctx?.params ?? {},

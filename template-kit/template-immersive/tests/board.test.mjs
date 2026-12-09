@@ -30,17 +30,17 @@ globalThis.document = { createElement: (tag) => new Node(tag) };
 globalThis.location = { origin: "https://cms.example" };
 const video = { key: "v", label: "Vidéo", type: "file", value: "/api/chat/source-resource?t=test", mime: "video/mp4" };
 const source = { id: "s", modelKey: "arbitrary", label: "Fiche", fields: [video, { key: "x", label: "Valeur", type: "number", value: 0 }] };
-const message = { id: "m", content: "Réponse", sources: [source], medias: [], sourceEnrichment: "pending" };
+const message = { id: "m", content: "Réponse", sources: [source], medias: [] };
 
-test("tableau générique : même lecteur pendant enrichissement, pause et terminal", () => {
+test("tableau générique : même lecteur pendant actualisation, pause et terminal", () => {
   const board = createBoardUI({});
   board.render(message);
   const player = board.el.querySelector("video");
   assert.ok(player);
   assert.equal(player.controls, true);
   assert.equal(board.hasContent, true);
-  assert.ok(board.el.querySelector(".source-pending"));
-  board.render({ ...message, sources: [source, { ...source, id: "s2", fields: [{ key: "t", label: "Texte", type: "text", value: "Complément" }] }], sourceEnrichment: "completed" });
+  assert.equal(board.el.querySelector(".source-pending"), null);
+  board.render({ ...message, sources: [source, { ...source, id: "s2", fields: [{ key: "t", label: "Texte", type: "text", value: "Complément" }] }] });
   assert.equal(board.el.querySelector("video"), player);
   assert.equal(board.el.querySelectorAll(".source-card").length, 2);
   assert.equal(board.el.querySelector(".source-pending"), null);
@@ -66,14 +66,14 @@ test("doublons exacts supprimés, liens distincts conservés, URL dangereuses re
   const board = createBoardUI({});
   const url = "https://cdn.example/a.jpg";
   board.render({ id: "m", sources: [{ ...source, fields: [{ key: "i", label: "Image", type: "image", value: url }] }], medias: [{ type: "photo", url }, { type: "photo", url: url + "?v=2" }, { type: "lien", url: "javascript:alert(1)" }] });
-  assert.equal(board.el.querySelectorAll("img").length, 2);
-  assert.equal(board.el.querySelectorAll("a").length, 1); // accès à l'image structurée
+  assert.equal(board.el.querySelectorAll("img").length, 1);
+  assert.equal(board.el.querySelectorAll("a").length, 1); // accès à l'image structurée ; legacy ignoré
 });
 test("navigation vers un autre message : lecteur précédent mis en pause et retiré", () => {
   const board = createBoardUI({});
   board.render(message);
   const player = board.el.querySelector("video");
-  board.render({ ...message, id: "other", sourceEnrichment: "empty", sources: [] });
+  board.render({ ...message, id: "other", sources: [] });
   assert.equal(player.paused, true);
   assert.equal(board.el.querySelector("video"), null);
   assert.equal(board.el.querySelector(".source-pending"), null);

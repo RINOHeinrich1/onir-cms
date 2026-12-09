@@ -168,9 +168,9 @@ class ImmersiveTemplate extends HTMLElement {
     this.#paused = false; this.#last = 0;
   }
 
-  #photos() { return this.#host?.photos ?? []; }
+  #photos() { return []; }
 
-  /** Charge la bibliothèque déclarée (ADR-0026) une seule fois ; repli médiathèque. */
+  /** Charge la bibliothèque déclarée (ADR-0026) une seule fois. */
   #maybeLoadLibrary() {
     if (this.#libraryRequested || this.#host?.data == null || this.#host?.has?.("data") !== true) return;
     this.#libraryRequested = true;
@@ -184,7 +184,7 @@ class ImmersiveTemplate extends HTMLElement {
         this.#libraryUI?.paint();
         this.#needsRender = true;
       })
-      .catch(() => { /* repli silencieux sur la médiathèque */ });
+      .catch(() => { /* contrat indisponible : état vide */ });
   }
 
   #refreshBookContent() {
@@ -195,7 +195,7 @@ class ImmersiveTemplate extends HTMLElement {
     this.#paint();
   }
 
-  /** Charge l'album dédié (contrat `album`) une seule fois ; repli médiathèque. */
+  /** Charge l'album dédié (contrat `album`) une seule fois. */
   #maybeLoadAlbum() {
     if (this.#albumRequested || this.#host?.data == null || this.#host?.has?.("data") !== true) return;
     this.#albumRequested = true;
@@ -216,7 +216,7 @@ class ImmersiveTemplate extends HTMLElement {
         this.#needsRender = true;
         this.#refreshBookContent();
       })
-      .catch(() => { this.#albumState = "unavailable"; this.#refreshBookContent(); /* repli média */ });
+      .catch(() => { this.#albumState = "unavailable"; this.#refreshBookContent(); });
   }
 
   /** Ouvre l'inventaire des livres du meuble (contrat `library`). */
@@ -1107,32 +1107,20 @@ class ImmersiveTemplate extends HTMLElement {
     this.#updateUI();
   }
 
-  /** Entrées du livre du pupitre : album dédié prioritaire, sinon médiathèque. */
+  /** Entrées du livre du pupitre : contrat `album` uniquement. */
   #entries() {
-    if (this.#albumState === "loading") return [];
-    if (this.#albumState === "ready") {
-      const photos = this.#photos();
-      return this.#album.pages.map((page) => ({
-        image: page.image ?? null,
-        caption: page.caption ?? "",
-        title: page.title ?? "",
-        text: page.text ?? "",
-      }));
+    if (this.#albumState !== "ready") {
+      const demo = new URLSearchParams(location.search).get("booktest") === "1"
+        ? "Ceci est un texte de démonstration destiné à vérifier que la pagination repartit correctement le contenu sur plusieurs pages du livre, avec une image en premiere page puis du texte qui s'ecoule page apres page sans ligne orpheline ni debordement. ".repeat(14)
+        : null;
+      return demo === null ? [] : [{ image: null, caption: "", title: "Démonstration", text: demo }];
     }
-    const list = this.#photos().map((p) => ({
-      image: p.url,
-      caption: p.libelle ?? "",
-      title: p.titre ?? "",
-      text: p.texte ?? p.description ?? "",
+    return this.#album.pages.map((page) => ({
+      image: page.image ?? null,
+      caption: page.caption ?? "",
+      title: page.title ?? "",
+      text: page.text ?? "",
     }));
-    const demo = new URLSearchParams(location.search).get("booktest") === "1"
-      ? "Ceci est un texte de démonstration destiné à vérifier que la pagination repartit correctement le contenu sur plusieurs pages du livre, avec une image en premiere page puis du texte qui s'ecoule page apres page sans ligne orpheline ni debordement. ".repeat(14)
-      : null;
-    if (demo) {
-      if (list.length) { list[0].title = "Démonstration"; list[0].text = demo; }
-      else list.push({ image: null, caption: "", title: "Démonstration", text: demo });
-    }
-    return list;
   }
 
   #paint() { this.#bookUI?.paint(); }
@@ -1148,8 +1136,7 @@ class ImmersiveTemplate extends HTMLElement {
     this.#maybeLoadLibrary();
     if (this.#nav().entered) this.#maybeLoadAlbum();
     // NB : on ne fait JAMAIS ouvrir le livre automatiquement (ouverture = clic pupitre).
-    const n = this.#photos().length;
-    if (n > 0 && this.#navState.index >= n) this.#navState.index = 0;
+    if (this.#navState.index >= this.#entries().length) this.#navState.index = 0;
     if (this.#sceneView() === "discussion") this.#refreshDiscussion();
   }
 

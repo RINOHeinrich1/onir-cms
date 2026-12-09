@@ -6,8 +6,6 @@ test("ctx absent : valeurs par défaut et actions no-op", () => {
   const host = createHostAdapter(undefined);
   assert.equal(host.phase, "identity");
   assert.deepEqual(host.messages, []);
-  assert.deepEqual(host.photos, []);
-  assert.deepEqual(host.liens, []);
   assert.equal(host.consent, null);
   assert.equal(host.brand, null);
   assert.deepEqual(host.params, {});
@@ -32,19 +30,16 @@ test("titre : paramètre trimé, puis marque, puis Album", () => {
 test("messages, photos, liens et consentement", () => {
   const ctx = {
     state: { phase: "chat", messages: [{ id: "m1" }] },
-    resources: { media: { photos: [{ url: "p1" }], liens: [{ url: "l1" }] } },
     consent: { texte: "OK", lien: "https://example.com" },
   };
   const host = createHostAdapter(ctx);
   assert.equal(host.phase, "chat");
   assert.equal(host.messages.length, 1);
-  assert.equal(host.photos.length, 1);
-  assert.equal(host.liens.length, 1);
   assert.equal(host.consent.texte, "OK");
 });
 
 test("capabilities exposées comme Set", () => {
-  const host = createHostAdapter({ capabilities: ["messages", "media"] });
+  const host = createHostAdapter({ capabilities: ["messages", "data"] });
   assert.equal(host.capabilities instanceof Set, true);
   assert.equal(host.has("messages"), true);
   assert.equal(host.has("knowledge"), false);
