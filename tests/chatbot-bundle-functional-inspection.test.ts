@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Actor } from "@/application/actor";
+import { StorageQuotaExceededError } from "@/application/errors";
 import type { FicheCollecteVersion } from "@/application/ports/fiche-collecte-repository";
 import type {
   VisualTemplate,
@@ -15,6 +16,7 @@ import {
 } from "@/application/use-cases/chatbot-bundle/inspect-functional-dependencies";
 import { inspectRecords } from "@/application/use-cases/chatbot-bundle/inspect-records";
 import type { StructuralInspectionReaders } from "@/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
+import { inspectWebhooksAndQuotas } from "@/application/use-cases/chatbot-bundle/inspect-webhooks-and-quotas";
 import type { AiProviderModel } from "@/domain/entities/ai-model";
 import type { AiProvider } from "@/domain/entities/ai-provider";
 import type { Confidentialite } from "@/domain/entities/confidentialite";
@@ -946,6 +948,82 @@ describe("B03.C2 physical resources", () => {
       }),
     ).rejects.toThrow();
   });
+  it("finds shared resources inside typed sub-fiches and arrays of sub-fiches", async () => {
+    const f = assetFixture();
+    const child = f.bundle.dependencies.models.find((model) => model.ref === "reservation-demo");
+    if (child === undefined) throw new Error("Missing child model");
+    (child.definition.fields as unknown[]).push({
+      name: "photo",
+      label: "Photo",
+      type: "image",
+      required: false,
+    });
+    (first(f.bundle.dependencies.models).definition.fields as unknown[]).push(
+      {
+        name: "details",
+        label: "Details",
+        type: "fiche",
+        ficheKey: "reservation-demo",
+        required: false,
+      },
+      {
+        name: "entries",
+        label: "Entries",
+        type: "tableau_de_fiches",
+        ficheKey: "reservation-demo",
+        required: false,
+      },
+    );
+    (f.bundle.dependencies.assets as unknown[]).push({
+      ref: "nested-photo",
+      kind: "fiche_resource",
+      fileName: "photo.png",
+      mime: "image/png",
+      sizeBytes: png.byteLength,
+      sha256: sha256BundleAsset(png),
+    });
+    const childData = {
+      nom: "Demo",
+      email: "demo@example.invalid",
+      arrivee: "2026-12-01",
+      depart: "2026-12-02",
+      chambre: "Demo",
+      photo: { $asset: "nested-photo" },
+    };
+    Object.assign(first(f.bundle.records).data, { details: childData, entries: [childData] });
+    const r = await f.run(new Map([["nested-photo", png]]), { includeRecords: true });
+    expect(r.verifiedAssets.map((asset) => asset.ref)).toEqual(["nested-photo"]);
+    expect(r.decisions.find((d) => d.ref === "nested-photo")?.paths).toEqual([
+      "/records/0/data/details/photo",
+      "/records/0/data/entries/0/photo",
+    ]);
+    expect(r.verifiedBytes).toBe(png.byteLength);
+  });
+  it("counts cumulative declared presentation bytes without allocating buffers", async () => {
+    const f = assetFixture();
+    for (let i = 0; i < 17; i += 1) {
+      const key = `photo_${i}`;
+      f.version.manifest.params.push({
+        key,
+        label: key,
+        description: "",
+        type: "image",
+        default: "",
+      });
+      f.params[key] = { $asset: key };
+      (f.bundle.dependencies.assets as unknown[]).push({
+        ref: key,
+        kind: "template_param",
+        fileName: `${key}.png`,
+        mime: "image/png",
+        sizeBytes: 2 * 1024 * 1024,
+        sha256: "c".repeat(64),
+      });
+    }
+    const r = await f.run();
+    expect(r.decisions.some((d) => d.code === "asset_budget_exceeded")).toBe(true);
+    expect(r.verifiedBytes).toBe(0);
+  });
   it("does not require package bytes when the exact template is already resolved", async () => {
     const f = assetFixture();
     Object.assign(first(f.bundle.dependencies.templates), { packageAssetRef: "package-file" });
@@ -962,5 +1040,132 @@ describe("B03.C2 physical resources", () => {
       "package_transport_not_required",
     );
     expect(r.readyToImport).toBe(false);
+  });
+});
+
+describe("B03.C3 webhooks, secret slots and quotas", () => {
+  function automationFixture() {
+    const f = recordFixture();
+    const quotaCalls: unknown[][] = [];
+    let capacity = { maxChatbots: 2 as number | null, chatbotsCount: 1 };
+    let storageDenied = false;
+    const run = async (options: unknown = {}, who: Actor = { ...actor, role: "admin" }) => {
+      const result = await inspectWebhooksAndQuotas(
+        {
+          ...f.readers,
+          bindings: {
+            async findPublished() {
+              return null;
+            },
+          },
+          recordTargets: {
+            async findReusable() {
+              throw new Error("Unexpected record lookup");
+            },
+          },
+          sha256Bytes: sha256BundleAsset,
+          chatbotCapacity: {
+            async read(org) {
+              quotaCalls.push([org]);
+              return capacity;
+            },
+          },
+          storageQuota: {
+            async assertCanStore(org, bytes) {
+              quotaCalls.push([org, bytes]);
+              if (storageDenied) throw new StorageQuotaExceededError("private quota details");
+            },
+          },
+        },
+        who,
+        JSON.stringify(f.bundle),
+        inherit,
+        {},
+        new Map(),
+        options,
+      );
+      if (!result.ok) throw new Error(JSON.stringify(result.issues));
+      return result;
+    };
+    return {
+      ...f,
+      run,
+      quotaCalls,
+      setFull: () => {
+        capacity = { maxChatbots: 1, chatbotsCount: 1 };
+      },
+      denyStorage: () => {
+        storageDenied = true;
+      },
+    };
+  }
+  it("requires webhook creation permission without silently omitting it", async () => {
+    const f = automationFixture();
+    const r = await f.run({}, actor);
+    expect(r.decisions.some((d) => d.code === "webhook_permission_denied")).toBe(true);
+    expect(r.secretSlots).toEqual([]);
+    expect(r.readyToImport).toBe(false);
+  });
+  it("requires explicit literal review and returns only slot refs and paths", async () => {
+    const f = automationFixture();
+    const r = await f.run();
+    expect(r.decisions.some((d) => d.code === "webhook_review_required")).toBe(true);
+    expect(r.secretSlots).toEqual([
+      {
+        ref: "reservation-token",
+        uses: [{ webhookRef: "reservation-validation", path: "/webhooks/0/auth/tokenRef" }],
+      },
+    ]);
+    expect(r.decisions.some((d) => d.code === "webhook_secret_values_required")).toBe(true);
+    expect(JSON.stringify(r)).not.toContain("bundle-validation-placeholder");
+    expect(JSON.stringify(r)).not.toContain("example.invalid/reservations");
+    const reviewed = await f.run({ reviewWebhookRefs: ["reservation-validation"] });
+    expect(reviewed.decisions.some((d) => d.code === "webhook_review_required")).toBe(false);
+    expect(reviewed.decisions.some((d) => d.code === "webhook_secret_values_required")).toBe(true);
+  });
+  it("omits only an explicitly named endpoint and drops its slot requirements", async () => {
+    const f = automationFixture();
+    const r = await f.run({ omitWebhookRefs: ["reservation-validation"] }, actor);
+    expect(r.decisions.some((d) => d.code === "webhook_explicitly_omitted")).toBe(true);
+    expect(r.secretSlots).toHaveLength(0);
+    await expect(f.run({ omitWebhookRefs: ["unknown"] })).rejects.toThrow();
+    await expect(f.run({ secrets: { token: "not-accepted" } })).rejects.toThrow();
+    await expect(
+      f.run({
+        omitWebhookRefs: ["reservation-validation"],
+        reviewWebhookRefs: ["reservation-validation"],
+      }),
+    ).rejects.toThrow();
+  });
+  it("does not accept unsafe network preferences or credential-bearing literal URLs", async () => {
+    const f = automationFixture();
+    const hook = first(f.bundle.webhooks);
+    const options = { reviewWebhookRefs: [hook.ref] };
+    hook.allowPrivateNetwork = true;
+    expect(
+      (await f.run(options)).decisions.some(
+        (d) => d.code === "webhook_network_policy_requires_resolution",
+      ),
+    ).toBe(true);
+    hook.allowPrivateNetwork = false;
+    hook.url = "https://example.invalid/reservations?api_key=fake-test-value";
+    const r = await f.run(options);
+    expect(r.decisions.some((d) => d.code === "webhook_sensitive_literal_requires_slot")).toBe(
+      true,
+    );
+    expect(JSON.stringify(r)).not.toContain("fake-test-value");
+  });
+  it("checks tenant capacity and declared asset bytes even before upload", async () => {
+    const f = automationFixture();
+    f.asset("logo");
+    f.setFull();
+    f.denyStorage();
+    const r = await f.run();
+    expect(f.quotaCalls).toEqual([["tenant-a"], ["tenant-a", 100]]);
+    expect(r.plannedAssetBytes).toBe(100);
+    expect(r.assets.verifiedBytes).toBe(0);
+    expect(r.decisions.some((d) => d.code === "organization_chatbot_limit_reached")).toBe(true);
+    expect(r.decisions.some((d) => d.code === "organization_storage_quota_exceeded")).toBe(true);
+    expect(JSON.stringify(r)).not.toContain("private quota details");
   });
 });

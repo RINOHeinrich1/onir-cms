@@ -2,10 +2,7 @@ import {
   parseRetrieval,
   searchV2FieldsValid,
 } from "@/application/use-cases/fiches/retrieval/model-retrieval";
-import {
-  assertMappingsForDefinition,
-  parseWebhookConfig,
-} from "@/application/use-cases/webhooks/parse-webhook-config";
+import { assertMappingsForDefinition } from "@/application/use-cases/webhooks/parse-webhook-config";
 import schema from "@/domain/chatbot-bundle/schema-v1.json";
 import { listSourceFieldPaths } from "@/domain/conversation-source-fields";
 import { isExternalSourceUrl } from "@/domain/conversation-sources";
@@ -18,6 +15,7 @@ import type { ExportedFicheModel } from "@/domain/fiche-model-bundle";
 import { validateTemplateDefinition } from "@/domain/template-schema";
 import { validateTemplateData } from "@/domain/validate-template-data";
 import { missingRequiredMappings } from "@/domain/webhook-trigger-contract";
+import { inspectPortableWebhookShape } from "./portable-webhook-shape";
 /** Provisional B01.B limits; no I/O, tenant resolution, or persistence. */
 export const BUNDLE_LIMITS = { bytes: 5 * 1024 * 1024, depth: 32, nodes: 100000 } as const;
 export type BundleIssue = {
@@ -665,47 +663,14 @@ function validateReferences(bundle: Bundle, uses?: PortableAssetUse[]): BundleIs
       }
     }
   }
-  // Webhook parser requires native secrets. Use ephemeral non-secret placeholders solely
-  // for shape/rules checks; B03 must resolve real values and re-run native checks.
-  function nativeSecrets(obj: Obj, keys: readonly string[], path: string): Obj {
-    const out = { ...obj };
-    for (const key of keys) {
-      const ref = obj[`${key}Ref`];
-      if (typeof ref !== "string") continue;
-      resolve(secrets, ref, `${path}/${key}Ref`);
-      out[key] =
-        key === "url" || key === "tokenUrl"
-          ? "https://example.invalid/"
-          : "bundle-validation-placeholder";
-      delete out[`${key}Ref`];
-    }
-    return out;
-  }
   for (const [i, h] of (bundle.webhooks ?? []).entries()) {
     const path = `/webhooks/${i}`;
     const s =
       h.ficheKey === null ? config.fiches[0] : config.fiches.find((f) => f.key === h.ficheKey);
     if (s === undefined) add("webhook_fiche_missing", `${path}/ficheKey`);
-    const auth = nativeSecrets(
-      h.auth,
-      ["token", "username", "password", "key", "secret", "tokenUrl", "clientId", "clientSecret"],
-      `${path}/auth`,
-    );
-    const entries = (items: Obj[], key: string) =>
-      items.map((item, j) => {
-        if (item.secret !== true) return item;
-        if (typeof item.secretRef === "string")
-          resolve(secrets, item.secretRef, `${path}/${key}/${j}/secretRef`);
-        return { name: item.name, secret: true, value: "bundle-validation-placeholder" };
-      });
     try {
-      const parsed = parseWebhookConfig({
-        ...nativeSecrets(h, ["url", "bodyTemplate"], path),
-        chatLinkId: "bundle-validation-only",
-        enabled: false,
-        auth,
-        headers: entries(h.headers, "headers"),
-        queryParams: entries(h.queryParams, "queryParams"),
+      const parsed = inspectPortableWebhookShape(h, path, (ref, slotPath) => {
+        resolve(secrets, ref, slotPath);
       });
       for (const [j, mapping] of parsed.fieldMappings.entries()) {
         if (mapping.target.split(".").some((part) => forbidden.has(part)))
