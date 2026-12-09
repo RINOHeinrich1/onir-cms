@@ -1,19 +1,26 @@
 import { describe, expect, it } from "vitest";
 import type { Actor } from "@/application/actor";
+import type { TemplateFicheBindingRepository } from "@/application/ports/template-fiche-data-repository";
 import type {
   VisualTemplate,
   VisualTemplateVersion,
 } from "@/application/ports/visual-template-repository";
+import type { ConfigurationGraphReader } from "@/application/use-cases/chatbot-bundle/export-configuration-graph";
 import {
   exportLinkDependencies,
   type LinkDependencyReaders,
 } from "@/application/use-cases/chatbot-bundle/export-link-dependencies";
+import { exportTemplateBindings } from "@/application/use-cases/chatbot-bundle/export-template-bindings";
 import {
   type ChatLink,
   DEFAULT_CHAT_LINK_QUOTA,
   emptyChatLinkChannel,
 } from "@/domain/entities/chat";
+import type { ChatbotConfig } from "@/domain/entities/chatbot-config";
+import { defaultChatbotInformationSources } from "@/domain/entities/chatbot-information";
+import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
 import type { WebhookAuth, WebhookEndpoint } from "@/domain/entities/webhook";
+import type { TemplateFicheBinding, TemplateFicheBindingScope } from "@/domain/template-fiche-data";
 import { parseBundle } from "@/infrastructure/chatbot-bundle/parse-bundle";
 import example from "../docs/examples/chatbot-bundle-hotel-v1.json";
 
@@ -90,7 +97,9 @@ function fixture() {
     visualTemplateId: template.id,
     visualTemplateVersion: version.version,
     confidentialiteId: "policy-internal",
-    visualTemplateParams: { title: "Hôtel" },
+    visualTemplateParams: {
+      title: "Hôtel",
+    } as import("@/domain/template-params").TemplateParamValues,
   };
   const widget = { ...page, channel: "widget" as const, enabled: false };
   const link: ChatLink = {
@@ -241,6 +250,7 @@ function validateProjection(result: Awaited<ReturnType<typeof exportLinkDependen
     dependencies: {
       ...example.dependencies,
       templates: result.templates,
+      assets: result.assets,
       privacyPolicies: result.privacyPolicies,
       secrets: result.secrets,
     },
@@ -386,7 +396,7 @@ describe("B02.B1 — link dependencies", () => {
     b.widget.enabled = true;
     await refuses(() => exportLinkDependencies(b.readers, admin, b.link, options));
   });
-  it("blocks known local asset URLs until B02.B2", async () => {
+  it("blocks known local asset URLs in undeclared parameters", async () => {
     const f = fixture();
     f.page.visualTemplateParams.title = "/api/template-param-assets/asset-internal";
     await refuses(() => exportLinkDependencies(f.readers, admin, f.link, options));
@@ -426,5 +436,356 @@ describe("B02.B1 — link dependencies", () => {
     const webhook = first(result.webhooks);
     expect("bodyTemplate" in webhook ? webhook.bodyTemplate : undefined).toBe("");
     validateProjection(result);
+  });
+});
+
+function bindingFixture() {
+  const f = fixture();
+  const root: FicheCollecte = {
+    id: "root-internal",
+    organizationId: org,
+    key: "catalogue",
+    label: "Catalogue",
+    description: "",
+    intent: "",
+    fields: [
+      { name: "nom", label: "Nom", type: "text", required: true },
+      { name: "adresse", label: "Adresse", type: "fiche", ficheKey: "adresse", required: false },
+    ],
+    statuses: [],
+    renderTemplate: "{{nom}}",
+    instructions: "",
+    version: 2,
+    createdBy: null,
+    createdAt: date,
+    updatedAt: date,
+  };
+  const child: FicheCollecte = {
+    ...root,
+    id: "child-internal",
+    key: "adresse",
+    label: "Adresse",
+    version: 3,
+    fields: [{ name: "ville", label: "Ville", type: "text", required: true }],
+    renderTemplate: "{{ville}}",
+  };
+  f.version.manifest.dataContracts = [
+    {
+      key: "catalogue",
+      label: "Catalogue",
+      description: "",
+      version: 1,
+      loading: "lazy",
+      inputs: [],
+      schema: {
+        type: "object",
+        properties: {
+          items: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                address: {
+                  type: "object",
+                  properties: { city: { type: "string" } },
+                  required: ["city"],
+                },
+              },
+              required: ["name", "address"],
+            },
+          },
+        },
+        required: ["items"],
+      },
+    },
+  ];
+  const config: ChatbotConfig = {
+    id: "config-internal",
+    organizationId: org,
+    chatLinkId: f.link.id,
+    version: 1,
+    createdBy: null,
+    createdAt: date,
+    mission: "inform",
+    behaviorMode: "expert",
+    collectionMode: "ai",
+    systemPrompt: "Présente le catalogue.",
+    simple: {
+      role: "Assistant",
+      objective: "Informer",
+      language: { mode: "auto" },
+      tone: "",
+      guardrails: [],
+      extraInstructions: "",
+    },
+    fiches: [],
+    dataSelection: { mode: "all", connaissanceIds: [], mediaIds: [] },
+    informationSources: { ...defaultChatbotInformationSources(), dataSources: { models: {} } },
+  };
+  const global: TemplateFicheBinding = {
+    id: "binding-internal",
+    revision: 2,
+    organizationId: org,
+    templateVersionId: f.version.id,
+    contractKey: "catalogue",
+    linkId: null,
+    surface: null,
+    mode: "fiche_model",
+    modelId: root.id,
+    modelVersion: root.version,
+    mapping: {
+      collection: "items",
+      item: {
+        name: { kind: "field", field: "nom" },
+        address: {
+          kind: "object",
+          field: "adresse",
+          modelId: child.id,
+          modelVersion: child.version,
+          item: { city: { kind: "field", field: "ville" } },
+        },
+      },
+    },
+    conditions: [{ field: "nom", operator: "notEmpty" }],
+    maxRows: 50,
+  };
+  const calls: TemplateFicheBindingScope[] = [];
+  const fiches: TemplateFicheBindingRepository = {
+    async findPublished(scope) {
+      calls.push(scope);
+      return scope.linkId === null ? global : null;
+    },
+    async listPublished() {
+      throw new Error("Unexpected list");
+    },
+    async upsert() {
+      throw new Error("Unexpected write");
+    },
+  };
+  const all = [root, child];
+  const models: ConfigurationGraphReader = {
+    async findById(tenant, id) {
+      expect(tenant).toBe(org);
+      return all.find((m) => m.id === id) ?? null;
+    },
+    async findByKey(tenant, key) {
+      expect(tenant).toBe(org);
+      return all.find((m) => m.key === key) ?? null;
+    },
+    async findVersion(tenant, id, version) {
+      expect(tenant).toBe(org);
+      const m = all.find((m) => m.id === id && m.version === version);
+      return m ? { ...m, id: "historical-internal", ficheCollecteId: m.id } : null;
+    },
+  };
+  async function run(actor: Actor = admin) {
+    const projection = await exportLinkDependencies(f.readers, actor, f.link, {
+      includeAiPreference: false,
+      includeWebhooks: false,
+    });
+    const result = await exportTemplateBindings(
+      { templates: f.readers.templates, models, fiches },
+      actor,
+      f.link,
+      config,
+      projection,
+    );
+    const bundle = {
+      ...example,
+      chatbot: { ...projection.chatbot, config: result.graph.config },
+      dependencies: {
+        ...example.dependencies,
+        templates: projection.templates,
+        privacyPolicies: projection.privacyPolicies,
+        assets: projection.assets,
+        models: result.graph.models,
+        modelVersions: result.graph.modelVersions,
+        recordReferences: result.graph.recordReferences,
+        secrets: [],
+      },
+      records: [],
+      webhooks: [],
+      bindings: result.bindings,
+    };
+    expect(parseBundle(JSON.stringify(bundle)).ok).toBe(true);
+    return result;
+  }
+  return { f, root, child, global, fiches, models, config, calls, run };
+}
+
+describe("B02.B2 — effective bindings", () => {
+  it("exports inherited bindings and models used only by the template, including child versions", async () => {
+    const f = bindingFixture();
+    const out = await f.run({ ...admin, role: "marketeur" });
+    expect(out.graph.models.map((m) => m.ref)).toEqual(["adresse", "catalogue"]);
+    expect(out.graph.modelVersions.length).toBe(2);
+    expect(out.bindings.length).toBe(2);
+    const b = first(out.bindings);
+    expect(b.mode).toBe("fiche_model");
+    if (b.mode !== "fiche_model" || !("mapping" in b)) throw new Error("Expected mapping");
+    expect(JSON.parse(JSON.stringify(b.mapping?.item.address))).toEqual({
+      kind: "object",
+      field: "adresse",
+      modelRef: "adresse",
+      modelVersionRef: out.graph.modelVersions.find((v) => v.modelRef === "adresse")?.ref,
+      item: { city: { kind: "field", field: "ville" } },
+    });
+    expect(JSON.stringify(out).includes("-internal")).toBe(false);
+    expect(f.calls.map((s) => s.linkId === null)).toEqual([false, true, false, true]);
+  });
+  it("honors local disabled override and preserves unbound on the other surface", async () => {
+    const f = bindingFixture();
+    f.fiches.findPublished = async (scope) => {
+      f.calls.push(scope);
+      return scope.surface === "page"
+        ? { ...scope, id: "disabled-internal", revision: 1, mode: "disabled" }
+        : null;
+    };
+    const out = await f.run();
+    expect(out.bindings.map((b) => b.mode)).toEqual(["disabled", "unbound"]);
+    expect(out.graph.models).toEqual([]);
+    expect(f.calls.map((s) => s.surface)).toEqual(["page", "widget", null]);
+  });
+  it("refuses a foreign inherited binding", async () => {
+    const f = bindingFixture();
+    f.global.organizationId = "foreign";
+    await refuses(f.run);
+  });
+  it("refuses foreign binding models and stale root versions", async () => {
+    const a = bindingFixture();
+    a.child.organizationId = "foreign";
+    await refuses(a.run);
+    const b = bindingFixture();
+    b.root.version++;
+    await refuses(b.run);
+  });
+  it("refuses a missing model version instead of synthesizing it", async () => {
+    const f = bindingFixture();
+    f.models.findVersion = async () => null;
+    await refuses(f.run);
+  });
+});
+
+const assetId = "4c1d7ea7-6acc-42b8-9c1a-9cb0c6729d43";
+const imageUrl = `/api/template-param-assets/${assetId}`;
+function imageFixture() {
+  const f = fixture();
+  f.version.manifest.params = [
+    {
+      key: "gallery",
+      label: "Galerie",
+      description: "",
+      type: "array",
+      default: [],
+      items: {
+        type: "object",
+        default: {},
+        properties: [{ key: "photo", label: "Photo", description: "", type: "image", default: "" }],
+      },
+    },
+  ];
+  f.page.visualTemplateParams = { gallery: [{ photo: imageUrl }] };
+  f.widget.visualTemplateParams = f.page.visualTemplateParams;
+  const calls: string[] = [];
+  f.readers.presentationAssets = {
+    async readVerified(tenant, id) {
+      calls.push(id);
+      expect(tenant).toBe(org);
+      return {
+        id,
+        organizationId: tenant,
+        mime: "image/png",
+        sizeBytes: 100,
+        sha256: "a".repeat(64),
+      };
+    },
+  };
+  return { ...f, calls };
+}
+describe("B02.B2 — portable presentation assets", () => {
+  it("requires explicit opt-in before reading a presentation asset", async () => {
+    const f = imageFixture();
+    await refuses(() => exportLinkDependencies(f.readers, admin, f.link, options));
+    expect(f.calls).toEqual([]);
+  });
+  it("projects only typed nested images, deduplicates between surfaces and validates the resulting bundle", async () => {
+    const f = imageFixture();
+    const out = await exportLinkDependencies(f.readers, admin, f.link, {
+      ...options,
+      includeAssets: true,
+    });
+    expect(f.calls).toEqual([assetId]);
+    expect(out.assets).toEqual([
+      {
+        ref: "asset-param-1",
+        kind: "template_param",
+        fileName: "asset-param-1.png",
+        mime: "image/png",
+        sizeBytes: 100,
+        sha256: "a".repeat(64),
+      },
+    ]);
+    expect(JSON.parse(JSON.stringify(out.chatbot.channels.page.params))).toEqual({
+      gallery: [{ photo: { $asset: "asset-param-1" } }],
+    });
+    expect(JSON.stringify(out).includes(assetId)).toBe(false);
+    validateProjection(out);
+    const missing = { ...out, assets: [] };
+    let rejected = false;
+    try {
+      validateProjection(missing);
+    } catch {
+      rejected = true;
+    }
+    expect(rejected).toBe(true);
+  });
+  it("refuses foreign assets and missing bytes", async () => {
+    const f = imageFixture();
+    f.readers.presentationAssets = {
+      async readVerified(_tenant, id) {
+        return {
+          id,
+          organizationId: "foreign",
+          mime: "image/png",
+          sizeBytes: 100,
+          sha256: "a".repeat(64),
+        };
+      },
+    };
+    await refuses(() =>
+      exportLinkDependencies(f.readers, admin, f.link, { ...options, includeAssets: true }),
+    );
+    f.readers.presentationAssets = {
+      async readVerified() {
+        return null;
+      },
+    };
+    await refuses(() =>
+      exportLinkDependencies(f.readers, admin, f.link, { ...options, includeAssets: true }),
+    );
+  });
+  it("refuses a native injected marker and internal URLs in undeclared text", async () => {
+    const f = imageFixture();
+    f.page.visualTemplateParams = { title: imageUrl };
+    await refuses(() =>
+      exportLinkDependencies(f.readers, admin, f.link, { ...options, includeAssets: true }),
+    );
+    f.page.visualTemplateParams = { gallery: [{ photo: { $asset: "injected" } }] };
+    await refuses(() =>
+      exportLinkDependencies(f.readers, admin, f.link, { ...options, includeAssets: true }),
+    );
+    expect(f.calls).toEqual([]);
+  });
+  it("does not fetch external URLs", async () => {
+    const f = imageFixture();
+    f.page.visualTemplateParams = { gallery: [{ photo: "https://example.invalid/photo.png" }] };
+    f.widget.visualTemplateParams = f.page.visualTemplateParams;
+    const out = await exportLinkDependencies(f.readers, admin, f.link, {
+      ...options,
+      includeAssets: true,
+    });
+    expect(out.assets).toEqual([]);
+    expect(f.calls).toEqual([]);
   });
 });

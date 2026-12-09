@@ -90,6 +90,7 @@ export async function exportConfigurationGraph(
   actor: Actor,
   chatLinkId: string,
   config: ChatbotConfig,
+  additionalModels: readonly { modelId: string; modelVersion: number }[] = [],
 ) {
   assertCan(actor, "links:export");
   assertCan(actor, "links:list");
@@ -270,6 +271,14 @@ export async function exportConfigurationGraph(
       fieldUsage,
       ...(source.mode === "selected" ? { recordRefs } : {}),
     };
+  }
+  // Bindings may be the only consumers of a model/version. Seed the same
+  // graph, preserving its deduplication, scope, limits and historical reads.
+  if (additionalModels.length > MAX_VERSIONS) unavailable();
+  for (const entry of additionalModels) {
+    const model = await loadId(entry.modelId);
+    await visit(model);
+    await version(model, entry.modelVersion);
   }
   if (recordReferences.length > 0)
     warnings.push({

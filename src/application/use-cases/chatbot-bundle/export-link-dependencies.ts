@@ -17,6 +17,12 @@ import {
 import { DEFAULT_TEMPLATE_IDENTIFICATION_MODES } from "@/domain/entities/visual-template";
 import type { WebhookAuth, WebhookEndpoint, WebhookHeader } from "@/domain/entities/webhook";
 
+import {
+  type PresentationAssetReader,
+  presentationAssetProjection,
+  rejectKnownLocalResource,
+} from "./export-presentation-assets";
+
 // B02.B1: internal projection of a trusted link read in the same snapshot as
 // B02.A. Never accept an entity, repository result or these options from a
 // request body without authentication and explicit option validation in B02.D.
@@ -31,10 +37,13 @@ export type LinkDependencyReaders = {
   };
   aiModels: Pick<AiProviderModelRepository, "findByModelId">;
   webhooks: Pick<WebhookEndpointRepository, "list">;
+  presentationAssets?: PresentationAssetReader;
 };
 export type LinkDependencyOptions = {
   includeAiPreference: boolean;
   includeWebhooks: boolean;
+  /** Explicit opt-in to read and describe presentation files; never fiche files. */
+  includeAssets?: boolean;
 };
 type Diagnostic = { code: string; path: string; message: string };
 type SecretSlot = { ref: string; label: string };
@@ -48,25 +57,6 @@ type PortablePrivacy = {
 };
 function unavailable(): never {
   throw new ValidationError("Dépendance du chatbot absente ou non portable");
-}
-
-// Interim fail-closed behavior: B02.B2 must replace typed asset positions with
-// verified portable references. Never ship a local resource URL as a literal.
-function rejectKnownLocalResource(value: unknown): void {
-  if (typeof value === "string") {
-    if (
-      /\/api\/(?:template-param-assets|template-assets|template-frame|fiches\/(?:photo|resource)|chat\/(?:source-resource|attachments))(?:\/|\?|$)/i.test(
-        value,
-      ) ||
-      /[?&](?:x-amz-signature|x-goog-signature|awsaccesskeyid)=/i.test(value)
-    ) {
-      throw new ValidationError("Ressource non portable : résolution des assets requise");
-    }
-  } else if (Array.isArray(value)) {
-    for (const item of value) rejectKnownLocalResource(item);
-  } else if (value !== null && typeof value === "object") {
-    for (const item of Object.values(value)) rejectKnownLocalResource(item);
-  }
 }
 
 /** Project native webhook configuration, never auth values, delivery history,
@@ -166,7 +156,8 @@ export async function exportLinkDependencies(
   if (link.organizationId !== organizationId) unavailable();
   if (
     typeof options.includeWebhooks !== "boolean" ||
-    typeof options.includeAiPreference !== "boolean"
+    typeof options.includeAiPreference !== "boolean" ||
+    (options.includeAssets !== undefined && typeof options.includeAssets !== "boolean")
   )
     unavailable();
   // The native administrative list uses webhooks:update, not only read.
@@ -176,6 +167,7 @@ export async function exportLinkDependencies(
     assertCan(actor, "webhooks:update");
   }
   if (options.includeAiPreference) assertCan(actor, "ai:read");
+  if (options.includeAssets === true) assertCan(actor, "links:update");
 
   const templates = new Map<
     string,
@@ -189,10 +181,15 @@ export async function exportLinkDependencies(
   // Native IDs/versions are intentionally not returned with the portable data.
   // B02.B2 resolves effective bindings in the same trusted read snapshot.
   const channels = channelsForLink(link);
+  const assetProjection = presentationAssetProjection(
+    organizationId,
+    options.includeAssets === true ? readers.presentationAssets : undefined,
+  );
   async function projectChannel(surface: ChatLinkSurface) {
     const channel = channels[surface];
     if (channel.channel !== surface) unavailable();
     let templateRef: string | null = null;
+    let paramSchema: VisualTemplateVersion["manifest"]["params"] | undefined;
     if (channel.visualTemplateId !== null || channel.visualTemplateVersion !== null) {
       assertCan(actor, "visualtemplates:read");
       const id = channel.visualTemplateId;
@@ -252,6 +249,7 @@ export async function exportLinkDependencies(
       )
         return unavailable();
       templateRef = entry.portable.ref;
+      paramSchema = manifest.params;
     }
     let privacyRef: string | null = null;
     if (channel.confidentialiteId !== null) {
@@ -273,7 +271,7 @@ export async function exportLinkDependencies(
       }
       privacyRef = policy.ref;
     }
-    rejectKnownLocalResource(channel.visualTemplateParams);
+    const params = await assetProjection.params(channel.visualTemplateParams, paramSchema);
     rejectKnownLocalResource(channel.visualTemplateConfig);
     return {
       enabled: channel.enabled,
@@ -281,7 +279,7 @@ export async function exportLinkDependencies(
       templateRef,
       privacyRef,
       theme: channel.visualTemplateConfig,
-      params: channel.visualTemplateParams,
+      params,
       widgetConfig:
         channel.widgetConfig.position === undefined
           ? {}
@@ -290,6 +288,14 @@ export async function exportLinkDependencies(
   }
   const page = await projectChannel("page");
   const widget = await projectChannel("widget");
+  const assets = assetProjection.assets();
+  if (assets.length > 0)
+    warnings.push({
+      code: "presentation_assets_required",
+      path: "/dependencies/assets",
+      message:
+        "Fichiers de présentation à fournir lors de la résolution ; le JSON ne transporte pas les octets.",
+    });
   const quota = link.quotas ?? DEFAULT_CHAT_LINK_QUOTA;
   async function projectAi() {
     if (link.aiProviderId === null && link.aiModel === null) return { mode: "inherit" as const };
@@ -373,6 +379,7 @@ export async function exportLinkDependencies(
     },
     templates: [...templates.values()].map((entry) => entry.portable),
     privacyPolicies: [...privacyPolicies.values()],
+    assets,
     secrets,
     webhooks,
     warnings,

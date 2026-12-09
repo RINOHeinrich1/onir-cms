@@ -524,9 +524,48 @@ function validateReferences(bundle: Bundle): BundleIssue[] {
       "template_package",
       `/dependencies/templates/${i}/packageAssetRef`,
     );
+  // Exact typed positions are checked against the pinned template manifest in B03.
+  // Here, validate portable markers even when the template is not installed yet.
+  function paramAssets(value: unknown, path: string): void {
+    if (Array.isArray(value)) {
+      value.forEach((item, i) => {
+        paramAssets(item, `${path}/${i}`);
+      });
+    } else if (isObject(value)) {
+      if (Object.hasOwn(value, "$asset")) {
+        if (Object.keys(value).length !== 1 || typeof value.$asset !== "string") {
+          add("invalid_asset_marker", path);
+          return;
+        }
+        const asset = resolve(assets, value.$asset, path);
+        if (
+          asset !== undefined &&
+          (asset.kind !== "template_param" ||
+            !["image/png", "image/jpeg", "image/webp"].includes(asset.mime) ||
+            asset.sizeBytes > 2 * 1024 * 1024)
+        )
+          add("asset_constraints_invalid", path);
+        return;
+      }
+      for (const [key, item] of Object.entries(value)) paramAssets(item, `${path}/${pointer(key)}`);
+    } else if (
+      typeof value === "string" &&
+      (/\/api\/(?:template-param-assets|template-assets|template-frame|fiches\/(?:photo|resource)|chat\/(?:source-resource|attachments))(?:\/|\?|$)/i.test(
+        value,
+      ) ||
+        /[?&](?:x-amz-signature|x-goog-signature|awsaccesskeyid)=/i.test(value))
+    ) {
+      add("internal_resource_reference", path);
+    }
+  }
   for (const [surface, channel] of Object.entries(bundle.chatbot.channels)) {
     resolve(templates, channel.templateRef, `/chatbot/channels/${surface}/templateRef`);
     resolve(privacy, channel.privacyRef, `/chatbot/channels/${surface}/privacyRef`);
+    if (Object.hasOwn(channel.params, "$asset"))
+      add("invalid_asset_marker", `/chatbot/channels/${surface}/params`);
+    else
+      for (const [key, value] of Object.entries(channel.params))
+        paramAssets(value, `/chatbot/channels/${surface}/params/${pointer(key)}`);
   }
   const config = bundle.chatbot.config;
   for (const [i, s] of config.fiches.entries()) snapshot(s, `/chatbot/config/fiches/${i}`);
