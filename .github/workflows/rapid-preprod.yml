@@ -140,6 +140,23 @@ jobs:
       name: preprod
       url: https://preprod-cms.onirtech.com
     steps:
+      - name: Free container names created outside Compose
+        run: |
+          set -euo pipefail
+          # app-1 peut avoir été créé manuellement avec docker run. Compose refuse
+          # alors de le recréer à cause du nom déjà pris. On ne supprime que les
+          # conteneurs qui n'appartiennent pas au projet Compose attendu.
+          for name in onir-cms-preprod-app-1; do
+            if ! docker inspect "${name}" >/dev/null 2>&1; then
+              continue
+            fi
+            project="$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.project" }}' "${name}" 2>/dev/null || true)"
+            if [ "${project}" != "onir-cms-preprod" ]; then
+              echo "Suppression de ${name} (créé hors Compose: ${project:-sans label})"
+              docker rm -f "${name}"
+            fi
+          done
+
       - name: Deploy
         env:
           IMAGE_TAG: ${{ needs.verify.outputs.tag }}
