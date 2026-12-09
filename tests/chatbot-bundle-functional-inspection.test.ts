@@ -7,6 +7,7 @@ import type {
   VisualTemplate,
   VisualTemplateVersion,
 } from "@/application/ports/visual-template-repository";
+import { inspectAssets } from "@/application/use-cases/chatbot-bundle/inspect-assets";
 import { inspectBindings } from "@/application/use-cases/chatbot-bundle/inspect-bindings";
 import {
   type FunctionalInspectionReaders,
@@ -20,6 +21,7 @@ import type { Confidentialite } from "@/domain/entities/confidentialite";
 import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
 import { validateTemplateManifest } from "@/domain/entities/visual-template";
 import type { TemplateFicheBinding, TemplateFicheBindingScope } from "@/domain/template-fiche-data";
+import { sha256BundleAsset } from "@/infrastructure/chatbot-bundle/hash-asset";
 import { parseBundle } from "@/infrastructure/chatbot-bundle/parse-bundle";
 import example from "../docs/examples/chatbot-bundle-hotel-v1.json";
 
@@ -827,5 +829,138 @@ describe("B03.C1 record inspection", () => {
       f.run({ includeRecords: true }, inherit, { ...actor, role: "lecteur" }),
     ).rejects.toThrow();
     expect(f.calls).toHaveLength(0);
+  });
+});
+
+describe("B03.C2 physical resources", () => {
+  const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  function assetFixture() {
+    const f = recordFixture();
+    f.asset("logo");
+    const asset = first(
+      f.bundle.dependencies.assets as unknown as {
+        sizeBytes: number;
+        sha256: string;
+        mime: string;
+      }[],
+    );
+    asset.sizeBytes = png.byteLength;
+    asset.sha256 = sha256BundleAsset(png);
+    const run = async (
+      supplied: ReadonlyMap<string, Uint8Array> = new Map(),
+      dataOptions: unknown = {},
+    ) => {
+      const result = await inspectAssets(
+        {
+          ...f.readers,
+          bindings: {
+            async findPublished() {
+              return null;
+            },
+          },
+          recordTargets: {
+            async findReusable() {
+              throw new Error("Unexpected record lookup");
+            },
+          },
+          sha256Bytes: sha256BundleAsset,
+        },
+        actor,
+        JSON.stringify(f.bundle),
+        inherit,
+        dataOptions,
+        supplied,
+      );
+      if (!result.ok) throw new Error(JSON.stringify(result.issues));
+      return result;
+    };
+    return { ...f, assetMetadata: asset, run };
+  }
+  it("requires actual bytes even with a valid declared digest", async () => {
+    const f = assetFixture();
+    const r = await f.run();
+    expect(r.decisions[0]?.code).toBe("asset_bytes_required");
+    expect(r.verifiedBytes).toBe(0);
+    expect(r.readyToImport).toBe(false);
+  });
+  it("checks size, hash and native MIME; returns no bytes or fabricated URLs", async () => {
+    const f = assetFixture();
+    const r = await f.run(new Map([["logo-file", png]]));
+    expect(r.decisions[0]?.code).toBe("asset_bytes_verified");
+    expect(r.verifiedBytes).toBe(png.byteLength);
+    expect(r.channelsWithVerifiedAssets).toEqual(["page"]);
+    expect(r.readyToImport).toBe(false);
+    expect(JSON.stringify(r)).not.toContain("pending-asset");
+    expect((await f.run(new Map([["logo-file", png.slice(0, 1)]]))).decisions[0]?.code).toBe(
+      "asset_size_mismatch",
+    );
+    expect(
+      (await f.run(new Map([["logo-file", new Uint8Array(png.length)]]))).decisions[0]?.code,
+    ).toBe("asset_digest_mismatch");
+    f.assetMetadata.mime = "image/jpeg";
+    expect((await f.run(new Map([["logo-file", png]]))).decisions[0]?.code).toBe(
+      "asset_mime_mismatch",
+    );
+  });
+  it("does not process undeclared or untyped submissions", async () => {
+    const f = assetFixture();
+    await expect(f.run(new Map([["unknown", png]]))).rejects.toThrow();
+    delete f.params.logo;
+    f.params.chat_title = { $asset: "logo-file" };
+    const r = await f.run();
+    expect(
+      r.records.bindings.functional.decisions.some((d) => d.code === "channel_dependency_invalid"),
+    ).toBe(true);
+    expect(r.verifiedBytes).toBe(0);
+    await expect(f.run(new Map([["logo-file", png]]))).rejects.toThrow();
+  });
+  it("requires record opt-in, deduplicates a shared asset and respects explicit omission", async () => {
+    const f = assetFixture();
+    (first(f.bundle.dependencies.models).definition.fields as unknown[]).push({
+      name: "photo",
+      label: "Photo",
+      type: "file",
+      required: false,
+      file: { accept: ["image/png"], maxFiles: 1, maxBytes: 1024 },
+    });
+    (f.bundle.dependencies.assets as unknown[]).push({
+      ref: "record-photo",
+      kind: "fiche_resource",
+      fileName: "photo.png",
+      mime: "image/png",
+      sizeBytes: png.byteLength,
+      sha256: sha256BundleAsset(png),
+    });
+    for (const record of f.bundle.records)
+      (record.data as Record<string, unknown>).photo = { $asset: "record-photo" };
+    const supplied = new Map([["record-photo", png]]);
+    await expect(f.run(supplied)).rejects.toThrow();
+    const result = await f.run(supplied, { includeRecords: true });
+    expect(result.verifiedAssets.map((a) => a.ref)).toEqual(["record-photo"]);
+    expect(result.verifiedBytes).toBe(png.byteLength);
+    expect(result.decisions.find((d) => d.ref === "record-photo")?.paths).toHaveLength(2);
+    await expect(
+      f.run(supplied, {
+        includeRecords: true,
+        omitRecordRefs: ["chambre-standard", "chambre-suite"],
+      }),
+    ).rejects.toThrow();
+  });
+  it("does not require package bytes when the exact template is already resolved", async () => {
+    const f = assetFixture();
+    Object.assign(first(f.bundle.dependencies.templates), { packageAssetRef: "package-file" });
+    (f.bundle.dependencies.assets as unknown[]).push({
+      ref: "package-file",
+      kind: "template_package",
+      fileName: "starter.zip",
+      mime: "application/zip",
+      sizeBytes: 100,
+      sha256: "b".repeat(64),
+    });
+    const r = await f.run();
+    expect(r.decisions.find((d) => d.ref === "package-file")?.code).toBe(
+      "package_transport_not_required",
+    );
+    expect(r.readyToImport).toBe(false);
   });
 });

@@ -189,7 +189,20 @@ export function parseChatbotBundle(
     return fail("bundle_validation_failed");
   }
 }
-function validateReferences(bundle: Bundle): BundleIssue[] {
+export type PortableAssetUse = { ref: string; path: string };
+
+/** Internal B03.C2 helper: call only with the output of the trusted parser.
+ * Collect from the existing typed resource traversal, never from arbitrary text. */
+export function collectPortableAssetUses(bundle: unknown): {
+  issues: BundleIssue[];
+  uses: PortableAssetUse[];
+} {
+  const uses: PortableAssetUse[] = [];
+  const issues = validateReferences(bundle as Bundle, uses);
+  return { issues, uses };
+}
+
+function validateReferences(bundle: Bundle, uses?: PortableAssetUse[]): BundleIssue[] {
   const issues: BundleIssue[] = [];
   const add = (code: string, path: string) => {
     issues.push({ code, path });
@@ -369,6 +382,7 @@ function validateReferences(bundle: Bundle): BundleIssue[] {
       }
       const asset = resolve(assets, value.$asset, path);
       if (asset === undefined) return null;
+      uses?.push({ ref: asset.ref, path });
       if (asset.kind !== "fiche_resource") add("asset_kind_mismatch", path);
       if (
         fileUploadConstraintError(
@@ -516,7 +530,10 @@ function validateReferences(bundle: Bundle): BundleIssue[] {
   }
   function assetRef(ref: string | undefined, kind: string, path: string): void {
     const asset = resolve(assets, ref, path);
-    if (asset !== undefined && asset.kind !== kind) add("asset_kind_mismatch", path);
+    if (asset !== undefined) {
+      uses?.push({ ref: asset.ref, path });
+      if (asset.kind !== kind) add("asset_kind_mismatch", path);
+    }
   }
   for (const [i, template] of d.templates.entries())
     assetRef(
@@ -538,6 +555,7 @@ function validateReferences(bundle: Bundle): BundleIssue[] {
           return;
         }
         const asset = resolve(assets, value.$asset, path);
+        if (asset !== undefined) uses?.push({ ref: asset.ref, path });
         if (
           asset !== undefined &&
           (asset.kind !== "template_param" ||
