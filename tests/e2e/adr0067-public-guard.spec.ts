@@ -2,14 +2,13 @@ import { type APIRequestContext, expect, test } from "@playwright/test";
 import {
   createChatbotFixture,
   type E2EFixture,
+  legacyLinkPayload,
   linkPayload,
-  searchToolPayload,
 } from "./helpers/adr0067-fixtures";
 
 /**
- * E009 — garde des liens publics (ADR-0067 §2.5 / §10) : `internal_filter`,
- * `all` et l'absence de fiche de collecte sélectionnée sont refusés côté
- * serveur, en création comme en modification, sans écriture partielle.
+ * E009 — les écritures legacy non converties sont refusées ; les politiques
+ * unifiées sont acceptées et un refus ne modifie pas le snapshot courant.
  */
 const enabled = process.env.E2E_DATABASE_URL !== undefined;
 
@@ -33,46 +32,41 @@ async function login(request: APIRequestContext): Promise<void> {
   expect(response.ok()).toBeTruthy();
 }
 
-test("refuse les politiques backoffice à la création d'un lien public", async ({ request }) => {
+test("refuse les configurations legacy à la création", async ({ request }) => {
   await login(request);
-  const cases = [{ statusMode: "internal_filter" }, { statusMode: "all" }, { ficheTypes: [] }];
-  for (const overrides of cases) {
-    const response = await request.post("/api/links", {
-      data: linkPayload(`Interdit ${JSON.stringify(overrides)}`, searchToolPayload(overrides)),
-    });
-    expect(response.status()).toBe(422);
-    const body = (await response.json()) as { error?: string };
-    expect(body.error ?? "").toMatch(/interdit|refus|sélectionnez/i);
-  }
-});
-
-test("refuse les politiques backoffice à la modification et conserve la configuration", async ({
-  request,
-}) => {
-  await login(request);
-  const before = await request.get(`/api/links/${fixture.linkId}/config`);
-  const beforeJson = (await before.json()) as { config: { searchTool: unknown } };
-
-  for (const overrides of [
+  for (const searchTool of [
     { statusMode: "internal_filter" },
     { statusMode: "all" },
     { ficheTypes: [] },
   ]) {
-    const response = await request.patch(`/api/links/${fixture.linkId}`, {
-      data: { config: linkPayload("x", searchToolPayload(overrides)).config },
+    const response = await request.post("/api/links", {
+      data: legacyLinkPayload(`Legacy ${JSON.stringify(searchTool)}`, searchTool),
     });
-    expect(response.status()).toBe(422);
+    expect(response.status()).toBe(400);
+    const body = (await response.json()) as { error?: string };
+    expect(body.error ?? "").toMatch(/dataSources\.models|conversion|mission|sources/i);
   }
-
-  const after = await request.get(`/api/links/${fixture.linkId}/config`);
-  const afterJson = (await after.json()) as { config: { searchTool: unknown } };
-  expect(afterJson.config.searchTool).toEqual(beforeJson.config.searchTool);
 });
 
-test("accepte une politique publique explicite", async ({ request }) => {
+test("refuse une modification legacy et conserve le snapshot courant", async ({ request }) => {
+  await login(request);
+  const before = await request.get(`/api/links/${fixture.linkId}/config`);
+  const beforeJson = (await before.json()) as { config: { informationSources: unknown } };
+
+  const response = await request.patch(`/api/links/${fixture.linkId}`, {
+    data: { config: legacyLinkPayload("Invalide", { statusMode: "all" }).config },
+  });
+  expect(response.status()).toBe(400);
+
+  const after = await request.get(`/api/links/${fixture.linkId}/config`);
+  const afterJson = (await after.json()) as { config: { informationSources: unknown } };
+  expect(afterJson.config.informationSources).toEqual(beforeJson.config.informationSources);
+});
+
+test("accepte une politique unifiée explicite", async ({ request }) => {
   await login(request);
   const response = await request.post("/api/links", {
-    data: linkPayload("Public valide", searchToolPayload()),
+    data: linkPayload("Public unifié valide"),
   });
   expect(response.status()).toBe(201);
 });

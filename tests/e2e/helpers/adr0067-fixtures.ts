@@ -64,10 +64,21 @@ const DEFINITION = {
   instructions: "",
 };
 
+const RETRIEVAL = {
+  mode: "index",
+  indexFields: [
+    { name: "nom", label: "Nom" },
+    { name: "ville", label: "Ville" },
+  ],
+  maxCandidates: 40,
+  maxResults: 30,
+};
+
 export type E2EFixture = {
   organizationId: string;
   adminEmail: string;
   adminPassword: string;
+  adminCookie: string;
   linkId: string;
   linkToken: string;
   linkUrl: string;
@@ -90,7 +101,7 @@ export function e2eDatabaseUrl(): string {
 }
 
 export function e2eBaseUrl(): string {
-  return process.env.E2E_BASE_URL ?? "http://127.0.0.1:3018";
+  return process.env.E2E_BASE_URL ?? "http://127.0.0.1:3008";
 }
 
 function hashPassword(password: string): string {
@@ -124,18 +135,26 @@ export async function loginAs(email: string, password: string): Promise<string> 
   return cookie;
 }
 
-export function searchToolPayload(overrides: Record<string, unknown> = {}) {
+export function fieldUsagePayload(overrides: Record<string, unknown> = {}) {
   return {
-    enabled: true,
-    ficheTypes: [FICHE_KEY],
-    statusMode: "hidden_fixed",
-    fixedStatusKeys: ["publie"],
-    sortMode: "fair_rotation",
+    nom: "context_and_source",
+    ville: "context",
+    document: "excluded",
     ...overrides,
   };
 }
 
-export function linkPayload(label: string, searchTool: Record<string, unknown>) {
+export function dataSourcePayload(overrides: Record<string, unknown> = {}) {
+  return {
+    enabled: true,
+    mode: "all",
+    ficheIds: [],
+    fieldUsage: fieldUsagePayload(),
+    ...overrides,
+  };
+}
+
+export function linkPayload(label: string, overrides: Record<string, unknown> = {}) {
   return {
     type: "standard",
     surface: "page",
@@ -162,29 +181,63 @@ export function linkPayload(label: string, searchTool: Record<string, unknown>) 
         widgetConfig: { position: "bottom-right" },
       },
     },
-    config: {
-      behaviorMode: "guided",
-      systemPrompt: "",
-      simple: {
-        role: "assistant",
-        objective: "Aider le visiteur",
-        language: { mode: "auto" },
-        tone: "",
-        guardrails: [],
-        extraInstructions: "",
-      },
-      fiches: [DEFINITION],
-      dataSelection: { mode: "all", connaissanceIds: [], mediaIds: [] },
-      fallback: { enabled: false, questions: [], showCollectionForm: true },
-      searchTool,
-      replyMaxTokens: 400,
-    },
+    config: legacyConfigFor(label, overrides),
   };
 }
 
-/** Crée org + admin + chatbot public. Renvoie les identifiants et l'URL publique. */
+/** Configuration unifiée minimale, compatible avec la garde de persistance 08.A. */
+export function legacyConfigFor(_label: string, overrides: Record<string, unknown> = {}) {
+  return {
+    mission: "inform",
+    informationSources: {
+      dataSources: {
+        models: {
+          [FICHE_KEY]: dataSourcePayload(),
+        },
+      },
+    },
+    behaviorMode: "guided",
+    systemPrompt: "",
+    simple: {
+      role: "assistant",
+      objective: "Aider le visiteur",
+      language: { mode: "auto" },
+      tone: "",
+      guardrails: [],
+      extraInstructions: "",
+    },
+    fiches: [],
+    dataSelection: { mode: "selected", connaissanceIds: [], mediaIds: [] },
+    fallback: { enabled: false, questions: [], showCollectionForm: true },
+    replyMaxTokens: 400,
+    ...overrides,
+  };
+}
+
+/** Ancienne configuration, volontairement non persistable (test de refus). */
+export function legacyLinkPayload(label: string, searchTool: Record<string, unknown> = {}) {
+  const legacy = linkPayload(label);
+  const config = { ...(legacy.config as Record<string, unknown>) };
+  delete config.mission;
+  delete config.informationSources;
+  config.searchTool = {
+    enabled: true,
+    ficheTypes: [FICHE_KEY],
+    statusMode: "hidden_fixed",
+    fixedStatusKeys: ["publie"],
+    sortMode: "fair_rotation",
+    ...searchTool,
+  };
+  return { ...legacy, config };
+}
+
+/** Crée org + admin + chatbot public./** Crée org + admin + chatbot public. Renvoie les identifiants et l'URL publique. */
 export async function createChatbotFixture(
-  options: { withAi?: boolean; searchTool?: Record<string, unknown> } = {},
+  options: {
+    withAi?: boolean;
+    configOverrides?: Record<string, unknown>;
+    linkOverrides?: Record<string, unknown>;
+  } = {},
 ): Promise<E2EFixture> {
   const pool = new Pool({ connectionString: e2eDatabaseUrl(), max: 4 });
   const suffix = `${Date.now()}-${Math.floor(Math.random() * 10_000)}`;
@@ -213,11 +266,12 @@ export async function createChatbotFixture(
     [organizationId, userId],
   );
 
+  await seedModel(pool, organizationId, userId);
   const cookie = await loginAs(adminEmail, adminPassword);
   const created = await api("/api/links", {
     method: "POST",
     cookie,
-    body: JSON.stringify(linkPayload(label, searchToolPayload(options.searchTool))),
+    body: JSON.stringify(linkPayload(label, options.configOverrides)),
   });
   if (created.status !== 201) {
     const detail = await created.text();
@@ -249,6 +303,7 @@ export async function createChatbotFixture(
     organizationId,
     adminEmail,
     adminPassword,
+    adminCookie: cookie,
     linkId: json.link.id,
     linkToken: json.token,
     linkUrl: json.url,
@@ -268,19 +323,47 @@ async function cleanupOrg(pool: Pool, organizationId: string): Promise<void> {
     .catch(() => undefined);
 }
 
+async function seedModel(pool: Pool, organizationId: string, userId: string): Promise<void> {
+  await pool.query(
+    `INSERT INTO fiche_collectes
+       (organization_id, key, label, description, intent, fields, statuses,
+        render_template, instructions, version, retrieval, scope_mode, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, '', 1, $9::jsonb, 'global', $10)`,
+    [
+      organizationId,
+      DEFINITION.key,
+      DEFINITION.label,
+      DEFINITION.description,
+      DEFINITION.intent,
+      JSON.stringify(DEFINITION.fields),
+      JSON.stringify(DEFINITION.statuses),
+      DEFINITION.renderTemplate,
+      JSON.stringify(RETRIEVAL),
+      userId,
+    ],
+  );
+}
+
 async function seedFiches(
   pool: Pool,
   organizationId: string,
   linkId: string,
   count: number,
 ): Promise<string[]> {
+  const model = await pool.query<{ id: string }>(
+    "SELECT id FROM fiche_collectes WHERE organization_id = $1 AND key = $2",
+    [organizationId, FICHE_KEY],
+  );
+  const modelId = model.rows[0]?.id;
+  if (modelId === undefined) throw new Error("Modèle E2E non créé");
   const ids: string[] = [];
   for (let index = 0; index < count; index += 1) {
     const status = "publie";
     const row = await pool.query<{ id: string }>(
       `INSERT INTO fiches
-         (organization_id, data, definition, fiche_key, qualification_status_key)
-       VALUES ($1, $2::jsonb, $3::jsonb, $4, $5) RETURNING id`,
+         (organization_id, data, definition, fiche_key, fiche_collecte_id,
+          scope_mode, qualification_status_key)
+       VALUES ($1, $2::jsonb, $3::jsonb, $4, $5, 'global', $6) RETURNING id`,
       [
         organizationId,
         JSON.stringify({
@@ -290,6 +373,7 @@ async function seedFiches(
         }),
         JSON.stringify(DEFINITION),
         FICHE_KEY,
+        modelId,
         status,
       ],
     );
@@ -405,58 +489,42 @@ export function startMockAiServer(): Promise<MockAi> {
           return;
         }
         const messages = body.messages ?? [];
-        const last = messages[messages.length - 1];
-        const toolAlreadyCalled = messages.some((message) => message.role === "tool");
-        const lastUser = [...messages].reverse().find((message) => message.role === "user");
-        let toolCall: { name: string; arguments: string } | null = null;
-        if (!toolAlreadyCalled) {
-          toolCall = (lastUser?.content ?? "").toLowerCase().includes("autres")
-            ? { name: "continue_search", arguments: JSON.stringify({ limit: 10 }) }
-            : {
-                name: "search_fiches",
-                arguments: JSON.stringify({ query: "", limit: 10 }),
-              };
-        }
-        if (toolCall !== null && last?.role !== "tool") {
-          response.writeHead(200, { "Content-Type": "application/json" });
-          response.end(
-            JSON.stringify({
-              id: "chatcmpl-e2e",
-              object: "chat.completion",
-              model: "gpt-4o-mini",
-              choices: [
-                {
-                  index: 0,
-                  finish_reason: "tool_calls",
-                  message: {
-                    role: "assistant",
-                    content: null,
-                    tool_calls: [
-                      {
-                        id: `call-${Date.now()}`,
-                        type: "function",
-                        function: { name: toolCall.name, arguments: toolCall.arguments },
-                      },
-                    ],
-                  },
-                },
-              ],
-              usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-            }),
-          );
-          return;
+        const system = messages.find((message) => message.role === "system")?.content ?? "";
+        const user =
+          [...messages].reverse().find((message) => message.role === "user")?.content ?? "";
+        let content: string;
+        if (system.includes("Tu sélectionnes des fiches internes")) {
+          const ids = [...user.matchAll(/\[([0-9a-f-]{36})\]/gi)].map((match) => match[1]);
+          content = JSON.stringify({ ficheIds: ids.slice(0, 5) });
+        } else if (system.includes("routeur d'intention")) {
+          content = JSON.stringify({
+            intent: "inform",
+            confidence: 1,
+            needsSources: true,
+            sources: [{ source: "data", query: user }],
+          });
+        } else if (system.includes("Contrat interne de réponse et sélection finale")) {
+          const refs = [...system.matchAll(/"s\d+"/g)].map((match) => match[0].slice(1, -1));
+          const first = refs[0] ?? null;
+          content = JSON.stringify({
+            content: "Voici les informations disponibles.",
+            usedSourceIds: first === null ? [] : [first],
+            sourceIds: first === null ? [] : [first],
+          });
+        } else {
+          content = "Voici les informations disponibles.";
         }
         response.writeHead(200, { "Content-Type": "application/json" });
         response.end(
           JSON.stringify({
-            id: "chatcmpl-e2e-final",
+            id: "chatcmpl-e2e",
             object: "chat.completion",
             model: "gpt-4o-mini",
             choices: [
               {
                 index: 0,
                 finish_reason: "stop",
-                message: { role: "assistant", content: "Voici les fournisseurs demandés." },
+                message: { role: "assistant", content },
               },
             ],
             usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },

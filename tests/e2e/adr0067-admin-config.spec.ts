@@ -3,7 +3,7 @@ import { Pool } from "pg";
 import { createChatbotFixture, type E2EFixture, e2eDatabaseUrl } from "./helpers/adr0067-fixtures";
 
 /**
- * E008 — configuration admin de l'outil de recherche (ADR-0067 §2.5 / §4.9).
+ * E008 — édition de la configuration unifiée des sources (ADR-0067 §2.5 / §4.9).
  * Prérequis : `E2E_DATABASE_URL` (base jetable migrée) + `E2E_BASE_URL`.
  */
 const enabled = process.env.E2E_DATABASE_URL !== undefined;
@@ -24,100 +24,69 @@ test.afterAll(async () => {
   await fixture?.cleanup();
 });
 
-async function openToolsStep(page: import("@playwright/test").Page): Promise<void> {
-  await page.getByRole("button", { name: /Outils/ }).click();
-}
-
-async function openEditor(page: import("@playwright/test").Page): Promise<void> {
-  // Connexion via l'API puis navigation : évite la course d'hydratation du
-  // formulaire, qui rend le clic intermittent en exécution groupée.
-  const response = await page.request.post("/api/auth/login", {
-    data: { email: fixture.adminEmail, password: fixture.adminPassword },
-  });
-  expect(response.ok()).toBeTruthy();
-  await page.goto("/liens");
-
-  const card = page.locator("article", { hasText: fixture.label }).first();
-  await expect(card).toBeVisible();
-  await card.locator("details.action-menu").evaluate((element) => {
-    (element as HTMLDetailsElement).open = true;
-  });
-  await card.getByRole("button", { name: "Modifier" }).click({ force: true });
-  await expect(page.getByRole("dialog", { name: "Modifier le chatbot" })).toBeVisible();
-}
-
-test("l'éditeur expose les politiques versionnées avec les gardes publiques", async ({ page }) => {
-  await openEditor(page);
-  await openToolsStep(page);
-  const group = page.getByRole("group", { name: "Outil de recherche" });
-  await expect(group).toBeVisible();
-  await expect(group.getByRole("checkbox", { name: /Activer l’outil de recherche/ })).toBeChecked();
-
-  const statusMode = group.getByLabel("Mode de statut");
-  await expect(statusMode).toHaveValue("hidden_fixed");
-  await expect(statusMode.locator('option[value="internal_filter"]')).toHaveAttribute(
-    "disabled",
-    "",
+async function openDataStep(page: import("@playwright/test").Page): Promise<void> {
+  const [cookieName, cookieValue] = fixture.adminCookie.split("=");
+  await page.context().addCookies([
+    {
+      name: cookieName ?? "",
+      value: cookieValue ?? "",
+      domain: new URL(process.env.E2E_BASE_URL ?? "http://127.0.0.1:3019").hostname,
+      path: "/",
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+  const configLoaded = page.waitForResponse(
+    (response) => response.url().includes(`/api/links/${fixture.linkId}/config`) && response.ok(),
   );
-  await expect(statusMode.locator('option[value="all"]')).toHaveAttribute("disabled", "");
+  await page.goto(`/liens/${fixture.linkId}/modifier`);
+  await configLoaded;
+  await expect(page.getByRole("navigation", { name: "Étapes de modification" })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Informer avec des sources" })).toBeChecked();
+  await page.getByRole("button", { name: /Alimentation/ }).click();
+  await expect(page.getByLabel("Données utilisables")).toBeVisible();
+}
 
-  const sortMode = group.getByLabel("Tri des résultats");
-  await expect(sortMode.locator('option[value="relevance"]')).toHaveAttribute("disabled", "");
-
-  // Statuts non archivés uniquement (le statut archivé ne doit pas être proposé).
-  await expect(group.getByRole("checkbox", { name: /Publié/ })).toBeVisible();
-  await expect(group.getByRole("checkbox", { name: /À qualifier/ })).toBeVisible();
-  await expect(group.getByRole("checkbox", { name: /Archivé/ })).toHaveCount(0);
-
-  // La fiche de collecte sélectionnée est affichée en tag.
-  await expect(group.locator(".fiche-scope-tag", { hasText: "Fournisseur" })).toBeVisible();
-});
-
-test("le toggle masque puis réaffiche la configuration sans casser la modale", async ({ page }) => {
-  await openEditor(page);
-  await openToolsStep(page);
-  const group = page.getByRole("group", { name: "Outil de recherche" });
-  const toggle = group.getByRole("checkbox", { name: /Activer l’outil de recherche/ });
+test("expose la mission et la politique unifiée fournisseur", async ({ page }) => {
+  await openDataStep(page);
+  const model = page.locator("article.chatbot-unified-model", { hasText: "Fournisseur" });
+  const toggle = model.getByRole("checkbox");
   await expect(toggle).toBeChecked();
-  await toggle.uncheck();
-  await expect(group.getByLabel("Mode de statut")).toHaveCount(0);
-  await expect(page.getByRole("dialog", { name: "Modifier le chatbot" })).toBeVisible();
-  await toggle.check();
-  await expect(group.getByLabel("Mode de statut")).toBeVisible();
-  await expect(page.getByRole("dialog", { name: "Modifier le chatbot" })).toBeVisible();
+  await model.getByRole("button", { name: "Configurer" }).click();
+  await expect(page.getByLabel("Exploitation : Nom")).toHaveValue("context_and_source");
+  await expect(page.getByLabel("Exploitation : Ville")).toHaveValue("context");
+  await expect(page.getByLabel("Exploitation : Document")).toHaveValue("excluded");
+  await expect(page.getByText("Outil de recherche")).toHaveCount(0);
+  await expect(page.getByText(/publication différée/i)).toHaveCount(0);
 });
 
-test("saisit, enregistre et recharge searchTool sans perte", async ({ page }) => {
-  await openEditor(page);
-  await openToolsStep(page);
-  const group = page.getByRole("group", { name: "Outil de recherche" });
-
-  await expect(group.locator(".fiche-scope-tag", { hasText: "Fournisseur" })).toBeVisible();
-  const published = group.getByRole("checkbox", { name: /Publié/ });
-  if (!(await published.isChecked())) await published.check();
-  await group.getByLabel("Tri des résultats").selectOption("created_at");
-
+test("enregistre les champs restituables et les recharge sans perte", async ({ page }) => {
+  await openDataStep(page);
+  const model = page.locator("article.chatbot-unified-model", { hasText: "Fournisseur" });
+  await model.getByRole("button", { name: "Configurer" }).click();
+  await page.getByLabel("Exploitation : Ville").selectOption("context_and_source");
+  await page.getByLabel("Exploitation : Document").selectOption("context");
   await page.getByRole("button", { name: "Terminer" }).click();
-  await expect(page.getByRole("dialog", { name: "Modifier le chatbot" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Étapes de modification" })).toHaveCount(0);
 
-  const stored = await pool.query<{ search_tool: Record<string, unknown> }>(
-    `SELECT search_tool FROM chatbot_configs
+  const stored = await pool.query<{ information_sources: Record<string, unknown> }>(
+    `SELECT information_sources FROM chatbot_configs
       WHERE chat_link_id = $1 ORDER BY version DESC LIMIT 1`,
     [fixture.linkId],
   );
-  expect(stored.rows[0]?.search_tool).toEqual({
-    enabled: true,
-    ficheTypes: ["fournisseur"],
-    statusMode: "hidden_fixed",
-    fixedStatusKeys: ["publie"],
-    sortMode: "created_at",
+  const models = stored.rows[0]?.information_sources as {
+    dataSources?: { models?: Record<string, { fieldUsage?: Record<string, string> }> };
+  };
+  expect(models.dataSources?.models?.fournisseur?.fieldUsage).toMatchObject({
+    nom: "context_and_source",
+    ville: "context_and_source",
+    document: "context",
   });
 
-  // Rechargement : les valeurs reviennent du serveur.
-  await openEditor(page);
-  await openToolsStep(page);
-  const reloaded = page.getByRole("group", { name: "Outil de recherche" });
-  await expect(reloaded.getByLabel("Tri des résultats")).toHaveValue("created_at");
-  await expect(reloaded.getByRole("checkbox", { name: /Publié/ })).toBeChecked();
-  await expect(reloaded.locator(".fiche-scope-tag", { hasText: "Fournisseur" })).toBeVisible();
+  await openDataStep(page);
+  const reloadedModel = page.locator("article.chatbot-unified-model", { hasText: "Fournisseur" });
+  await reloadedModel.getByRole("button", { name: "Configurer" }).click();
+  await expect(page.getByLabel("Exploitation : Ville")).toHaveValue("context_and_source");
+  await expect(page.getByLabel("Exploitation : Document")).toHaveValue("context");
+  await expect(reloadedModel.getByRole("checkbox")).toBeChecked();
 });

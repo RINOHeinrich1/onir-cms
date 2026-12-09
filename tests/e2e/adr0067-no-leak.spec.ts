@@ -10,10 +10,9 @@ import {
 } from "./helpers/adr0067-fixtures";
 
 /**
- * E011 — non-fuite publique (ADR-0067 §2.5 / §6 / §10) : aucun statut, aucune
- * métadonnée, aucun champ fichier dans les messages publics ni dans le DOM.
- * Un bloc de `contractVersion` inconnu ne casse pas le message : `content`
- * reste la source de repli.
+ * E011 — non-fuite publique : champs exclus, pas de statut ni fichier, isolation
+ * conservée par la politique du modèle. Un bloc de contrat inconnu ne casse pas
+ * le message et `content` reste la source de repli.
  */
 const enabled =
   process.env.E2E_DATABASE_URL !== undefined && process.env.AI_PROVIDER_KEY !== undefined;
@@ -33,7 +32,6 @@ const FORBIDDEN = [
   ".pdf",
 ];
 
-/** Le libellé du champ fichier reste un champ de collecte légitime ; sa valeur non. */
 const FORBIDDEN_DOM = FORBIDDEN.filter((entry) => entry !== "document");
 
 let fixture: E2EFixture;
@@ -53,7 +51,7 @@ test.afterAll(async () => {
   await mock?.close();
 });
 
-test("les messages publics ne contiennent ni statut, ni métadonnée, ni fichier", async () => {
+test("les sources publiques excluent statuts, fichier et champs de contexte", async () => {
   const conversationId = fixture.conversationId;
   expect(conversationId).toBeTruthy();
   if (conversationId === null) return;
@@ -61,11 +59,16 @@ test("les messages publics ne contiennent ni statut, ni métadonnée, ni fichier
   const response = await sendPublicMessage(conversationId, "Montre-moi les fournisseurs");
   const history = await fetchPublicMessages(conversationId);
   const serialized = JSON.stringify([response, history]);
-
   for (const forbidden of FORBIDDEN) {
     expect(serialized).not.toContain(forbidden);
   }
-  expect(serialized).toContain("tool_search_result");
+  const message = response.message as {
+    sources?: Array<{ fields: Array<{ key: string; value: unknown }> }>;
+  } | null;
+  const sourceFields = (message?.sources ?? []).flatMap((source) => source.fields);
+  expect(sourceFields.some((field) => field.key === "nom")).toBe(true);
+  expect(sourceFields.some((field) => field.key === "document")).toBe(false);
+  expect(sourceFields.some((field) => field.key === "ville")).toBe(false);
 });
 
 test("un contractVersion inconnu retombe sur content sans casser le message", async () => {

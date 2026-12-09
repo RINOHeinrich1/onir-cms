@@ -95,7 +95,7 @@ describe("import et lecture des ressources de fiches — vrais PostgreSQL et dis
     );
     const binding = { ficheCollecteId: model.id, fieldPath: "support" };
     expect((await upload(pdf, "application/pdf", binding)).status).toBe(400);
-    expect((await upload("ID3" + "x".repeat(30), "audio/mpeg", binding)).status).toBe(400);
+    expect((await upload(`ID3${"x".repeat(30)}`, "audio/mpeg", binding)).status).toBe(400);
     actorOrg = other;
     expect((await upload("ID3demo", "audio/mpeg", binding)).status).toBe(404);
     actorOrg = org;
