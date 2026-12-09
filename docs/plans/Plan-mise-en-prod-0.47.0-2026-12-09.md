@@ -258,5 +258,9 @@ Landing :
 - [x] État production restauré : 128 migrations, dernière `0129_runtime_cache_revisions.sql`.
 - [x] Migration `0130_fiche_draft_temporary.sql` testée avec succès sur la base restaurée.
 - [ ] Sauvegarde du stockage média non encore réalisée.
+- [x] Validation candidate : typecheck, lint et build OK.
+- [x] Tests unitaires : 241 fichiers / 1 460 tests OK.
+- [x] Tests d’intégration PostgreSQL : 30 fichiers / 151 tests OK.
+- [x] Playwright : 16 tests réussis, 8 ignorés, 0 échec.
 - [ ] Release `0.47.0` non encore créée.
 - [ ] Landing non modifiée.
