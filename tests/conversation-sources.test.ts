@@ -4,7 +4,10 @@ import {
   conversationSourceContext,
   projectConversationSource,
 } from "@/application/use-cases/chat/conversation-source-projection";
-import { projectLegacySources } from "@/application/use-cases/chat/legacy-source-projection";
+import {
+  projectLegacySources,
+  toLegacyMessageMedia,
+} from "@/application/use-cases/chat/legacy-source-projection";
 import { parseConversationSources } from "@/domain/conversation-sources";
 import type { Fiche } from "@/domain/entities/fiche";
 import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
@@ -151,10 +154,9 @@ describe("adaptateur historique soumis aux politiques explicites", () => {
     data: { libelle: "LIBELLE-EXCLU", description: "DESCRIPTION-EXCLUE", fichier: key },
   };
 
-  it("conserve la compatibilité sans politique et respecte une liste explicite vide", () => {
+  it("ne fabrique pas de capacité photo sans champ public et respecte une liste explicite vide", () => {
     const legacy = projectLegacySources([{ fiche: photo, model: photoModel }], [], org, linkId);
-    expect(legacy.medias).toHaveLength(1);
-    expect(legacy.medias[0]?.libelle).toBe("LIBELLE-EXCLU");
+    expect(legacy.medias).toEqual([]);
     const denied = projectLegacySources(
       [{ fiche: photo, model: photoModel, publicFields: [], explicitPolicy: true }],
       [],
@@ -162,6 +164,39 @@ describe("adaptateur historique soumis aux politiques explicites", () => {
       linkId,
     );
     expect(denied.medias).toEqual([]);
+  });
+
+  it("signe les photos autorisées par publicFields historique sur la route générique", () => {
+    const result = projectLegacySources(
+      [{ fiche: photo, model: photoModel, publicFields: ["fichier", "libelle"] }],
+      [],
+      org,
+      linkId,
+    );
+    expect(result.medias).toHaveLength(1);
+    const media = result.medias[0];
+    if (media === undefined) throw new Error("Photo attendue");
+    const dto = toLegacyMessageMedia(media);
+    const url = new URL(dto.url, "https://onir.invalid");
+    expect(url.pathname).toBe("/api/chat/source-resource");
+    expect(dto.libelle).toBe("LIBELLE-EXCLU");
+    expect(media.type).toBe("photo");
+    if (media.type !== "photo") throw new Error("Photo attendue");
+    expect(verifySourceResourceAccess(media.sourceAccess, url.searchParams.get("t") ?? "")).toBe(
+      true,
+    );
+  });
+
+  it("écarte les anciennes photos dont la clé appartient à une autre organisation", () => {
+    const foreign = { ...photo, data: { ...photo.data, fichier: key.replace(org, linkId) } };
+    expect(
+      projectLegacySources(
+        [{ fiche: foreign, model: photoModel, publicFields: ["fichier"] }],
+        [],
+        org,
+        linkId,
+      ).medias,
+    ).toEqual([]);
   });
 
   it("ne restitue que les métadonnées autorisées et utilise une capacité liée au champ", () => {
@@ -179,6 +214,25 @@ describe("adaptateur historique soumis aux politiques explicites", () => {
     );
     expect(JSON.stringify(result)).not.toContain("LIBELLE-EXCLU");
     expect(JSON.stringify(result)).not.toContain("DESCRIPTION-EXCLUE");
+  });
+
+  it("conserve les liens historiques valides sans réintroduire une route spécialisée", () => {
+    const linkModel = { ...photoModel, key: "liens", label: "Liens" };
+    const link = { ...photo, data: { libelle: "Site", url: "https://example.com" } };
+    const result = projectLegacySources([{ fiche: link, model: linkModel }], [], org, linkId);
+    expect(result.medias.map(toLegacyMessageMedia)).toEqual([
+      {
+        id: link.legacyId ?? link.id,
+        type: "lien",
+        libelle: "Site",
+        url: "https://example.com",
+        mime: null,
+      },
+    ]);
+    const invalid = { ...link, data: { ...link.data, url: "javascript:alert(1)" } };
+    expect(
+      projectLegacySources([{ fiche: invalid, model: linkModel }], [], org, linkId).medias,
+    ).toEqual([]);
   });
 
   it("ne publie pas une citation explicite quand son titre n'est pas restituable", () => {

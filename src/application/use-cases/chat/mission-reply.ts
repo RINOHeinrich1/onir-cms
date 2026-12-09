@@ -306,9 +306,7 @@ async function runInform(
     answer,
     blocks,
     connaissances: finalSelection?.connaissances ?? [],
-    medias: (finalSelection?.medias ?? []).map((media) =>
-      toLegacyMessageMedia(media, input.organizationId),
-    ),
+    medias: (finalSelection?.medias ?? []).map(toLegacyMessageMedia),
     intent,
   };
 }

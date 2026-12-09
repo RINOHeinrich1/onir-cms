@@ -6,14 +6,12 @@ import {
 import type { ConnaissanceRef } from "@/domain/entities/connaissance";
 import type { Fiche } from "@/domain/entities/fiche";
 import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
-import type { Media } from "@/domain/entities/media";
 import { ficheResourceForField, isNewFicheResourceKey } from "@/domain/fiche-resource";
 import type { MessageBlock } from "@/domain/tool-blocks";
 import {
   type SourceResourceAccess,
   signedSourceResourceUrl,
 } from "@/lib/conversation-source-token";
-import { signedMediaUrl } from "@/lib/media-token";
 import { sourceResourceDigest } from "@/lib/source-resource-digest";
 
 // Adaptateur de compatibilité uniquement ; aucune nouvelle récupération.
@@ -31,30 +29,16 @@ function titleFor(fiche: Fiche, model: FicheCollecte): string {
     : String(fiche.data[first.name]).trim();
 }
 
-function toMedia(fiche: Fiche, model: FicheCollecte, organizationId: string): Media {
-  const type = model.key === "photos" ? "photo" : "lien";
-  return {
-    id: fiche.legacyId ?? fiche.id,
-    organizationId,
-    modelKey: model.key,
-    ficheId: fiche.id,
-    type,
-    libelle: typeof fiche.data.libelle === "string" ? fiche.data.libelle : titleFor(fiche, model),
-    description: typeof fiche.data.description === "string" ? fiche.data.description : "",
-    chatLinkIds: fiche.chatLinkIds ?? [],
-    actif: true,
-    fichier: typeof fiche.data.fichier === "string" ? fiche.data.fichier : null,
-    mime: typeof fiche.data.mime === "string" ? fiche.data.mime : null,
-    sizeBytes: typeof fiche.data.sizeBytes === "number" ? fiche.data.sizeBytes : null,
-    url: type === "lien" && typeof fiche.data.url === "string" ? fiche.data.url : null,
-    createdBy: fiche.createdBy,
-    createdAt: fiche.createdAt,
-    updatedAt: fiche.createdAt,
-  };
-}
-
-/** Métadonnées de transport réservées à l'adaptateur, pas au moteur métier. */
-export type LegacyMedia = Media & { sourceAccess?: SourceResourceAccess };
+/** Projection de compatibilité, sans entité média ni accès au stockage. */
+export type LegacyMedia = {
+  id: string;
+  libelle: string;
+  description: string;
+  mime: string | null;
+} & (
+  | { type: "photo"; sourceAccess: SourceResourceAccess }
+  | { type: "lien"; url: string; sourceAccess?: never }
+);
 
 export type LegacySourceProjection = {
   connaissances: ConnaissanceRef[];
@@ -97,33 +81,50 @@ export function projectLegacySources(
               : model.label,
       });
     } else if (model.key === "photos" || model.key === "liens") {
-      const media: LegacyMedia = toMedia(visibleFiche, model, organizationId);
-      if (publicFields !== undefined) {
-        if (!publicFields.includes(media.type === "photo" ? "fichier" : "url")) continue;
-        if (!publicFields.includes("libelle") || typeof visibleFiche.data.libelle !== "string") {
-          media.libelle = model.label;
-        }
-        if (!publicFields.includes("description")) media.description = "";
+      const photo = model.key === "photos";
+      const fieldKey = photo ? "fichier" : "url";
+      if (publicFields !== undefined && !publicFields.includes(fieldKey)) continue;
+      const base = {
+        id: fiche.legacyId ?? fiche.id,
+        libelle:
+          typeof visibleFiche.data.libelle === "string"
+            ? visibleFiche.data.libelle
+            : publicFields === undefined
+              ? titleFor(fiche, model)
+              : model.label,
+        description:
+          typeof visibleFiche.data.description === "string" ? visibleFiche.data.description : "",
+      };
+      if (photo) {
+        // Sans champ public, la route générique refuserait la capacité. Ne pas
+        // fabriquer une URL vers l'ancien endpoint supprimé, ni élargir les droits.
+        if (!publicFields?.includes(fieldKey)) continue;
+        const resource = ficheResourceForField(visibleFiche.data.fichier, organizationId, "image");
+        if (resource === null) continue;
+        medias.push({
+          ...base,
+          type: "photo",
+          mime: resource.mime,
+          sourceAccess: {
+            organizationId,
+            linkId,
+            sourceId: fiche.id,
+            modelKey: model.key,
+            fieldKey,
+            digest: sourceResourceDigest(resource.key),
+            ...(isNewFicheResourceKey(resource.key) ? { locator: fieldKey } : {}),
+          },
+        });
+      } else {
+        const url = visibleFiche.data.url;
+        if (typeof url !== "string" || !isExternalSourceUrl(url)) continue;
+        medias.push({
+          ...base,
+          type: "lien",
+          url,
+          mime: typeof visibleFiche.data.mime === "string" ? visibleFiche.data.mime : null,
+        });
       }
-      if (explicitPolicy === true && media.type === "photo") {
-        const key = ficheResourceForField(media.fichier, organizationId, "image")?.key ?? null;
-        if (key === null) continue;
-        media.sourceAccess = {
-          organizationId,
-          linkId,
-          sourceId: fiche.id,
-          modelKey: model.key,
-          fieldKey: "fichier",
-          digest: sourceResourceDigest(key),
-          ...(isNewFicheResourceKey(key) ? { locator: "fichier" } : {}),
-        };
-      }
-      if (
-        media.type === "photo"
-          ? media.fichier !== null
-          : media.url !== null && isExternalSourceUrl(media.url)
-      )
-        medias.push(media);
     }
   }
   return {
@@ -134,20 +135,18 @@ export function projectLegacySources(
 }
 
 /** Compatibilité de transport : ne déclenche aucune recherche. */
-export function toLegacyMessageMedia(
-  media: LegacyMedia,
-  organizationId: string,
-): { id: string; type: "photo" | "lien"; libelle: string; url: string; mime: string | null } {
+export function toLegacyMessageMedia(media: LegacyMedia): {
+  id: string;
+  type: "photo" | "lien";
+  libelle: string;
+  url: string;
+  mime: string | null;
+} {
   return {
     id: media.id,
     type: media.type,
     libelle: media.libelle,
-    url:
-      media.type === "photo"
-        ? media.sourceAccess === undefined
-          ? signedMediaUrl(media.id, organizationId)
-          : signedSourceResourceUrl(media.sourceAccess)
-        : (media.url ?? ""),
+    url: media.type === "photo" ? signedSourceResourceUrl(media.sourceAccess) : media.url,
     mime: media.mime,
   };
 }
