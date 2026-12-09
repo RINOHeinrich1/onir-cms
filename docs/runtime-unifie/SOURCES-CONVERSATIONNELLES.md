@@ -4,6 +4,12 @@
 > réponse, via `message.sources`. Les lots 05.A/05.B ci-dessous sont historiques :
 > leurs endpoints et traitements différés ont été supprimés. Le chargement des
 > fichiers relève du template ; `ctx.data.load()` reste disponible.
+> Depuis 09.A/B, les repositories spécialisés sont supprimés. 09.C retire
+> les routes fantômes d’OpenAPI et la génération de liens vers `/api/medias/:id/file`.
+> Les photos des projections historiques utilisent la route générique signée
+> uniquement lorsque le champ `fichier` est autorisé à la restitution.
+> Les descriptions des anciens lots sont conservées comme historique, non comme
+> instructions d’implémentation.
 
 Base : archive `onir-cms-challenge-unified-data-runtime(1).zip`.
 
@@ -129,7 +135,7 @@ Appliquer sur la branche exacte, reformater avec Biome et exécuter la validatio
 complète avant toute fusion. En préprod, appliquer la migration 0118 avant de
 servir le nouveau code ; vérifier également les limites d'upload du proxy.
 
-## Lot 05.A — publication différée
+## Lot 05.A — publication différée (historique, supprimé en 08.D2)
 
 Voir ADR 0153. Le réglage optionnel `restitutionTiming: "deferred"` autorise
 les compléments structurés d’un modèle ayant une politique explicite. Le Host
@@ -146,7 +152,7 @@ sémantique après la réponse (lot 05.B), le traitement serveur autonome, les
 politiques de déclenchement et la migration des templates externes restent à traiter.
 
 
-## Lot 05.B — recherche facultative après réponse
+## Lot 05.B — recherche facultative après réponse (historique, supprimé en 08.D2)
 
 Voir le complément 05.B de l'ADR 0153. `retrievalTiming: "deferred"` est un opt-in
 supplémentaire par modèle, actif seulement avec une politique explicite et
@@ -163,7 +169,7 @@ configurations sans nouvelle option restent sur 05.A. Aucune migration SQL, aucu
 worker autonome, aucun changement des templates externes. Le coût et la latence
 réels restent à mesurer ; l'analyse d'intention supplémentaire peut annuler le gain.
 
-## Lot 06 — Stabilisation
+## Lot 06 — Stabilisation (historique pour la partie différée)
 
 Les snapshots HTTP/SSE sont fusionnés par identifiant ; un état terminal ne
 revient pas à `pending`. Voir [ADR 0154](../adr/0154-stabilisation-runtime-sources-host-sdk.md)
