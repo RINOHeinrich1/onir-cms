@@ -78,8 +78,8 @@ export default function DocumentationIndexPage() {
         <a className="doc-card" href="/documentation/host">
           <strong>Données &amp; hôte</strong>
           <p>
-            Photothèque, liens, connaissances, conversations : qui crée quoi, en mock et en
-            production.
+            Contrats d’affichage, sources conversationnelles et actions : qui crée quoi, en mock et
+            en production.
           </p>
           <span>Voir l&apos;intégration →</span>
         </a>
@@ -109,6 +109,11 @@ export default function DocumentationIndexPage() {
           </p>
           <span>Voir le skill →</span>
         </a>
+        <a className="doc-card" href="/documentation/template-migration">
+          <strong>Adapter un ancien template</strong>
+          <p>Prompt autonome pour migrer un template vers le contrat unifié sans régression.</p>
+          <span>Copier le prompt →</span>
+        </a>
       </div>
 
       <h2 id="ordre">Ordre de lecture conseillé</h2>
@@ -126,8 +131,8 @@ export default function DocumentationIndexPage() {
           <strong>Actions</strong> — comprenez ce qui se passe quand un message est envoyé.
         </li>
         <li>
-          <strong>Données &amp; hôte</strong> — branchez la médiathèque, les connaissances et les
-          vraies conversations.
+          <strong>Données &amp; hôte</strong> — branchez les contrats de données et les vraies
+          conversations.
         </li>
         <li>
           <strong>Contrat</strong> — pour les cas avancés (transport, capacités, validation).

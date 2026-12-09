@@ -17,19 +17,24 @@ le template est une interface UI-only.
 
 ## Règles non négociables
 
-1. Le template **ne fait jamais de requête réseau**. Il lit le contexte et appelle
-   `actions`. Jamais `fetch`, jamais la base, jamais le LLM.
+1. Le template **ne fait jamais de requête métier directe**. Il lit le contexte,
+   appelle `actions` et charge les contrats déclarés via `ctx.data.load`. Jamais
+   d’accès direct aux API métier, à la base ou au LLM. Le navigateur peut charger
+   les ressources fournies par l’hôte ; la lecture des fichiers opaques signés
+   est encadrée dans la section « Formats personnalisés ».
 2. N'invente **aucune** API : seules les fonctions exportées par
    `@onirtech/template-sdk` existent (voir plus bas).
 3. Le **nom de l'élément** passé à `defineTemplate` / `defineReactTemplate` /
    `defineVueTemplate` doit être **identique** à `ui.element` du manifeste.
-4. Ne modifie **jamais** `onirtech.template.json` à la main : il est généré par le
-   build (React/Vue) ou par le générateur (vanilla).
+4. Modifie le manifeste source (`src/manifest.ts` pour React/Vue,
+   `onirtech.template.json` pour vanilla). Ne modifie jamais les sorties générées
+   ni les signatures SRI manuellement.
 5. Déclare dans `capabilities` chaque donnée utilisée (`messages`, `data`,
    `modelForm`, `theme`, `userState`, etc.).
 6. Les `params` sont **publics** : jamais de secret, jamais de token.
-7. Pour une mise à jour : incrémente `version` **dans le manifeste**, rebuild,
-   revalide, repack, réimporte et sélectionne la nouvelle version sur le lien.
+7. Pour une mise à jour : vérifie la version installée, incrémente `version`
+   dans le manifeste source, rebuild si nécessaire, revalide et repack.
+   Importe et sélectionne la nouvelle version uniquement avec autorisation.
 8. Vanilla reste **sans build**. React/Vue/TS passent par Vite.
 9. Ne modifie pas `dist/` ni `release/` à la main.
 10. Ne déclare pas un succès sans avoir exécuté les vérifications ci-dessous.
@@ -51,7 +56,7 @@ Template (UI) ──actions──▶ Hôte (harness | dashboard) ──HTTP─�
 
 - **Mock** : le harness fabrique un contexte et simule les actions (hors-ligne).
 - **Production** : le dashboard construit le contexte réel et exécute les actions
-  (session, chat, médias, fin). Le template est identique dans les deux cas.
+  (session, chat, collecte, contrats de données, fin). Le template est identique dans les deux cas.
 
 ## Démarrage
 
@@ -89,6 +94,7 @@ Prérequis : Node.js 20.19+ (recommandé 22), npm.
 
 ```ts
 type TemplateContext = {
+  surface: "page" | "widget";
   host: { protocol: string; version: number };
   link: { type: "standard" | "specifique"; label: string; userStateEnabled: boolean };
   locale: string;
@@ -100,34 +106,34 @@ type TemplateContext = {
     TemplateParamValue[] | { [key: string]: TemplateParamValue }>;
   consent: { texte: string; lien: string } | null;
   state: {
-    phase: "identity" | "chat";
+    phase: "identity" | "otp" | "chat";
     status: "en_cours" | "finalisee";
     messages: TemplateMessage[];
     typing: boolean;
   };
   resources: {
-    media: { photos: TemplateMediaItem[]; liens: TemplateMediaItem[] };
+    data?: Record<string, unknown>;
     modelForm: TemplateFormField[] | null;
   };
 };
 ```
 
-`TemplateMessage` : `{ id, role: "user" | "assistant", content, medias, at,
-userState?, knowledge?, blocks?, sources? }`.
+Propriétés utiles de `TemplateMessage` : `id`, `role`, `content`, `at`,
+`sources?`, `attachments?`, `userState?`, `authorName?`. Rendre le texte et
+les sources structurées à partir du snapshot fourni par l’hôte.
 
 Capacités et données :
 
 | Capacité | Donnée | Si absente |
 | --- | --- | --- |
 | `messages` | `state.messages`, dont `message.sources` si disponibles | liste vide |
-| `media` (dépréciée) | `resources.media` (compatibilité de forme uniquement) | toujours `{ photos: [], liens: [] }` |
 | `modelForm` | `resources.modelForm` | `null` |
 | `theme` | `theme` | objet vide |
 | `userState` | `message.userState` | absent (double garde lien) |
-| `knowledge` | `message.knowledge` | absent (double garde source) |
 | `attachments` | `state.pendingAttachments`, `message.attachments` | absents |
 | `fallback` | `state.fallback`, `actions.selectFallback()` | absent |
-| `data` | `ctx.data.load(contract)` | contrats `data` indisponibles |
+| `data` | `ctx.resources.data`, `ctx.data.load(key, options?)` | contrats `data` indisponibles |
+| `history` | `actions.loadConversations()`, `openConversation(id)`, `startConversation()` | historique navigable indisponible |
 
 ## Identification (`identificationModes`)
 
@@ -138,7 +144,7 @@ rendre :
 "identificationModes": ["contact", "anonymous", "otp"]
 ```
 
-- absent → défaut legacy `["contact", "anonymous"]` ;
+- absent → défaut `["contact", "anonymous"]` ;
 - `otp` est optionnel pour un rendu personnalisé : sans déclaration, le host
   affiche `OtpGate` à la place ;
 - le template ne fait jamais l'authentification OTP lui-même : il utilise les
@@ -151,11 +157,13 @@ Toutes les données métier proviennent des fiches. Une galerie est une présent
 choisie par le template, pas une source spéciale du CMS.
 
 - Déclarer la capacité `data` et un contrat de données dans `data.contracts`
-  du manifeste (schéma, clé, `inputs: []` et mode `eager` ou `lazy`). L’exploitant associe le
+  du manifeste (clé, libellé, description, version, schéma, `inputs` et mode `eager` ou `lazy`). L’exploitant associe le
   contrat à un modèle de fiches et configure les mappings et filtres dans le CMS
   (paramètres d’affichage dynamiques, ADR-0161).
 - Pour un contrat `eager`, lire `ctx.resources.data?.[key]` ; pour un contrat
-  `lazy`, appeler `ctx.data.load(key)` et traiter `status: "ok"` ou `"error"`.
+  `lazy`, appeler `ctx.data.load(key, options?)` avec les entrées déclarées
+  (`options.inputs` si nécessaire). Traiter `status: "ok"` et `data`, ou
+  `status: "error"` et `code` / `message`.
   Ne jamais lire les fiches ou le stockage directement depuis le template.
 - `ctx.params` contient les paramètres visuels résolus ; les bindings de fiches
   restent côté serveur et leurs résultats passent par les contrats de données.
@@ -163,15 +171,10 @@ choisie par le template, pas une source spéciale du CMS.
   champs projetés, les limites et les erreurs du contrat ; prévoir un état vide.
 - Pour illustrer une réponse de chat, utiliser `message.sources` (voir ci-dessous), pas les contrats d’affichage
   pour compléter artificiellement une sélection conversationnelle.
-- La galerie historique `ctx.resources.media` et `actions.request("media")`
-  ne sont plus alimentées par l’hôte : elles renvoient des tableaux vides.
-  La capacité `media` reste acceptée pour les anciens manifestes mais ne doit
-  plus être utilisée dans un nouveau template. `message.medias` est un contrat
-  historique de message distinct, encore présent pendant la transition.
 
-## Sources conversationnelles génériques (v1/v2 du dépôt)
+## Sources conversationnelles génériques
 
-Avec le runtime `dataSources`, `message.sources?` expose les fiches sélectionnées
+`message.sources` expose, lorsqu’il est présent, les fiches sélectionnées
 et leurs champs explicitement restituables. La capacité `messages` suffit.
 Les champs utilisés pour la génération IA ne sont pas tous restitués.
 Le moteur peut récupérer plusieurs fiches mais ne présenter que celles retenues
@@ -181,9 +184,8 @@ Ne jamais tenter de compléter cette sélection par une récupération indépend
 Le chatbot peut définir une politique `fieldUsage` par modèle : `excluded` (ni récupération
 ni contexte ni restitution), `context` (information reformulable par l'IA),
 `context_and_source` (information et restitution structurée). Les champs absents
-d'une politique explicite sont exclus ; `publicFields` reste le réglage historique
-lorsque la politique est absente. L’activation explicite exclut les champs non publics
-précédents. Un champ autorisé peut rester non indexable ou non restituable pour des
+d'une politique explicite sont exclus. Configurer explicitement les champs à
+exploiter. Un champ autorisé peut rester non indexable ou non restituable pour des
 raisons techniques. Le template ne reçoit que les champs projetés
 et ne peut pas déduire les champs manquants. La récupération utilise la stratégie
 du modèle ou, à défaut de configuration exploitable, ses champs indexables ;
@@ -191,7 +193,7 @@ aucun champ `titre` ou `libelle` implicite n’est requis dans le runtime unifi�
 Un index sans champ autorisé et exploitable ne produit pas de sélection. Ne pas
 compenser un résultat vide par une récupération directe depuis le template.
 Une donnée de contexte peut toujours être reformulée dans le texte. Lire les
-ressources associées aux messages sans reconstituer une galerie indépendante.
+ressources associées aux messages sans élargir la sélection du moteur.
 
 ```ts
 // Types exportés par le SDK de cette branche
@@ -207,15 +209,13 @@ import type { ConversationSource, SourceField, SourceObject } from "@onirtech/te
 - La politique `fieldUsage` peut désigner des chemins (`variantes.couleur`) ; tous les ancêtres bornent les droits du descendant. Les champs absents sont réellement absents : ne jamais compléter les données depuis une autre API.
 - Préserver les groupes de champs par source ; ne pas séparer un prix ou une image de sa fiche.
 - `image` : URL d'image ; `file` : URL de ressource, éventuellement `mime` ; `url` : lien.
-- Les URL de ressources internes sont résolues et signées par le Host. Ne jamais reconstruire une clé de stockage ni une URL privée.
-- N'autoriser que les URL HTTP(S) et les chemins de ressources autorisés du Host. Pour les liens externes, utiliser `rel="noopener noreferrer"`.
+- Les URL de ressources internes sont résolues et signées par le serveur. Ne jamais reconstruire une clé de stockage ni une URL privée.
+- N'autoriser que les URL HTTP(S) et les chemins de ressources autorisés du Host. Refuser les URL de schéma dangereux et les routes API internes non prévues pour le rendu. Pour les liens externes, utiliser `rel="noopener noreferrer"`.
 - Un type inconnu doit avoir un repli textuel sûr ; ne jamais interpréter sa valeur comme HTML.
 - Les ressources internes et externes peuvent être présentes dans les sous-fiches. Pour un champ `file`, `mime` est indicatif et peut être absent (notamment en cas de liste hétérogène). Prévoir un lien de téléchargement sûr par défaut ; ne rendre une image, un lecteur audio ou vidéo que si le type/MIME est compatible. Les documents internes PDF, DOCX et TXT UTF-8 sont servis en téléchargement. Les formats et limites de fichiers sont déclarés dans le modèle, non par le template.
-- Le backend prend en charge les nouveaux imports PNG/JPEG/WebP/GIF/AVIF, PDF, MP3/WAV/Ogg, MP4/WebM (10 Mio maximum). Ne pas supposer qu'un fichier référencé est disponible ou que son contenu binaire a été analysé par l'IA. Les URL signées expirent, sont revalidées et peuvent renvoyer 404 ; prévoir un état indisponible, ne pas reconstruire les paramètres, et ne pas contourner le Host. La réouverture de la conversation peut fournir de nouvelles URL. Les liens externes restent hors du contrôle du backend.
-- La projection v2 borne la profondeur à 3, les objets à 40 champs et les collections à 20 lignes ; elle applique un budget par source. Un tableau n'est pas nécessairement exhaustif. Les descendants ne sont pas indexables à ce stade.
-- Le bloc de persistance v2 n'est pas exposé comme bloc visuel ; le Host fournit toujours `message.sources`. Le SDK de cette branche doit être publié avant son utilisation externe.
-- Les configurations historiques peuvent encore fournir `medias`, `knowledge`, `blocks` ; ne pas afficher deux fois une même ressource. Ne pas déduire une liste complète de médias de `sources`.
-- Les sources sélectionnées et leurs URLs sont transmises avec la réponse. Ne déclencher aucune recherche complémentaire. Charger les fichiers indépendamment du texte : image avec `loading="lazy"`, audio/vidéo avec `preload="none"`, document au clic. `message.sourceEnrichment` est un contrat historique déprécié ; les anciens états en attente sont neutralisés, les sources déjà publiées sont conservées. Remplacer le snapshot du même `id` sans créer de doublon.
+- Le backend prend en charge les nouveaux imports PNG/JPEG/WebP/GIF/AVIF, PDF/DOCX/TXT UTF-8, MP3/WAV/Ogg, MP4/WebM (10 Mio maximum). Ne pas supposer qu'un fichier référencé est disponible ou que son contenu binaire a été analysé par l'IA. Les URL signées expirent, sont revalidées et peuvent renvoyer 404 ; prévoir un état indisponible, ne pas reconstruire les paramètres, et ne pas contourner le Host. La réouverture de la conversation peut fournir de nouvelles URL. Les liens externes restent hors du contrôle du backend.
+- La projection borne la profondeur à 3, les objets à 40 champs et les collections à 20 lignes ; elle applique un budget par source. Un tableau n'est pas nécessairement exhaustif. Les descendants ne sont pas indexables à ce stade.
+- Les sources sélectionnées et leurs URLs sont transmises avec la réponse. Ne déclencher aucune recherche complémentaire. Charger les fichiers indépendamment du texte : image avec `loading="lazy"`, audio/vidéo avec `preload="none"`, document au clic. Remplacer le snapshot du même `id` sans créer de doublon et préserver les lecteurs inchangés. Ne pas fusionner les sources avec un état local périmé.
 - Prendre en charge `sources` dans le widget et la pleine page. Tester aussi les messages sans sources et la réouverture d'une conversation.
 
 Exemple de rendu conceptuel :
@@ -230,8 +230,8 @@ for (const source of message.sources ?? []) {
 ```
 
 Voir `/documentation/conversation-sources` pour les exemples et limites.
-Les changements du SDK de cette branche doivent être publiés avant de dépendre
- de ces nouveaux types dans un projet externe.
+Vérifier que la version du SDK réellement installée exporte ces types et les
+API utilisées. La version du dépôt ne prouve pas sa publication npm.
 
 ## API du SDK (contrat du dépôt)
 
@@ -251,6 +251,7 @@ React (`@onirtech/template-sdk/react`) :
 ```tsx
 defineReactTemplate(element, Component, { css })
 const { ctx, phase, messages, params, capabilities, actions } = useTemplate();
+// Dans le script Vue, le contexte live est accessible via ctx.value.
 ```
 
 Vue (`@onirtech/template-sdk/vue`) :
@@ -409,7 +410,7 @@ Vanilla : même contenu en JSON dans `onirtech.template.json`, avec
 `schemaVersion`, `kind`, `compatibility`, `network` explicites.
 
 Règles des paramètres : `default` **obligatoire** sur chaque paramètre, types
-`string | text | number | boolean | color | url | image | select`, ≤ 64
+`string | text | number | boolean | color | url | image | select | object | array`, ≤ 64
 paramètres, ≤ 64 Ko. Pour `image`, le défaut est `""` ou une URL `http(s)` :
 un `default` absent ou `null` est refusé à l'import.
 
@@ -421,13 +422,13 @@ React :
 import { useTemplate } from "@onirtech/template-sdk/react";
 
 export function Aurora() {
-  const { phase, messages, params, actions, state } = useTemplate();
+  const { ctx, phase, messages, params, actions } = useTemplate();
   if (phase === "identity") return <Identity onSubmit={actions.submitIdentity} />;
   return (
     <>
       <h2>{String(params.titre ?? "Discussion")}</h2>
       <ul>{messages.map((m) => <li key={m.id}>{m.content}</li>)}</ul>
-      {state.typing ? <p>…</p> : null}
+      {ctx.state.typing ? <p>…</p> : null}
       <button onClick={() => actions.sendMessage("Bonjour")}>Envoyer</button>
     </>
   );
@@ -468,8 +469,9 @@ defineTemplate("onirtech-template-mon-template", (ctx) =>
 | `submitIdentity({ nom, email, contacts?, consentement? })` | phase identité | `POST /api/chat/session`, crée la conversation |
 | `sendMessage(texte)` | phase chat | `POST /api/chat`, LLM + RAG, réponse |
 | `finish()` | fin | `POST /api/chat/finish`, statut `finalisee` |
-| `request(capability)` | à la demande | renvoie une ressource du contexte ; `media` est dépréciée et vide |
-| `openMedia(url)` | clic média | nouvel onglet (http(s)) |
+| `request(capability)` | à la demande | renvoie une ressource autorisée du contexte, par ex. `modelForm` ou `theme` |
+| `ctx.data.load(key, options?)` | contrat d’affichage lazy | charge les données du contrat déclaré |
+| `openMedia(url)` | clic sur une ressource | nouvel onglet (URL HTTP(S) autorisée) |
 | `resize(height)` | iframe | hauteur du cadre |
 
 Règles d'usage :
@@ -578,15 +580,14 @@ Contrôles de cohérence :
 
 | Symptôme | Cause | Correctif |
 | --- | --- | --- |
-| Écran blanc, `process is not defined` | SDK < 0.1.3 | `npm i @onirtech/template-sdk@latest`, rebuild |
-| `transformWithEsbuild` / esbuild | SDK < 0.1.2 | mettre à jour le SDK |
+| Écran blanc, `process is not defined` | SDK < 0.1.3 | choisir une version compatible vérifiée du SDK, rebuild |
+| `transformWithEsbuild` / esbuild | SDK < 0.1.2 | choisir une version compatible vérifiée du SDK |
 | `Cannot find module 'react'` | dépendances absentes | `npm install` |
 | Élément non affiché | `ui.element` ≠ nom enregistré | aligner les deux |
 | Styles absents | CSS non inliné | `?inline` / `styles.js` |
 | `params[N].default : défaut attendu : vide ou URL http(s)` | `type: "image"` sans `default`, avec `default: null` ou un chemin relatif | mettre `default: ""` ou une URL `http(s)` absolue |
 | `params[N].default : défaut attendu : ...` | `default` absent ou du mauvais type | fournir un `default` valide pour le type déclaré |
 | `params.x` undefined | paramètre non déclaré | déclarer + `default`, garder un repli |
-| `resources.media` vide | galerie historique retirée | déclarer un contrat `data` et le lier à un modèle de fiches |
 | Ressource dynamique absente | contrat non lié, désactivé ou données non projetables | vérifier le binding, les mappings, les filtres et le résultat de `ctx.data.load` |
 | Réponse sans ressource | aucune source retenue ou champ non restituable | vérifier la configuration des sources et exploiter `message.sources` |
 | `ctx.params.x` est une chaîne JSON au lieu d'un objet | type `string`/`text` au lieu de `object`/`array` | déclarer le type structuré + `properties`/`items`, puis retirer `JSON.parse` |
@@ -609,18 +610,12 @@ Contrôles de cohérence :
 
 - Documentation : `/documentation` (index), `/documentation/first-template`,
   `/documentation/sdk`, `/documentation/actions`, `/documentation/host`,
-  `/documentation/templates-visuels`.
+  `/documentation/templates-visuels`, `/documentation/conversation-sources`.
+- Pour une adaptation de template existant au contrat courant :
+  `/documentation/template-migration` (prompt distinct).
 - ADR-0019 (packages UI-only), ADR-0020 (capacités), ADR-0023 (paramètres),
   ADR-0024 (SDK), ADR-0095 (paramètres structurés `object`/`array`),
   ADR-0105 (curseur d’inspection et zones).
-
-### Cycle de vie des sources
-
-Le Host fournit le snapshot courant du même message (`id`). Ne pas ajouter une
-carte/message en double ni fusionner les sources localement. Les nouveaux messages
-ne contiennent pas de plan d’enrichissement. Tester le rendu immédiat et le
-chargement indépendant des fichiers, ainsi que la lecture des messages historiques.
-Aucun accès direct aux endpoints internes.
 
 ### Formats personnalisés : le template choisit son rendu
 

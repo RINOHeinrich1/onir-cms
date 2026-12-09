@@ -71,7 +71,7 @@ export default function HostDocsPage() {
       └──── contexte (state, resources, params) ◀┘
                                                  │ HTTP
                                                  ▼
-                          API / PostgreSQL / LLM / médiathèque / connaissances`}</Code>
+                          API / PostgreSQL / LLM`}</Code>
       <p>
         Conséquence : le template fonctionne <strong>à l&apos;identique</strong> en mock et en
         production. Seul l&apos;hôte change.
@@ -573,11 +573,10 @@ export default function HostDocsPage() {
           C&apos;est normal : la galerie historique n&apos;est plus alimentée. Déclarez un contrat
           <code>data</code> et associez-le à un modèle de fiches dans le CMS.
         </dd>
-        <dt>Les connaissances n&apos;apparaissent pas dans le contexte.</dt>
+        <dt>Les sources conversationnelles ne sont pas visibles.</dt>
         <dd>
-          C&apos;est normal : elles ne sont pas dans <code>resources</code>, mais dans{" "}
-          <code>message.knowledge</code> des réponses assistant, et seulement si la capacité{" "}
-          <code>knowledge</code> est déclarée et la source active sur le lien.
+          Lisez <code>message.sources</code> avec la capacité <code>messages</code>. Vérifiez les
+          fiches sélectionnées et les champs restituables ; une liste vide peut être normale.
         </dd>
         <dt>Le mock ne renvoie pas mes vraies photos.</dt>
         <dd>

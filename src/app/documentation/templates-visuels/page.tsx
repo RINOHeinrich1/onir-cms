@@ -19,7 +19,7 @@ const CAPABILITY_DESCRIPTIONS: Record<TemplateCapability, { text: string; field:
     field: "message.userState",
   },
   knowledge: {
-    text: "Connaissances utilisées par l'assistant (capacité ET source active)",
+    text: "Compatibilité historique : citations de connaissances (capacité ET source active)",
     field: "message.knowledge",
   },
   attachments: {
@@ -645,8 +645,9 @@ export default function TemplateDocsPage() {
         </table>
       </div>
       <p className="hint">
-        <code>userState</code> et <code>knowledge</code> exigent en plus l&apos;option
-        correspondante sur le lien (état du visiteur activé / source connaissances cochée).
+        <code>userState</code> exige aussi l’activation de l’état du visiteur sur le lien. Les
+        capacités historiques ne sont pas recommandées pour les nouveaux templates : voir le{" "}
+        <a href="/documentation/template-migration">guide de migration</a>.
       </p>
 
       <h3>Données dynamiques et ressources des messages</h3>
