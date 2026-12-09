@@ -8,9 +8,9 @@ import {
 } from "./helpers/adr0067-fixtures";
 
 /**
- * E010 — parcours public réel : 30 fiches → 10/10/10 sans doublon via la
- * boucle d'outils et un fournisseur OpenAI-compatible factice (aucun modèle
- * externe, aucun coût). `total`/`hasMore` proviennent des blocs persistés.
+ * E010 — parcours public inform avec sources génériques unifiées.
+ * Le fournisseur factice applique la sélection d'index puis la sélection finale ;
+ * aucune boucle d'outil 10/10/10 ni recherche complémentaire n'est attendue.
  */
 const enabled =
   process.env.E2E_DATABASE_URL !== undefined && process.env.AI_PROVIDER_KEY !== undefined;
@@ -21,24 +21,15 @@ test.describe.configure({ mode: "serial" });
 let fixture: E2EFixture;
 let mock: Awaited<ReturnType<typeof startMockAiServer>>;
 
-type ToolField = { key: string; label: string; type: string; value: unknown };
-type ToolBlock = {
-  type: string;
-  items?: Array<{ fields: ToolField[] }>;
-  meta?: { total?: number; hasMore?: boolean };
+type SourceField = { key: string; label: string; type: string; value: unknown };
+type ConversationSource = { modelKey: string; label: string; fields: SourceField[] };
+type Message = {
+  content?: string;
+  medias?: unknown[];
+  blocks?: Array<{ type?: string }>;
+  sources?: ConversationSource[];
+  sourceEnrichment?: string;
 };
-
-function toolBlocks(json: Record<string, unknown>): ToolBlock[] {
-  const message = json.message as { blocks?: ToolBlock[] } | null;
-  return (message?.blocks ?? []).filter((block) => block.type === "tool_search_result");
-}
-
-function names(block: ToolBlock): string[] {
-  return (block.items ?? []).map((item) => {
-    const field = item.fields.find((entry) => entry.key === "nom");
-    return String(field?.value ?? "");
-  });
-}
 
 test.beforeAll(async () => {
   mock = await startMockAiServer();
@@ -51,44 +42,40 @@ test.afterAll(async () => {
   await mock?.close();
 });
 
-test("pagine 30 fiches en 10/10/10 sans doublon, avec total et hasMore", async () => {
+test("restitue une source générique informative sans pagination d'outil", async () => {
   const conversationId = fixture.conversationId;
   expect(conversationId).toBeTruthy();
   if (conversationId === null) return;
 
-  const first = await sendPublicMessage(conversationId, "Montre-moi les fournisseurs");
-  const firstBlocks = toolBlocks(first);
-  expect(firstBlocks).toHaveLength(1);
-  const page1 = firstBlocks[0] as ToolBlock;
-  expect(page1.items).toHaveLength(10);
-  expect(page1.meta?.total).toBe(30);
-  expect(page1.meta?.hasMore).toBe(true);
+  const response = await sendPublicMessage(conversationId, "Montre-moi les fournisseurs");
+  const message = response.message as Message | null;
+  expect(message).not.toBeNull();
+  if (message === null) return;
+  expect(String(message.content ?? "").trim()).not.toBe("");
+  expect(message.sources?.length ?? 0).toBeGreaterThan(0);
+  const source = message.sources?.[0];
+  expect(source?.modelKey).toBe("fournisseur");
+  const fieldKeys = (source?.fields ?? []).map((field) => field.key);
+  expect(fieldKeys).toContain("nom");
+  expect(fieldKeys).not.toContain("document");
+  expect(response.mediaPending).toBe(false);
+});
 
-  const second = await sendPublicMessage(conversationId, "Montre-moi les autres");
-  const secondBlocks = toolBlocks(second);
-  expect(secondBlocks).toHaveLength(1);
-  const page2 = secondBlocks[0] as ToolBlock;
-  expect(page2.items).toHaveLength(10);
-  expect(page2.meta?.total).toBe(30);
-  expect(page2.meta?.hasMore).toBe(true);
+test("aucune recherche complémentaire ni source pending après la réponse", async () => {
+  const conversationId = fixture.conversationId;
+  expect(conversationId).toBeTruthy();
+  if (conversationId === null) return;
 
-  const third = await sendPublicMessage(conversationId, "Encore les autres");
-  const thirdBlocks = toolBlocks(third);
-  expect(thirdBlocks).toHaveLength(1);
-  const page3 = thirdBlocks[0] as ToolBlock;
-  expect(page3.items).toHaveLength(10);
-  expect(page3.meta?.total).toBe(30);
-  expect(page3.meta?.hasMore).toBe(false);
-
-  const all = [...names(page1), ...names(page2), ...names(page3)];
-  expect(all).toHaveLength(30);
-  expect(new Set(all).size).toBe(30);
-
-  // Le contenu textuel est toujours présent, même avec des blocs.
+  const response = await sendPublicMessage(
+    conversationId,
+    "Quels fournisseurs sont à Antananarivo ?",
+  );
+  const message = response.message as Message | null;
+  expect(message).not.toBeNull();
+  expect(message?.sourceEnrichment).not.toBe("pending");
+  expect(response.mediaPending).toBe(false);
   const history = await fetchPublicMessages(conversationId);
-  const assistant = history.messages.filter((message) => message.role === "assistant");
-  expect(assistant.length).toBeGreaterThanOrEqual(3);
-  for (const message of assistant) {
-    expect(String(message.content ?? "").trim()).not.toBe("");
-  }
+  const serialized = JSON.stringify(history);
+  expect(serialized).not.toContain('"sourceEnrichment":"pending"');
+  expect(serialized).not.toContain("tool_search_result");
 });

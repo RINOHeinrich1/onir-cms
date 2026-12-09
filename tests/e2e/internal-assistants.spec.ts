@@ -24,27 +24,34 @@ test("assistant interne — accès backoffice, reprise et vues admin", async ({ 
     const publicPage = await request.get(`/l/${fixture.linkToken}`);
     expect(publicPage.status()).toBe(404);
 
-    await page.goto("/login");
-    await page.getByLabel("Email").fill(fixture.adminEmail);
-    await page.locator('input[name="password"]').fill(fixture.adminPassword);
-    await page.getByRole("button", { name: "Se connecter" }).click();
-    await page.waitForURL((url) => url.pathname === "/dashboard");
+    const [cookieName, cookieValue] = fixture.adminCookie.split("=");
+    await page.context().addCookies([
+      {
+        name: cookieName ?? "",
+        value: cookieValue ?? "",
+        domain: new URL(process.env.E2E_BASE_URL ?? "http://127.0.0.1:3019").hostname,
+        path: "/",
+        httpOnly: true,
+        sameSite: "Lax",
+      },
+    ]);
+    await page.goto("/dashboard");
 
     await page.goto(`/assistants/${fixture.linkId}`);
-    await expect(page.getByRole("button", { name: /Conversations/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Ouvrir les conversations/i })).toBeVisible();
 
     await page.goto("/mes-assistants");
-    await expect(page.getByText(fixture.label)).toBeVisible();
+    await expect(page.getByRole("link", { name: new RegExp(fixture.label) }).first()).toBeVisible();
 
     await page.goto("/mes-conversations");
-    await expect(page.getByText(fixture.label)).toBeVisible();
+    await expect(page.getByRole("link", { name: new RegExp(fixture.label) }).first()).toBeVisible();
 
     await page.goto("/conversations-internes");
-    await expect(page.getByText(fixture.label)).toBeVisible();
+    await expect(page.getByRole("link", { name: new RegExp(fixture.label) }).first()).toBeVisible();
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/assistants/${fixture.linkId}`);
-    const conversationsButton = page.getByRole("button", { name: /Conversations/ });
+    const conversationsButton = page.getByRole("button", { name: /Ouvrir les conversations/i });
     await expect(conversationsButton).toBeVisible();
     await conversationsButton.click();
     await expect(page.getByRole("dialog", { name: "Conversations" })).toBeVisible();

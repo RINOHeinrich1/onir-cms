@@ -63,7 +63,6 @@ export async function createFiche(
     ficheCollecteId !== null && deps.ficheCollectes !== undefined
       ? await deps.ficheCollectes.findById(organizationId, ficheCollecteId)
       : null;
-  const categoryIds = stringIds(source.categoryIds);
   const scopeMode = parseScopeMode(source.scopeMode) ?? model?.defaultScopeMode ?? "inherit";
   const chatLinkIds =
     source.chatLinkIds !== undefined
