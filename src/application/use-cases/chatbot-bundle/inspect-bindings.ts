@@ -65,7 +65,7 @@ type BindingBundle = {
   bindings?: PortableBinding[];
 };
 type Decision = Key & {
-  action: "publish" | "none" | "blocked";
+  action: "publish" | "none" | "blocked" | "choice_required";
   code: string;
 };
 export type BindingInspection =
@@ -131,6 +131,7 @@ export async function inspectBindings(
   const exposure = new Set<string>();
   const models = new Map<string, FicheCollecte>();
   const processed = new Set<PortableBinding>();
+  class PendingModel extends ValidationError {}
   const decide = (key: Key, action: Decision["action"], code: string) => {
     result.decisions.push({ ...key, action, code });
   };
@@ -146,6 +147,12 @@ export async function inspectBindings(
       (d) => d.kind === "version" && d.ref === versionRef,
     )?.action;
     if (!m || !v || !equal(definition(m.definition), definition(v.definition))) return invalid();
+    if (
+      action !== "blocked" &&
+      versionAction !== "blocked" &&
+      (action === "choice_required" || versionAction === "choice_required")
+    )
+      throw new PendingModel("Modèle en attente de résolution");
     if (action === "reuse" && versionAction === "reuse") {
       const target = structural.targets.models.find((t) => t.ref === ref);
       const version = structural.targets.versions.find((t) => t.ref === versionRef);
@@ -237,6 +244,19 @@ export async function inspectBindings(
       );
       continue;
     }
+    if (channel.action === "choice_required" && channel.code !== "channel_assets_unresolved") {
+      for (const binding of bindings.filter(
+        (b) => b.surface === surface && b.templateRef === ref,
+      )) {
+        processed.add(binding);
+        decide(
+          { surface, templateRef: ref, contractKey: binding.contractKey },
+          "choice_required",
+          "binding_channel_unresolved",
+        );
+      }
+      continue;
+    }
     assertCan(actor, "visualtemplates:read");
     const version = await readers.templates.findVersionForOrganization(
       organizationId,
@@ -310,7 +330,11 @@ export async function inspectBindings(
         item = await nativeItem(binding.mapping.item, used);
       } catch (error) {
         if (!(error instanceof ValidationError)) throw error;
-        decide(key, "blocked", "binding_model_unresolved");
+        decide(
+          key,
+          error instanceof PendingModel ? "choice_required" : "blocked",
+          "binding_model_unresolved",
+        );
         continue;
       }
       try {

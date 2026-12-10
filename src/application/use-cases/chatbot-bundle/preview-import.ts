@@ -5,6 +5,8 @@ import {
   type AutomationInspectionReaders,
   inspectWebhooksAndQuotas,
 } from "./inspect-webhooks-and-quotas";
+import { publicDiagnosticPath } from "./preview-diagnostic-path";
+import { renamePortableModels } from "./rename-models";
 import { BUNDLE_LIMITS } from "./validate-bundle";
 
 type Obj = Record<string, unknown>;
@@ -83,18 +85,21 @@ type Action =
   | "none"
   | "omit"
   | "blocked"
-  | "choice_required";
+  | "choice_required"
+  | "warning";
 export type PreviewDecision = {
   stage: "structural" | "functional" | "bindings" | "records" | "assets" | "webhooks_quotas";
   ref: string;
   action: Action;
   code: string;
+  path: string;
+  paths?: string[];
   kind?: string;
   surface?: "page" | "widget";
   contractKey?: string;
 };
 export type ImportPreview =
-  | { ok: false; readyToImport: false; status: "invalid"; issues: { code: string }[] }
+  | { ok: false; readyToImport: false; status: "invalid"; issues: { code: string; path: string }[] }
   | {
       ok: true;
       status: "blocked" | "choices_required" | "secrets_required" | "ready";
@@ -114,27 +119,42 @@ export async function previewChatbotImport(
   readers: AutomationInspectionReaders,
   actor: Actor,
   input: PreviewInput,
+  now = Date.now(),
 ): Promise<ImportPreview> {
   const org = assertPreviewAccess(actor);
-  const parsed = readers.parse(input.bundle);
+  const original = readers.parse(input.bundle);
+  let parsed = original;
   if (!parsed.ok)
     return {
       ok: false,
       readyToImport: false,
       status: "invalid",
-      issues: parsed.issues.map(({ code }) => ({ code })),
+      issues: parsed.issues.map(({ code, path }) => ({ code, path: publicDiagnosticPath(path) })),
     };
+  const { renameModels, ...bindingOptions } = input.bindingOptions;
+  const renamed = renamePortableModels(parsed, renameModels, bindingOptions.reuseModelRefs);
+  if (renamed.renames.length > 0) {
+    parsed = readers.parse(canonicalBundleJson(renamed.document));
+    if (!parsed.ok)
+      return {
+        ok: false,
+        readyToImport: false,
+        status: "invalid",
+        issues: parsed.issues.map(({ code, path }) => ({ code, path: publicDiagnosticPath(path) })),
+      };
+  }
+  const resolved = parsed;
   const inspected = await inspectWebhooksAndQuotas(
     {
       ...readers,
       parse: (text) => {
         if (text !== input.bundle) throw new ValidationError("Document incohérent");
-        return parsed;
+        return resolved;
       },
     },
     actor,
     input.bundle,
-    input.bindingOptions,
+    bindingOptions,
     input.dataOptions,
     new Map(),
     input.webhookOptions,
@@ -144,17 +164,36 @@ export async function previewChatbotImport(
       ok: false,
       readyToImport: false,
       status: "invalid",
-      issues: inspected.issues.map(({ code }) => ({ code })),
+      issues: inspected.issues.map(({ code, path }) => ({
+        code,
+        path: publicDiagnosticPath(path),
+      })),
     };
   const assets = inspected.assets;
   const records = assets.records;
   const bindings = records.bindings;
   const functional = bindings.functional;
   const structural = functional.structural;
+  const document = resolved.bundle as {
+    chatbot: { type: string; expiresAt: string | null };
+    dependencies: Record<string, { ref: string }[]>;
+    records?: { ref: string }[];
+    bindings?: { surface: string; templateRef: string; contractKey: string }[];
+  };
+  const indexed = (base: string, entries: { ref: string }[] | undefined, ref: string) => {
+    const index = entries?.findIndex((item) => item.ref === ref) ?? -1;
+    return index < 0 ? base : `${base}/${index}`;
+  };
+  const dependency = (kind: string, ref: string) =>
+    indexed(`/dependencies/${kind}`, document.dependencies[kind], ref);
   const decisions: PreviewDecision[] = [];
   for (const d of structural.decisions)
     decisions.push({
       stage: "structural",
+      path: dependency(
+        d.kind === "model" ? "models" : d.kind === "version" ? "modelVersions" : "templates",
+        d.ref,
+      ),
       kind: d.kind,
       ref: d.ref,
       action: d.action,
@@ -163,33 +202,95 @@ export async function previewChatbotImport(
   for (const d of functional.decisions)
     decisions.push({
       stage: "functional",
+      path:
+        d.kind === "privacy"
+          ? dependency("privacyPolicies", d.ref)
+          : d.kind === "ai"
+            ? "/chatbot/ai"
+            : d.ref === "page" || d.ref === "widget"
+              ? `/chatbot/channels/${d.ref}`
+              : "/chatbot/channels",
       kind: d.kind,
       ref: d.ref,
       action: d.action,
       code: d.code,
     });
-  for (const d of bindings.decisions)
+  for (const d of bindings.decisions) {
+    const index =
+      document.bindings?.findIndex(
+        (b) =>
+          b.surface === d.surface &&
+          b.templateRef === d.templateRef &&
+          b.contractKey === d.contractKey,
+      ) ?? -1;
     decisions.push({
       stage: "bindings",
+      path: index >= 0 ? `/bindings/${index}` : `/chatbot/channels/${d.surface}`,
       ref: d.templateRef,
       surface: d.surface,
       contractKey: d.contractKey,
       action: d.action,
       code: d.code,
     });
+  }
   for (const d of records.decisions)
-    decisions.push({ stage: "records", kind: d.kind, ref: d.ref, action: d.action, code: d.code });
+    decisions.push({
+      stage: "records",
+      kind: d.kind,
+      ref: d.ref,
+      action: d.action,
+      code: d.code,
+      path:
+        d.kind === "record"
+          ? indexed("/records", document.records, d.ref)
+          : dependency(d.kind === "record_reference" ? "recordReferences" : "models", d.ref),
+    });
   for (const d of assets.decisions)
-    decisions.push({ stage: "assets", ref: d.ref, action: d.action, code: d.code });
+    decisions.push({
+      stage: "assets",
+      ref: d.ref,
+      action: d.action,
+      code: d.code,
+      path: dependency("assets", d.ref),
+      paths: [...new Set(d.paths.map(publicDiagnosticPath))],
+    });
   for (const d of inspected.decisions)
-    decisions.push({ stage: "webhooks_quotas", ref: d.ref, action: d.action, code: d.code });
+    decisions.push({
+      stage: "webhooks_quotas",
+      ref: d.ref,
+      action: d.action,
+      code: d.code,
+      path: publicDiagnosticPath(d.path),
+    });
   // V1 does not yet offer an authorized local prospect chooser. Never turn a
   // specific link into a standard link or implicitly link to a prospect.
-  const bundle = parsed.bundle as { chatbot: { type: string } };
-  if (bundle.chatbot.type === "specifique")
+  for (const rename of renamed.renames) {
+    const created = structural.decisions.some(
+      (d) => d.kind === "model" && d.ref === rename.ref && d.action === "create",
+    );
+    decisions.push({
+      stage: "structural",
+      kind: "model",
+      ref: rename.ref,
+      path: `${dependency("models", rename.ref)}/definition/key`,
+      action: created ? "validated" : "blocked",
+      code: created ? "model_rename_planned" : "model_rename_target_unavailable",
+    });
+  }
+  if (document.chatbot.expiresAt !== null && Date.parse(document.chatbot.expiresAt) <= now)
+    decisions.push({
+      stage: "functional",
+      ref: "chatbot",
+      kind: "expiration",
+      path: "/chatbot/expiresAt",
+      action: "warning",
+      code: "chatbot_expired",
+    });
+  if (document.chatbot.type === "specifique")
     decisions.push({
       stage: "functional",
       kind: "prospect",
+      path: "/chatbot/type",
       ref: "chatbot",
       action: "blocked",
       code: "specific_prospect_binding_not_supported",
@@ -214,7 +315,8 @@ export async function previewChatbotImport(
     canonicalBundleJson({
       version: 1,
       actor: { id: actor.id, org, role: actor.role, isSuperAdmin: actor.isSuperAdmin },
-      bundle: parsed.bundle,
+      bundle: original.ok ? original.bundle : resolved.bundle,
+      resolvedBundle: resolved.bundle,
       bindingOptions: input.bindingOptions,
       dataOptions: input.dataOptions,
       webhookOptions: input.webhookOptions,
@@ -230,7 +332,7 @@ export async function previewChatbotImport(
     decisions,
     secretSlots: inspected.secretSlots.map(({ ref, uses }) => ({
       ref,
-      uses: uses.map(({ webhookRef, path }) => ({ webhookRef, path })),
+      uses: uses.map(({ webhookRef, path }) => ({ webhookRef, path: publicDiagnosticPath(path) })),
     })),
     // The native stage only provides candidates after ai:read, ai:assign, ai:list
     // and tenant/model checks. No provider URLs, keys or hints are projected.

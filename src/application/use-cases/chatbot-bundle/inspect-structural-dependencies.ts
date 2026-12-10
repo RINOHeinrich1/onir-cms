@@ -195,12 +195,22 @@ export async function inspectStructuralDependencies(
       !equal(definition(existing), definition(m.definition)) ||
       !equal(existing.retrieval, m.definition.retrieval)
     ) {
-      action = "blocked";
-      code = "model_conflict";
+      action =
+        !reuse.has(m.ref) &&
+        actorCan(actor, "fiches_collecte:create") &&
+        actorCan(actor, "fiches_collecte:update")
+          ? "choice_required"
+          : "blocked";
+      code = action === "choice_required" ? "model_rename_required" : "model_conflict";
     } else if (existing.scopeMode === "restricted") {
       // A new link cannot use an existing restricted model without changing its ACL.
-      action = "blocked";
-      code = "model_scope_conflict";
+      action =
+        !reuse.has(m.ref) &&
+        actorCan(actor, "fiches_collecte:create") &&
+        actorCan(actor, "fiches_collecte:update")
+          ? "choice_required"
+          : "blocked";
+      code = action === "choice_required" ? "model_rename_required" : "model_scope_conflict";
     } else if (!reuse.has(m.ref)) {
       action = "choice_required";
       code = "model_reuse_confirmation_required";
@@ -256,7 +266,11 @@ export async function inspectStructuralDependencies(
         decision(
           "version",
           v.ref,
-          action === "create" ? "create" : "blocked",
+          action === "create"
+            ? "create"
+            : action === "choice_required"
+              ? "choice_required"
+              : "blocked",
           action === "create" ? "create_historical_definition" : "model_unresolved",
         );
     }

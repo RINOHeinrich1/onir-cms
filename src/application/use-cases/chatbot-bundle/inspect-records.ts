@@ -226,7 +226,13 @@ export async function inspectRecords(
     } else if (modelAction(m.ref) === "reuse") {
       eligible.add(m.ref);
       decide("model_scope", m.ref, "reuse", "model_scope_unchanged");
-    } else decide("model_scope", m.ref, "blocked", "model_scope_unresolved");
+    } else
+      decide(
+        "model_scope",
+        m.ref,
+        modelAction(m.ref) === "choice_required" ? "choice_required" : "blocked",
+        "model_scope_unresolved",
+      );
   }
   // Conservatively require review of every reused model, including future collection
   // defaults and nested binding dependencies. No count or payload is read.
@@ -264,7 +270,18 @@ export async function inspectRecords(
             (d.action === "create" || d.action === "reuse"),
         ))
     ) {
-      decide("record", r.ref, "blocked", "record_model_unresolved");
+      const scopeDecision = result.decisions.find(
+        (d) => d.kind === "model_scope" && d.ref === r.modelRef,
+      );
+      const versionDecision = structural.decisions.find(
+        (d) => d.kind === "version" && d.ref === r.modelVersionRef,
+      );
+      const pending =
+        scopeDecision?.action !== "blocked" &&
+        versionDecision?.action !== "blocked" &&
+        (scopeDecision?.action === "choice_required" ||
+          versionDecision?.action === "choice_required");
+      decide("record", r.ref, pending ? "choice_required" : "blocked", "record_model_unresolved");
       continue;
     }
     const scope = confined(r.scope, model.scope);
@@ -296,7 +313,21 @@ export async function inspectRecords(
       modelAction(r.modelRef) !== "reuse" ||
       !opts.approve.has(r.modelRef)
     ) {
-      decide("record_reference", r.ref, "blocked", "record_target_model_unresolved");
+      const scopeDecision = result.decisions.find(
+        (d) => d.kind === "model_scope" && d.ref === r.modelRef,
+      );
+      const pending =
+        scopeDecision?.action === "choice_required" ||
+        (eligible.has(r.modelRef) &&
+          target !== undefined &&
+          modelAction(r.modelRef) === "reuse" &&
+          !opts.approve.has(r.modelRef));
+      decide(
+        "record_reference",
+        r.ref,
+        pending ? "choice_required" : "blocked",
+        "record_target_model_unresolved",
+      );
       continue;
     }
     const found = await readers.recordTargets.findReusable(org, target.id, id);

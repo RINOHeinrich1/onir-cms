@@ -443,7 +443,15 @@ export async function inspectFunctionalDependencies(
     }
     const privacy = result.privacyTargets.find((p) => p.ref === channel.privacyRef);
     if (channel.privacyRef !== null && privacy === undefined) {
-      decide("channel", surface, "blocked", "channel_privacy_unresolved");
+      const dependency = result.decisions.find(
+        (d) => d.kind === "privacy" && d.ref === channel.privacyRef,
+      );
+      decide(
+        "channel",
+        surface,
+        dependency?.action === "choice_required" ? "choice_required" : "blocked",
+        "channel_privacy_unresolved",
+      );
       continue;
     }
     try {
@@ -530,7 +538,14 @@ export async function inspectFunctionalDependencies(
   } else {
     for (const surface of ["page", "widget"] as const)
       if (source[surface] !== undefined)
-        decide("channel", surface, "blocked", "channel_pair_unresolved");
+        decide(
+          "channel",
+          surface,
+          result.decisions.some((d) => d.kind === "channel" && d.action === "blocked")
+            ? "blocked"
+            : "choice_required",
+          "channel_pair_unresolved",
+        );
   }
   return result;
 }

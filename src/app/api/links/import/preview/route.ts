@@ -4,7 +4,9 @@ import { AppError, ForbiddenError, ValidationError } from "@/application/errors"
 import { deliverChatbotPreview } from "@/application/use-cases/chatbot-bundle/deliver-preview";
 import { assertPreviewAccess } from "@/application/use-cases/chatbot-bundle/preview-import";
 import { withBundleExportPermit } from "@/infrastructure/chatbot-bundle/export-permit";
+import { issuePreviewReceipt } from "@/infrastructure/chatbot-bundle/preview-receipt";
 import { previewChatbotSnapshot } from "@/infrastructure/chatbot-bundle/preview-snapshot";
+import { sessionSecret } from "@/infrastructure/config/app-secrets";
 import { recordBundlePreviewAudit } from "@/infrastructure/db/chatbot-bundle-audit-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { requireUser } from "../../../_lib/require-user";
@@ -91,7 +93,18 @@ export async function POST(request: Request): Promise<NextResponse> {
       raw,
       correlationId,
     );
-    return NextResponse.json(result, { status: result.ok ? 200 : 400, headers });
+    const response =
+      result.ok && (result.status === "ready" || result.status === "secrets_required")
+        ? {
+            ...result,
+            confirmation: issuePreviewReceipt(sessionSecret(), {
+              actor: initial.actor,
+              sessionId: initial.session.id,
+              planHash: result.planHash,
+            }),
+          }
+        : result;
+    return NextResponse.json(response, { status: result.ok ? 200 : 400, headers });
   } catch (error) {
     const status = error instanceof AppError ? error.status : 500;
     const messages: Record<number, string> = {

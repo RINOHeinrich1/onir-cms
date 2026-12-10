@@ -610,6 +610,16 @@ describe("B03.B2 binding inspection", () => {
     expect(first(r.decisions).code).toBe("binding_compiled");
     expect(r.exposureReviewRequired).toEqual(["chambre-demo"]);
   });
+  it("marks a binding waiting for explicit model reuse as a choice", async () => {
+    const f = bindingFixture();
+    f.reuse();
+    const r = await f.run();
+    expect(first(r.decisions)).toMatchObject({
+      code: "binding_model_unresolved",
+      action: "choice_required",
+    });
+    expect(r.overrides).toHaveLength(0);
+  });
   it("blocks a historical version even when its content is identical to current", async () => {
     const f = bindingFixture();
     f.reuse();
@@ -1181,6 +1191,7 @@ describe("B03.D composed preview", () => {
       dataOptions: unknown = {},
       webhookOptions: unknown = {},
       who: Actor = { ...actor, role: "admin" },
+      bindingOptions: unknown = inherit,
     ) =>
       previewChatbotImport(
         {
@@ -1206,7 +1217,7 @@ describe("B03.D composed preview", () => {
         who,
         parsePreviewInput({
           bundle: JSON.stringify(f.bundle),
-          bindingOptions: inherit,
+          bindingOptions,
           dataOptions,
           webhookOptions,
         }),
@@ -1241,6 +1252,107 @@ describe("B03.D composed preview", () => {
     expect(omitted.readyToImport).toBe(true);
     expect(omitted.planHash).not.toBe(r.planHash);
     expect(omitted.secretSlots).toEqual([]);
+  });
+  it("keeps downstream model choices pending, not blocked", async () => {
+    const f = previewFixture();
+    f.reuse();
+    const r = await f.run();
+    if (!r.ok) throw new Error("Invalid fixture");
+    expect(r.status).toBe("choices_required");
+    expect(r.decisions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "model_reuse_confirmation_required",
+          action: "choice_required",
+        }),
+        expect.objectContaining({ code: "model_unresolved", action: "choice_required" }),
+        expect.objectContaining({ code: "model_scope_unresolved", action: "choice_required" }),
+      ]),
+    );
+  });
+  it("keeps global status blocked when a real block coexists with pending choices", async () => {
+    const f = previewFixture();
+    f.reuse();
+    const chatbot = f.bundle.chatbot as { type: string; prospectBinding?: string };
+    chatbot.type = "specifique";
+    chatbot.prospectBinding = "required";
+    const r = await f.run();
+    if (!r.ok) throw new Error("Invalid fixture");
+    expect(r.status).toBe("blocked");
+    expect(r.readyToImport).toBe(false);
+    expect(r.decisions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "model_reuse_confirmation_required",
+          action: "choice_required",
+        }),
+        expect.objectContaining({
+          code: "specific_prospect_binding_not_supported",
+          action: "blocked",
+        }),
+      ]),
+    );
+  });
+  it("renames a conflicting model on a copy and keeps collection keys stable", async () => {
+    const f = previewFixture();
+    f.reuse();
+    const before = JSON.stringify(f.bundle);
+    const r = await f.run(
+      {},
+      {},
+      { ...actor, role: "admin" },
+      {
+        ...inherit,
+        renameModels: [{ ref: "chambre-demo", key: "chambre-importee" }],
+      },
+    );
+    if (!r.ok) throw new Error("Invalid fixture");
+    expect(r.decisions).toContainEqual(
+      expect.objectContaining({
+        code: "model_rename_planned",
+        action: "validated",
+        path: "/dependencies/models/0/definition/key",
+      }),
+    );
+    expect(JSON.stringify(f.bundle)).toBe(before);
+  });
+  it("never reuses an occupied explicit rename destination", async () => {
+    const f = previewFixture();
+    f.readers.models.findByKey = async (_org, key) =>
+      key === "chambre-importee" ? { ...f.current, key } : null;
+    const r = await f.run(
+      {},
+      {},
+      { ...actor, role: "admin" },
+      {
+        ...inherit,
+        renameModels: [{ ref: "chambre-demo", key: "chambre-importee" }],
+      },
+    );
+    if (!r.ok) throw new Error("Invalid fixture");
+    expect(r.status).toBe("blocked");
+    expect(r.decisions).toContainEqual(
+      expect.objectContaining({ code: "model_rename_target_unavailable", action: "blocked" }),
+    );
+  });
+  it("reports expiration without extending the original chatbot", async () => {
+    const f = previewFixture();
+    const chatbot = f.bundle.chatbot as { expiresAt: string | null };
+    chatbot.expiresAt = "2000-01-01T00:00:00Z";
+    const r = await f.run(
+      { omitRecordRefs: ["chambre-standard", "chambre-suite"] },
+      { omitWebhookRefs: ["reservation-validation"] },
+    );
+    if (!r.ok) throw new Error("Invalid fixture");
+    expect(r.status).toBe("ready");
+    expect(r.decisions).toContainEqual(
+      expect.objectContaining({
+        code: "chatbot_expired",
+        action: "warning",
+        path: "/chatbot/expiresAt",
+      }),
+    );
+    expect(chatbot.expiresAt).toBe("2000-01-01T00:00:00Z");
   });
   it("rejects caller-supplied tenant, secret values and binary payload envelope", () => {
     for (const key of ["organizationId", "secrets", "assets", "planHash"])

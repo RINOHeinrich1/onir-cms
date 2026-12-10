@@ -145,6 +145,7 @@ function isObject(value: unknown): value is Obj {
 export function parseChatbotBundle(
   text: string,
   validateSchema: BundleSchemaValidator,
+  schemaErrorPath: () => string = () => "",
 ): BundleValidation {
   const fail = (code: string): BundleValidation => ({ ok: false, issues: [{ code, path: "" }] });
   if (
@@ -175,7 +176,8 @@ export function parseChatbotBundle(
     }
   }
   try {
-    if (!validateSchema(raw, schema)) return fail("schema_invalid");
+    if (!validateSchema(raw, schema))
+      return { ok: false, issues: [{ code: "schema_invalid", path: schemaErrorPath() }] };
   } catch {
     return fail("schema_validator_failed");
   }

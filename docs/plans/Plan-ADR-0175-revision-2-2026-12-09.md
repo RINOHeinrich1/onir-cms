@@ -52,6 +52,8 @@ Pas de nouvel appel IA serveur ; pas de modification de la recherche, du runtime
 
 **Acceptation :** preview ne modifie aucune table métier et ne déclenche ni IA, ni webhook, ni installation ; résultats explicables ; conflits de nom, modèle incompatible, template absent, secret absent, permissions partielles, quota, dépendance manquante et changement de tenant couverts. Pas de fuite de données étrangères dans erreurs/rapports.
 
+Le contrat HTTP détaillé de cette preview est documenté dans `docs/adr/0175-contrat-preview-import.md` : diagnostics filtrés, `renameModels`, expiration, preuve de confirmation courte et qualification HTTP réelle.
+
 ## B04 — Importation transactionnelle JSON
 
 **Dépend de B03.** Découper en trois sous-lots internes ; ne pas exposer un import incomplet entre eux. Le commit final doit garantir l'atomicité du graphe métier complet. Les tests de chaque sous-lot portent sur ses helpers et la composition ; aucune suite de créations CRUD indépendantes.

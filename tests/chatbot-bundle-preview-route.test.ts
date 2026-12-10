@@ -3,7 +3,12 @@ import { POST } from "@/app/api/links/import/preview/route";
 import type { Actor } from "@/application/actor";
 import { UnauthorizedError } from "@/application/errors";
 
-const mocks = vi.hoisted(() => ({ requireUser: vi.fn(), snapshot: vi.fn(), audit: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  requireUser: vi.fn(),
+  snapshot: vi.fn(),
+  audit: vi.fn(),
+  sessionSecret: vi.fn(() => "test-only-preview-secret"),
+}));
 vi.mock("@/app/api/_lib/require-user", () => ({ requireUser: mocks.requireUser }));
 vi.mock("@/infrastructure/chatbot-bundle/preview-snapshot", () => ({
   previewChatbotSnapshot: mocks.snapshot,
@@ -18,6 +23,9 @@ vi.mock("@/infrastructure/chatbot-bundle/export-permit", () => ({
     _org: string,
     run: (held: () => void) => Promise<unknown>,
   ) => run(() => undefined),
+}));
+vi.mock("@/infrastructure/config/app-secrets", () => ({
+  sessionSecret: mocks.sessionSecret,
 }));
 const actor: Actor = { id: "actor", organizationId: "tenant", role: "admin", isSuperAdmin: false };
 const report = {
@@ -43,15 +51,48 @@ beforeEach(() => {
   mocks.requireUser.mockResolvedValue({ actor, session: { id: "session" } });
   mocks.snapshot.mockResolvedValue(report);
   mocks.audit.mockResolvedValue(undefined);
+  mocks.sessionSecret.mockReturnValue("test-only-preview-secret");
 });
 describe("B03.D protected preview route", () => {
   it("returns a private diagnostic report only after fresh snapshots and audit", async () => {
     const res = await POST(request());
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual(report);
+    expect(await res.json()).toMatchObject({
+      ...report,
+      confirmation: {
+        expiresAt: expect.any(String),
+        proof: expect.stringMatching(/^[a-f0-9]{64}$/),
+      },
+    });
     expect(res.headers.get("cache-control")).toContain("no-store");
     expect(mocks.snapshot).toHaveBeenCalledTimes(2);
     expect(mocks.audit).toHaveBeenCalledTimes(1);
+  });
+  it("does not issue a confirmation receipt for an unresolved plan", async () => {
+    for (const status of ["choices_required", "blocked"] as const) {
+      mocks.snapshot.mockResolvedValue({ ...report, status, readyToImport: false });
+      const res = await POST(request());
+      expect(res.status).toBe(200);
+      expect(await res.json()).not.toHaveProperty("confirmation");
+    }
+    mocks.snapshot.mockResolvedValue({
+      ok: false,
+      status: "invalid",
+      readyToImport: false,
+      issues: [],
+    });
+    const invalid = await POST(request());
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).not.toHaveProperty("confirmation");
+  });
+  it("keeps the audit trace when the managed secret cannot issue a receipt", async () => {
+    mocks.sessionSecret.mockImplementationOnce(() => {
+      throw new Error("managed secret unavailable");
+    });
+    const res = await POST(request());
+    expect(res.status).toBe(500);
+    expect(mocks.audit).toHaveBeenCalledTimes(1);
+    expect(await res.text()).not.toContain("managed secret unavailable");
   });
   it("requires a session and rejects cross-site requests before dependency reads", async () => {
     mocks.requireUser.mockRejectedValueOnce(new UnauthorizedError());
