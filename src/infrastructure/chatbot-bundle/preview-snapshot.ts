@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 import type { Actor } from "@/application/actor";
 import type { AutomationInspectionReaders } from "@/application/use-cases/chatbot-bundle/inspect-webhooks-and-quotas";
 import {
+  type ArchiveInspectionContext,
   assertPreviewAccess,
   type PreviewInput,
   previewChatbotImport,
@@ -24,10 +25,11 @@ export async function previewChatbotSnapshot(
   pool: Pick<Pool, "connect">,
   actor: Actor,
   input: PreviewInput,
+  archive?: ArchiveInspectionContext,
 ) {
   const org = assertPreviewAccess(actor);
   return withBundleReadSnapshot(pool, org, (db) =>
-    previewChatbotImport(bundleInspectionReaders(db), actor, input),
+    previewChatbotImport(bundleInspectionReaders(db), actor, input, Date.now(), archive),
   );
 }
 

@@ -60,6 +60,14 @@ describe("B04.C commit envelope and MAC", () => {
     };
     expect(sameImportRequestMac(mac(first), mac(second))).toBe(true);
   });
+  it("separates archive MACs from JSON and binds the exact archive bytes", () => {
+    const input = parseCommitImportInput(envelope);
+    const first = importRequestMac("test-key", scope, input, "d".repeat(64));
+    expect(first).not.toBe(mac(envelope));
+    expect(first).not.toBe(importRequestMac("test-key", scope, input, "e".repeat(64)));
+    expect(first).toBe(importRequestMac("test-key", scope, input, "d".repeat(64)));
+    expect(() => importRequestMac("test-key", scope, input, "bad")).toThrow();
+  });
   it("detects content, scope, plan, options, slot and key changes", () => {
     const original = mac(envelope);
     for (const changed of [

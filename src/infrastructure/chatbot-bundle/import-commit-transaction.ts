@@ -54,6 +54,8 @@ function requiredActions(composed: Awaited<ReturnType<typeof composeChatbotImpor
   ]);
   if (!("inspected" in composed)) return [...actions];
   const inspected = composed.inspected;
+  if (inspected.assets.verifiedAssets.some((asset) => asset.kind === "template_param"))
+    actions.add("links:update");
   const records = inspected.assets.records;
   const structural = records.bindings.functional.structural;
   if (structural.targets.models.length > 0) actions.add("fiches_collecte:read");

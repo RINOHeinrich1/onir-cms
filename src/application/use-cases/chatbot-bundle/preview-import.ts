@@ -405,6 +405,7 @@ export async function previewChatbotImport(
   actor: Actor,
   input: PreviewInput,
   now = Date.now(),
+  archive?: ArchiveInspectionContext,
 ): Promise<ImportPreview> {
-  return (await composeChatbotImport(readers, actor, input, now)).preview;
+  return (await composeChatbotImport(readers, actor, input, now, archive)).preview;
 }
