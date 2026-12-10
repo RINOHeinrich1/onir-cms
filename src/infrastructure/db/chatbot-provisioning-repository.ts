@@ -54,8 +54,9 @@ async function insertChannels(
 
 async function insertLink(
   client: PoolClient,
-  input: ProvisionChatbotInput,
+  input: Pick<ProvisionChatbotInput, "organizationId" | "link">,
   channels: ChatLinkChannels,
+  importedId?: string,
 ): Promise<string> {
   const summary = legacyChannelFields(channels);
   const { rows } = await client.query<LinkRow>(
@@ -65,9 +66,9 @@ async function insertLink(
         confidentialite_id, user_state_enabled, visual_template_id,
         visual_template_version, visual_template_config, visual_template_params,
         widget_config, ai_provider_id, ai_model, max_fiches, max_tokens,
-        token_reset_mode, token_reset_days)
+        token_reset_mode, token_reset_days, id, actif)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-             $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
+             $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, COALESCE($25::uuid, gen_random_uuid()), $26)
      RETURNING id`,
     [
       input.organizationId,
@@ -94,6 +95,8 @@ async function insertLink(
       input.link.maxTokens ?? null,
       input.link.tokenResetMode ?? "manual",
       input.link.tokenResetMode === "duration" ? (input.link.tokenResetDays ?? null) : null,
+      importedId ?? null,
+      importedId === undefined,
     ],
   );
   const row = rows[0];
@@ -254,6 +257,27 @@ async function insertRecords(
     created++;
   }
   return { created, skipped: [...new Set(skipped)], idsByModel };
+}
+
+/** Bundle-only transaction primitives. No independent transaction or implicit record selection. */
+export async function insertBundleLinkInTransaction(
+  client: PoolClient,
+  input: Pick<ProvisionChatbotInput, "organizationId" | "link">,
+  linkId: string,
+): Promise<string> {
+  if (!input.link.channels) throw new ValidationError("Canaux du bundle manquants");
+  const created = await insertLink(client, input, input.link.channels, linkId);
+  if (created !== linkId) throw new Error("Identifiant de chatbot inattendu");
+  await insertChannels(client, created, input.link.channels);
+  return created;
+}
+
+export async function insertBundleConfigInTransaction(
+  client: PoolClient,
+  input: ProvisionChatbotInput,
+  linkId: string,
+): Promise<void> {
+  await insertConfig(client, input.organizationId, linkId, input, new Map());
 }
 
 export function pgChatbotProvisioningRepository(pool: Pool): ChatbotProvisioningRepository {

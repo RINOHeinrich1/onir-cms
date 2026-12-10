@@ -14,6 +14,7 @@ import {
   insertBundleModelInTransaction,
 } from "@/infrastructure/db/fiche-collecte-repository";
 import { bundleInspectionReaders } from "./preview-snapshot";
+import { provisionBundleInTransaction } from "./provisioning-writer";
 
 function structuralWriter(
   client: PoolClient,
@@ -106,12 +107,12 @@ function observationClient(client: PoolClient): ObservationClient {
  * session/receipt verification, graph materialization and idempotence.
  * Never wire this helper to an HTTP route. The observer is internal/test-only;
  * all returned IDs are transient until the future full import commits. */
-export async function withBundleStructuralRollback<T>(
+async function withBundleRollback<T>(
   pool: Pick<Pool, "connect">,
   actor: Actor,
   input: PreviewInput,
   expectedPlanHash: string,
-  observe: (client: ObservationClient, prepared: Prepared) => Promise<T>,
+  run: (client: PoolClient, prepared: Prepared) => Promise<T>,
 ): Promise<T> {
   const org = assertPreviewAccess(actor);
   const client = await pool.connect();
@@ -150,7 +151,7 @@ export async function withBundleStructuralRollback<T>(
       expectedPlanHash,
       futureLinkId,
     );
-    const result = await observe(observationClient(client), prepared);
+    const result = await run(client, prepared);
     if (discard) throw new Error("Bundle write connection lost");
     const rolledBack = await client.query("ROLLBACK");
     transaction = false;
@@ -178,4 +179,37 @@ export async function withBundleStructuralRollback<T>(
     client.removeListener("error", onConnectionError);
     client.release(discard);
   }
+}
+
+/** B04.A compatibility rehearsal. The observer is trusted test code, not a SQL sandbox. */
+export async function withBundleStructuralRollback<T>(
+  pool: Pick<Pool, "connect">,
+  actor: Actor,
+  input: PreviewInput,
+  expectedPlanHash: string,
+  observe: (client: ObservationClient, prepared: Prepared) => Promise<T>,
+): Promise<T> {
+  return withBundleRollback(pool, actor, input, expectedPlanHash, (client, prepared) =>
+    observe(observationClient(client), prepared),
+  );
+}
+
+/** B04.B rehearsal. Structural and provisioning writes use the same client;
+ * rollback even on success. Only trusted integration tests may observe SQL.
+ * No endpoint, no persistent import, no secrets/webhook processing. */
+export async function withBundleProvisioningRollback<T>(
+  pool: Pick<Pool, "connect">,
+  actor: Actor,
+  input: PreviewInput,
+  expectedPlanHash: string,
+  observe: (
+    client: ObservationClient,
+    prepared: Prepared,
+    provisioned: Awaited<ReturnType<typeof provisionBundleInTransaction>>,
+  ) => Promise<T>,
+): Promise<T> {
+  return withBundleRollback(pool, actor, input, expectedPlanHash, async (client, prepared) => {
+    const provisioned = await provisionBundleInTransaction(client, actor, prepared);
+    return observe(observationClient(client), prepared, provisioned);
+  });
 }

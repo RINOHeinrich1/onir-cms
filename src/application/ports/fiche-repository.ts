@@ -4,6 +4,8 @@ import type { Fiche, FicheArchiveFilter } from "@/domain/entities/fiche";
 export type CreateFicheInput = {
   /** Création temporaire : archivée, sans portée dès l’insertion. */
   draftTemporary?: boolean;
+  /** Import explicite d’une fiche archivée non temporaire. */
+  archivee?: boolean;
   conversationId: string | null;
   prospectId: string | null;
   createdBy: string | null;

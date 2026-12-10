@@ -4,13 +4,18 @@ import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Actor } from "@/application/actor";
 import { parsePreviewInput } from "@/application/use-cases/chatbot-bundle/preview-import";
+import { parseBundle } from "@/infrastructure/chatbot-bundle/parse-bundle";
 import { previewChatbotSnapshot } from "@/infrastructure/chatbot-bundle/preview-snapshot";
-import { withBundleStructuralRollback } from "@/infrastructure/chatbot-bundle/structural-import-transaction";
+import {
+  withBundleProvisioningRollback,
+  withBundleStructuralRollback,
+} from "@/infrastructure/chatbot-bundle/structural-import-transaction";
 import { pgConfidentialiteRepository } from "@/infrastructure/db/confidentialite-repository";
 import {
   insertBundleModelInTransaction,
   pgFicheCollecteRepository,
 } from "@/infrastructure/db/fiche-collecte-repository";
+import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { makeOrganization, makeUser, setupDb } from "./helpers/db";
 
 let pool: Pool;
@@ -571,5 +576,555 @@ describe("B04.A structural import PostgreSQL (rollback only)", () => {
       }),
     ).rejects.toThrow("Observation d'importation interdite");
     expect(await snapshot()).toEqual(before);
+  });
+});
+
+function provisionInput(
+  document: unknown,
+  bindingOptions: Record<string, unknown> = {},
+  dataOptions: Record<string, unknown> = {},
+) {
+  const bundle = JSON.stringify(document);
+  expect(parseBundle(bundle).ok).toBe(true);
+  return parsePreviewInput({ bundle, bindingOptions, dataOptions, webhookOptions: {} });
+}
+function hybridManifest() {
+  const base = manifest();
+  const childSnapshot = {
+    ...childDefinition,
+    sourceModelRef: "child",
+    sourceModelVersionRef: "child-current",
+  };
+  const collection = {
+    ...historical.definition,
+    key: "collection-parent",
+    sourceModelRef: "parent",
+    sourceModelVersionRef: "parent-old",
+    subFiches: [childSnapshot],
+  };
+  const recordChild = {
+    key: childDefinition.key,
+    label: childDefinition.label,
+    description: childDefinition.description,
+    fields: childDefinition.fields,
+    statuses: [],
+    renderTemplate: childDefinition.renderTemplate,
+    systemPrompt: "",
+    sourceModelRef: "child",
+    sourceModelVersionRef: "child-current",
+  };
+  const recordParent = {
+    key: parentDefinition.key,
+    label: historical.definition.label,
+    description: historical.definition.description,
+    fields: historical.definition.fields,
+    statuses: [
+      {
+        key: "approved",
+        label: "Approved",
+        order: 0,
+        isDefault: true,
+        archivedAt: null,
+        updatedAt: "2020-01-01T00:00:00.000Z",
+      },
+    ],
+    renderTemplate: historical.definition.renderTemplate,
+    systemPrompt: "",
+    sourceModelRef: "parent",
+    sourceModelVersionRef: "parent-old",
+    subFiches: [recordChild],
+  };
+  const record = {
+    ref: "selected-parent",
+    modelRef: "parent",
+    modelVersionRef: "parent-old",
+    definitionSnapshot: recordParent,
+    data: { child: { name: "selected" } },
+    scope: { mode: "global" },
+    qualificationStatusKey: "approved",
+    archivee: false,
+  };
+  return {
+    ...base,
+    chatbot: {
+      ...base.chatbot,
+      activationRequested: true,
+      expiresAt: "2020-01-01T00:00:00.000Z",
+      config: {
+        ...base.chatbot.config,
+        mission: "hybrid",
+        fiches: [collection],
+        informationSources: {
+          dataSources: {
+            models: {
+              parent: {
+                enabled: true,
+                mode: "selected",
+                recordRefs: [record.ref],
+                fieldUsage: { child: "context", "child.name": "context_and_source" },
+              },
+              child: {
+                enabled: true,
+                mode: "selected",
+                recordRefs: [],
+                fieldUsage: { name: "excluded" },
+              },
+            },
+          },
+        },
+      },
+    },
+    dependencies: {
+      ...base.dependencies,
+      modelVersions: [
+        ...base.dependencies.modelVersions,
+        { ref: "child-current", modelRef: "child", sourceVersion: 1, definition: childDefinition },
+      ],
+    },
+    records: [
+      record,
+      { ...record, ref: "unselected-parent", data: { child: { name: "unselected" } } },
+      {
+        ...record,
+        ref: "archived-parent",
+        scope: { mode: "none" },
+        archivee: true,
+        data: { child: { name: "archived" } },
+      },
+    ],
+  };
+}
+async function provisioningSnapshot() {
+  const structural = await snapshot();
+  const { rows } = await pool.query(
+    `SELECT
+      (SELECT coalesce(jsonb_agg(to_jsonb(l) ORDER BY l.id), '[]'::jsonb) FROM chat_links l WHERE l.organization_id=$1) AS links,
+      (SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY c.link_id,c.channel), '[]'::jsonb) FROM chat_link_channels c JOIN chat_links l ON l.id=c.link_id WHERE l.organization_id=$1) AS channels,
+      (SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY c.id), '[]'::jsonb) FROM chatbot_configs c WHERE c.organization_id=$1) AS configs,
+      (SELECT coalesce(jsonb_agg(to_jsonb(f) ORDER BY f.id), '[]'::jsonb) FROM fiches f WHERE f.organization_id=$1) AS records,
+      (SELECT coalesce(jsonb_agg(to_jsonb(f) ORDER BY f.fiche_id,f.chat_link_id), '[]'::jsonb) FROM fiche_chat_links f WHERE f.organization_id=$1) AS scopes,
+      (SELECT coalesce(jsonb_agg(to_jsonb(b) ORDER BY b.id), '[]'::jsonb) FROM template_fiche_data_bindings b WHERE b.organization_id=$1) AS bindings`,
+    [org],
+  );
+  return { structural, provisioning: rows[0] };
+}
+
+describe("B04.B provisioning PostgreSQL (rollback only)", () => {
+  async function rehearsal<T>(run: () => Promise<T>): Promise<T> {
+    const original = process.env.LINK_TOKEN_KEY;
+    process.env.LINK_TOKEN_KEY = "a".repeat(64);
+    try {
+      return await run();
+    } finally {
+      if (original === undefined) delete process.env.LINK_TOKEN_KEY;
+      else process.env.LINK_TOKEN_KEY = original;
+    }
+  }
+  it("imports a hybrid configuration, historical/nested snapshots, exact selections and archive state", async () => {
+    const request = provisionInput(
+      hybridManifest(),
+      { renameModels: [{ ref: "child", key: "bundle-child-renamed" }] },
+      { includeRecords: true, includeArchivedRecords: true },
+    );
+    const hash = await ready(request);
+    const before = await provisioningSnapshot();
+    await rehearsal(() =>
+      withBundleProvisioningRollback(
+        pool,
+        actor,
+        request,
+        hash,
+        async (client, { mapping }, result) => {
+          const link = (
+            await client.query(
+              "SELECT actif, expires_at, token_hash, token_enc, ai_provider_id, ai_model FROM chat_links WHERE id=$1",
+              [result.linkId],
+            )
+          ).rows[0];
+          expect(result.linkId).toBe(mapping.futureLinkId);
+          expect(link.actif).toBe(false);
+          expect(link.expires_at.toISOString()).toBe("2020-01-01T00:00:00.000Z");
+          expect(link.token_hash).toMatch(/^[a-f0-9]{64}$/);
+          expect(link.token_enc).not.toBe(link.token_hash);
+          expect(link.ai_provider_id).toBeNull();
+          expect(link.ai_model).toBeNull();
+          expect(
+            (
+              await client.query(
+                "SELECT count(*)::int AS n FROM chat_link_channels WHERE link_id=$1",
+                [result.linkId],
+              )
+            ).rows[0].n,
+          ).toBe(2);
+          const config = (
+            await client.query(
+              "SELECT fiche_definitions, information_sources, mission FROM chatbot_configs WHERE chat_link_id=$1",
+              [result.linkId],
+            )
+          ).rows[0];
+          const localParent = mapping.models.get("parent");
+          const localChild = mapping.models.get("child");
+          expect(config.mission).toBe("hybrid");
+          expect(config.fiche_definitions[0]).toMatchObject({
+            key: "collection-parent",
+            sourceFicheId: localParent?.id,
+            sourceVersion: 1,
+            fields: [{ ficheKey: "bundle-child-renamed" }],
+            subFiches: [
+              { key: "bundle-child-renamed", sourceFicheId: localChild?.id, sourceVersion: 1 },
+            ],
+          });
+          const selected = result.recordIds.get("selected-parent")?.id;
+          const sources = config.information_sources.dataSources.models;
+          expect(sources["bundle-parent"]).toEqual({
+            enabled: true,
+            mode: "selected",
+            ficheIds: [selected],
+            fieldUsage: { child: "context", "child.name": "context_and_source" },
+          });
+          expect(sources["bundle-child-renamed"]).toEqual({
+            enabled: true,
+            mode: "selected",
+            ficheIds: [],
+            fieldUsage: { name: "excluded" },
+          });
+          expect(result.recordIds.size).toBe(3);
+          const rows = await client.query(
+            "SELECT id, definition, data, scope_mode, archivee, draft_temporary, qualification_status_key FROM fiches WHERE id=ANY($1::uuid[])",
+            [[...result.recordIds.values()].map((r) => r.id)],
+          );
+          expect(rows.rows.find((r) => r.id === selected)).toMatchObject({
+            scope_mode: "restricted",
+            archivee: false,
+            draft_temporary: false,
+            qualification_status_key: "approved",
+            data: { child: { name: "selected" } },
+            definition: {
+              sourceFicheId: localParent?.id,
+              sourceVersion: 1,
+              subFiches: [{ sourceFicheId: localChild?.id, key: "bundle-child-renamed" }],
+            },
+          });
+          expect(
+            rows.rows.find((r) => r.id === result.recordIds.get("archived-parent")?.id),
+          ).toMatchObject({ scope_mode: "none", archivee: true, draft_temporary: false });
+          expect(
+            (
+              await client.query(
+                "SELECT count(*)::int AS n FROM fiche_chat_links WHERE chat_link_id=$1",
+                [result.linkId],
+              )
+            ).rows[0].n,
+          ).toBe(2);
+          expect(
+            (
+              await pool.query("SELECT count(*)::int AS n FROM chat_links WHERE id=$1", [
+                result.linkId,
+              ])
+            ).rows[0].n,
+          ).toBe(0);
+        },
+      ),
+    );
+    expect(await provisioningSnapshot()).toEqual(before);
+  });
+  it("creates a collect-only configuration without data import or automatic activation", async () => {
+    const hybrid = hybridManifest();
+    const doc = {
+      ...hybrid,
+      chatbot: {
+        ...hybrid.chatbot,
+        config: {
+          ...hybrid.chatbot.config,
+          mission: "collect",
+          informationSources: { dataSources: { models: {} } },
+        },
+      },
+    };
+    const request = provisionInput(doc);
+    const hash = await ready(request);
+    const before = await provisioningSnapshot();
+    await rehearsal(() =>
+      withBundleProvisioningRollback(pool, actor, request, hash, async (client, _, result) => {
+        expect(result.recordIds.size).toBe(0);
+        const row = (
+          await client.query(
+            "SELECT mission, information_sources FROM chatbot_configs WHERE chat_link_id=$1",
+            [result.linkId],
+          )
+        ).rows[0];
+        expect(row.mission).toBe("collect");
+        expect(row.information_sources.dataSources.models).toEqual({});
+      }),
+    );
+    expect(await provisioningSnapshot()).toEqual(before);
+  });
+  it("creates link-specific bindings on real model IDs for page and widget", async () => {
+    const { templateId, versionId } = await seedInstalledTemplate();
+    try {
+      const contract = {
+        key: "catalogue",
+        label: "Catalogue",
+        description: "",
+        version: 1,
+        loading: "lazy",
+        inputs: [],
+        schema: {
+          type: "object",
+          required: ["items"],
+          properties: {
+            items: {
+              type: "array",
+              items: {
+                type: "object",
+                required: ["child"],
+                properties: {
+                  child: {
+                    type: "object",
+                    required: ["name"],
+                    properties: { name: { type: "string" } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      };
+      await pool.query("UPDATE visual_template_versions SET manifest=$2::jsonb WHERE id=$1", [
+        versionId,
+        JSON.stringify({ ...starterManifest, dataContracts: [contract] }),
+      ]);
+      const base = templateManifest();
+      const binding = {
+        surface: "page",
+        templateRef: "ui",
+        contractKey: "catalogue",
+        mode: "fiche_model",
+        modelRef: "parent",
+        modelVersionRef: "parent-current",
+        mapping: {
+          collection: "items",
+          item: {
+            child: {
+              kind: "object",
+              field: "child",
+              modelRef: "child",
+              modelVersionRef: "child-current",
+              item: { name: { kind: "field", field: "name" } },
+            },
+          },
+        },
+      };
+      const doc = {
+        ...base,
+        chatbot: {
+          ...base.chatbot,
+          channels: {
+            ...base.chatbot.channels,
+            widget: { ...base.chatbot.channels.widget, enabled: true, templateRef: "ui" },
+          },
+        },
+        dependencies: {
+          ...base.dependencies,
+          modelVersions: [
+            ...base.dependencies.modelVersions,
+            {
+              ref: "child-current",
+              modelRef: "child",
+              sourceVersion: 1,
+              definition: childDefinition,
+            },
+          ],
+        },
+        bindings: [
+          binding,
+          { surface: "widget", templateRef: "ui", contractKey: "catalogue", mode: "disabled" },
+        ],
+      };
+      const request = provisionInput(doc);
+      const hash = await ready(request);
+      const before = await provisioningSnapshot();
+      await rehearsal(() =>
+        withBundleProvisioningRollback(
+          pool,
+          actor,
+          request,
+          hash,
+          async (client, { mapping }, result) => {
+            const rows = await client.query(
+              "SELECT surface, mode, model_id, model_version, template_version_id, mapping, conditions FROM template_fiche_data_bindings WHERE organization_id=$1 AND chat_link_id=$2 ORDER BY surface",
+              [org, result.linkId],
+            );
+            expect(rows.rows).toHaveLength(2);
+            expect(rows.rows[0]).toMatchObject({
+              surface: "page",
+              mode: "fiche_model",
+              model_id: mapping.models.get("parent")?.id,
+              model_version: 2,
+              template_version_id: versionId,
+              mapping: {
+                collection: "items",
+                item: {
+                  child: {
+                    kind: "object",
+                    modelId: mapping.models.get("child")?.id,
+                    modelVersion: 1,
+                    item: { name: { kind: "field", field: "name" } },
+                  },
+                },
+              },
+              conditions: [],
+            });
+            expect(rows.rows[1]).toMatchObject({
+              surface: "widget",
+              mode: "disabled",
+              model_id: null,
+              model_version: null,
+            });
+            expect(
+              (
+                await client.query(
+                  "SELECT enabled FROM chat_link_channels WHERE link_id=$1 AND channel='widget'",
+                  [result.linkId],
+                )
+              ).rows[0].enabled,
+            ).toBe(true);
+          },
+        ),
+      );
+      expect(await provisioningSnapshot()).toEqual(before);
+    } finally {
+      await cleanupTemplate(templateId);
+    }
+  });
+  it("reuses an explicitly mapped record without mutation and inherits optional missing AI", async () => {
+    const existing = await pgFicheCollecteRepository(pool, { bypassCache: true }).create(
+      org,
+      childDefinition,
+      actor.id,
+    );
+    const reusable = await pgFicheRepository(pool).create(org, {
+      conversationId: null,
+      prospectId: null,
+      createdBy: actor.id,
+      ficheCollecteId: existing.id,
+      ficheKey: existing.key,
+      scopeMode: "global",
+      data: { name: "Reusable" },
+      definition: {
+        key: existing.key,
+        label: existing.label,
+        description: existing.description,
+        fields: existing.fields,
+        renderTemplate: existing.renderTemplate,
+        systemPrompt: "",
+      },
+    });
+    try {
+      const base = manifest();
+      const doc = {
+        ...base,
+        chatbot: {
+          ...base.chatbot,
+          ai: { mode: "preferred", preset: "openai", model: "missing-model", required: false },
+          config: {
+            ...base.chatbot.config,
+            informationSources: {
+              dataSources: {
+                models: {
+                  child: {
+                    enabled: true,
+                    mode: "selected",
+                    recordRefs: ["external-child"],
+                    fieldUsage: { name: "context" },
+                  },
+                },
+              },
+            },
+          },
+        },
+        dependencies: {
+          ...base.dependencies,
+          recordReferences: [{ ref: "external-child", modelRef: "child" }],
+        },
+      };
+      const request = provisionInput(
+        doc,
+        { reuseModelRefs: ["child"], aiChoice: { mode: "inherit" } },
+        {
+          approveExposureRefs: ["child"],
+          recordMappings: [{ ref: "external-child", recordId: reusable.id }],
+        },
+      );
+      const hash = await ready(request);
+      const before = await provisioningSnapshot();
+      await rehearsal(() =>
+        withBundleProvisioningRollback(
+          pool,
+          actor,
+          request,
+          hash,
+          async (client, { mapping }, result) => {
+            expect(mapping.models.get("child")?.id).toBe(existing.id);
+            expect(result.recordIds.get("external-child")?.id).toBe(reusable.id);
+            const config = (
+              await client.query(
+                "SELECT information_sources FROM chatbot_configs WHERE chat_link_id=$1",
+                [result.linkId],
+              )
+            ).rows[0];
+            expect(config.information_sources.dataSources.models[existing.key].ficheIds).toEqual([
+              reusable.id,
+            ]);
+            const row = (
+              await client.query("SELECT ai_provider_id, ai_model FROM chat_links WHERE id=$1", [
+                result.linkId,
+              ])
+            ).rows[0];
+            expect(row).toEqual({ ai_provider_id: null, ai_model: null });
+            expect(
+              (
+                await client.query(
+                  "SELECT count(*)::int AS n FROM fiche_chat_links WHERE chat_link_id=$1",
+                  [result.linkId],
+                )
+              ).rows[0].n,
+            ).toBe(0);
+          },
+        ),
+      );
+      expect(await provisioningSnapshot()).toEqual(before);
+    } finally {
+      await pool.query("DELETE FROM fiches WHERE organization_id=$1 AND id=$2", [org, reusable.id]);
+      await pgFicheCollecteRepository(pool, { bypassCache: true }).delete(org, existing.id);
+    }
+  });
+  it("rolls back a real SQL error after link and record creation", async () => {
+    const request = provisionInput(
+      hybridManifest(),
+      {},
+      { includeRecords: true, includeArchivedRecords: true },
+    );
+    const hash = await ready(request);
+    const before = await provisioningSnapshot();
+    await pool.query(
+      "CREATE FUNCTION b04b_fail_config() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'b04b injected config failure'; END; $$",
+    );
+    await pool.query(
+      "CREATE TRIGGER b04b_fail_config BEFORE INSERT ON chatbot_configs FOR EACH ROW EXECUTE FUNCTION b04b_fail_config()",
+    );
+    try {
+      await expect(
+        rehearsal(() =>
+          withBundleProvisioningRollback(pool, actor, request, hash, async () => {
+            throw new Error("Unexpected observation");
+          }),
+        ),
+      ).rejects.toThrow("b04b injected config failure");
+      expect(await provisioningSnapshot()).toEqual(before);
+    } finally {
+      await pool.query("DROP TRIGGER b04b_fail_config ON chatbot_configs");
+      await pool.query("DROP FUNCTION b04b_fail_config()");
+    }
   });
 });

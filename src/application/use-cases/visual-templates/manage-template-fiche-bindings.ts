@@ -149,7 +149,9 @@ export async function previewTemplateFicheBinding(
 }
 
 export async function publishTemplateFicheBinding(
-  deps: TemplateFicheBindingDependencies,
+  deps: Omit<TemplateFicheBindingDependencies, "links"> & {
+    links: Pick<ChatLinkRepository, "findById">;
+  },
   actor: Actor,
   templateId: string,
   input: unknown,

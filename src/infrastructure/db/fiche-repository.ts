@@ -104,7 +104,7 @@ export async function insertFicheInTransaction(
                SELECT m.id FROM fiche_collectes m
                 WHERE m.organization_id = $1 AND m.key = $8
              )),
-             $10, $11, $12, CASE WHEN $12::text IS NULL THEN NULL ELSE now() END, CASE WHEN $12::text IS NULL THEN NULL ELSE $4::uuid END, $13, $14, $14)
+             $10, $11, $12, CASE WHEN $12::text IS NULL THEN NULL ELSE now() END, CASE WHEN $12::text IS NULL THEN NULL ELSE $4::uuid END, $13, $14, $15)
      RETURNING id`,
     [
       organizationId,
@@ -122,6 +122,7 @@ export async function insertFicheInTransaction(
       input.conversationFicheInstanceId ?? null,
       input.qualificationStatusKey ?? null,
       input.scopeMode ?? "inherit",
+      input.draftTemporary === true || input.archivee === true,
       input.draftTemporary === true,
     ],
   );
