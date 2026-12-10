@@ -322,9 +322,15 @@ export async function composeChatbotImport(
       action: "blocked",
       code: "specific_prospect_binding_not_supported",
     });
-  // Preparation only: keep archive commit unavailable until the durable
-  // storage coordinator and transaction-bound materializers exist.
-  if (archive !== undefined)
+  // Archive transport only completes without physical materialization when
+  // there is no package/template and no supplied physical resource. The full
+  // asset/package coordinator remains a later B06.B increment.
+  const archiveRequiresPhysical =
+    archive !== undefined &&
+    (archive.supplied.size > 0 ||
+      (document.dependencies.assets?.length ?? 0) > 0 ||
+      (document.dependencies.templates?.length ?? 0) > 0);
+  if (archiveRequiresPhysical)
     decisions.push({
       stage: "assets",
       ref: "chatbot",

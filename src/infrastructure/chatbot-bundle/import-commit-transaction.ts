@@ -12,7 +12,10 @@ import {
   type PortableWebhook,
   resolvePortableWebhookConfig,
 } from "@/application/use-cases/chatbot-bundle/portable-webhook-shape";
-import { composeChatbotImport } from "@/application/use-cases/chatbot-bundle/preview-import";
+import {
+  type ArchiveInspectionContext,
+  composeChatbotImport,
+} from "@/application/use-cases/chatbot-bundle/preview-import";
 import { assertMappingsForDefinition } from "@/application/use-cases/webhooks/parse-webhook-config";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
 import { missingRequiredMappings } from "@/domain/webhook-trigger-contract";
@@ -294,6 +297,7 @@ export async function commitBundleImport(
   input: CommitImportInput,
   correlationId: string,
   assertHeld: () => void = () => undefined,
+  archive?: ArchiveInspectionContext,
 ): Promise<CommitResult> {
   const org = organizationOf(actor);
   const client = await pool.connect();
@@ -333,7 +337,12 @@ export async function commitBundleImport(
         !row ||
         !sameImportRequestMac(
           row.request_mac,
-          importRequestMac(sessionSecret(), { organizationId: org, actorId: current.id }, input),
+          importRequestMac(
+            sessionSecret(),
+            { organizationId: org, actorId: current.id },
+            input,
+            archive?.digest,
+          ),
         )
       )
         throw new ConflictError("Clé d'idempotence réutilisée avec une autre requête");
@@ -375,7 +384,13 @@ export async function commitBundleImport(
       },
     } as Pick<Pool, "query" | "connect">;
     const readers = bundleInspectionReaders(db);
-    const composed = await composeChatbotImport(readers, current, input.preview);
+    const composed = await composeChatbotImport(
+      readers,
+      current,
+      input.preview,
+      Date.now(),
+      archive,
+    );
     if (
       !("inspected" in composed) ||
       (composed.preview.status !== "ready" && composed.preview.status !== "secrets_required") ||
@@ -435,7 +450,12 @@ export async function commitBundleImport(
         org,
         current.id,
         input.idempotencyKey,
-        importRequestMac(sessionSecret(), { organizationId: org, actorId: current.id }, input),
+        importRequestMac(
+          sessionSecret(),
+          { organizationId: org, actorId: current.id },
+          input,
+          archive?.digest,
+        ),
         input.planHash,
         stored.linkId,
         actions,

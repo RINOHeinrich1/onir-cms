@@ -5,11 +5,13 @@ import { deliverChatbotPreview } from "@/application/use-cases/chatbot-bundle/de
 import { assertPreviewAccess } from "@/application/use-cases/chatbot-bundle/preview-import";
 import { readBundleArchive } from "@/infrastructure/chatbot-bundle/archive-transport";
 import { withBundleExportPermit } from "@/infrastructure/chatbot-bundle/export-permit";
+import { issuePreviewReceipt } from "@/infrastructure/chatbot-bundle/preview-receipt";
 import { previewChatbotSnapshot } from "@/infrastructure/chatbot-bundle/preview-snapshot";
 import {
   assertArchiveRequestHeaders,
   readArchiveRequest,
 } from "@/infrastructure/chatbot-bundle/read-archive-request";
+import { sessionSecret } from "@/infrastructure/config/app-secrets";
 import { recordBundlePreviewAudit } from "@/infrastructure/db/chatbot-bundle-audit-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { requireUser } from "../../../../_lib/require-user";
@@ -72,7 +74,18 @@ export async function POST(request: Request): Promise<NextResponse> {
         correlationId,
       );
     });
-    return NextResponse.json(result, { status: result.ok ? 200 : 400, headers });
+    const response =
+      result.ok && (result.status === "ready" || result.status === "secrets_required")
+        ? {
+            ...result,
+            confirmation: issuePreviewReceipt(sessionSecret(), {
+              actor: authenticated.actor,
+              sessionId: authenticated.session.id,
+              planHash: result.planHash,
+            }),
+          }
+        : result;
+    return NextResponse.json(response, { status: result.ok ? 200 : 400, headers });
   } catch (error) {
     const status = error instanceof AppError ? error.status : 500;
     if (!deliveryStarted && initial?.actor.organizationId) {

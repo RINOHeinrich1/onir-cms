@@ -1255,7 +1255,12 @@ describe("B03.D composed preview", () => {
     const hooks = { omitWebhookRefs: ["reservation-validation"] };
     const who: Actor = { ...actor, role: "admin" };
     const json = await f.run(data, hooks, who);
-    const archive = { digest: "a".repeat(64), supplied: new Map<string, Uint8Array>() };
+    if (!json.ok) throw new Error("Invalid fixture");
+    f.asset("logo");
+    const archive = {
+      digest: "a".repeat(64),
+      supplied: new Map<string, Uint8Array>([["logo-file", new Uint8Array(100)]]),
+    };
     const first = await f.run(data, hooks, who, inherit, archive);
     const second = await f.run(data, hooks, who, inherit, { ...archive, digest: "b".repeat(64) });
     if (!json.ok || !first.ok || !second.ok) throw new Error("Invalid fixture");
@@ -1266,7 +1271,6 @@ describe("B03.D composed preview", () => {
     );
     expect(first.planHash).not.toBe(json.planHash);
     expect(second.planHash).not.toBe(first.planHash);
-    expect(await f.run(data, hooks, who)).toEqual(json);
   });
   it("does not promote an unresolved choice to readiness and omits native payloads", async () => {
     const f = previewFixture();

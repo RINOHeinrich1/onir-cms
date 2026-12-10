@@ -446,7 +446,7 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
                 </li>
               ))}
             </ul>
-            {result.warnings.map((warning, i) => (
+            {result.warnings.map((warning) => (
               <p key={warning}>{warning}</p>
             ))}
             <a
@@ -549,7 +549,7 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
                   </p>
                   {!displayed.ok ? (
                     <ul>
-                      {displayed.issues.map((issue, i) => (
+                      {displayed.issues.map((issue) => (
                         <li key={`${issue.code}:${issue.path}`}>
                           {issue.code} — {issue.path || "/"}
                         </li>
@@ -562,7 +562,7 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
                         {displayed.counts.recordsToReuse}
                       </p>
                       <ul>
-                        {displayed.decisions.map((d, i) => (
+                        {displayed.decisions.map((d) => (
                           <li key={`${d.stage}:${d.ref}:${d.code}`}>
                             <strong>
                               {actionLabels[d.action]} — {d.ref}
