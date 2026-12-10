@@ -4,6 +4,7 @@ import { ConflictError } from "@/application/errors";
 import type { BundleProvisioningWriter } from "@/application/ports/chatbot-bundle-provisioning-writer";
 import { materializeChatbot } from "@/application/use-cases/chatbot-bundle/materialize-chatbot";
 import type { materializeStructuralDependencies } from "@/application/use-cases/chatbot-bundle/materialize-structural-dependencies";
+import { templateParamAssetUrl } from "@/application/use-cases/template-params/manage-template-param-assets";
 import { publishTemplateFicheBinding } from "@/application/use-cases/visual-templates/manage-template-fiche-bindings";
 import { generateLinkToken, hashLinkToken } from "@/domain/link-token";
 import { pgAiProviderModelRepository } from "@/infrastructure/db/ai-model-repository";
@@ -18,6 +19,7 @@ import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-re
 import { insertFicheInTransaction } from "@/infrastructure/db/fiche-repository";
 import { registerFicheResourceInTransaction } from "@/infrastructure/db/fiche-resource-repository";
 import { pgTemplateFicheBindingRepository } from "@/infrastructure/db/template-fiche-data-repository";
+import { pgTemplateParamAssetRepository } from "@/infrastructure/db/template-param-asset-repository";
 import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
 import { encryptLinkToken } from "@/lib/link-crypto";
 
@@ -31,6 +33,10 @@ export async function provisionBundleInTransaction(
   physicalAssets: ReadonlyMap<
     string,
     { key: string; mime: string; sizeBytes: number; sha256: string }
+  > = new Map(),
+  templateParamAssets: ReadonlyMap<
+    string,
+    { key: string; mime: string; sizeBytes: number }
   > = new Map(),
 ) {
   const org = organizationOf(actor);
@@ -97,6 +103,17 @@ export async function provisionBundleInTransaction(
         input.sizeBytes,
       );
     },
+    async createTemplateParamAsset(input) {
+      const asset = await pgTemplateParamAssetRepository({
+        query: client.query.bind(client),
+      } as never).create(org, {
+        storageKey: input.storageKey,
+        mime: input.mime,
+        sizeBytes: input.sizeBytes,
+        createdBy: actor.id,
+      });
+      return templateParamAssetUrl(asset.id);
+    },
     async createConfig(config) {
       if (link === undefined || configured) throw new ConflictError("Configuration hors périmètre");
       await insertBundleConfigInTransaction(
@@ -142,5 +159,6 @@ export async function provisionBundleInTransaction(
     actor,
     prepared,
     physicalAssets,
+    templateParamAssets,
   );
 }

@@ -441,7 +441,15 @@ test("HTTP archive réel : package privé inconnu installé en iframe", async ({
     delete raw.ui.widget;
     delete raw.aiSkills;
     delete raw.editor;
-    raw.params = [];
+    raw.params = [
+      {
+        key: "hero_image",
+        label: "Hero image",
+        description: "",
+        type: "image",
+        default: "",
+      },
+    ];
     raw.dataContracts = [];
     raw.capabilities = ["messages"];
     const entry = Buffer.from("export {};");
@@ -468,6 +476,10 @@ test("HTTP archive réel : package privé inconnu installé en iframe", async ({
         packageAssetRef: "package-ui",
       },
     ];
+    const hero = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    );
     doc.dependencies.assets = [
       {
         ref: "package-ui",
@@ -478,12 +490,23 @@ test("HTTP archive réel : package privé inconnu installé en iframe", async ({
         sha256: createHash("sha256").update(packageBytes).digest("hex"),
         archivePath: "templates/private.onirtech-template",
       },
+      {
+        ref: "hero-image",
+        kind: "template_param",
+        fileName: "hero.png",
+        mime: "image/png",
+        sizeBytes: hero.length,
+        sha256: createHash("sha256").update(hero).digest("hex"),
+        archivePath: "assets/hero.png",
+      },
     ];
     doc.chatbot.channels.page.templateRef = "ui";
+    doc.chatbot.channels.page.params = { hero_image: { $asset: "hero-image" } };
     const zip = writeChatbotZip(
       new Map([
         ["chatbot.json", Buffer.from(JSON.stringify(doc))],
         ["templates/private.onirtech-template", packageBytes],
+        ["assets/hero.png", hero],
       ]),
     );
     const frame = (metadata: unknown) => {
@@ -543,6 +566,22 @@ test("HTTP archive réel : package privé inconnu installé en iframe", async ({
       [version_id],
     );
     expect(files.rows.map((f) => f.path)).toEqual(["index.js", "onirtech.template.json"]);
+    const paramAsset = await pool.query(
+      "SELECT id, storage_key, mime FROM template_param_assets WHERE organization_id=$1 ORDER BY created_at DESC LIMIT 1",
+      [target.organizationId],
+    );
+    expect(paramAsset.rows).toHaveLength(1);
+    expect(paramAsset.rows[0].mime).toBe("image/png");
+    const linkConfig = await pool.query(
+      "SELECT visual_template_params FROM chat_links WHERE id=$1",
+      [result.linkId],
+    );
+    expect(linkConfig.rows[0].visual_template_params.hero_image).toBe(
+      `/api/template-param-assets/${paramAsset.rows[0].id}`,
+    );
+    const servedParam = await request.get(`/api/template-param-assets/${paramAsset.rows[0].id}`);
+    expect(servedParam.status()).toBe(200);
+    expect(Buffer.from(await servedParam.body()).equals(hero)).toBe(true);
     const served = await request.get(`/api/template-assets/${id}/${raw.version}/index.js`);
     expect(served.status()).toBe(200);
     expect(await served.body()).toEqual(entry);

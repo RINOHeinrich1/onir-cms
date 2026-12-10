@@ -13,6 +13,11 @@ export interface BundleProvisioningWriter {
     sizeBytes: number;
     sha256: string;
   }): Promise<void>;
+  createTemplateParamAsset(input: {
+    storageKey: string;
+    mime: string;
+    sizeBytes: number;
+  }): Promise<string>;
   createConfig(input: ChatbotConfigInput): Promise<void>;
   publishBinding(templateId: string, input: unknown): Promise<void>;
 }

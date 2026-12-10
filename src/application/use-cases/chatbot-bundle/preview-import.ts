@@ -215,6 +215,17 @@ export async function composeChatbotImport(
       },
     };
   const assets = inspected.assets;
+  if (
+    archive !== undefined &&
+    assets.verifiedAssets.some((asset) => asset.kind === "template_param")
+  ) {
+    for (const decision of assets.records.bindings.functional.decisions) {
+      if (decision.code === "channel_assets_unresolved") {
+        decision.action = "validated";
+        decision.code = "channel_native_validated";
+      }
+    }
+  }
   const records = assets.records;
   const bindings = records.bindings;
   const functional = bindings.functional;
@@ -352,6 +363,7 @@ export async function composeChatbotImport(
     (document.dependencies.assets ?? []).some(
       (asset) =>
         asset.kind !== "fiche_resource" &&
+        asset.kind !== "template_param" &&
         materializedAssetRefs.has(asset.ref) &&
         !(
           asset.kind === "template_package" &&

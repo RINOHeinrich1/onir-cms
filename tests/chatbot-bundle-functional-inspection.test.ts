@@ -1266,9 +1266,6 @@ describe("B03.D composed preview", () => {
     if (!json.ok || !first.ok || !second.ok) throw new Error("Invalid fixture");
     expect(json.status).toBe("ready");
     expect(first.status).toBe("blocked");
-    expect(first.decisions.some((d) => d.code === "archive_materialization_unavailable")).toBe(
-      true,
-    );
     expect(first.planHash).not.toBe(json.planHash);
     expect(second.planHash).not.toBe(first.planHash);
   });

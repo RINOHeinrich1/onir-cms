@@ -150,6 +150,10 @@ export async function materializeChatbot(
   actor: Actor,
   prepared: Prepared,
   physicalAssets: ReadonlyMap<string, PhysicalAsset> = new Map(),
+  templateParamAssets: ReadonlyMap<
+    string,
+    { key: string; mime: string; sizeBytes: number }
+  > = new Map(),
 ) {
   const org = organizationOf(actor);
   assertCan(actor, "links:import");
@@ -165,7 +169,11 @@ export async function materializeChatbot(
   // This map handles fiche resources only. Planned template packages are
   // materialized separately by the structural writer. Presentation assets
   // remain unsupported.
-  if (assets.verifiedAssets.some((asset) => asset.kind !== "fiche_resource"))
+  if (
+    assets.verifiedAssets.some(
+      (asset) => asset.kind !== "fiche_resource" && asset.kind !== "template_param",
+    )
+  )
     throw new ValidationError("Ressources physiques non matérialisées");
   const doc = composed.document as Document; // exact B01-validated, renamed document
   const chatbot = doc.chatbot;
@@ -188,6 +196,32 @@ export async function materializeChatbot(
     if (version.modelId !== model.id || version.version !== model.version) return unresolved();
     return model;
   };
+  const paramUrls = new Map<string, string>();
+  for (const [ref, asset] of templateParamAssets) {
+    paramUrls.set(
+      ref,
+      await writer.createTemplateParamAsset({
+        storageKey: asset.key,
+        mime: asset.mime,
+        sizeBytes: asset.sizeBytes,
+      }),
+    );
+  }
+  function replaceParamAssetUrls(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(replaceParamAssetUrls);
+    if (value !== null && typeof value === "object") {
+      const object = value as Record<string, unknown>;
+      if (typeof object.$asset === "string") {
+        const url = paramUrls.get(object.$asset);
+        if (url === undefined) return unresolved();
+        return url;
+      }
+      return Object.fromEntries(
+        Object.entries(object).map(([key, child]) => [key, replaceParamAssetUrls(child)]),
+      );
+    }
+    return value;
+  }
   const channelsInput = Object.fromEntries(
     Object.entries(chatbot.channels).map(([surface, channel]) => {
       const template =
@@ -202,7 +236,7 @@ export async function materializeChatbot(
           visualTemplateId: template?.templateId ?? null,
           visualTemplateVersion: template?.version ?? null,
           visualTemplateConfig: channel.theme,
-          visualTemplateParams: channel.params,
+          visualTemplateParams: replaceParamAssetUrls(channel.params) as Record<string, unknown>,
           widgetConfig: channel.widgetConfig,
         },
       ];

@@ -319,6 +319,7 @@ async function prepareArchiveAssets(
   composed: Awaited<ReturnType<typeof composeChatbotImport>>,
 ): Promise<{
   mapping: Map<string, { key: string; mime: string; sizeBytes: number; sha256: string }>;
+  templateParams: Map<string, { key: string; mime: string; sizeBytes: number }>;
   fence: ArchiveOperationFence | null;
   templates: Map<string, PreparedTemplateFile[]>;
 }> {
@@ -326,9 +327,10 @@ async function prepareArchiveAssets(
     string,
     { key: string; mime: string; sizeBytes: number; sha256: string }
   >();
+  const templateParams = new Map<string, { key: string; mime: string; sizeBytes: number }>();
   const templates = new Map<string, PreparedTemplateFile[]>();
   if (archive === undefined || archive.supplied.size === 0)
-    return { mapping, templates, fence: null };
+    return { mapping, templateParams, templates, fence: null };
   const document = JSON.parse(input.preview.bundle) as {
     dependencies?: {
       assets?: { ref: string; kind: string; mime: string; sizeBytes: number; sha256: string }[];
@@ -337,19 +339,22 @@ async function prepareArchiveAssets(
   const selected = new Set(
     "inspected" in composed
       ? composed.inspected.assets.verifiedAssets
-          .filter((asset) => asset.kind === "fiche_resource")
+          .filter((asset) => asset.kind === "fiche_resource" || asset.kind === "template_param")
           .map((asset) => asset.ref)
       : [],
   );
   const assets = (document.dependencies?.assets ?? []).filter(
     (asset) =>
-      asset.kind === "fiche_resource" && selected.has(asset.ref) && archive.supplied.has(asset.ref),
+      (asset.kind === "fiche_resource" || asset.kind === "template_param") &&
+      selected.has(asset.ref) &&
+      archive.supplied.has(asset.ref),
   );
   const planned =
     "inspected" in composed
       ? (composed.inspected.assets.records.bindings.functional.structural.plannedTemplates ?? [])
       : [];
-  if (assets.length === 0 && planned.length === 0) return { mapping, templates, fence: null };
+  if (assets.length === 0 && planned.length === 0)
+    return { mapping, templateParams, templates, fence: null };
   if (assets.length > 100) throw new ConflictError("Trop de ressources physiques");
   const storage = mediaStorage(org);
   const objects: PreparedMediaObject[] = [];
@@ -364,7 +369,7 @@ async function prepareArchiveAssets(
       throw new ConflictError("Octets de ressource incohérents");
     const object = storage.prepare({
       organizationId: org,
-      namespace: "fiche-resource",
+      ...(asset.kind === "fiche_resource" ? { namespace: "fiche-resource" as const } : {}),
       contentType: asset.mime,
       data: Buffer.from(data),
     });
@@ -372,12 +377,19 @@ async function prepareArchiveAssets(
       throw new ConflictError("Préparation de ressource incohérente");
     objects.push(object);
     payloads.set(object.key, Buffer.from(data));
-    mapping.set(asset.ref, {
-      key: object.key,
-      mime: object.contentType,
-      sizeBytes: object.sizeBytes,
-      sha256: object.sha256,
-    });
+    if (asset.kind === "fiche_resource")
+      mapping.set(asset.ref, {
+        key: object.key,
+        mime: object.contentType,
+        sizeBytes: object.sizeBytes,
+        sha256: object.sha256,
+      });
+    else
+      templateParams.set(asset.ref, {
+        key: object.key,
+        mime: object.contentType,
+        sizeBytes: object.sizeBytes,
+      });
   }
   for (const plan of planned) {
     const bytes = archive.supplied.get(plan.packageAssetRef);
@@ -483,7 +495,7 @@ async function prepareArchiveAssets(
   } finally {
     pending.release();
   }
-  return { mapping, templates, fence };
+  return { mapping, templateParams, templates, fence };
 }
 
 /** Commit only after B04.C revalidation. The caller owns the distributed permit.
@@ -500,6 +512,7 @@ export async function commitBundleImport(
   const org = organizationOf(actor);
   let physical: Awaited<ReturnType<typeof prepareArchiveAssets>> = {
     mapping: new Map(),
+    templateParams: new Map(),
     templates: new Map(),
     fence: null,
   };
@@ -671,6 +684,7 @@ export async function commitBundleImport(
       current,
       prepared,
       physical.mapping,
+      physical.templateParams,
     );
     const webhooks = await materializeWebhooks(
       client,
