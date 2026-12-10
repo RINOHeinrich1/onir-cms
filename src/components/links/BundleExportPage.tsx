@@ -58,7 +58,12 @@ export function BundleExportPage({
         );
       })
       .catch(() => {
-        if (!cancelled) setMessage("Sélecteur de fiches indisponible. Réessayez.");
+        if (!cancelled) {
+          setError(true);
+          setMessage(
+            "Sélecteur de fiches indisponible. Désactivez puis réactivez l’option pour réessayer.",
+          );
+        }
       })
       .finally(() => {
         if (!cancelled) setLoadingData(false);

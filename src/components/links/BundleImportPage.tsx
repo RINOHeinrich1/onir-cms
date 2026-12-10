@@ -665,6 +665,7 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
                         {slot.ref}
                         {visibleSlots.has(slot.ref) ? (
                           <textarea
+                            id={`slot-${slot.ref}`}
                             rows={4}
                             spellCheck={false}
                             autoComplete="off"
@@ -677,6 +678,7 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
                           />
                         ) : (
                           <input
+                            id={`slot-${slot.ref}`}
                             type="password"
                             autoComplete="new-password"
                             value={
