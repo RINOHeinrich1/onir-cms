@@ -70,6 +70,28 @@ describe("Protected bundle download route", () => {
     expect(mocks.requireUser).toHaveBeenCalledTimes(5);
     expect(mocks.audit).toHaveBeenCalledTimes(1);
   });
+  it("serves an authorized archive as a private .onir-chatbot attachment", async () => {
+    mocks.snapshot.mockResolvedValue({
+      text: '{"format":"demo"}',
+      recordCount: 0,
+      assetCount: 0,
+      archive: new Uint8Array([0x50, 0x4b, 0x03, 0x04]),
+      archiveDigest: "a".repeat(64),
+    });
+    const archiveBody = JSON.stringify({
+      acknowledgeSensitiveContent: true,
+      includeWebhooks: false,
+      transport: "archive",
+    });
+    const res = await POST(request(archiveBody), ctx);
+    expect(res.status).toBe(200);
+    expect([...new Uint8Array(await res.arrayBuffer())]).toEqual([0x50, 0x4b, 0x03, 0x04]);
+    expect(res.headers.get("content-type")).toBe("application/zip");
+    expect(res.headers.get("content-disposition")).toBe(
+      'attachment; filename="chatbot.onir-chatbot"',
+    );
+    expect(res.headers.get("cache-control")).toContain("no-store");
+  });
   it("requires a session", async () => {
     mocks.requireUser.mockRejectedValue(new UnauthorizedError());
     const res = await POST(request(body), ctx);

@@ -18,6 +18,7 @@ import { pgFicheResourceRepository } from "@/infrastructure/db/fiche-resource-re
 import { pgTemplateFicheBindingRepository } from "@/infrastructure/db/template-fiche-data-repository";
 import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
 import { pgWebhookEndpointRepository } from "@/infrastructure/db/webhook-endpoint-repository";
+import { createArchiveCapture } from "./archive-transport";
 import { parseBundle } from "./parse-bundle";
 import { presentationAssetReader } from "./read-presentation-asset";
 import { recordAssetReader } from "./read-record-asset";
@@ -34,6 +35,7 @@ export async function exportChatbotSnapshot(
   linkId: string,
   input: unknown,
   storageFor: (organizationId: string) => Pick<MediaStorage, "read">,
+  transport: "json" | "archive" = "json",
 ) {
   const options = parseExportOptions(input);
   const org = assertChatbotExportAccess(actor, options);
@@ -49,7 +51,9 @@ export async function exportChatbotSnapshot(
     if (config === null || config.id !== link.currentConfigId)
       throw new ValidationError("Configuration courante absente ou incohérente");
     const storage = options.includeAssets || options.includeRecordAssets ? storageFor(org) : null;
-    return exportChatbot(
+    const effectiveTransport = transport === "json" ? options.transport : transport;
+    const capture = effectiveTransport === "archive" ? createArchiveCapture() : undefined;
+    const result = await exportChatbot(
       {
         templates: pgVisualTemplateRepository(db),
         privacy: pgConfidentialiteRepository(db),
@@ -60,11 +64,14 @@ export async function exportChatbotSnapshot(
         models: pgFicheCollecteRepository(db, { bypassCache: true }),
         ...(options.includeRecords ? { records: bundleRecordReader(db) } : {}),
         ...(options.includeAssets && storage !== null
-          ? { presentationAssets: presentationAssetReader(db, storage) }
+          ? { presentationAssets: presentationAssetReader(db, storage, capture?.capture) }
           : {}),
         ...(options.includeRecordAssets && storage !== null
           ? {
-              recordAssets: recordAssetReader({ registry: pgFicheResourceRepository(db), storage }),
+              recordAssets: recordAssetReader(
+                { registry: pgFicheResourceRepository(db), storage },
+                capture?.capture,
+              ),
             }
           : {}),
       },
@@ -74,5 +81,6 @@ export async function exportChatbotSnapshot(
       { ...options, acknowledgeSensitiveContent: true },
       parseBundle,
     );
+    return capture === undefined ? result : { ...result, ...capture.assemble(result.text) };
   });
 }

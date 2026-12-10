@@ -13,6 +13,7 @@ import { detectAttachmentMime } from "@/domain/attachment-inspection";
 export function presentationAssetReader(
   db: Pick<Pool, "query">,
   storage: Pick<MediaStorage, "read">,
+  capture?: (sha256: string, data: Buffer) => void,
 ): PresentationAssetReader {
   return {
     async readVerified(organizationId, id) {
@@ -50,12 +51,14 @@ export function presentationAssetReader(
         !TEMPLATE_PARAM_IMAGE_MIME_TYPES.includes(mime)
       )
         return null;
+      const sha256 = createHash("sha256").update(file.data).digest("hex");
+      capture?.(sha256, file.data);
       return {
         id,
         organizationId,
         mime,
         sizeBytes: file.data.byteLength,
-        sha256: createHash("sha256").update(file.data).digest("hex"),
+        sha256,
       };
     },
   };

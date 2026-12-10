@@ -51,6 +51,17 @@ describe("B02.B2 — verified presentation asset reader", () => {
     expect(await presentationAssetReader(f.db, f.storage).readVerified(tenant, id)).toBe(null);
     expect(f.reads).toEqual([]);
   });
+  it("captures bytes only after the native tenant, size and MIME checks", async () => {
+    const f = fixture();
+    const captured: Buffer[] = [];
+    const reader = presentationAssetReader(f.db, f.storage, (_sha, bytes) => captured.push(bytes));
+    f.row.organization_id = "foreign";
+    expect(await reader.readVerified(tenant, id)).toBeNull();
+    expect(captured).toEqual([]);
+    f.row.organization_id = tenant;
+    expect(await reader.readVerified(tenant, id)).not.toBeNull();
+    expect(captured).toEqual([data]);
+  });
   it("rejects inconsistent size, MIME and absent bytes", async () => {
     const f = fixture();
     f.row.size_bytes++;

@@ -77,11 +77,15 @@ export async function POST(
       input,
       correlationId,
     );
-    return new NextResponse(result.text, {
+    const archive = result.archive === undefined ? null : Buffer.from(result.archive);
+    return new NextResponse(archive ?? result.text, {
       headers: {
         ...PRIVATE_HEADERS,
-        "Content-Type": "application/json; charset=utf-8",
-        "Content-Disposition": 'attachment; filename="chatbot.chatbot.json"',
+        "Content-Type": archive === null ? "application/json; charset=utf-8" : "application/zip",
+        "Content-Disposition":
+          archive === null
+            ? 'attachment; filename="chatbot.chatbot.json"'
+            : 'attachment; filename="chatbot.onir-chatbot"',
         "X-Request-Id": correlationId,
       },
     });

@@ -26,7 +26,8 @@ const FLAG_DEFAULTS = {
 } as const;
 type Flags = { -readonly [K in keyof typeof FLAG_DEFAULTS]: boolean };
 type Selection = { modelRef: string; recordId: string };
-export type ChatbotExportOptions = Flags & { selections: Selection[] };
+type Transport = "json" | "archive";
+export type ChatbotExportOptions = Flags & { selections: Selection[]; transport: Transport };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REF = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/;
 const MAX_ASSETS = 100;
@@ -48,8 +49,14 @@ export function parseExportOptions(input: unknown): ChatbotExportOptions {
   )
     invalid();
   const flags: Flags = { ...FLAG_DEFAULTS };
+  let transport: Transport = "json";
   for (const [key, value] of Object.entries(input)) {
     if (key === "acknowledgeSensitiveContent" || key === "selections") continue;
+    if (key === "transport") {
+      if (value !== "json" && value !== "archive") invalid();
+      transport = value;
+      continue;
+    }
     if (!Object.hasOwn(FLAG_DEFAULTS, key) || typeof value !== "boolean") invalid();
     flags[key as keyof Flags] = value;
   }
@@ -77,7 +84,7 @@ export function parseExportOptions(input: unknown): ChatbotExportOptions {
     ids.add(recordId);
     selections.push({ modelRef: entry.modelRef, recordId });
   }
-  return { ...flags, selections };
+  return { ...flags, selections, transport };
 }
 
 /** Check before any business read, and again using the fresh actor before
@@ -206,7 +213,7 @@ export async function exportChatbot(
     });
   // Conservative: complete never implies standalone or automatic importability.
   // A warning, omitted component or unresolved dependency is reported as partial.
-  const { selections: _selections, ...reportOptions } = options;
+  const { selections: _selections, transport: _transport, ...reportOptions } = options;
   const bundle = {
     format: "onir.chatbot-bundle",
     formatVersion: 1,

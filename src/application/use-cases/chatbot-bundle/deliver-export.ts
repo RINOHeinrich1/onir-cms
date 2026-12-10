@@ -2,7 +2,13 @@ import type { Actor } from "@/application/actor";
 import { AppError, ConflictError, ForbiddenError, NotFoundError } from "@/application/errors";
 import { assertChatbotExportAccess, parseExportOptions } from "./export-chatbot";
 
-export type ExportDelivery = { text: string; recordCount: number; assetCount: number };
+export type ExportDelivery = {
+  text: string;
+  recordCount: number;
+  assetCount: number;
+  archive?: Uint8Array;
+  archiveDigest?: string;
+};
 export type ExportAudit = {
   actorId: string;
   organizationId: string;
@@ -101,7 +107,9 @@ export async function deliverChatbotExport(
       if (
         first.text !== second.text ||
         first.recordCount !== second.recordCount ||
-        first.assetCount !== second.assetCount
+        first.assetCount !== second.assetCount ||
+        first.archiveDigest !== second.archiveDigest ||
+        (first.archive === undefined) !== (second.archive === undefined)
       )
         throw new ConflictError("Configuration ou dépendances modifiées pendant l'export");
       await refresh();

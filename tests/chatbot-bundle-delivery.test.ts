@@ -77,6 +77,18 @@ describe("Bundle delivery boundary", () => {
     ).rejects.toMatchObject({ status: 409 });
     expect(s.events[0]?.outcome).toBe("denied");
   });
+  it("refuses changed physical archive content across snapshots", async () => {
+    const s = setup();
+    let reads = 0;
+    s.deps.snapshot = async () => ({
+      ...result,
+      archive: new Uint8Array([++reads]),
+      archiveDigest: String(reads),
+    });
+    await expect(
+      deliverChatbotExport(s.deps, actor, link, options, correlation),
+    ).rejects.toMatchObject({ status: 409 });
+  });
   it("refuses changed role even if some base permissions remain", async () => {
     const s = setup();
     let count = 0;

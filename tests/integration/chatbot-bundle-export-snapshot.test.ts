@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Actor } from "@/application/actor";
 import { defaultChatbotDataSelection } from "@/domain/entities/chatbot-config";
 import { defaultChatbotInformationSources } from "@/domain/entities/chatbot-information";
+import { readBundleArchive } from "@/infrastructure/chatbot-bundle/archive-transport";
 import { exportChatbotSnapshot } from "@/infrastructure/chatbot-bundle/export-snapshot";
 import { withBundleReadSnapshot } from "@/infrastructure/chatbot-bundle/read-snapshot";
 import { readChatLinkForBundle } from "@/infrastructure/db/chat-link-repository";
@@ -112,6 +113,21 @@ describe("Bundle export read snapshot", () => {
     expect(Number(quota.rows[0]?.tokens_used)).toBe(123);
   });
 
+  it("exports the same configuration in an archive without reading storage unnecessarily", async () => {
+    const result = await exportChatbotSnapshot(
+      pool,
+      actor,
+      linkId,
+      options,
+      unexpectedStorage,
+      "archive",
+    );
+    if (!("archive" in result) || result.archive === undefined) throw new Error("Archive missing");
+    const archive = Buffer.from(result.archive as Uint8Array);
+    const reopened = readBundleArchive(archive);
+    expect(reopened.text).toBe(result.text);
+    expect(reopened.supplied.size).toBe(0);
+  });
   it("denies foreign tenant and invalid permissions before exporting", async () => {
     await expect(
       exportChatbotSnapshot(

@@ -7,6 +7,7 @@ import { ficheResourceKeyInfo } from "@/domain/fiche-resource";
  * The registry must be bound to the authorized read snapshot by B02.D. */
 export function recordAssetReader(
   deps: Parameters<typeof readFicheResource>[0],
+  capture?: (sha256: string, data: Buffer) => void,
 ): RecordAssetReader {
   return {
     async readVerified(org, key, maxBytes) {
@@ -38,12 +39,14 @@ export function recordAssetReader(
         key,
       );
       if (file === null || file.data.byteLength < 1 || file.data.byteLength > maxBytes) return null;
+      const sha256 = createHash("sha256").update(file.data).digest("hex");
+      capture?.(sha256, file.data);
       return {
         organizationId: org,
         key,
         mime: file.contentType,
         sizeBytes: file.data.byteLength,
-        sha256: createHash("sha256").update(file.data).digest("hex"),
+        sha256,
         ...(info.customExtension === undefined ? {} : { customExtension: info.customExtension }),
       };
     },

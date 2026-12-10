@@ -18,7 +18,7 @@ const definition: TemplateDefinition = {
   fields: [field],
   renderTemplate: "{{photo}}",
 };
-function fixture() {
+function fixture(capture?: (sha256: string, bytes: Buffer) => void) {
   const reads: string[] = [];
   const queries: string[][] = [];
   let metadata: { mime: string; sizeBytes: number } | null = {
@@ -26,20 +26,23 @@ function fixture() {
     sizeBytes: data.byteLength,
   };
   let file: { data: Buffer; contentType: string } | null = { data, contentType: "image/png" };
-  const reader = recordAssetReader({
-    registry: {
-      async find(tenant, resource) {
-        queries.push([tenant, resource]);
-        return metadata;
+  const reader = recordAssetReader(
+    {
+      registry: {
+        async find(tenant, resource) {
+          queries.push([tenant, resource]);
+          return metadata;
+        },
+      },
+      storage: {
+        async read(resource, namespace) {
+          reads.push(`${namespace}:${resource}`);
+          return file;
+        },
       },
     },
-    storage: {
-      async read(resource, namespace) {
-        reads.push(`${namespace}:${resource}`);
-        return file;
-      },
-    },
-  });
+    capture,
+  );
   return {
     reader,
     reads,
@@ -53,6 +56,14 @@ function fixture() {
   };
 }
 describe("B02.C2 — portable fiche resources", () => {
+  it("captures bytes only after native tenant and registry checks", async () => {
+    const captured: Buffer[] = [];
+    const f = fixture((_sha, value) => captured.push(value));
+    expect(await f.reader.readVerified(other, key, 100)).toBeNull();
+    expect(captured).toEqual([]);
+    expect(await f.reader.readVerified(org, key, 100)).not.toBeNull();
+    expect(captured).toEqual([data]);
+  });
   it("uses the native registry, hashes bytes and deduplicates typed references", async () => {
     const f = fixture();
     const projection = recordAssetProjection(org, f.reader);
