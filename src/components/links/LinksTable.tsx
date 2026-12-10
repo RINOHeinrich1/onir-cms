@@ -66,7 +66,7 @@ function linkStatus(link: ChatLinkRow, nowIso: string): { label: string; tone: C
   if (isExpired(link, nowIso)) return { label: "Expiré", tone: "warn" };
   if (chatLinkBlockReason(link) !== null) return { label: "Bloqué", tone: "warn" };
   if (link.actif) return { label: "Actif", tone: "success" };
-  return { label: "Révoqué", tone: "muted" };
+  return { label: "Inactif", tone: "muted" };
 }
 
 function linkSurfaceSummary(link: ChatLinkRow): string {
@@ -290,6 +290,7 @@ export function LinksTable({
   const [loadingWidgetId, setLoadingWidgetId] = useState<string | null>(null);
   const [detailsLinkId, setDetailsLinkId] = useState<string | null>(null);
   const [generatingId, setGeneratingId] = useState<string | null>(null);
+  const [activationPendingId, setActivationPendingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   useToastOnMessage(error);
   const [creatorFilter, setCreatorFilter] = useState<string[]>([]);
@@ -370,6 +371,28 @@ export function LinksTable({
       setError("Impossible de recharger la liste");
     }
     router.refresh();
+  };
+
+  const toggleActivation = async (link: ChatLinkRow): Promise<void> => {
+    if (activationPendingId !== null) return;
+    setActivationPendingId(link.id);
+    setError(null);
+    try {
+      const response = await fetch(`/api/links/${encodeURIComponent(link.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ actif: !link.actif }),
+      });
+      if (!response.ok) {
+        setError(link.actif ? "Désactivation impossible." : "Activation impossible.");
+        return;
+      }
+      await refresh();
+    } catch {
+      setError("Erreur réseau pendant le changement d’état.");
+    } finally {
+      setActivationPendingId(null);
+    }
   };
 
   const visibleDraftIds = visibleDrafts.map((draft) => draft.id);
@@ -838,6 +861,17 @@ export function LinksTable({
                         Exporter le JSON
                       </button>
                     )}
+                    <button
+                      type="button"
+                      disabled={activationPendingId !== null}
+                      onClick={() => void toggleActivation(link)}
+                    >
+                      {activationPendingId === link.id
+                        ? "Mise à jour…"
+                        : link.actif
+                          ? "Désactiver"
+                          : "Activer"}
+                    </button>
                     <button type="button" onClick={() => router.push(`/liens/${link.id}/modifier`)}>
                       Modifier
                     </button>

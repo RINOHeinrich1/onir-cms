@@ -159,6 +159,7 @@ export async function updateChatLinkForOrganization(
     !("surface" in source) &&
     !("identificationMode" in source) &&
     !("expiresAt" in source) &&
+    !("actif" in source) &&
     !("sources" in source) &&
     !("confidentialiteId" in source) &&
     !("userStateEnabled" in source) &&
@@ -228,6 +229,14 @@ export async function updateChatLinkForOrganization(
     label: "label" in source ? parseLabel(source.label) : existing.label,
     ...summary,
     expiresAt: "expiresAt" in source ? parseExpiresAt(source.expiresAt) : existing.expiresAt,
+    actif:
+      "actif" in source
+        ? (() => {
+            if (typeof source.actif !== "boolean")
+              throw new ValidationError("État d'activation invalide");
+            return source.actif;
+          })()
+        : existing.actif,
     sources: "sources" in source ? parseLinkSources(source.sources) : existing.sources,
     userStateEnabled:
       "userStateEnabled" in source

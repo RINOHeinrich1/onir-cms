@@ -496,6 +496,7 @@ export function pgChatLinkRepository(pool: Pool): ChatLinkRepository {
         sources: ChatLinkSources;
         confidentialiteId?: string | null;
         userStateEnabled: boolean;
+        actif?: boolean;
         visualTemplateId?: string | null;
         visualTemplateVersion?: string | null;
         visualTemplateConfig?: Record<string, string>;
@@ -537,8 +538,8 @@ export function pgChatLinkRepository(pool: Pool): ChatLinkRepository {
       try {
         await client.query("BEGIN");
         const { rows } = await client.query<ChatLinkRow>(
-          `UPDATE chat_links SET label = $1, surface = $2, identification_mode = $3, expires_at = $4, sources = $5, confidentialite_id = $6, user_state_enabled = $7, visual_template_id = $8, visual_template_version = $9, visual_template_config = $10, visual_template_params = $11, widget_config = $12, ai_provider_id = $13, ai_model = $14, max_fiches = $15, max_tokens = $16, token_reset_mode = $17, token_reset_days = $18
-            WHERE organization_id = $19 AND id = $20
+          `UPDATE chat_links SET label = $1, surface = $2, identification_mode = $3, expires_at = $4, sources = $5, confidentialite_id = $6, user_state_enabled = $7, visual_template_id = $8, visual_template_version = $9, visual_template_config = $10, visual_template_params = $11, widget_config = $12, ai_provider_id = $13, ai_model = $14, max_fiches = $15, max_tokens = $16, token_reset_mode = $17, token_reset_days = $18, actif = $19
+            WHERE organization_id = $20 AND id = $21
             RETURNING ${COLUMNS}`,
           [
             patch.label,
@@ -559,6 +560,7 @@ export function pgChatLinkRepository(pool: Pool): ChatLinkRepository {
             maxTokens,
             tokenResetMode,
             tokenResetDays,
+            patch.actif ?? existingRow.actif,
             organizationId,
             id,
           ],
