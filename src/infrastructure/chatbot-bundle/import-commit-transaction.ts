@@ -19,7 +19,7 @@ import { missingRequiredMappings } from "@/domain/webhook-trigger-contract";
 import { getRuntimeCache } from "@/infrastructure/cache/runtime-cache";
 import { sessionSecret } from "@/infrastructure/config/app-secrets";
 import { recordBundleImportAudit } from "@/infrastructure/db/chatbot-bundle-audit-repository";
-import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
+import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { insertWebhookEndpointInTransaction } from "@/infrastructure/db/webhook-endpoint-repository";
 import { importRequestMac, sameImportRequestMac } from "./import-request-mac";
 import { verifyPreviewReceipt } from "./preview-receipt";
@@ -45,7 +45,13 @@ export type CommitResult = {
 type StoredResult = Omit<CommitResult, "replayed"> & { replayed?: boolean };
 
 function requiredActions(composed: Awaited<ReturnType<typeof composeChatbotImport>>): string[] {
-  const actions = new Set(["links:import", "links:create", "project:read", "project:write"]);
+  const actions = new Set([
+    "links:import",
+    "links:create",
+    "links:list",
+    "project:read",
+    "project:write",
+  ]);
   if (!("inspected" in composed)) return [...actions];
   const inspected = composed.inspected;
   const records = inspected.assets.records;
@@ -67,6 +73,11 @@ function requiredActions(composed: Awaited<ReturnType<typeof composeChatbotImpor
   )
     actions.add("visualtemplates:read");
   if (records.records.length > 0) actions.add("confidentialites:read");
+  if (records.bindings.overrides.length > 0) {
+    actions.add("visualtemplates:create");
+    actions.add("visualtemplates:read");
+  }
+  if (records.bindings.functional.aiTarget?.aiProviderId != null) actions.add("ai:assign");
   const hooks = (composed.document as { webhooks?: PortableWebhook[] }).webhooks ?? [];
   const omitted = new Set(
     composed.preview.decisions
@@ -144,9 +155,9 @@ async function revalidateActor(client: PoolClient, actor: Actor, session: Sessio
 }
 
 async function invalidateAfterCommit(org: string, linkId: string): Promise<void> {
-  const cache = getRuntimeCache();
-  if (cache === null) return;
   try {
+    const cache = getRuntimeCache();
+    if (cache === null) return;
     await cache.invalidatePrefix(cache.prefixFor("link-config", org, linkId));
     await cache.invalidatePrefix(cache.prefixFor("model-meta", org));
   } catch {
@@ -160,7 +171,7 @@ function toDefinition(model: {
   label: string;
   description: string;
   fields: TemplateDefinition["fields"];
-  statuses: TemplateDefinition["statuses"];
+  statuses?: TemplateDefinition["statuses"];
   renderTemplate: string;
 }): TemplateDefinition {
   return {
@@ -179,7 +190,7 @@ async function materializeWebhooks(
   org: string,
   actor: Actor,
   composed: Awaited<ReturnType<typeof composeChatbotImport>>,
-  mapping: Awaited<ReturnType<typeof materializeStructuralDependencies>>["mapping"],
+  _mapping: Awaited<ReturnType<typeof materializeStructuralDependencies>>["mapping"],
   slots: ReadonlyMap<string, string>,
   linkId: string,
 ): Promise<{ created: number; omitted: number }> {
@@ -194,7 +205,7 @@ async function materializeWebhooks(
   const approvedUses = new Map<string, string>();
   for (const slot of composed.inspected.secretSlots)
     for (const use of slot.uses) approvedUses.set(use.path, slot.ref);
-  const models = pgFicheCollecteRepository(
+  const config = await pgChatbotConfigRepository(
     {
       query: client.query.bind(client),
       connect(): never {
@@ -202,13 +213,10 @@ async function materializeWebhooks(
       },
     } as Pick<Pool, "query" | "connect">,
     { bypassCache: true },
-  );
+  ).currentForLink(org, linkId);
+  if (config === null) throw new ConflictError("Configuration de collecte introuvable");
   const definitions = new Map<string, TemplateDefinition>();
-  for (const target of mapping.models.values()) {
-    const model = await models.findById(org, target.id);
-    if (model === null) throw new ConflictError("Collecte locale introuvable");
-    definitions.set(model.key, toDefinition(model));
-  }
+  for (const collection of config.fiches) definitions.set(collection.key, toDefinition(collection));
   let created = 0;
   for (const [index, hook] of hooks.entries()) {
     if (omitted.has(hook.ref)) continue;
@@ -329,7 +337,7 @@ export async function commitBundleImport(
         throw new ConflictError("Clé d'idempotence réutilisée avec une autre requête");
       assertActions(current, row.required_actions);
       const link = await client.query(
-        "SELECT id FROM chat_links WHERE organization_id = $1 AND id = $2",
+        "SELECT id FROM chat_links WHERE organization_id = $1 AND id = $2 FOR SHARE",
         [org, row.chat_link_id],
       );
       if (link.rowCount !== 1) throw new ConflictError("Chatbot importé introuvable");
@@ -342,6 +350,8 @@ export async function commitBundleImport(
         status: 200,
       });
       const result = { ...validateStoredResult(row.result), replayed: true };
+      await revalidateActor(client, current, session);
+      assertHeld();
       await client.query("COMMIT");
       transaction = false;
       committed = true;
@@ -404,7 +414,9 @@ export async function commitBundleImport(
           .length,
         modelsReused: [...prepared.mapping.models.values()].filter((m) => m.action === "reuse")
           .length,
-        versionsCreated: prepared.mapping.versions.size,
+        versionsCreated: [...prepared.mapping.models.values()]
+          .filter((model) => model.action === "create")
+          .reduce((sum, model) => sum + model.version, 0),
         recordsCreated: composed.preview.counts.recordsToCreate,
         recordsReused: composed.preview.counts.recordsToReuse,
         webhooksCreated: webhooks.created,
@@ -460,9 +472,8 @@ export async function commitBundleImport(
       throw new ConflictError("Conflit concurrent d'importation");
     throw error;
   } finally {
-    if (!committed) {
-      // No partial success is reported. The caller maps the error.
-    }
-    client.release(!committed && transaction === false ? true : false);
+    // A connection is never returned to the pool unless COMMIT was acknowledged.
+    // This intentionally destroys connections on rollback/uncertain failures.
+    client.release(!committed);
   }
 }
