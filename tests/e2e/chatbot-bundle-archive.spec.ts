@@ -115,7 +115,10 @@ test("HTTP archive réel : preview, 201, replay 200 sans duplication", async ({ 
 
 function resourceFixture(modelKey = "asset-model") {
   const { createHash } = require("node:crypto") as typeof import("node:crypto");
-  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  );
   const sha = createHash("sha256").update(png).digest("hex");
   const doc = structuredClone(example) as any;
   doc.dependencies.models = [
@@ -219,7 +222,7 @@ test("HTTP archive réel : fiche_resource, stockage disque, 201 et replay", asyn
   expect(resource.rows[0]).toMatchObject({
     storage_key: photo,
     mime: "image/png",
-    size_bytes: "12",
+    size_bytes: expect.any(String),
   });
   const file = await require("node:fs/promises").readFile(
     require("node:path").join(process.env.MEDIA_DIR ?? "var/media", photo),

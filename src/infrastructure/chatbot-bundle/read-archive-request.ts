@@ -7,6 +7,13 @@ import { CHATBOT_ZIP_LIMITS } from "@/infrastructure/archive/chatbot-bundle-zip"
 export const ARCHIVE_METADATA_LIMIT = 12 * 1024 * 1024;
 const MAX_BODY = 4 + ARCHIVE_METADATA_LIMIT + CHATBOT_ZIP_LIMITS.compressed;
 
+/** Explicitly disabled outside environments that opt in. Production deployments
+ * must not set this flag until the durable recovery worker is qualified. */
+export function assertArchiveImportEnabled(): void {
+  if (process.env.BUNDLE_ARCHIVE_IMPORT_ENABLED !== "1")
+    throw new AppError("Import archive non activé sur cette instance", 404);
+}
+
 export function assertArchiveRequestHeaders(request: Request): void {
   const site = request.headers.get("sec-fetch-site");
   if (

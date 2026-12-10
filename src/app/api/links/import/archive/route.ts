@@ -6,7 +6,10 @@ import { assertPreviewAccess } from "@/application/use-cases/chatbot-bundle/prev
 import { readBundleArchive } from "@/infrastructure/chatbot-bundle/archive-transport";
 import { withBundleExportPermit } from "@/infrastructure/chatbot-bundle/export-permit";
 import { commitBundleImport } from "@/infrastructure/chatbot-bundle/import-commit-transaction";
-import { readArchiveRequest } from "@/infrastructure/chatbot-bundle/read-archive-request";
+import {
+  assertArchiveImportEnabled,
+  readArchiveRequest,
+} from "@/infrastructure/chatbot-bundle/read-archive-request";
 import { recordBundleImportAudit } from "@/infrastructure/db/chatbot-bundle-audit-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { requireUser } from "../../../_lib/require-user";
@@ -26,6 +29,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     initial = await requireUser(request);
     const authenticated = initial;
     const org = assertPreviewAccess(authenticated.actor);
+    assertArchiveImportEnabled();
     const pool = getPool();
     const result = await withBundleExportPermit(pool, org, async (assertHeld) => {
       const { metadata, archive } = await readArchiveRequest(request);

@@ -307,6 +307,7 @@ async function prepareArchiveAssets(
   actorId: string,
   input: CommitImportInput,
   archive: ArchiveInspectionContext | undefined,
+  composed: Awaited<ReturnType<typeof composeChatbotImport>>,
 ): Promise<{
   mapping: Map<string, { key: string; mime: string; sizeBytes: number; sha256: string }>;
   fence: ArchiveOperationFence | null;
@@ -321,8 +322,16 @@ async function prepareArchiveAssets(
       assets?: { ref: string; kind: string; mime: string; sizeBytes: number; sha256: string }[];
     };
   };
+  const selected = new Set(
+    "inspected" in composed
+      ? composed.inspected.assets.verifiedAssets
+          .filter((asset) => asset.kind === "fiche_resource")
+          .map((asset) => asset.ref)
+      : [],
+  );
   const assets = (document.dependencies?.assets ?? []).filter(
-    (asset) => asset.kind === "fiche_resource" && archive.supplied.has(asset.ref),
+    (asset) =>
+      asset.kind === "fiche_resource" && selected.has(asset.ref) && archive.supplied.has(asset.ref),
   );
   if (assets.length === 0) return { mapping, fence: null };
   if (assets.length > 100) throw new ConflictError("Trop de ressources physiques");
@@ -452,17 +461,52 @@ export async function commitBundleImport(
   };
   if (archive !== undefined && archive.supplied.size > 0) {
     const preflight = await pool.connect();
-    let existing = false;
     try {
-      const result = await preflight.query(
+      const existing = await preflight.query(
         "SELECT 1 FROM chatbot_bundle_import_results WHERE organization_id=$1 AND actor_id=$2 AND idempotency_key=$3",
         [org, actor.id, input.idempotencyKey],
       );
-      existing = result.rowCount === 1;
+      if (existing.rowCount !== 1) {
+        if (
+          !verifyPreviewReceipt(
+            sessionSecret(),
+            { actor, sessionId: session.id, planHash: input.planHash },
+            input.confirmation,
+          )
+        )
+          throw new ForbiddenError("Preuve de confirmation invalide ou expirée");
+        await preflight.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+        const db = {
+          query: preflight.query.bind(preflight),
+          connect(): never {
+            throw new Error("Nested connection forbidden in bundle import");
+          },
+        } as Pick<Pool, "query" | "connect">;
+        const preComposed = await composeChatbotImport(
+          bundleInspectionReaders(db),
+          actor,
+          input.preview,
+          Date.now(),
+          archive,
+        );
+        await preflight.query("COMMIT");
+        if (
+          !("inspected" in preComposed) ||
+          (preComposed.preview.status !== "ready" &&
+            preComposed.preview.status !== "secrets_required") ||
+          preComposed.preview.planHash !== input.planHash
+        )
+          throw new ConflictError("Plan d'importation non résolu ou modifié");
+        assertActions(actor, requiredActions(preComposed));
+        assertExactImportSlots(preComposed.inspected.secretSlots, input.secretValues);
+        physical = await prepareArchiveAssets(pool, org, actor.id, input, archive, preComposed);
+      }
+    } catch (error) {
+      await preflight.query("ROLLBACK").catch(() => undefined);
+      throw error;
     } finally {
       preflight.release();
     }
-    if (!existing) physical = await prepareArchiveAssets(pool, org, actor.id, input, archive);
   }
   const client = await pool.connect();
   let transaction = false;
@@ -533,7 +577,6 @@ export async function commitBundleImport(
       await invalidateAfterCommit(org, row.chat_link_id);
       return result;
     }
-    if (physical.fence !== null) await lockArchiveForCommit(client, physical.fence);
     if (
       !verifyPreviewReceipt(
         sessionSecret(),
@@ -565,6 +608,7 @@ export async function commitBundleImport(
     const actions = requiredActions(composed);
     assertActions(current, actions);
     assertExactImportSlots(composed.inspected.secretSlots, input.secretValues);
+    if (physical.fence !== null) await lockArchiveForCommit(client, physical.fence);
     const futureLinkId = randomUUID();
     const prepared = await materializeStructuralDependencies(
       readers,

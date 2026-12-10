@@ -8,6 +8,7 @@ import { withBundleExportPermit } from "@/infrastructure/chatbot-bundle/export-p
 import { issuePreviewReceipt } from "@/infrastructure/chatbot-bundle/preview-receipt";
 import { previewChatbotSnapshot } from "@/infrastructure/chatbot-bundle/preview-snapshot";
 import {
+  assertArchiveImportEnabled,
   assertArchiveRequestHeaders,
   readArchiveRequest,
 } from "@/infrastructure/chatbot-bundle/read-archive-request";
@@ -33,6 +34,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     initial = await requireUser(request);
     const authenticated = initial;
     const org = assertPreviewAccess(authenticated.actor);
+    assertArchiveImportEnabled();
     assertArchiveRequestHeaders(request);
     const pool = getPool();
     const refreshActor = async () => {
