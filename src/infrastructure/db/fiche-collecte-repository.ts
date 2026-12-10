@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 import { ConflictError } from "@/application/errors";
+import type { BundleModelCreation } from "@/application/ports/chatbot-bundle-structural-writer";
 import type {
   FicheCollecteRepository,
   FicheCollecteVersion,
@@ -159,12 +160,13 @@ async function insertModel(
   organizationId: string,
   input: FicheCollecteInput,
   createdBy: string | null,
+  version = 1,
 ): Promise<Row> {
   const inserted = await client.query<Row>(
     `INSERT INTO fiche_collectes
        (organization_id, key, label, description, intent, fields,
         statuses, render_template, instructions, version, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9, 1, $10)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9, $11, $10)
      RETURNING ${COLUMNS}`,
     [
       organizationId,
@@ -177,12 +179,51 @@ async function insertModel(
       input.renderTemplate,
       input.instructions,
       createdBy,
+      version,
     ],
   );
   const row = inserted.rows[0];
   if (!row) throw new Error("Échec de création de la fiche de collecte");
-  await insertVersion(client, row.id, 1, input, createdBy);
+  await insertVersion(client, row.id, version, input, createdBy);
   return row;
+}
+
+/** Caller owns the transaction; never call on a standalone pool. The current
+ * version is created with native primitives; older versions are inserted later. */
+export async function insertBundleModelInTransaction(
+  client: PoolClient,
+  organizationId: string,
+  entry: BundleModelCreation,
+  createdBy: string,
+): Promise<FicheCollecte> {
+  const row = await insertModel(client, organizationId, entry.input, createdBy, entry.version);
+  const { rows } = await client.query<Row>(
+    `UPDATE fiche_collectes SET retrieval = coalesce($3::jsonb, retrieval),
+        scope_mode = 'restricted', chat_link_ids = ARRAY[$4::uuid],
+        default_scope_mode = $5,
+        default_chat_link_ids = CASE WHEN $5 = 'restricted' THEN ARRAY[$4::uuid] ELSE '{}'::uuid[] END,
+        updated_at = now()
+     WHERE organization_id = $1 AND id = $2 RETURNING ${COLUMNS}`,
+    [
+      organizationId,
+      row.id,
+      entry.retrieval === undefined ? null : JSON.stringify(entry.retrieval),
+      entry.futureLinkId,
+      entry.defaultScopeMode,
+    ],
+  );
+  if (!rows[0]) throw new Error("Échec de confinement du modèle importé");
+  return toEntity(rows[0]);
+}
+
+export async function insertBundleHistoricalVersionInTransaction(
+  client: PoolClient,
+  modelId: string,
+  version: number,
+  input: FicheCollecteInput,
+  createdBy: string,
+): Promise<void> {
+  await insertVersion(client, modelId, version, input, createdBy);
 }
 
 /** Adapter PostgreSQL des fiches de collecte réutilisables (ADR-0049). */

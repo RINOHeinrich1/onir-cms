@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import type { Actor } from "@/application/actor";
+import type { AutomationInspectionReaders } from "@/application/use-cases/chatbot-bundle/inspect-webhooks-and-quotas";
 import {
   assertPreviewAccess,
   type PreviewInput,
@@ -26,24 +27,27 @@ export async function previewChatbotSnapshot(
 ) {
   const org = assertPreviewAccess(actor);
   return withBundleReadSnapshot(pool, org, (db) =>
-    previewChatbotImport(
-      {
-        models: pgFicheCollecteRepository(db, { bypassCache: true }),
-        templates: pgVisualTemplateRepository(db),
-        privacy: pgConfidentialiteRepository(db),
-        aiProviders: pgAiProviderRepository(db),
-        aiModels: pgAiProviderModelRepository(db),
-        bindings: pgTemplateFicheBindingRepository(db),
-        recordTargets: bundleRecordTargetReader(db),
-        chatbotCapacity: pgChatbotBundleCapacityReader(db),
-        storageQuota: pgStorageQuotaRepository(db),
-        parse: parseBundle,
-        sha256: (text) => createHash("sha256").update(text, "utf8").digest("hex"),
-        sha256Bytes: sha256BundleAsset,
-        customFileExtensions: process.env.ONIR_CUSTOM_FILE_EXTENSIONS ?? "",
-      },
-      actor,
-      input,
-    ),
+    previewChatbotImport(bundleInspectionReaders(db), actor, input),
   );
+}
+
+/** Fresh transaction-bound readers; callers must not provide a real pool. */
+export function bundleInspectionReaders(
+  db: Pick<Pool, "query" | "connect">,
+): AutomationInspectionReaders {
+  return {
+    models: pgFicheCollecteRepository(db, { bypassCache: true }),
+    templates: pgVisualTemplateRepository(db),
+    privacy: pgConfidentialiteRepository(db),
+    aiProviders: pgAiProviderRepository(db),
+    aiModels: pgAiProviderModelRepository(db),
+    bindings: pgTemplateFicheBindingRepository(db),
+    recordTargets: bundleRecordTargetReader(db),
+    chatbotCapacity: pgChatbotBundleCapacityReader(db),
+    storageQuota: pgStorageQuotaRepository(db),
+    parse: parseBundle,
+    sha256: (text) => createHash("sha256").update(text, "utf8").digest("hex"),
+    sha256Bytes: sha256BundleAsset,
+    customFileExtensions: process.env.ONIR_CUSTOM_FILE_EXTENSIONS ?? "",
+  };
 }

@@ -2,6 +2,7 @@ import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { ValidationError } from "@/application/errors";
 import { canonicalBundleJson } from "./inspect-structural-dependencies";
 import {
+  type AutomationInspection,
   type AutomationInspectionReaders,
   inspectWebhooksAndQuotas,
 } from "./inspect-webhooks-and-quotas";
@@ -112,24 +113,32 @@ export type ImportPreview =
       counts: { recordsToCreate: number; recordsToReuse: number; plannedAssetBytes: number };
     };
 
-/** B03.D: compose the native dry-runs exactly once per snapshot. This public
- * projection is an allowlist; internal targets, definitions, overrides,
- * record values and URLs must never be serialized to HTTP. */
-export async function previewChatbotImport(
+/** Internal composition shared by preview and the future transaction.
+ * The public projection is an allowlist. Never serialize this composition to HTTP. */
+export async function composeChatbotImport(
   readers: AutomationInspectionReaders,
   actor: Actor,
   input: PreviewInput,
   now = Date.now(),
-): Promise<ImportPreview> {
+): Promise<
+  | { preview: Extract<ImportPreview, { ok: false }> }
+  | {
+      preview: Extract<ImportPreview, { ok: true }>;
+      document: unknown;
+      inspected: Extract<AutomationInspection, { ok: true }>;
+    }
+> {
   const org = assertPreviewAccess(actor);
   const original = readers.parse(input.bundle);
   let parsed = original;
   if (!parsed.ok)
     return {
-      ok: false,
-      readyToImport: false,
-      status: "invalid",
-      issues: parsed.issues.map(({ code, path }) => ({ code, path: publicDiagnosticPath(path) })),
+      preview: {
+        ok: false,
+        readyToImport: false,
+        status: "invalid",
+        issues: parsed.issues.map(({ code, path }) => ({ code, path: publicDiagnosticPath(path) })),
+      },
     };
   const { renameModels, ...bindingOptions } = input.bindingOptions;
   const renamed = renamePortableModels(parsed, renameModels, bindingOptions.reuseModelRefs);
@@ -137,10 +146,15 @@ export async function previewChatbotImport(
     parsed = readers.parse(canonicalBundleJson(renamed.document));
     if (!parsed.ok)
       return {
-        ok: false,
-        readyToImport: false,
-        status: "invalid",
-        issues: parsed.issues.map(({ code, path }) => ({ code, path: publicDiagnosticPath(path) })),
+        preview: {
+          ok: false,
+          readyToImport: false,
+          status: "invalid",
+          issues: parsed.issues.map(({ code, path }) => ({
+            code,
+            path: publicDiagnosticPath(path),
+          })),
+        },
       };
   }
   const resolved = parsed;
@@ -161,13 +175,15 @@ export async function previewChatbotImport(
   );
   if (!inspected.ok)
     return {
-      ok: false,
-      readyToImport: false,
-      status: "invalid",
-      issues: inspected.issues.map(({ code, path }) => ({
-        code,
-        path: publicDiagnosticPath(path),
-      })),
+      preview: {
+        ok: false,
+        readyToImport: false,
+        status: "invalid",
+        issues: inspected.issues.map(({ code, path }) => ({
+          code,
+          path: publicDiagnosticPath(path),
+        })),
+      },
     };
   const assets = inspected.assets;
   const records = assets.records;
@@ -325,31 +341,48 @@ export async function previewChatbotImport(
     }),
   );
   return {
-    ok: true,
-    status,
-    readyToImport: status === "ready",
-    planHash,
-    decisions,
-    secretSlots: inspected.secretSlots.map(({ ref, uses }) => ({
-      ref,
-      uses: uses.map(({ webhookRef, path }) => ({ webhookRef, path: publicDiagnosticPath(path) })),
-    })),
-    // The native stage only provides candidates after ai:read, ai:assign, ai:list
-    // and tenant/model checks. No provider URLs, keys or hints are projected.
-    aiCandidates: functional.aiCandidates.map(({ providerId, label, model }) => ({
-      providerId,
-      label,
-      model,
-    })),
-    selections: records.selections.map(({ modelRef, mode, recordRefs }) => ({
-      modelRef,
-      mode,
-      recordRefs: [...recordRefs],
-    })),
-    counts: {
-      recordsToCreate: records.records.length,
-      recordsToReuse: records.recordTargets.length,
-      plannedAssetBytes: inspected.plannedAssetBytes,
+    document: resolved.bundle,
+    inspected,
+    preview: {
+      ok: true,
+      status,
+      readyToImport: status === "ready",
+      planHash,
+      decisions,
+      secretSlots: inspected.secretSlots.map(({ ref, uses }) => ({
+        ref,
+        uses: uses.map(({ webhookRef, path }) => ({
+          webhookRef,
+          path: publicDiagnosticPath(path),
+        })),
+      })),
+      // The native stage only provides candidates after ai:read, ai:assign, ai:list
+      // and tenant/model checks. No provider URLs, keys or hints are projected.
+      aiCandidates: functional.aiCandidates.map(({ providerId, label, model }) => ({
+        providerId,
+        label,
+        model,
+      })),
+      selections: records.selections.map(({ modelRef, mode, recordRefs }) => ({
+        modelRef,
+        mode,
+        recordRefs: [...recordRefs],
+      })),
+      counts: {
+        recordsToCreate: records.records.length,
+        recordsToReuse: records.recordTargets.length,
+        plannedAssetBytes: inspected.plannedAssetBytes,
+      },
     },
   };
+}
+
+/** HTTP and preview delivery must only use this public projection. */
+export async function previewChatbotImport(
+  readers: AutomationInspectionReaders,
+  actor: Actor,
+  input: PreviewInput,
+  now = Date.now(),
+): Promise<ImportPreview> {
+  return (await composeChatbotImport(readers, actor, input, now)).preview;
 }
