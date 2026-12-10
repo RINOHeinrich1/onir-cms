@@ -46,6 +46,10 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
   const [result, setResult] = useState<BundleCommitResult | null>(null);
   const [error, setError] = useState("");
   const [choiceText, setChoiceText] = useState<Record<string, string>>({});
+  const [recordOptions, setRecordOptions] = useState<
+    { id: string; label: string; modelKey: string }[]
+  >([]);
+  const [recordOptionsError, setRecordOptionsError] = useState("");
   // Exact serialized request, including slots, only in ephemeral memory. Never log or store it.
   const retryBody = useRef<string | null>(null);
   const inFlight = useRef(false);
@@ -56,6 +60,57 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
     const timer = window.setInterval(() => setClock(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [preview]);
+  useEffect(() => {
+    if (!canImportData) return;
+    let cancelled = false;
+    void Promise.all([
+      fetch("/api/fiches-collecte", { cache: "no-store" }),
+      fetch("/api/fiches?filtre=toutes", { cache: "no-store" }),
+    ])
+      .then(async ([modelsResponse, recordsResponse]) => {
+        if (!modelsResponse.ok || !recordsResponse.ok) throw new Error("Données indisponibles");
+        const models = (await modelsResponse.json()) as {
+          fiches?: { id: string; key: string }[];
+        };
+        const records = (await recordsResponse.json()) as {
+          fiches?: {
+            id: string;
+            ficheCollecteId: string;
+            data?: Record<string, unknown>;
+            archivee?: boolean;
+            conversationId?: string | null;
+            prospectId?: string | null;
+          }[];
+        };
+        if (cancelled) return;
+        const keys = new Map((models.fiches ?? []).map((model) => [model.id, model.key]));
+        setRecordOptions(
+          (records.fiches ?? []).flatMap((record) => {
+            if (
+              record.archivee === true ||
+              record.conversationId != null ||
+              record.prospectId != null
+            )
+              return [];
+            const key = keys.get(record.ficheCollecteId);
+            if (!key) return [];
+            return [
+              {
+                id: record.id,
+                modelKey: key,
+                label: `${key} — ${String(record.data?.nom ?? record.data?.label ?? record.id)}`,
+              },
+            ];
+          }),
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setRecordOptionsError("Sélecteur de fiches locales indisponible.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canImportData]);
   useEffect(() => {
     if (!pending) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -271,25 +326,50 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
         return (
           <div>
             {(d.code === "record_mapping_required" || d.code === "record_target_unavailable") &&
-            canImportData
-              ? textControl("Identifiant de la fiche locale (UUID)", () => {
-                  const raw = input.dataOptions.recordMappings;
-                  const list = Array.isArray(raw)
-                    ? (raw as { ref: string; recordId: string }[])
-                    : [];
-                  const omit = input.dataOptions.omitRecordRefs;
-                  update("dataOptions", {
-                    ...input.dataOptions,
-                    recordMappings: [
-                      ...list.filter((r) => r.ref !== d.ref),
-                      { ref: d.ref, recordId: text.trim() },
-                    ],
-                    ...(Array.isArray(omit)
-                      ? { omitRecordRefs: omit.filter((r) => r !== d.ref) }
-                      : {}),
-                  });
-                })
-              : null}
+            canImportData ? (
+              <div>
+                <label className="field">
+                  Fiche locale autorisée
+                  <select
+                    value={choiceText[key] ?? ""}
+                    onChange={(event) => setText(key, event.target.value)}
+                    disabled={recordOptions.length === 0}
+                  >
+                    <option value="">Choisir une fiche…</option>
+                    {recordOptions.map((record) => (
+                      <option key={record.id} value={record.id}>
+                        {record.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {recordOptionsError ? <p role="alert">{recordOptionsError}</p> : null}
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  disabled={!text.trim()}
+                  onClick={() => {
+                    const raw = input.dataOptions.recordMappings;
+                    const list = Array.isArray(raw)
+                      ? (raw as { ref: string; recordId: string }[])
+                      : [];
+                    const omit = input.dataOptions.omitRecordRefs;
+                    update("dataOptions", {
+                      ...input.dataOptions,
+                      recordMappings: [
+                        ...list.filter((r) => r.ref !== d.ref),
+                        { ref: d.ref, recordId: text.trim() },
+                      ],
+                      ...(Array.isArray(omit)
+                        ? { omitRecordRefs: omit.filter((r) => r !== d.ref) }
+                        : {}),
+                    });
+                  }}
+                >
+                  Utiliser cette fiche
+                </button>
+              </div>
+            ) : null}
             <button
               type="button"
               className="btn ghost small"
