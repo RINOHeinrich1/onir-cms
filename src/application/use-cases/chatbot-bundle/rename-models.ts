@@ -52,17 +52,23 @@ export function renamePortableModels(
     refs.add(model.ref);
     renames.push({ ref: model.ref, key });
   }
-  function rewriteFields(definition: Definition): void {
+  function rewriteFieldRefs(definition: Definition): void {
     for (const field of definition.fields)
       if ((field.type === "fiche" || field.type === "tableau_de_fiches") && field.ficheKey)
         field.ficheKey = keys.get(field.ficheKey) ?? field.ficheKey;
-    for (const child of definition.subFiches ?? []) rewriteFields(child);
+  }
+
+  function rewriteDescendants(definition: Definition): void {
+    rewriteFieldRefs(definition);
+    for (const child of definition.subFiches ?? []) {
+      child.key = keys.get(child.key) ?? child.key;
+      rewriteDescendants(child);
+    }
   }
 
   function rewriteOwned(definition: Definition): void {
     definition.key = keys.get(definition.key) ?? definition.key;
-    rewriteFields(definition);
-    for (const child of definition.subFiches ?? []) rewriteOwned(child);
+    rewriteDescendants(definition);
   }
 
   const sourceModels = new Map(
@@ -70,7 +76,7 @@ export function renamePortableModels(
   );
   for (const model of bundle.dependencies.models) {
     if (keys.has(model.definition.key)) rewriteOwned(model.definition);
-    else rewriteFields(model.definition);
+    else rewriteDescendants(model.definition);
   }
   for (const version of bundle.dependencies.modelVersions) {
     const source = sourceModels.get(version.modelRef);
@@ -82,10 +88,12 @@ export function renamePortableModels(
       rewriteOwned(version.definition);
     } else {
       if (keys.has(version.definition.key)) throw new ValidationError("Snapshot historique ambigu");
-      rewriteFields(version.definition);
+      rewriteDescendants(version.definition);
     }
   }
-  for (const collection of bundle.chatbot.config.fiches) rewriteFields(collection);
+  // The collection root is stable, but its frozen sub-snapshots follow the
+  // renamed model keys. This is structural renaming, not a text replacement.
+  for (const collection of bundle.chatbot.config.fiches) rewriteDescendants(collection);
   for (const record of bundle.records ?? []) {
     const snapshot = record.definitionSnapshot;
     if (snapshot === undefined) continue;
@@ -99,7 +107,7 @@ export function renamePortableModels(
       rewriteOwned(snapshot);
     } else {
       if (keys.has(snapshot.key)) throw new ValidationError("Snapshot de fiche ambigu");
-      rewriteFields(snapshot);
+      rewriteDescendants(snapshot);
     }
   }
 

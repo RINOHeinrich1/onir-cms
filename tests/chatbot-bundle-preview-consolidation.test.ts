@@ -264,4 +264,169 @@ describe("B03.D-bis consolidation", () => {
     );
     expect(publicDiagnosticPath("/webhooks/0/auth")).toBe("/webhooks/0/auth");
   });
+  function validSubSnapshotFixture() {
+    const bundle = structuredClone(example) as unknown as TestBundle;
+    const collection = bundle.chatbot.config.fiches[0];
+    if (!collection) throw new Error("Invalid fixture");
+    collection.subFiches = [
+      {
+        key: "chambre-demo",
+        label: "Sous-fiche",
+        description: "",
+        intent: "Sous-fiche",
+        fields: [],
+        renderTemplate: "x",
+        instructions: "",
+      },
+    ];
+    return bundle;
+  }
+
+  it("renames a collection sub-snapshot with real Ajv before and after", () => {
+    const bundle = validSubSnapshotFixture();
+    const before = parseBundle(JSON.stringify(bundle));
+    expect(before.ok).toBe(true);
+    if (!before.ok) return;
+    const renamed = renamePortableModels(
+      before,
+      [{ ref: "chambre-demo", key: "chambre-importee" }],
+      [],
+    );
+    const after = parseBundle(JSON.stringify(renamed.document));
+    expect(after.ok).toBe(true);
+    const result = renamed.document as TestBundle;
+    expect(result.chatbot.config.fiches[0]?.key).toBe("reservation-demo");
+    expect(result.chatbot.config.fiches[0]?.subFiches?.[0]?.key).toBe("chambre-importee");
+  });
+
+  it("renames nested collection sub-snapshots with real Ajv before and after", () => {
+    const bundle = validSubSnapshotFixture();
+    const collection = bundle.chatbot.config.fiches[0];
+    if (!collection?.subFiches?.[0]) throw new Error("Invalid fixture");
+    collection.subFiches[0].key = "reservation-child";
+    collection.subFiches[0].subFiches = [
+      {
+        key: "chambre-demo",
+        label: "Petite-fiche",
+        description: "",
+        intent: "Petite-fiche",
+        fields: [],
+        renderTemplate: "x",
+        instructions: "",
+      },
+    ];
+    const before = parseBundle(JSON.stringify(bundle));
+    expect(before.ok).toBe(true);
+    if (!before.ok) return;
+    const renamed = renamePortableModels(
+      before,
+      [{ ref: "chambre-demo", key: "chambre-importee" }],
+      [],
+    );
+    const after = parseBundle(JSON.stringify(renamed.document));
+    expect(after.ok).toBe(true);
+    const result = renamed.document as TestBundle;
+    expect(result.chatbot.config.fiches[0]?.key).toBe("reservation-demo");
+    expect(result.chatbot.config.fiches[0]?.subFiches?.[0]?.key).toBe("reservation-child");
+    expect(result.chatbot.config.fiches[0]?.subFiches?.[0]?.subFiches?.[0]?.key).toBe(
+      "chambre-importee",
+    );
+  });
+
+  it("renames a record collection snapshot with real Ajv before and after", () => {
+    const bundle = validSubSnapshotFixture();
+    const collection = bundle.chatbot.config.fiches[0];
+    const snapshot = {
+      key: "chambre-demo",
+      label: "Instantané",
+      description: "",
+      fields: [],
+      renderTemplate: "x",
+      systemPrompt: "",
+      subFiches: [
+        {
+          key: "reservation-demo",
+          label: "Sous-instantané",
+          description: "",
+          fields: [],
+          renderTemplate: "x",
+          systemPrompt: "",
+        },
+      ],
+    };
+    bundle.records?.push({
+      ref: "record-snapshot",
+      modelRef: "chambre-demo",
+      data: {},
+      scope: { mode: "none" },
+      definitionSnapshot: snapshot,
+    } as never);
+    void collection;
+    const before = parseBundle(JSON.stringify(bundle));
+    expect(before.ok).toBe(true);
+    if (!before.ok) return;
+    const renamed = renamePortableModels(
+      before,
+      [
+        { ref: "chambre-demo", key: "chambre-importee" },
+        { ref: "reservation-demo", key: "reservation-importee" },
+      ],
+      [],
+    );
+    const after = parseBundle(JSON.stringify(renamed.document));
+    expect(after.ok).toBe(true);
+    const result = renamed.document as TestBundle;
+    const record = result.records?.find((entry) => entry.ref === "record-snapshot");
+    expect(record?.definitionSnapshot?.key).toBe("chambre-importee");
+    expect(record?.definitionSnapshot?.subFiches?.[0]?.key).toBe("reservation-importee");
+  });
+
+  it("renames a nested record snapshot without touching field text or values", () => {
+    const bundle = validSubSnapshotFixture();
+    const snapshot = {
+      key: "reservation-demo",
+      label: "Instantané",
+      description: "Texte conservé",
+      fields: [],
+      renderTemplate: "{{nom}}",
+      systemPrompt: "Ne pas modifier ce prompt",
+      subFiches: [
+        {
+          key: "chambre-demo",
+          label: "Sous-instantané",
+          description: "",
+          fields: [],
+          renderTemplate: "x",
+          systemPrompt: "",
+          subFiches: [],
+        },
+      ],
+    };
+    bundle.records?.push({
+      ref: "record-nested",
+      modelRef: "reservation-demo",
+      data: {},
+      scope: { mode: "none" },
+      definitionSnapshot: snapshot,
+    } as never);
+    const before = parseBundle(JSON.stringify(bundle));
+    expect(before.ok).toBe(true);
+    if (!before.ok) return;
+    const renamed = renamePortableModels(
+      before,
+      [
+        { ref: "reservation-demo", key: "reservation-importee" },
+        { ref: "chambre-demo", key: "chambre-importee" },
+      ],
+      [],
+    );
+    const after = parseBundle(JSON.stringify(renamed.document));
+    expect(after.ok).toBe(true);
+    const result = renamed.document as TestBundle;
+    const record = result.records?.find((entry) => entry.ref === "record-nested");
+    expect(record?.definitionSnapshot?.key).toBe("reservation-importee");
+    expect(record?.definitionSnapshot?.subFiches?.[0]?.key).toBe("chambre-importee");
+    expect(record?.definitionSnapshot?.systemPrompt).toBe("Ne pas modifier ce prompt");
+    expect(record?.definitionSnapshot?.renderTemplate).toBe("{{nom}}");
+  });
 });
