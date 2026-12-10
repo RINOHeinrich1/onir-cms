@@ -2,6 +2,7 @@ import { type Actor, actorCan, assertCan, organizationOf } from "@/application/a
 import { ValidationError } from "@/application/errors";
 import type { AiProviderModelRepository } from "@/application/ports/ai-model-repository";
 import type { AiProviderRepository } from "@/application/ports/ai-provider-repository";
+import type { PlannedTemplate } from "@/application/ports/chatbot-bundle-template-plan";
 import type { ConfidentialiteRepository } from "@/application/ports/confidentialite-repository";
 import type { VisualTemplateVersion } from "@/application/ports/visual-template-repository";
 import { parseAiAssignmentInput } from "@/application/use-cases/links/link-ai-assignment";
@@ -199,6 +200,50 @@ function validationParams(channel: Channel, version: VisualTemplateVersion) {
     ]),
   );
   return { params, pending };
+}
+
+/** Adapter solely for native channel validation. No repository may receive these IDs. */
+function plannedChannelTemplate(planned: PlannedTemplate, organizationId: string) {
+  const manifest = planned.manifest;
+  const id = `bundle-preview:${planned.ref}`;
+  const template: NonNullable<
+    Awaited<ReturnType<StructuralInspectionReaders["templates"]["findAssignedById"]>>
+  > = {
+    id,
+    key: manifest.id,
+    name: manifest.name,
+    description: manifest.description,
+    author: manifest.publisher.id,
+    ownerOrganizationId: organizationId,
+    uploadedBy: null,
+    disabledAt: null,
+    disabledBy: null,
+    disabledReason: null,
+    createdBy: null,
+    createdAt: "",
+    updatedAt: "",
+  };
+  const version: VisualTemplateVersion = {
+    id: `${id}:version`,
+    templateId: id,
+    version: manifest.version,
+    hostProtocol: manifest.compatibility.hostProtocol,
+    trustLevel: manifest.publisher.trustLevel,
+    mode: manifest.ui.mode,
+    manifest,
+    entry: manifest.ui.entry,
+    integrity: manifest.ui.integrity,
+    healthStatus: "ok",
+    lastCheckedAt: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    lastErrorDetail: null,
+    disabledAt: null,
+    disabledBy: null,
+    disabledReason: null,
+    createdAt: "",
+  };
+  return { template, version };
 }
 
 export async function inspectFunctionalDependencies(
@@ -458,45 +503,60 @@ export async function inspectFunctionalDependencies(
       rejectKnownLocalResource(channel.theme);
       let target: (typeof structural.targets.templates)[number] | undefined;
       let params: Obj = channel.params;
+      let templateId: string | null = null;
+      let templateVersion: string | null = null;
       if (channel.templateRef !== null) {
         target = structural.targets.templates.find((t) => t.ref === channel.templateRef);
-        if (target === undefined) throw new ValidationError("Template non résolu");
-        const template = await readers.templates.findAssignedById(
-          organizationId,
-          target.templateId,
-        );
-        const version = await readers.templates.findVersionForOrganization(
-          organizationId,
-          target.templateId,
-          target.version,
-        );
-        if (
-          template === null ||
-          template.id !== target.templateId ||
-          template.disabledAt !== null ||
-          (template.ownerOrganizationId !== null &&
-            template.ownerOrganizationId !== organizationId) ||
-          version === null ||
-          version.id !== target.versionId ||
-          version.templateId !== template.id ||
-          version.version !== target.version ||
-          version.disabledAt !== null ||
-          version.healthStatus === "error" ||
-          readers.sha256(canonicalBundleJson(version.manifest)) !== target.manifestSha256
-        )
-          throw new ValidationError("Template modifié");
-        pinned.set(JSON.stringify([template.id, version.version]), { template, version });
-        const validated = validationParams(channel, version);
-        params = validated.params;
-        if (validated.pending) pending.add(surface);
+        const planned = structural.plannedTemplates?.find((t) => t.ref === channel.templateRef);
+        if (planned) {
+          const { template, version } = plannedChannelTemplate(planned, organizationId);
+          pinned.set(JSON.stringify([template.id, version.version]), { template, version });
+          templateId = template.id;
+          templateVersion = version.version;
+          const validated = validationParams(channel, version);
+          params = validated.params;
+          if (validated.pending) pending.add(surface);
+        } else {
+          if (target === undefined) throw new ValidationError("Template non résolu");
+          const template = await readers.templates.findAssignedById(
+            organizationId,
+            target.templateId,
+          );
+          const version = await readers.templates.findVersionForOrganization(
+            organizationId,
+            target.templateId,
+            target.version,
+          );
+          if (
+            template === null ||
+            template.id !== target.templateId ||
+            template.disabledAt !== null ||
+            (template.ownerOrganizationId !== null &&
+              template.ownerOrganizationId !== organizationId) ||
+            version === null ||
+            version.id !== target.versionId ||
+            version.templateId !== template.id ||
+            version.version !== target.version ||
+            version.disabledAt !== null ||
+            version.healthStatus === "error" ||
+            readers.sha256(canonicalBundleJson(version.manifest)) !== target.manifestSha256
+          )
+            throw new ValidationError("Template modifié");
+          pinned.set(JSON.stringify([template.id, version.version]), { template, version });
+          const validated = validationParams(channel, version);
+          params = validated.params;
+          if (validated.pending) pending.add(surface);
+          templateId = target.templateId;
+          templateVersion = target.version;
+        }
       } else if (Object.keys(params).length > 0)
         throw new ValidationError("Paramètres sans template");
       source[surface] = {
         enabled: channel.enabled,
         identificationMode: channel.identificationMode,
         confidentialiteId: privacy?.id ?? null, // explicit null, never target default
-        visualTemplateId: target?.templateId ?? null,
-        visualTemplateVersion: target?.version ?? null,
+        visualTemplateId: templateId,
+        visualTemplateVersion: templateVersion,
         visualTemplateConfig: channel.theme,
         visualTemplateParams: params,
         widgetConfig: channel.widgetConfig,

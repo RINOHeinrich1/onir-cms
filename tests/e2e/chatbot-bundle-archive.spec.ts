@@ -5,7 +5,11 @@ import { expect, test } from "@playwright/test";
 import { Pool } from "pg";
 import example from "../../docs/examples/chatbot-bundle-inform-v1.json";
 import { canonicalBundleJson } from "../../src/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
-import { writeChatbotZip } from "../../src/infrastructure/archive/chatbot-bundle-zip";
+import { validateTemplateManifest } from "../../src/domain/entities/visual-template";
+import {
+  writeBundleTemplateZip,
+  writeChatbotZip,
+} from "../../src/infrastructure/archive/chatbot-bundle-zip";
 import {
   createChatbotFixture,
   type E2EFixture,
@@ -422,5 +426,149 @@ test("HTTP archive réel : template plateforme local réutilisé sans package", 
       seeded.templateId,
     ]);
     await pool.query("DELETE FROM visual_templates WHERE id=$1", [seeded.templateId]);
+  }
+});
+
+test("HTTP archive réel : package privé inconnu installé en iframe", async ({ request }) => {
+  // Isolated tenant and unique key; no existing template can satisfy the test.
+  const target = await createChatbotFixture();
+  try {
+    await loginWith(request, target);
+    const raw = JSON.parse(readFileSync("template-kit/template/onirtech.template.json", "utf8"));
+    raw.id = `b06-private-${randomUUID().slice(0, 8)}`;
+    raw.version = "1.0.0";
+    raw.ui.entry = "index.js";
+    delete raw.ui.widget;
+    delete raw.aiSkills;
+    delete raw.editor;
+    raw.params = [];
+    raw.dataContracts = [];
+    raw.capabilities = ["messages"];
+    const entry = Buffer.from("export {};");
+    raw.ui.integrity = `sha256-${createHash("sha256").update(entry).digest("base64")}`;
+    const source = validateTemplateManifest(raw);
+    if (!source.ok) throw new Error("Manifest fixture invalid");
+    const manifestDigest = createHash("sha256")
+      .update(canonicalBundleJson(source.value))
+      .digest("hex");
+    const packageBytes = writeBundleTemplateZip(
+      new Map([
+        ["onirtech.template.json", Buffer.from(JSON.stringify(raw))],
+        ["index.js", entry],
+      ]),
+    );
+    const doc = structuredClone(example) as any;
+    doc.dependencies.templates = [
+      {
+        ref: "ui",
+        publisherId: source.value.publisher.id,
+        key: raw.id,
+        version: raw.version,
+        manifestSha256: manifestDigest,
+        packageAssetRef: "package-ui",
+      },
+    ];
+    doc.dependencies.assets = [
+      {
+        ref: "package-ui",
+        kind: "template_package",
+        fileName: "private.onirtech-template",
+        mime: "application/zip",
+        sizeBytes: packageBytes.length,
+        sha256: createHash("sha256").update(packageBytes).digest("hex"),
+        archivePath: "templates/private.onirtech-template",
+      },
+    ];
+    doc.chatbot.channels.page.templateRef = "ui";
+    const zip = writeChatbotZip(
+      new Map([
+        ["chatbot.json", Buffer.from(JSON.stringify(doc))],
+        ["templates/private.onirtech-template", packageBytes],
+      ]),
+    );
+    const frame = (metadata: unknown) => {
+      const meta = Buffer.from(JSON.stringify(metadata));
+      const size = Buffer.alloc(4);
+      size.writeUInt32BE(meta.length);
+      return Buffer.concat([size, meta, zip]);
+    };
+    const options = { bindingOptions: {}, dataOptions: {}, webhookOptions: {} };
+    const key = randomUUID();
+    const preview = await request.post("/api/links/import/archive/preview", {
+      headers,
+      data: frame(options),
+    });
+    expect(preview.status()).toBe(200);
+    const plan = await preview.json();
+    expect(plan.status, JSON.stringify(plan.decisions)).toBe("ready");
+    expect(plan.decisions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: "template_private_install_planned" }),
+      ]),
+    );
+    expect(
+      (
+        await pool.query(
+          "SELECT id FROM visual_templates WHERE owner_organization_id=$1 AND key=$2",
+          [target.organizationId, raw.id],
+        )
+      ).rowCount,
+    ).toBe(0);
+    const confirmation = {
+      ...options,
+      planHash: plan.planHash,
+      confirmation: plan.confirmation,
+      idempotencyKey: key,
+      secretValues: [],
+    };
+    const commit = await request.post("/api/links/import/archive", {
+      headers,
+      data: frame(confirmation),
+    });
+    expect(commit.status(), await commit.text()).toBe(201);
+    const result = await commit.json();
+    const rows = await pool.query(
+      `SELECT t.id, v.id AS version_id, v.mode, v.trust_level, l.actif
+      FROM chat_links l JOIN visual_templates t ON t.id=l.visual_template_id
+      JOIN visual_template_versions v ON v.template_id=t.id AND v.version=l.visual_template_version
+      JOIN organization_visual_templates i ON i.template_id=t.id AND i.organization_id=l.organization_id
+      WHERE l.id=$1 AND l.organization_id=$2 AND t.owner_organization_id=$2`,
+      [result.linkId, target.organizationId],
+    );
+    expect(rows.rows).toHaveLength(1);
+    expect(rows.rows[0]).toMatchObject({ mode: "iframe", trust_level: "community", actif: false });
+    const { id, version_id } = rows.rows[0];
+    const files = await pool.query(
+      "SELECT path, storage_key FROM visual_template_assets WHERE version_id=$1 ORDER BY path",
+      [version_id],
+    );
+    expect(files.rows.map((f) => f.path)).toEqual(["index.js", "onirtech.template.json"]);
+    const served = await request.get(`/api/template-assets/${id}/${raw.version}/index.js`);
+    expect(served.status()).toBe(200);
+    expect(await served.body()).toEqual(entry);
+    expect(
+      (
+        await pool.query(
+          "SELECT state FROM chatbot_bundle_archive_operations WHERE organization_id=$1 AND idempotency_key=$2",
+          [target.organizationId, key],
+        )
+      ).rows,
+    ).toEqual([{ state: "committed" }]);
+    const replay = await request.post("/api/links/import/archive", {
+      headers,
+      data: frame(confirmation),
+    });
+    expect(replay.status()).toBe(200);
+    expect((await replay.json()).linkId).toBe(result.linkId);
+    expect(
+      (
+        await pool.query(
+          "SELECT id FROM visual_templates WHERE owner_organization_id=$1 AND key=$2",
+          [target.organizationId, raw.id],
+        )
+      ).rowCount,
+    ).toBe(1);
+  } finally {
+    await target.cleanup();
   }
 });

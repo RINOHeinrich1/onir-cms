@@ -1,5 +1,6 @@
 import { type Actor, actorCan, assertCan, organizationOf } from "@/application/actor";
 import { ValidationError } from "@/application/errors";
+import type { PlannedTemplate } from "@/application/ports/chatbot-bundle-template-plan";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
 import type { VisualTemplateRepository } from "@/application/ports/visual-template-repository";
 import type { FicheCollecteInput } from "@/domain/entities/fiche-collecte";
@@ -20,6 +21,16 @@ export type StructuralInspectionReaders = {
   >;
   parse: (text: string) => BundleValidation;
   sha256: (canonicalManifest: string) => string;
+  /** Internal archive-only callback, backed by verified request bytes. */
+  planArchiveTemplate?: (
+    organizationId: string,
+    dependency: TemplateDependency,
+  ) => Promise<PlannedTemplate | null>;
+  planArchiveTemplateFromBytes?: (
+    organizationId: string,
+    dependency: TemplateDependency,
+    bytes: Uint8Array,
+  ) => Promise<PlannedTemplate | null>;
 };
 type ModelDependency = {
   ref: string;
@@ -28,12 +39,13 @@ type ModelDependency = {
   defaultScope: { mode: "global" | "restricted" | "none"; links?: "self"[] };
 };
 type VersionDependency = { ref: string; modelRef: string; definition: FicheCollecteInput };
-type TemplateDependency = {
+export type TemplateDependency = {
   ref: string;
   publisherId: string;
   key: string;
   version: string;
   manifestSha256?: string;
+  packageAssetRef?: string;
 };
 type Channel = {
   enabled: boolean;
@@ -74,6 +86,7 @@ export type StructuralInspection =
           manifestSha256: string;
         }[];
       };
+      plannedTemplates?: PlannedTemplate[];
       exposureReviewRequired: string[];
     };
 
@@ -343,6 +356,33 @@ export async function inspectStructuralDependencies(
     }
     // Ambiguous identity is blocked even when one candidate matches the digest.
     const match = matches.length === 1 ? matches[0] : undefined;
+    if (matches.length === 0 && readers.planArchiveTemplate && t.packageAssetRef) {
+      if (!actorCan(actor, "visualtemplates:upload")) {
+        decision("template", t.ref, "blocked", "template_upload_forbidden");
+        continue;
+      }
+      const planned = await readers.planArchiveTemplate(organizationId, t);
+      if (planned !== null && !result.plannedTemplates?.length) {
+        const compatible = (["page", "widget"] as const).every((surface) => {
+          const channel = bundle.chatbot.channels[surface];
+          return (
+            channel.templateRef !== t.ref ||
+            !channel.enabled ||
+            ((surface !== "widget" || planned.manifest.ui.widget !== undefined) &&
+              (
+                planned.manifest.identificationModes ?? DEFAULT_TEMPLATE_IDENTIFICATION_MODES
+              ).includes(channel.identificationMode))
+          );
+        });
+        if (compatible) {
+          result.plannedTemplates = [planned];
+          decision("template", t.ref, "create", "template_private_install_planned");
+          continue;
+        }
+        decision("template", t.ref, "blocked", "template_channel_incompatible");
+        continue;
+      }
+    }
     if (match === undefined)
       decision(
         "template",

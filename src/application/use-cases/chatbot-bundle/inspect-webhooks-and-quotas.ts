@@ -261,9 +261,19 @@ export async function inspectWebhooksAndQuotas(
   const required = new Set(
     assets.decisions.filter((d) => d.action !== "omit" && d.paths.length > 0).map((d) => d.ref),
   );
-  result.plannedAssetBytes = bundle.dependencies.assets
-    .filter((asset) => required.has(asset.ref))
-    .reduce((sum, asset) => sum + asset.sizeBytes, 0);
+  result.plannedAssetBytes =
+    bundle.dependencies.assets
+      .filter(
+        (asset) =>
+          required.has(asset.ref) &&
+          !(assets.records.bindings.functional.structural.plannedTemplates ?? []).some(
+            (t) => t.packageAssetRef === asset.ref,
+          ),
+      )
+      .reduce((sum, asset) => sum + asset.sizeBytes, 0) +
+    (assets.records.bindings.functional.structural.plannedTemplates ?? [])
+      .flatMap((t) => t.files)
+      .reduce((sum, file) => sum + file.sizeBytes, 0);
   if (result.plannedAssetBytes > 0) {
     try {
       await readers.storageQuota.assertCanStore(org, result.plannedAssetBytes);

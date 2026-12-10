@@ -162,8 +162,9 @@ export async function materializeChatbot(
   const functional = bindings.functional;
   if (functional.structural.organizationId !== org || functional.structural.actorId !== actor.id)
     return unresolved();
-  // This vertical supports fiche resources only. Presentation assets and
-  // packages remain blocked by the archive preview and are refused here too.
+  // This map handles fiche resources only. Planned template packages are
+  // materialized separately by the structural writer. Presentation assets
+  // remain unsupported.
   if (assets.verifiedAssets.some((asset) => asset.kind !== "fiche_resource"))
     throw new ValidationError("Ressources physiques non matérialisées");
   const doc = composed.document as Document; // exact B01-validated, renamed document

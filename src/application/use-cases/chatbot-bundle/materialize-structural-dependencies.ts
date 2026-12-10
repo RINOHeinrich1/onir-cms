@@ -1,6 +1,9 @@
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { ConflictError, ValidationError } from "@/application/errors";
-import type { BundleStructuralWriter } from "@/application/ports/chatbot-bundle-structural-writer";
+import type {
+  BundleStructuralWriter,
+  PreparedTemplateFile,
+} from "@/application/ports/chatbot-bundle-structural-writer";
 import { type FicheCollecteInput, validateFicheCollecte } from "@/domain/entities/fiche-collecte";
 import type { ExportedFicheModel } from "@/domain/fiche-model-bundle";
 import { canonicalBundleJson } from "./inspect-structural-dependencies";
@@ -66,6 +69,7 @@ export async function materializeStructuralDependencies(
   futureLinkId: string,
   now = Date.now(),
   composition?: Awaited<ReturnType<typeof composeChatbotImport>>,
+  physicalTemplates: ReadonlyMap<string, readonly PreparedTemplateFile[]> = new Map(),
 ) {
   const org = organizationOf(actor);
   const composed = composition ?? (await composeChatbotImport(readers, actor, input, now));
@@ -119,6 +123,13 @@ export async function materializeStructuralDependencies(
       versionId: target.versionId,
       version: target.version,
     });
+  }
+  for (const plan of structural.plannedTemplates ?? []) {
+    assertCan(actor, "visualtemplates:upload");
+    const files = physicalTemplates.get(plan.ref);
+    if (!writer.createPlannedTemplate || !files)
+      throw new ConflictError("Template planifié non matérialisé");
+    mapping.templates.set(plan.ref, await writer.createPlannedTemplate(plan, files));
   }
   for (const target of functional.privacyTargets) {
     if (target.id !== null) {

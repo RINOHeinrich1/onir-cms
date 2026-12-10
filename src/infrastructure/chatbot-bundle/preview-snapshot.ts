@@ -19,6 +19,7 @@ import { pgTemplateFicheBindingRepository } from "@/infrastructure/db/template-f
 import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
 import { sha256BundleAsset } from "./hash-asset";
 import { parseBundle } from "./parse-bundle";
+import { planPrivateArchiveTemplate } from "./plan-private-template";
 import { withBundleReadSnapshot } from "./read-snapshot";
 
 export async function previewChatbotSnapshot(
@@ -37,9 +38,12 @@ export async function previewChatbotSnapshot(
 export function bundleInspectionReaders(
   db: Pick<Pool, "query" | "connect">,
 ): AutomationInspectionReaders {
+  const templates = pgVisualTemplateRepository(db);
   return {
     models: pgFicheCollecteRepository(db, { bypassCache: true }),
-    templates: pgVisualTemplateRepository(db),
+    templates,
+    planArchiveTemplateFromBytes: (org, dependency, bytes) =>
+      planPrivateArchiveTemplate(templates, org, dependency, bytes),
     privacy: pgConfidentialiteRepository(db),
     aiProviders: pgAiProviderRepository(db),
     aiModels: pgAiProviderModelRepository(db),

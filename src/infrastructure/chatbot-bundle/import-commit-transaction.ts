@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { type Actor, actorCan, organizationOf } from "@/application/actor";
 import { ConflictError, ForbiddenError, ValidationError } from "@/application/errors";
+import type { PreparedTemplateFile } from "@/application/ports/chatbot-bundle-structural-writer";
 import type { PreparedMediaObject } from "@/application/ports/prepared-media-storage";
 import type { Session } from "@/application/ports/session-repository";
 import { materializeStructuralDependencies } from "@/application/use-cases/chatbot-bundle/materialize-structural-dependencies";
@@ -41,7 +42,11 @@ import { verifyPreviewReceipt } from "./preview-receipt";
 import { bundleInspectionReaders } from "./preview-snapshot";
 import { provisionBundleInTransaction } from "./provisioning-writer";
 import { structuralWriter } from "./structural-import-transaction";
-import { packageSha256Hex } from "./verify-template-package";
+import {
+  packageManifestDigest,
+  packageSha256Hex,
+  verifyIncomingTemplatePackage,
+} from "./verify-template-package";
 
 export type CommitResult = {
   linkId: string;
@@ -80,6 +85,10 @@ function requiredActions(composed: Awaited<ReturnType<typeof composeChatbotImpor
     actions.add("fiches_collecte:update");
   }
   if (structural.targets.templates.length > 0) actions.add("visualtemplates:read");
+  if (structural.plannedTemplates?.length) {
+    actions.add("visualtemplates:read");
+    actions.add("visualtemplates:upload");
+  }
   if (records.records.length > 0 || records.recordTargets.length > 0)
     actions.add("links:import_data");
   if (records.records.length > 0) actions.add("fiches_collecte:create");
@@ -311,12 +320,15 @@ async function prepareArchiveAssets(
 ): Promise<{
   mapping: Map<string, { key: string; mime: string; sizeBytes: number; sha256: string }>;
   fence: ArchiveOperationFence | null;
+  templates: Map<string, PreparedTemplateFile[]>;
 }> {
   const mapping = new Map<
     string,
     { key: string; mime: string; sizeBytes: number; sha256: string }
   >();
-  if (archive === undefined || archive.supplied.size === 0) return { mapping, fence: null };
+  const templates = new Map<string, PreparedTemplateFile[]>();
+  if (archive === undefined || archive.supplied.size === 0)
+    return { mapping, templates, fence: null };
   const document = JSON.parse(input.preview.bundle) as {
     dependencies?: {
       assets?: { ref: string; kind: string; mime: string; sizeBytes: number; sha256: string }[];
@@ -333,7 +345,11 @@ async function prepareArchiveAssets(
     (asset) =>
       asset.kind === "fiche_resource" && selected.has(asset.ref) && archive.supplied.has(asset.ref),
   );
-  if (assets.length === 0) return { mapping, fence: null };
+  const planned =
+    "inspected" in composed
+      ? (composed.inspected.assets.records.bindings.functional.structural.plannedTemplates ?? [])
+      : [];
+  if (assets.length === 0 && planned.length === 0) return { mapping, templates, fence: null };
   if (assets.length > 100) throw new ConflictError("Trop de ressources physiques");
   const storage = mediaStorage(org);
   const objects: PreparedMediaObject[] = [];
@@ -362,6 +378,33 @@ async function prepareArchiveAssets(
       sizeBytes: object.sizeBytes,
       sha256: object.sha256,
     });
+  }
+  for (const plan of planned) {
+    const bytes = archive.supplied.get(plan.packageAssetRef);
+    if (!bytes) throw new ConflictError("Package planifié absent");
+    const verified = verifyIncomingTemplatePackage(Buffer.from(bytes), {
+      publisherId: plan.manifest.publisher.id,
+      key: plan.manifest.id,
+      version: plan.manifest.version,
+      manifestSha256: plan.sourceManifestSha256,
+    });
+    if (
+      verified.inventoryDigest !== plan.inventoryDigest ||
+      packageManifestDigest(verified.iframeManifest) !== packageManifestDigest(plan.manifest) ||
+      verified.files.size !== plan.files.length
+    )
+      throw new ConflictError("Package planifié modifié");
+    const entries: PreparedTemplateFile[] = [];
+    for (const file of plan.files) {
+      const data = verified.files.get(file.path);
+      if (!data || data.length !== file.sizeBytes || packageSha256Hex(data) !== file.sha256)
+        throw new ConflictError("Fichier du package modifié");
+      const object = storage.prepare({ organizationId: org, contentType: file.mime, data });
+      objects.push(object);
+      payloads.set(object.key, data);
+      entries.push({ ...file, key: object.key });
+    }
+    templates.set(plan.ref, entries);
   }
   const operationId = randomUUID();
   const identity = {
@@ -440,7 +483,7 @@ async function prepareArchiveAssets(
   } finally {
     pending.release();
   }
-  return { mapping, fence };
+  return { mapping, templates, fence };
 }
 
 /** Commit only after B04.C revalidation. The caller owns the distributed permit.
@@ -457,6 +500,7 @@ export async function commitBundleImport(
   const org = organizationOf(actor);
   let physical: Awaited<ReturnType<typeof prepareArchiveAssets>> = {
     mapping: new Map(),
+    templates: new Map(),
     fence: null,
   };
   if (archive !== undefined && archive.supplied.size > 0) {
@@ -620,6 +664,7 @@ export async function commitBundleImport(
       futureLinkId,
       Date.now(),
       composed,
+      physical.templates,
     );
     const provisioned = await provisionBundleInTransaction(
       client,

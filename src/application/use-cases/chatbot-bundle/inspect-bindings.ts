@@ -234,9 +234,10 @@ export async function inspectBindings(
     const ref = bundle.chatbot.channels[surface].templateRef;
     if (ref === null) continue;
     const target = structural.targets.templates.find((t) => t.ref === ref);
+    const planned = structural.plannedTemplates?.find((t) => t.ref === ref);
     // Do not proceed on an unresolved channel; B03.C may resolve pending assets.
     const channel = functional.decisions.find((d) => d.kind === "channel" && d.ref === surface);
-    if (!target || !channel || channel.action === "blocked") {
+    if ((!target && !planned) || !channel || channel.action === "blocked") {
       decide(
         { surface, templateRef: ref, contractKey: "" },
         "blocked",
@@ -258,24 +259,28 @@ export async function inspectBindings(
       continue;
     }
     assertCan(actor, "visualtemplates:read");
-    const version = await readers.templates.findVersionForOrganization(
-      organizationId,
-      target.templateId,
-      target.version,
-    );
+    const version = target
+      ? await readers.templates.findVersionForOrganization(
+          organizationId,
+          target.templateId,
+          target.version,
+        )
+      : null;
     if (
-      !version ||
-      version.id !== target.versionId ||
-      version.templateId !== target.templateId ||
-      version.version !== target.version ||
-      version.disabledAt !== null ||
-      version.healthStatus === "error" ||
-      readers.sha256(canonicalBundleJson(version.manifest)) !== target.manifestSha256
+      !planned &&
+      (!target ||
+        !version ||
+        version.id !== target.versionId ||
+        version.templateId !== target.templateId ||
+        version.version !== target.version ||
+        version.disabledAt !== null ||
+        version.healthStatus === "error" ||
+        readers.sha256(canonicalBundleJson(version.manifest)) !== target.manifestSha256)
     ) {
       decide({ surface, templateRef: ref, contractKey: "" }, "blocked", "binding_template_changed");
       continue;
     }
-    const contracts = version.manifest.dataContracts ?? [];
+    const contracts = (planned?.manifest ?? version?.manifest)?.dataContracts ?? [];
     if (contracts.length > 20 || new Set(contracts.map((c) => c.key)).size !== contracts.length)
       throw new ValidationError("Contrats de template invalides");
     for (const contract of contracts) {
@@ -287,6 +292,11 @@ export async function inspectBindings(
       if (!binding || binding.mode === "unbound") {
         // Missing optional bindings mean no requested data access. Check the
         // target default using the native resolver, never read any actual rows.
+        if (planned) {
+          decide(key, "none", binding ? "binding_unbound" : "binding_omitted_unbound");
+          continue;
+        }
+        if (!version) return invalid();
         const global = await resolveTemplateFicheBinding(
           { fiches: readers.bindings },
           {

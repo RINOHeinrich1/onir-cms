@@ -139,7 +139,8 @@ export async function inspectAssets(
       result.decisions.push({ ref: asset.ref, action, code, paths: paths ?? [] });
     };
     if (asset.kind === "template_package") {
-      const templates = (byRef.get(asset.ref) ?? []).map((path) => {
+      const templatePaths = byRef.get(asset.ref) ?? [];
+      const templates = templatePaths.map((path) => {
         const index = /^\/dependencies\/templates\/(\d+)\/packageAssetRef$/.exec(path)?.[1];
         return index === undefined ? undefined : bundle.dependencies.templates[Number(index)]?.ref;
       });
@@ -148,7 +149,20 @@ export async function inspectAssets(
         templates.every((ref) => structural.targets.templates.some((t) => t.ref === ref))
       )
         decide("omit", "package_transport_not_required");
-      else if (templates.length > 0) decide("blocked", "package_installation_required");
+      else if (
+        inputMode === "verified_archive" &&
+        templates.length === 1 &&
+        structural.plannedTemplates?.some(
+          (t) => t.ref === templates[0] && t.packageAssetRef === asset.ref,
+        )
+      ) {
+        result.decisions.push({
+          ref: asset.ref,
+          action: "validated",
+          code: "package_private_install_planned",
+          paths: templatePaths,
+        });
+      } else if (templates.length > 0) decide("blocked", "package_installation_required");
       else decide("omit", "asset_not_used");
       continue;
     }

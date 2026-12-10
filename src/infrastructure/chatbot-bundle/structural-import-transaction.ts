@@ -8,11 +8,13 @@ import {
   assertPreviewAccess,
   type PreviewInput,
 } from "@/application/use-cases/chatbot-bundle/preview-import";
+import { isReservedTemplateKey, MAX_OWNER_TEMPLATES } from "@/domain/template-keys";
 import { pgConfidentialiteRepository } from "@/infrastructure/db/confidentialite-repository";
 import {
   insertBundleHistoricalVersionInTransaction,
   insertBundleModelInTransaction,
 } from "@/infrastructure/db/fiche-collecte-repository";
+import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
 import { bundleInspectionReaders } from "./preview-snapshot";
 import { provisionBundleInTransaction } from "./provisioning-writer";
 
@@ -27,7 +29,82 @@ export function structuralWriter(
     const result = await client.query(sql, parameters);
     if (result.rowCount !== 1) throw new ConflictError("Dépendance d'importation modifiée");
   }
+  const templates = pgVisualTemplateRepository({
+    query: client.query.bind(client),
+    connect(): never {
+      throw new Error("Nested connection forbidden");
+    },
+  });
   return {
+    async createPlannedTemplate(plan, files) {
+      const manifest = plan.manifest;
+      if (
+        manifest.publisher.trustLevel !== "community" ||
+        manifest.ui.mode !== "iframe" ||
+        isReservedTemplateKey(manifest.id) ||
+        files.length !== plan.files.length ||
+        new Set(files.map((f) => f.path)).size !== files.length ||
+        new Set(files.map((f) => f.key)).size !== files.length ||
+        files.some(
+          (file) =>
+            !file.key.startsWith(`orgs/${org}/`) ||
+            !plan.files.some(
+              (f) =>
+                f.path === file.path &&
+                f.sha256 === file.sha256 &&
+                f.mime === file.mime &&
+                f.sizeBytes === file.sizeBytes,
+            ),
+        )
+      )
+        throw new ConflictError("Template planifié incohérent");
+      if (
+        (await templates.findPlatformByKey(manifest.id)) ||
+        (await templates.findByKeyForOrganization(org, manifest.id)) ||
+        (await templates.countOwnedByOrganization(org)) >= MAX_OWNER_TEMPLATES
+      )
+        throw new ConflictError("Clé ou quota de template modifié");
+      const template = await templates.createTemplate({
+        key: manifest.id,
+        name: manifest.name,
+        description: manifest.description,
+        author: manifest.publisher.id,
+        ownerOrganizationId: org,
+        uploadedBy: actorId,
+        createdBy: actorId,
+      });
+      const version = await templates.createVersion({
+        templateId: template.id,
+        version: manifest.version,
+        hostProtocol: manifest.compatibility.hostProtocol,
+        trustLevel: "community",
+        mode: "iframe",
+        manifest,
+        entry: manifest.ui.entry,
+        integrity: manifest.ui.integrity,
+        createdBy: actorId,
+      });
+      for (const file of files)
+        await templates.addAsset({
+          versionId: version.id,
+          path: file.path,
+          storageKey: file.key,
+          sha256: file.sha256,
+          size: file.sizeBytes,
+          mime: file.mime,
+        });
+      await templates.install(org, template.id, actorId, "organization_upload");
+      await client.query(
+        `INSERT INTO visual_template_audit (organization_id, template_id, actor_id, event, metadata) VALUES ($1,$2,$3,'upload',$4::jsonb)`,
+        [
+          org,
+          template.id,
+          actorId,
+          JSON.stringify({ version: version.version, source: "chatbot_bundle" }),
+        ],
+      );
+      return { templateId: template.id, versionId: version.id, version: version.version };
+    },
     async createModel(entry) {
       if (entry.futureLinkId !== futureLinkId)
         throw new ConflictError("Portée d'importation invalide");

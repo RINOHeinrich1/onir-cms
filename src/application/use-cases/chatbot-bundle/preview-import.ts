@@ -1,6 +1,6 @@
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { ValidationError } from "@/application/errors";
-import { canonicalBundleJson } from "./inspect-structural-dependencies";
+import { canonicalBundleJson, type TemplateDependency } from "./inspect-structural-dependencies";
 import {
   type AutomationInspection,
   type AutomationInspectionReaders,
@@ -168,9 +168,27 @@ export async function composeChatbotImport(
       };
   }
   const resolved = parsed;
+  const {
+    planArchiveTemplate: _directPlan,
+    planArchiveTemplateFromBytes,
+    ...baseReaders
+  } = readers;
   const inspected = await inspectWebhooksAndQuotas(
     {
-      ...readers,
+      ...baseReaders,
+      ...(archive === undefined || planArchiveTemplateFromBytes === undefined
+        ? {}
+        : {
+            planArchiveTemplate: (organizationId: string, dependency: TemplateDependency) => {
+              const bytes =
+                dependency.packageAssetRef === undefined
+                  ? undefined
+                  : archive.supplied.get(dependency.packageAssetRef);
+              return bytes === undefined
+                ? Promise.resolve(null)
+                : planArchiveTemplateFromBytes(organizationId, dependency, bytes);
+            },
+          }),
       parse: (text) => {
         if (text !== input.bundle) throw new ValidationError("Document incohérent");
         return resolved;
@@ -322,12 +340,8 @@ export async function composeChatbotImport(
       action: "blocked",
       code: "specific_prospect_binding_not_supported",
     });
-  // Archive transport only completes without physical materialization when
-  // there is no package/template and no supplied physical resource. The full
-  // asset/package coordinator remains a later B06.B increment.
-  // B06.B first vertical: fiche_resource bytes can be materialized. Templates
-  // and presentation/package assets remain blocked until their coordinators
-  // are implemented.
+  // Only explicitly supported materializations may pass: fiche resources and
+  // one verified private template package. Presentation assets still block.
   const materializedAssetRefs = new Set(
     assets.decisions
       .filter((decision) => decision.action !== "omit")
@@ -336,7 +350,13 @@ export async function composeChatbotImport(
   const archiveRequiresUnsupportedMaterialization =
     archive !== undefined &&
     (document.dependencies.assets ?? []).some(
-      (asset) => asset.kind !== "fiche_resource" && materializedAssetRefs.has(asset.ref),
+      (asset) =>
+        asset.kind !== "fiche_resource" &&
+        materializedAssetRefs.has(asset.ref) &&
+        !(
+          asset.kind === "template_package" &&
+          structural.plannedTemplates?.some((t) => t.packageAssetRef === asset.ref)
+        ),
     );
   if (archiveRequiresUnsupportedMaterialization)
     decisions.push({
