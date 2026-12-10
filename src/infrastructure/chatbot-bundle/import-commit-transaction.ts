@@ -475,7 +475,8 @@ export async function commitBundleImport(
           )
         )
           throw new ForbiddenError("Preuve de confirmation invalide ou expirée");
-        await preflight.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+        await preflight.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
+        const preActor = await revalidateActor(preflight, actor, session);
         const db = {
           query: preflight.query.bind(preflight),
           connect(): never {
@@ -484,7 +485,7 @@ export async function commitBundleImport(
         } as Pick<Pool, "query" | "connect">;
         const preComposed = await composeChatbotImport(
           bundleInspectionReaders(db),
-          actor,
+          preActor,
           input.preview,
           Date.now(),
           archive,
@@ -497,7 +498,7 @@ export async function commitBundleImport(
           preComposed.preview.planHash !== input.planHash
         )
           throw new ConflictError("Plan d'importation non résolu ou modifié");
-        assertActions(actor, requiredActions(preComposed));
+        assertActions(preActor, requiredActions(preComposed));
         assertExactImportSlots(preComposed.inspected.secretSlots, input.secretValues);
         physical = await prepareArchiveAssets(pool, org, actor.id, input, archive, preComposed);
       }

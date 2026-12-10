@@ -109,7 +109,9 @@ export function readBundleArchive(archive: Buffer): {
   const files = readChatbotZip(archive);
   let text: string;
   try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(files.get("chatbot.json")!);
+    const manifestBytes = files.get("chatbot.json");
+    if (manifestBytes === undefined) return invalid();
+    text = new TextDecoder("utf-8", { fatal: true }).decode(manifestBytes);
   } catch {
     return invalid();
   }
