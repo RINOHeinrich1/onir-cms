@@ -328,9 +328,16 @@ export async function composeChatbotImport(
   // B06.B first vertical: fiche_resource bytes can be materialized. Templates
   // and presentation/package assets remain blocked until their coordinators
   // are implemented.
+  const materializedAssetRefs = new Set(
+    assets.decisions
+      .filter((decision) => decision.action !== "omit")
+      .map((decision) => decision.ref),
+  );
   const archiveRequiresUnsupportedMaterialization =
     archive !== undefined &&
-    (document.dependencies.assets ?? []).some((asset) => asset.kind !== "fiche_resource");
+    (document.dependencies.assets ?? []).some(
+      (asset) => asset.kind !== "fiche_resource" && materializedAssetRefs.has(asset.ref),
+    );
   if (archiveRequiresUnsupportedMaterialization)
     decisions.push({
       stage: "assets",
