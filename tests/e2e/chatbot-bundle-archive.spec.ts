@@ -1,9 +1,10 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { Pool } from "pg";
 import example from "../../docs/examples/chatbot-bundle-inform-v1.json";
+import { canonicalBundleJson } from "../../src/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
 import { writeChatbotZip } from "../../src/infrastructure/archive/chatbot-bundle-zip";
 import {
   createChatbotFixture,
@@ -359,6 +360,9 @@ test("HTTP archive réel : template plateforme local réutilisé sans package", 
         publisherId: seeded.manifest.publisher.id,
         key: seeded.manifest.id,
         version: seeded.manifest.version,
+        manifestSha256: createHash("sha256")
+          .update(canonicalBundleJson(seeded.manifest), "utf8")
+          .digest("hex"),
       },
     ];
     doc.chatbot.channels.page.templateRef = "ui";
@@ -379,7 +383,7 @@ test("HTTP archive réel : template plateforme local réutilisé sans package", 
     const plan = await preview.json();
     expect(plan.status).toBe("ready");
     expect(plan.decisions).toEqual(
-      expect.arrayContaining([expect.objectContaining({ code: "template_identity_only" })]),
+      expect.arrayContaining([expect.objectContaining({ code: "template_digest_verified" })]),
     );
     const commit = await request.post("/api/links/import/archive", {
       headers,
