@@ -20,18 +20,25 @@ export async function planPrivateArchiveTemplate(
   dependency: TemplateDependency,
   bytes: Uint8Array,
 ): Promise<PlannedTemplate | null> {
-  if (
-    !dependency.packageAssetRef ||
-    !dependency.manifestSha256 ||
-    isReservedTemplateKey(dependency.key)
-  )
-    return null;
-  if (
+  if (!dependency.packageAssetRef || !dependency.manifestSha256) return null;
+  if ((await templates.countOwnedByOrganization(org)) >= MAX_OWNER_TEMPLATES) return null;
+  const sourceOccupied =
     (await templates.findPlatformByKey(dependency.key)) !== null ||
-    (await templates.findByKeyForOrganization(org, dependency.key)) !== null ||
-    (await templates.countOwnedByOrganization(org)) >= MAX_OWNER_TEMPLATES
-  )
-    return null;
+    (await templates.findByKeyForOrganization(org, dependency.key)) !== null;
+  let localKey = dependency.key;
+  if (sourceOccupied) {
+    const suffix = dependency.manifestSha256.slice(0, 8);
+    localKey = `${dependency.key}-${suffix}`.slice(0, 80);
+    for (let n = 2; n < 100; n++) {
+      if (
+        (await templates.findPlatformByKey(localKey)) === null &&
+        (await templates.findByKeyForOrganization(org, localKey)) === null
+      )
+        break;
+      localKey = `${dependency.key}-${suffix}-${n}`.slice(0, 80);
+    }
+  }
+  if (isReservedTemplateKey(localKey)) return null;
   try {
     const verified = verifyIncomingTemplatePackage(Buffer.from(bytes), dependency);
     const files = [...verified.files]
@@ -50,8 +57,9 @@ export async function planPrivateArchiveTemplate(
     return {
       ref: dependency.ref,
       packageAssetRef: dependency.packageAssetRef,
-      manifest: verified.iframeManifest,
+      sourceKey: dependency.key,
       sourceManifestSha256: packageManifestDigest(verified.sourceManifest),
+      manifest: { ...verified.iframeManifest, id: localKey },
       inventoryDigest: verified.inventoryDigest,
       files,
     };

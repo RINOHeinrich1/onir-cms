@@ -362,7 +362,7 @@ export async function inspectStructuralDependencies(
         continue;
       }
       const planned = await readers.planArchiveTemplate(organizationId, t);
-      if (planned !== null && !result.plannedTemplates?.length) {
+      if (planned !== null) {
         const compatible = (["page", "widget"] as const).every((surface) => {
           const channel = bundle.chatbot.channels[surface];
           return (
@@ -375,7 +375,8 @@ export async function inspectStructuralDependencies(
           );
         });
         if (compatible) {
-          result.plannedTemplates = [planned];
+          result.plannedTemplates ??= [];
+          result.plannedTemplates.push(planned);
           decision("template", t.ref, "create", "template_private_install_planned");
           continue;
         }
