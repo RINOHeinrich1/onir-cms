@@ -2,7 +2,12 @@ import { ValidationError } from "@/application/errors";
 import type { TemplateField } from "@/domain/entities/chat-template";
 import type { BundleValidation } from "./validate-bundle";
 
-type Definition = { key: string; fields: TemplateField[]; subFiches?: Definition[] };
+type Definition = {
+  key: string;
+  fields: TemplateField[];
+  subFiches?: Definition[];
+  sourceModelRef?: string;
+};
 type Model = { ref: string; definition: Definition };
 type Document = {
   dependencies: { models: Model[]; modelVersions: (Model & { modelRef: string })[] };
@@ -52,22 +57,46 @@ export function renamePortableModels(
     refs.add(model.ref);
     renames.push({ ref: model.ref, key });
   }
+  const sourceModels = new Map(
+    (parsed.bundle as Document).dependencies.models.map((model) => [model.ref, model]),
+  );
+  const sourceByKey = new Map(
+    [...sourceModels.values()].map((model) => [model.definition.key, model]),
+  );
+
+  // The root collection key is an independent identifier. A child snapshot key,
+  // however, is the lookup key of a typed edge in its parent's fields. Rewrite
+  // both ends of that edge together, including in otherwise unrenamed parents.
   function rewriteFields(definition: Definition): void {
-    for (const field of definition.fields)
-      if ((field.type === "fiche" || field.type === "tableau_de_fiches") && field.ficheKey)
-        field.ficheKey = keys.get(field.ficheKey) ?? field.ficheKey;
-    for (const child of definition.subFiches ?? []) rewriteFields(child);
+    const renamedEdges = new Set<string>();
+    for (const field of definition.fields) {
+      if ((field.type === "fiche" || field.type === "tableau_de_fiches") && field.ficheKey) {
+        const replacement = keys.get(field.ficheKey);
+        if (replacement !== undefined) {
+          renamedEdges.add(field.ficheKey);
+          field.ficheKey = replacement;
+        }
+      }
+    }
+    for (const child of definition.subFiches ?? []) {
+      if (renamedEdges.has(child.key)) {
+        const source = sourceByKey.get(child.key);
+        if (child.sourceModelRef !== undefined && child.sourceModelRef !== source?.ref)
+          throw new ValidationError("Sous-snapshot ambigu");
+        child.key = keys.get(child.key) ?? child.key;
+      }
+      rewriteFields(child);
+    }
+    const childKeys = (definition.subFiches ?? []).map((child) => child.key);
+    if (new Set(childKeys).size !== childKeys.length)
+      throw new ValidationError("Collision de sous-snapshots");
   }
 
   function rewriteOwned(definition: Definition): void {
     definition.key = keys.get(definition.key) ?? definition.key;
     rewriteFields(definition);
-    for (const child of definition.subFiches ?? []) rewriteOwned(child);
   }
 
-  const sourceModels = new Map(
-    (parsed.bundle as Document).dependencies.models.map((model) => [model.ref, model]),
-  );
   for (const model of bundle.dependencies.models) {
     if (keys.has(model.definition.key)) rewriteOwned(model.definition);
     else rewriteFields(model.definition);
