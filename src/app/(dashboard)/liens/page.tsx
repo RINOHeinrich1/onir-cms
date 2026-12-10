@@ -55,6 +55,20 @@ export default async function LiensPage() {
   return (
     <section>
       <LinksTable
+        canImport={
+          context.actor.organizationId !== null &&
+          actorCan(context.actor, "links:import") &&
+          actorCan(context.actor, "links:create") &&
+          actorCan(context.actor, "project:read") &&
+          actorCan(context.actor, "project:write")
+        }
+        canExport={
+          context.actor.organizationId !== null &&
+          actorCan(context.actor, "links:export") &&
+          actorCan(context.actor, "links:list") &&
+          actorCan(context.actor, "fiches_collecte:read") &&
+          actorCan(context.actor, "project:read")
+        }
         initialLinks={linksWithCreators}
         initialDrafts={draftsWithCreators}
         aiProviders={aiProviders.map((provider) => ({

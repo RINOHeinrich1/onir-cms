@@ -216,11 +216,15 @@ function placeActionMenu(details: HTMLDetailsElement): void {
 
 /** Table des liens de chat : création, URL copiable, édition, suppression (US-LIENS-001). */
 export function LinksTable({
+  canImport = false,
+  canExport = false,
   initialLinks,
   initialDrafts,
   aiProviders,
   nowIso,
 }: {
+  canImport?: boolean;
+  canExport?: boolean;
   initialLinks: ChatLinkRow[];
   initialDrafts: ChatbotDraftRow[];
   aiProviders: AiProviderOption[];
@@ -580,6 +584,11 @@ export function LinksTable({
       </section>
 
       <div className="list-filters links-toolbar">
+        {canImport && (
+          <a className="btn ghost" href="/liens/importer">
+            Importer un assistant
+          </a>
+        )}
         <SearchInput
           value={search}
           onChange={(value) => {
@@ -821,6 +830,14 @@ export function LinksTable({
                     >
                       Déploiement standalone
                     </button>
+                    {canExport && (
+                      <button
+                        type="button"
+                        onClick={() => router.push(`/liens/${link.id}/exporter`)}
+                      >
+                        Exporter le JSON
+                      </button>
+                    )}
                     <button type="button" onClick={() => router.push(`/liens/${link.id}/modifier`)}>
                       Modifier
                     </button>

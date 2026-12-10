@@ -1,0 +1,684 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import type {
+  PreviewDecision,
+  PreviewInput,
+} from "@/application/use-cases/chatbot-bundle/preview-import";
+import {
+  type BundleCommitResult,
+  type BundlePreview,
+  canConfirm,
+  commitRequest,
+  MAX_BUNDLE_BYTES,
+  newPreviewInput,
+  withRef,
+} from "./bundle-client";
+
+type Group = "bindingOptions" | "dataOptions" | "webhookOptions";
+const actionLabels: Record<string, string> = {
+  create: "Créer",
+  reuse: "Réutiliser",
+  validated: "Validé",
+  publish: "Configurer",
+  none: "Aucun",
+  omit: "Omettre",
+  blocked: "Bloqué",
+  choice_required: "Choix requis",
+  warning: "Avertissement",
+};
+const statusLabels: Record<string, string> = {
+  invalid: "Document invalide",
+  blocked: "Import bloqué",
+  choices_required: "Choix à effectuer",
+  secrets_required: "Valeurs à renseigner",
+  ready: "Prêt à confirmer",
+};
+
+export function BundleImportPage({ canImportData }: { canImportData: boolean }) {
+  const [input, setInput] = useState<PreviewInput>(() => newPreviewInput());
+  const [preview, setPreview] = useState<BundlePreview | null>(null);
+  const [values, setValues] = useState<Map<string, string>>(new Map());
+  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [visibleSlots, setVisibleSlots] = useState<Set<string>>(new Set());
+  const [result, setResult] = useState<BundleCommitResult | null>(null);
+  const [error, setError] = useState("");
+  const [choiceText, setChoiceText] = useState<Record<string, string>>({});
+  // Exact serialized request, including slots, only in ephemeral memory. Never log or store it.
+  const retryBody = useRef<string | null>(null);
+  const inFlight = useRef(false);
+  const [resolutionPreview, setResolutionPreview] = useState<BundlePreview | null>(null);
+  const [clock, setClock] = useState(0);
+  useEffect(() => {
+    if (!preview?.confirmation) return;
+    const timer = window.setInterval(() => setClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [preview]);
+  useEffect(() => {
+    if (!pending) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [pending]);
+  function clearPreview() {
+    setPreview(null);
+    setValues(new Map());
+    setVisibleSlots(new Set());
+    setConfirmed(false);
+    setError("");
+  }
+  function changeInput(next: PreviewInput, replaceBundle = false) {
+    if (inFlight.current || retryBody.current) return;
+    clearPreview();
+    setInput(next);
+    if (replaceBundle) {
+      setResolutionPreview(null);
+      setChoiceText({});
+    }
+  }
+  function update(group: Group, next: Record<string, unknown>) {
+    changeInput({ ...input, [group]: next });
+  }
+  function add(group: Group, key: string, ref: string, other?: string) {
+    update(group, withRef(input[group], key, ref, other));
+  }
+  function setText(key: string, value: string) {
+    setChoiceText((old) => ({ ...old, [key]: value }));
+  }
+  async function inspect() {
+    if (inFlight.current || retryBody.current) return;
+    if (!input.bundle.trim() || new TextEncoder().encode(input.bundle).length > MAX_BUNDLE_BYTES) {
+      setError("Fichier JSON requis (5 Mio maximum).");
+      return;
+    }
+    inFlight.current = true;
+    setBusy(true);
+    clearPreview();
+    setResolutionPreview(null);
+    try {
+      const response = await fetch("/api/links/import/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify(input),
+      });
+      const data = (await response.json()) as BundlePreview;
+      if ((data.ok === false && data.status === "invalid") || (response.ok && data.ok === true)) {
+        setClock(Date.now());
+        setPreview(data);
+        setResolutionPreview(data);
+      } else setError(`Inspection impossible (HTTP ${response.status}).`);
+    } catch {
+      setError("Inspection indisponible. Réessayez.");
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+  async function send() {
+    if (inFlight.current) return;
+    if (!retryBody.current) {
+      if (!preview || !confirmed) return;
+      try {
+        retryBody.current = JSON.stringify(
+          commitRequest(input, preview, values, crypto.randomUUID(), Date.now()),
+        );
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Confirmation impossible");
+        return;
+      }
+    }
+    inFlight.current = true;
+    setPending(true);
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/links/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: retryBody.current,
+      });
+      if (!response.ok) {
+        setError(
+          `Import non confirmé (HTTP ${response.status}). Réessayer la même demande ou vérifier la liste avant d’abandonner.`,
+        );
+        return;
+      }
+      const data = (await response.json()) as BundleCommitResult;
+      if (!data.linkId || !data.counts) throw new Error("Réponse incomplète");
+      retryBody.current = null;
+      setPending(false);
+      setResult(data);
+      setInput(newPreviewInput());
+      setValues(new Map());
+      setVisibleSlots(new Set());
+      setPreview(null);
+      setResolutionPreview(null);
+      setChoiceText({});
+      setConfirmed(false);
+    } catch {
+      setError(
+        "Résultat inconnu. Réessayez exactement la même demande : aucun nouvel import ne sera demandé.",
+      );
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+  function abandon() {
+    if (
+      !window.confirm(
+        "Le serveur a peut-être déjà créé le chatbot. Vérifiez la liste avant de lancer une nouvelle importation. Abandonner cette demande ?",
+      )
+    )
+      return;
+    retryBody.current = null;
+    setPending(false);
+    clearPreview();
+    setResolutionPreview(null);
+  }
+  function controls(d: PreviewDecision) {
+    if (d.action !== "choice_required" && d.action !== "blocked") return null;
+    const key = `${d.stage}:${d.ref}:${d.code}`;
+    const text = choiceText[key] ?? "";
+    const textControl = (label: string, apply: () => void) => (
+      <div>
+        <label className="field">
+          {label}
+          <input value={text} onChange={(e) => setText(key, e.target.value)} />
+        </label>
+        <button type="button" className="btn ghost small" disabled={!text.trim()} onClick={apply}>
+          Appliquer
+        </button>
+      </div>
+    );
+    switch (d.code) {
+      case "model_reuse_confirmation_required":
+        return (
+          <button
+            className="btn ghost small"
+            type="button"
+            onClick={() => add("bindingOptions", "reuseModelRefs", d.ref)}
+          >
+            Confirmer le réemploi
+          </button>
+        );
+      case "model_rename_required":
+      case "model_conflict":
+      case "model_scope_conflict":
+      case "model_rename_target_unavailable":
+        return textControl("Nouvelle clé du modèle", () => {
+          const raw = input.bindingOptions.renameModels;
+          const list = Array.isArray(raw) ? (raw as { ref: string; key: string }[]) : [];
+          const reuse = input.bindingOptions.reuseModelRefs;
+          update("bindingOptions", {
+            ...input.bindingOptions,
+            renameModels: [
+              ...list.filter((r) => r.ref !== d.ref),
+              { ref: d.ref, key: text.trim() },
+            ],
+            ...(Array.isArray(reuse) ? { reuseModelRefs: reuse.filter((r) => r !== d.ref) } : {}),
+          });
+        });
+      case "privacy_reuse_confirmation_required":
+        return (
+          <button
+            type="button"
+            className="btn ghost small"
+            onClick={() => add("bindingOptions", "reusePrivacyRefs", d.ref)}
+          >
+            Confirmer la politique locale
+          </button>
+        );
+      case "privacy_local_link_confirmation_required":
+        return textControl("Lien local de confidentialité", () =>
+          update("bindingOptions", {
+            ...input.bindingOptions,
+            privacyLinks: {
+              ...(input.bindingOptions.privacyLinks as Record<string, string> | undefined),
+              [d.ref]: text.trim(),
+            },
+          }),
+        );
+      case "target_exposure_review_required":
+        return (
+          <button
+            disabled={!canImportData}
+            type="button"
+            className="btn ghost small"
+            onClick={() => {
+              if (
+                window.confirm(
+                  "Le chatbot pourra exploiter les données autorisées du modèle local réutilisé. Confirmer cette exposition ?",
+                )
+              )
+                add("dataOptions", "approveExposureRefs", d.ref);
+            }}
+          >
+            Confirmer l’exposition du modèle
+          </button>
+        );
+      case "record_import_or_omission_required":
+      case "record_archive_confirmation_required":
+      case "record_mapping_required":
+      case "record_target_unavailable":
+        return (
+          <div>
+            {(d.code === "record_mapping_required" || d.code === "record_target_unavailable") &&
+            canImportData
+              ? textControl("Identifiant de la fiche locale (UUID)", () => {
+                  const raw = input.dataOptions.recordMappings;
+                  const list = Array.isArray(raw)
+                    ? (raw as { ref: string; recordId: string }[])
+                    : [];
+                  const omit = input.dataOptions.omitRecordRefs;
+                  update("dataOptions", {
+                    ...input.dataOptions,
+                    recordMappings: [
+                      ...list.filter((r) => r.ref !== d.ref),
+                      { ref: d.ref, recordId: text.trim() },
+                    ],
+                    ...(Array.isArray(omit)
+                      ? { omitRecordRefs: omit.filter((r) => r !== d.ref) }
+                      : {}),
+                  });
+                })
+              : null}
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={() => {
+                const next = withRef(input.dataOptions, "omitRecordRefs", d.ref);
+                if (Array.isArray(next.recordMappings))
+                  next.recordMappings = next.recordMappings.filter((r) => r.ref !== d.ref);
+                update("dataOptions", next);
+              }}
+            >
+              Omettre cette fiche
+            </button>
+          </div>
+        );
+      case "webhook_review_required":
+        return (
+          <button
+            type="button"
+            className="btn ghost small"
+            onClick={() => {
+              if (
+                window.confirm(
+                  "Confirmez avoir relu les valeurs HTTP littérales du webhook dans le JSON. Aucun appel réseau ne sera effectué.",
+                )
+              )
+                add("webhookOptions", "reviewWebhookRefs", d.ref, "omitWebhookRefs");
+            }}
+          >
+            Confirmer la revue HTTP
+          </button>
+        );
+      default:
+        return null;
+    }
+  }
+  const displayed = resolutionPreview;
+  return (
+    <section className="chatbot-config-page">
+      <div className="panel" style={{ maxWidth: 960, margin: "24px auto", padding: 24 }}>
+        <div className="page-head">
+          <h1>Importer un assistant IA</h1>
+          <a
+            className="btn ghost"
+            href="/liens"
+            onClick={(event) => {
+              if (
+                pending &&
+                !window.confirm(
+                  "Le résultat est inconnu. Quitter ferait perdre la demande exacte. Continuer ?",
+                )
+              )
+                event.preventDefault();
+            }}
+          >
+            Retour à la liste
+          </a>
+        </div>
+        <p>
+          Bundle JSON V1. L’assistant et ses webhooks seront créés désactivés. Les archives
+          autonomes et fichiers binaires ne sont pas encore pris en charge.
+        </p>
+        {error && (
+          <p role="alert" className="alert error">
+            {error}
+          </p>
+        )}
+        {result ? (
+          <div role="status">
+            <h2>Importation réussie{result.replayed ? " (résultat récupéré)" : ""}</h2>
+            <ul>
+              {Object.entries(result.counts).map(([name, count]) => (
+                <li key={name}>
+                  {name} : {count}
+                </li>
+              ))}
+            </ul>
+            {result.warnings.map((warning, i) => (
+              <p key={warning}>{warning}</p>
+            ))}
+            <a
+              className="btn primary"
+              href={`/liens/${encodeURIComponent(result.linkId)}/modifier`}
+            >
+              Ouvrir l’assistant désactivé
+            </a>
+          </div>
+        ) : (
+          <>
+            <fieldset disabled={busy || pending}>
+              <legend>1. Document et choix de données</legend>
+              <label className="field">
+                Fichier JSON{" "}
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    if (file.size > MAX_BUNDLE_BYTES) {
+                      setError("Fichier trop volumineux");
+                      return;
+                    }
+                    inFlight.current = true;
+                    setBusy(true);
+                    try {
+                      const text = await file.text();
+                      inFlight.current = false;
+                      changeInput(newPreviewInput(text), true);
+                    } catch {
+                      setError("Lecture du fichier impossible");
+                    } finally {
+                      inFlight.current = false;
+                      setBusy(false);
+                    }
+                  }}
+                />
+              </label>
+              <label className="field">
+                Ou coller le JSON
+                <textarea
+                  rows={9}
+                  value={input.bundle}
+                  spellCheck={false}
+                  onChange={(e) => changeInput(newPreviewInput(e.target.value), true)}
+                />
+              </label>
+              <p className="hint">
+                Ne collez pas de secrets réels dans ce document. Les valeurs des slots sont
+                demandées séparément.
+              </p>
+              <label className="field">
+                <input
+                  type="checkbox"
+                  disabled={!canImportData}
+                  checked={input.dataOptions.includeRecords === true}
+                  onChange={(e) =>
+                    update("dataOptions", {
+                      ...input.dataOptions,
+                      includeRecords: e.target.checked,
+                      includeArchivedRecords: false,
+                    })
+                  }
+                />{" "}
+                Importer les fiches livrées (données)
+              </label>
+              <label className="field">
+                <input
+                  type="checkbox"
+                  disabled={input.dataOptions.includeRecords !== true}
+                  checked={input.dataOptions.includeArchivedRecords === true}
+                  onChange={(e) =>
+                    update("dataOptions", {
+                      ...input.dataOptions,
+                      includeArchivedRecords: e.target.checked,
+                    })
+                  }
+                />{" "}
+                Inclure les fiches archivées
+              </label>
+              <button className="btn primary" type="button" onClick={() => void inspect()}>
+                Prévisualiser
+              </button>{" "}
+              <button
+                className="btn ghost"
+                type="button"
+                onClick={() => changeInput(newPreviewInput(input.bundle), true)}
+              >
+                Réinitialiser les choix
+              </button>
+              {displayed && (
+                <div>
+                  <h2>2. Plan d’importation</h2>
+                  <p role="status">
+                    {preview
+                      ? statusLabels[displayed.status]
+                      : "Choix modifiés : relancez la prévisualisation."}
+                  </p>
+                  {!displayed.ok ? (
+                    <ul>
+                      {displayed.issues.map((issue, i) => (
+                        <li key={`${issue.code}:${issue.path}`}>
+                          {issue.code} — {issue.path || "/"}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <>
+                      <p>
+                        Fiches à créer : {displayed.counts.recordsToCreate} · à réutiliser :{" "}
+                        {displayed.counts.recordsToReuse}
+                      </p>
+                      <ul>
+                        {displayed.decisions.map((d, i) => (
+                          <li key={`${d.stage}:${d.ref}:${d.code}`}>
+                            <strong>
+                              {actionLabels[d.action]} — {d.ref}
+                            </strong>{" "}
+                            · {d.code} <code>{d.path}</code>
+                            {controls(d)}
+                            {d.stage === "webhooks_quotas" &&
+                              d.path.startsWith("/webhooks/") &&
+                              d.action !== "omit" && (
+                                <button
+                                  type="button"
+                                  className="btn ghost small"
+                                  onClick={() =>
+                                    add(
+                                      "webhookOptions",
+                                      "omitWebhookRefs",
+                                      d.ref,
+                                      "reviewWebhookRefs",
+                                    )
+                                  }
+                                >
+                                  Omettre ce webhook
+                                </button>
+                              )}
+                          </li>
+                        ))}
+                      </ul>
+                      {displayed.decisions.some(
+                        (d) => d.ref === "ai" && d.action === "choice_required",
+                      ) && (
+                        <div>
+                          <h3>Préférence IA</h3>
+                          <button
+                            type="button"
+                            className="btn ghost small"
+                            onClick={() =>
+                              update("bindingOptions", {
+                                ...input.bindingOptions,
+                                aiChoice: { mode: "inherit" },
+                              })
+                            }
+                          >
+                            Hériter de l’organisation
+                          </button>
+                          {displayed.aiCandidates.map((candidate) => (
+                            <button
+                              type="button"
+                              className="btn ghost small"
+                              key={`${candidate.providerId}/${candidate.model}`}
+                              onClick={() =>
+                                update("bindingOptions", {
+                                  ...input.bindingOptions,
+                                  aiChoice: {
+                                    mode: "assign",
+                                    providerId: candidate.providerId,
+                                    model: candidate.model,
+                                  },
+                                })
+                              }
+                            >
+                              {candidate.label} — {candidate.model}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <details>
+                        <summary>Choix appliqués (sans secrets)</summary>
+                        <pre>
+                          {JSON.stringify(
+                            {
+                              bindingOptions: input.bindingOptions,
+                              dataOptions: input.dataOptions,
+                              webhookOptions: input.webhookOptions,
+                            },
+                            null,
+                            2,
+                          )}
+                        </pre>
+                      </details>
+                      <button type="button" className="btn primary" onClick={() => void inspect()}>
+                        Actualiser la prévisualisation
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+              {preview?.confirmation && !canConfirm(preview, clock) && (
+                <p role="status">Confirmation expirée : relancez la prévisualisation.</p>
+              )}
+              {preview?.ok && canConfirm(preview, clock) && (
+                <div>
+                  <h2>3. Confirmation</h2>
+                  <p>
+                    La preuve expire à {preview.confirmation?.expiresAt}. Aucun secret n’est envoyé
+                    au preview.
+                  </p>
+                  {preview.secretSlots.map((slot) => (
+                    <div key={slot.ref}>
+                      <label className="field" htmlFor={`slot-${slot.ref}`}>
+                        {slot.ref}
+                        {visibleSlots.has(slot.ref) ? (
+                          <textarea
+                            rows={4}
+                            spellCheck={false}
+                            autoComplete="off"
+                            value={values.get(slot.ref) ?? ""}
+                            onChange={(e) => {
+                              const value = e.target.value;
+                              setValues((old) => new Map(old).set(slot.ref, value));
+                              setConfirmed(false);
+                            }}
+                          />
+                        ) : (
+                          <input
+                            type="password"
+                            autoComplete="new-password"
+                            value={
+                              (values.get(slot.ref) ?? "").includes("\n")
+                                ? ""
+                                : (values.get(slot.ref) ?? "")
+                            }
+                            placeholder={
+                              (values.get(slot.ref) ?? "").includes("\n")
+                                ? "Valeur multiligne masquée"
+                                : undefined
+                            }
+                            onChange={(e) => {
+                              const value = e.target.value;
+                              setValues((old) => new Map(old).set(slot.ref, value));
+                              setConfirmed(false);
+                            }}
+                          />
+                        )}
+                      </label>
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        onClick={() =>
+                          setVisibleSlots((old) => {
+                            const next = new Set(old);
+                            if (next.has(slot.ref)) next.delete(slot.ref);
+                            else next.add(slot.ref);
+                            return next;
+                          })
+                        }
+                      >
+                        {visibleSlots.has(slot.ref)
+                          ? "Masquer"
+                          : "Afficher / saisir sur plusieurs lignes"}
+                      </button>
+                      <p>{slot.uses.map((use) => `${use.webhookRef} : ${use.path}`).join(" · ")}</p>
+                    </div>
+                  ))}
+                  <label className="field">
+                    <input
+                      type="checkbox"
+                      checked={confirmed}
+                      onChange={(e) => setConfirmed(e.target.checked)}
+                    />{" "}
+                    Je confirme le plan, les omissions et la création désactivée.
+                  </label>
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={
+                      !confirmed || preview.secretSlots.some((slot) => !values.get(slot.ref))
+                    }
+                    onClick={() => void send()}
+                  >
+                    Importer
+                  </button>
+                </div>
+              )}
+            </fieldset>
+            {pending && (
+              <div role="status">
+                <p>
+                  Demande figée en mémoire jusqu’à résolution. Ne fermez pas cette page si le
+                  résultat est inconnu.
+                </p>
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={busy}
+                  onClick={() => void send()}
+                >
+                  Réessayer la même demande
+                </button>{" "}
+                <button type="button" className="btn ghost" disabled={busy} onClick={abandon}>
+                  Abandonner et vérifier la liste
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
