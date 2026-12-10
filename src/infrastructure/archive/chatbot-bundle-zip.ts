@@ -10,6 +10,19 @@ export const CHATBOT_ZIP_LIMITS = {
   path: 240,
   depth: 8,
 } as const;
+const TEMPLATE_ZIP_LIMITS = {
+  compressed: 21 * MiB, // 20 MiB of content + bounded STORE headers
+  expanded: 20 * MiB,
+  entries: 500,
+  entry: 10 * MiB,
+  path: 240,
+  depth: 8,
+} as const;
+type ZipProfile = "chatbot" | "template";
+const limitsFor = (profile: ZipProfile) =>
+  profile === "chatbot" ? CHATBOT_ZIP_LIMITS : TEMPLATE_ZIP_LIMITS;
+const manifestFor = (profile: ZipProfile) =>
+  profile === "chatbot" ? "chatbot.json" : "onirtech.template.json";
 const LOCAL = 0x04034b50;
 const CENTRAL = 0x02014b50;
 const END = 0x06054b50;
@@ -29,14 +42,15 @@ function invalid(): never {
 /** Deliberately narrow V1 transport profile: ASCII canonical relative paths,
  * no directory entries, extras, comments, encryption, descriptors or ZIP64.
  * Reject rather than guess the meaning of an ambiguous archive. */
-function checkPath(path: string): void {
-  if (path === "chatbot.json") return;
+function checkPath(path: string, profile: ZipProfile): void {
+  const limits = limitsFor(profile);
+  if (path === manifestFor(profile)) return;
   const parts = path.split("/");
   if (
-    path.length > CHATBOT_ZIP_LIMITS.path ||
-    parts.length > CHATBOT_ZIP_LIMITS.depth ||
-    parts.length < 2 ||
-    (parts[0] !== "assets" && parts[0] !== "templates") ||
+    path.length > limits.path ||
+    parts.length > limits.depth ||
+    (profile === "chatbot" &&
+      (parts.length < 2 || (parts[0] !== "assets" && parts[0] !== "templates"))) ||
     parts.some(
       (p) =>
         !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(p) ||
@@ -46,15 +60,17 @@ function checkPath(path: string): void {
   )
     invalid();
 }
-function checkNames(paths: Iterable<string>): void {
+function checkNames(paths: Iterable<string>, profile: ZipProfile): void {
   const seen = new Set<string>();
+  let hasManifest = false;
   for (const path of paths) {
-    checkPath(path);
+    if (path === manifestFor(profile)) hasManifest = true;
+    checkPath(path, profile);
     const normalized = path.toLowerCase();
     if (seen.has(normalized)) invalid();
     seen.add(normalized);
   }
-  if (!seen.has("chatbot.json")) invalid();
+  if (!hasManifest) invalid();
   for (const path of seen) {
     const parts = path.split("/");
     for (let i = 1; i < parts.length; i++) {
@@ -62,22 +78,24 @@ function checkNames(paths: Iterable<string>): void {
     }
   }
 }
-function checkSize(path: string, size: number): void {
-  if (size <= 0 || size > (path === "chatbot.json" ? 5 * MiB : CHATBOT_ZIP_LIMITS.entry)) invalid();
+function checkSize(path: string, size: number, profile: ZipProfile): void {
+  if (size <= 0 || size > (path === manifestFor(profile) ? 5 * MiB : limitsFor(profile).entry))
+    invalid();
 }
 /** Deterministic STORE writer: no recompression of images/videos/packages,
  * no timestamps or private filesystem metadata. */
-export function writeChatbotZip(files: ReadonlyMap<string, Buffer>): Buffer {
-  if (files.size < 1 || files.size > CHATBOT_ZIP_LIMITS.entries) invalid();
-  checkNames(files.keys());
+function writeZip(files: ReadonlyMap<string, Buffer>, profile: ZipProfile): Buffer {
+  const limits = limitsFor(profile);
+  if (files.size < 1 || files.size > limits.entries) invalid();
+  checkNames(files.keys(), profile);
   let length = 22;
   let expanded = 0;
   for (const [path, data] of files) {
-    checkSize(path, data.length);
+    checkSize(path, data.length, profile);
     length += 76 + 2 * Buffer.byteLength(path) + data.length;
     expanded += data.length;
   }
-  if (length > CHATBOT_ZIP_LIMITS.compressed || expanded > CHATBOT_ZIP_LIMITS.expanded) invalid();
+  if (length > limits.compressed || expanded > limits.expanded) invalid();
   const out = Buffer.alloc(length);
   const entries: { name: Buffer; data: Buffer; crc: number; offset: number }[] = [];
   let pos = 0;
@@ -134,9 +152,10 @@ type Entry = {
 /** Preflight all metadata and local/central consistency before any inflation.
  * Then bound actual output (not just attacker-controlled declared lengths).
  * In-memory only: no extraction to filesystem, no path traversal or symlinks. */
-export function readChatbotZip(data: Buffer): Map<string, Buffer> {
+function readZip(data: Buffer, profile: ZipProfile): Map<string, Buffer> {
+  const limits = limitsFor(profile);
   try {
-    if (data.length < 22 || data.length > CHATBOT_ZIP_LIMITS.compressed) invalid();
+    if (data.length < 22 || data.length > limits.compressed) invalid();
     const end = data.length - 22;
     if (
       data.readUInt32LE(end) !== END ||
@@ -148,7 +167,7 @@ export function readChatbotZip(data: Buffer): Map<string, Buffer> {
     const start = data.readUInt32LE(end + 16);
     if (
       count < 1 ||
-      count > CHATBOT_ZIP_LIMITS.entries ||
+      count > limits.entries ||
       data.readUInt16LE(end + 8) !== count ||
       start + data.readUInt32LE(end + 12) !== end
     )
@@ -177,7 +196,7 @@ export function readChatbotZip(data: Buffer): Map<string, Buffer> {
         data.readUInt16LE(pos + 32) !== 0 ||
         data.readUInt16LE(pos + 34) !== 0 ||
         nameLength < 1 ||
-        nameLength > CHATBOT_ZIP_LIMITS.path ||
+        nameLength > limits.path ||
         pos + 46 + nameLength > end ||
         offset + 30 > start ||
         packed < 1 ||
@@ -186,10 +205,10 @@ export function readChatbotZip(data: Buffer): Map<string, Buffer> {
         invalid();
       const name = data.subarray(pos + 46, pos + 46 + nameLength);
       const path = name.toString("latin1");
-      checkPath(path);
-      checkSize(path, size);
+      checkPath(path, profile);
+      checkSize(path, size, profile);
       total += size;
-      if (total > CHATBOT_ZIP_LIMITS.expanded) invalid();
+      if (total > limits.expanded) invalid();
       if (
         data.readUInt32LE(offset) !== LOCAL ||
         data.readUInt16LE(offset + 4) > 20 ||
@@ -220,7 +239,10 @@ export function readChatbotZip(data: Buffer): Map<string, Buffer> {
       pos += 46 + nameLength;
     }
     if (pos !== end) invalid();
-    checkNames(entries.map((e) => e.path));
+    checkNames(
+      entries.map((e) => e.path),
+      profile,
+    );
     let next = 0;
     for (const entry of [...entries].sort((a, b) => a.offset - b.offset)) {
       if (entry.offset !== next) invalid(); // no overlap, hidden records or preamble
@@ -247,4 +269,18 @@ export function readChatbotZip(data: Buffer): Map<string, Buffer> {
   } catch {
     return invalid();
   }
+}
+
+export function writeChatbotZip(files: ReadonlyMap<string, Buffer>): Buffer {
+  return writeZip(files, "chatbot");
+}
+export function readChatbotZip(data: Buffer): Map<string, Buffer> {
+  return readZip(data, "chatbot");
+}
+/** Dedicated bounded profile for an inner package, not the legacy unzipSync. */
+export function writeBundleTemplateZip(files: ReadonlyMap<string, Buffer>): Buffer {
+  return writeZip(files, "template");
+}
+export function readBundleTemplateZip(data: Buffer): Map<string, Buffer> {
+  return readZip(data, "template");
 }

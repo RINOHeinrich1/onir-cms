@@ -2,7 +2,12 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { readChatbotZip, writeChatbotZip } from "@/infrastructure/archive/chatbot-bundle-zip";
+import {
+  readBundleTemplateZip,
+  readChatbotZip,
+  writeBundleTemplateZip,
+  writeChatbotZip,
+} from "@/infrastructure/archive/chatbot-bundle-zip";
 import {
   createArchiveCapture,
   readBundleArchive,
@@ -131,6 +136,7 @@ describe("B06.A native manifest transport", () => {
     expect(parseBundle(out.text).ok).toBe(true);
     const read = readBundleArchive(out.archive);
     expect(read.text).toBe(out.text);
+    expect(read.archiveDigest).toBe(out.archiveDigest);
     expect(read.supplied.get("asset-param-1")).toEqual(bytes);
     expect(JSON.parse(read.text).dependencies.assets[0].archivePath).toBe(
       "assets/asset-param-1.png",
@@ -151,20 +157,37 @@ describe("B06.A native manifest transport", () => {
     entries.delete("assets/asset-param-1.png");
     expect(() => readBundleArchive(writeChatbotZip(entries))).toThrow();
   });
-  it("does not silently grant package redistribution", () => {
+  it("includes a verified inner package, rejects missing or invalid package bytes", () => {
     const doc = bundle();
+    const pkg = writeBundleTemplateZip(
+      new Map([
+        ["onirtech.template.json", Buffer.from("{}")],
+        ["src/index.js", Buffer.from("export {};")],
+      ]),
+    );
+    const digest = createHash("sha256").update(pkg).digest("hex");
     doc.dependencies.templates[0].packageAssetRef = "package-1";
     doc.dependencies.assets.push({
       ref: "package-1",
       kind: "template_package",
       fileName: "demo.onirtech-template",
       mime: "application/zip",
-      sizeBytes: bytes.length,
-      sha256,
+      sizeBytes: pkg.length,
+      sha256: digest,
     });
     const capture = createArchiveCapture();
     capture.capture(sha256, bytes);
+    expect(() => capture.assemble(JSON.stringify(doc))).toThrow();
+    capture.capture(digest, pkg);
     expect(parseBundle(JSON.stringify(doc)).ok).toBe(true);
+    const result = readBundleArchive(capture.assemble(JSON.stringify(doc)).archive);
+    expect(result.supplied.get("package-1")).toEqual(pkg);
+    expect(readBundleTemplateZip(pkg).get("src/index.js")).toEqual(Buffer.from("export {};"));
+    expect(JSON.parse(result.text).dependencies.assets[1].archivePath).toBe(
+      "templates/demo.onirtech-template",
+    );
+    doc.dependencies.assets[1].sizeBytes = bytes.length;
+    doc.dependencies.assets[1].sha256 = sha256;
     expect(() => capture.assemble(JSON.stringify(doc))).toThrow();
   });
 });

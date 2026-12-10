@@ -8,7 +8,10 @@ import type {
   VisualTemplate,
   VisualTemplateVersion,
 } from "@/application/ports/visual-template-repository";
-import { inspectAssets } from "@/application/use-cases/chatbot-bundle/inspect-assets";
+import {
+  type AssetInputMode,
+  inspectAssets,
+} from "@/application/use-cases/chatbot-bundle/inspect-assets";
 import { inspectBindings } from "@/application/use-cases/chatbot-bundle/inspect-bindings";
 import {
   type FunctionalInspectionReaders,
@@ -18,8 +21,9 @@ import { inspectRecords } from "@/application/use-cases/chatbot-bundle/inspect-r
 import type { StructuralInspectionReaders } from "@/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
 import { inspectWebhooksAndQuotas } from "@/application/use-cases/chatbot-bundle/inspect-webhooks-and-quotas";
 import {
+  type ArchiveInspectionContext,
+  composeChatbotImport,
   parsePreviewInput,
-  previewChatbotImport,
 } from "@/application/use-cases/chatbot-bundle/preview-import";
 import type { AiProviderModel } from "@/domain/entities/ai-model";
 import type { AiProvider } from "@/domain/entities/ai-provider";
@@ -865,6 +869,7 @@ describe("B03.C2 physical resources", () => {
     const run = async (
       supplied: ReadonlyMap<string, Uint8Array> = new Map(),
       dataOptions: unknown = {},
+      inputMode: AssetInputMode = "explicit",
     ) => {
       const result = await inspectAssets(
         {
@@ -886,6 +891,7 @@ describe("B03.C2 physical resources", () => {
         inherit,
         dataOptions,
         supplied,
+        inputMode,
       );
       if (!result.ok) throw new Error(JSON.stringify(result.issues));
       return result;
@@ -951,6 +957,22 @@ describe("B03.C2 physical resources", () => {
       (record.data as Record<string, unknown>).photo = { $asset: "record-photo" };
     const supplied = new Map([["record-photo", png]]);
     await expect(f.run(supplied)).rejects.toThrow();
+    const archive = new Map([
+      ["record-photo", png],
+      ["logo-file", png],
+    ]);
+    const withoutData = await f.run(archive, {}, "verified_archive");
+    expect(withoutData.verifiedAssets.map((asset) => asset.ref)).toEqual(["logo-file"]);
+    expect(withoutData.decisions.find((d) => d.ref === "record-photo")?.action).toBe("omit");
+    const withData = await f.run(archive, { includeRecords: true }, "verified_archive");
+    expect(withData.verifiedAssets.map((asset) => asset.ref)).toEqual([
+      "logo-file",
+      "record-photo",
+    ]);
+    await expect(f.run(supplied, {}, "verified_archive")).rejects.toThrow();
+    await expect(
+      f.run(new Map([...archive, ["unknown", png]]), {}, "verified_archive"),
+    ).rejects.toThrow();
     const result = await f.run(supplied, { includeRecords: true });
     expect(result.verifiedAssets.map((a) => a.ref)).toEqual(["record-photo"]);
     expect(result.verifiedBytes).toBe(png.byteLength);
@@ -1192,8 +1214,9 @@ describe("B03.D composed preview", () => {
       webhookOptions: unknown = {},
       who: Actor = { ...actor, role: "admin" },
       bindingOptions: unknown = inherit,
+      archive?: ArchiveInspectionContext,
     ) =>
-      previewChatbotImport(
+      composeChatbotImport(
         {
           ...f.readers,
           bindings: {
@@ -1221,9 +1244,30 @@ describe("B03.D composed preview", () => {
           dataOptions,
           webhookOptions,
         }),
-      );
+        Date.now(),
+        archive,
+      ).then((result) => result.preview);
     return { ...f, run };
   }
+  it("binds an internal archive digest without authorizing physical import", async () => {
+    const f = previewFixture();
+    const data = { omitRecordRefs: ["chambre-standard", "chambre-suite"] };
+    const hooks = { omitWebhookRefs: ["reservation-validation"] };
+    const who: Actor = { ...actor, role: "admin" };
+    const json = await f.run(data, hooks, who);
+    const archive = { digest: "a".repeat(64), supplied: new Map<string, Uint8Array>() };
+    const first = await f.run(data, hooks, who, inherit, archive);
+    const second = await f.run(data, hooks, who, inherit, { ...archive, digest: "b".repeat(64) });
+    if (!json.ok || !first.ok || !second.ok) throw new Error("Invalid fixture");
+    expect(json.status).toBe("ready");
+    expect(first.status).toBe("blocked");
+    expect(first.decisions.some((d) => d.code === "archive_materialization_unavailable")).toBe(
+      true,
+    );
+    expect(first.planHash).not.toBe(json.planHash);
+    expect(second.planHash).not.toBe(first.planHash);
+    expect(await f.run(data, hooks, who)).toEqual(json);
+  });
   it("does not promote an unresolved choice to readiness and omits native payloads", async () => {
     const f = previewFixture();
     const r = await f.run();

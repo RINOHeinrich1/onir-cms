@@ -23,6 +23,7 @@ import { parseBundle } from "./parse-bundle";
 import { presentationAssetReader } from "./read-presentation-asset";
 import { recordAssetReader } from "./read-record-asset";
 import { withBundleReadSnapshot } from "./read-snapshot";
+import { templatePackageReader } from "./read-template-package";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -50,12 +51,16 @@ export async function exportChatbotSnapshot(
     );
     if (config === null || config.id !== link.currentConfigId)
       throw new ValidationError("Configuration courante absente ou incohérente");
-    const storage = options.includeAssets || options.includeRecordAssets ? storageFor(org) : null;
+    const storage =
+      options.includeAssets || options.includeRecordAssets || options.includeTemplatePackages
+        ? storageFor(org)
+        : null;
     const effectiveTransport = transport === "json" ? options.transport : transport;
     const capture = effectiveTransport === "archive" ? createArchiveCapture() : undefined;
+    const templates = pgVisualTemplateRepository(db);
     const result = await exportChatbot(
       {
-        templates: pgVisualTemplateRepository(db),
+        templates,
         privacy: pgConfidentialiteRepository(db),
         aiProviders: pgAiProviderRepository(db),
         aiModels: pgAiProviderModelRepository(db),
@@ -63,6 +68,9 @@ export async function exportChatbotSnapshot(
         fiches: pgTemplateFicheBindingRepository(db),
         models: pgFicheCollecteRepository(db, { bypassCache: true }),
         ...(options.includeRecords ? { records: bundleRecordReader(db) } : {}),
+        ...(options.includeTemplatePackages && storage !== null && capture !== undefined
+          ? { templatePackages: templatePackageReader(templates, storage, capture.capture) }
+          : {}),
         ...(options.includeAssets && storage !== null
           ? { presentationAssets: presentationAssetReader(db, storage, capture?.capture) }
           : {}),

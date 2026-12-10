@@ -26,6 +26,25 @@ import {
 // B02.B1: internal projection of a trusted link read in the same snapshot as
 // B02.A. Never accept an entity, repository result or these options from a
 // request body without authentication and explicit option validation in B02.D.
+export type TemplatePackageReader = {
+  readVerified(
+    organizationId: string,
+    templateId: string,
+    version: string,
+  ): Promise<{
+    sizeBytes: number;
+    sha256: string;
+    manifestSha256: string;
+  }>;
+};
+type PortableTemplatePackage = {
+  ref: string;
+  kind: "template_package";
+  fileName: string;
+  mime: "application/zip";
+  sizeBytes: number;
+  sha256: string;
+};
 export type LinkDependencyReaders = {
   templates: Pick<VisualTemplateRepository, "findAssignedById" | "findVersionForOrganization">;
   privacy: Pick<ConfidentialiteRepository, "findById">;
@@ -38,16 +57,25 @@ export type LinkDependencyReaders = {
   aiModels: Pick<AiProviderModelRepository, "findByModelId">;
   webhooks: Pick<WebhookEndpointRepository, "list">;
   presentationAssets?: PresentationAssetReader;
+  templatePackages?: TemplatePackageReader;
 };
 export type LinkDependencyOptions = {
   includeAiPreference: boolean;
   includeWebhooks: boolean;
   /** Explicit opt-in to read and describe presentation files; never fiche files. */
   includeAssets?: boolean;
+  includeTemplatePackages?: boolean;
 };
 type Diagnostic = { code: string; path: string; message: string };
 type SecretSlot = { ref: string; label: string };
-type PortableTemplate = { ref: string; publisherId: string; key: string; version: string };
+type PortableTemplate = {
+  ref: string;
+  publisherId: string;
+  key: string;
+  version: string;
+  manifestSha256?: string;
+  packageAssetRef?: string;
+};
 type PortablePrivacy = {
   ref: string;
   titre: string;
@@ -157,7 +185,9 @@ export async function exportLinkDependencies(
   if (
     typeof options.includeWebhooks !== "boolean" ||
     typeof options.includeAiPreference !== "boolean" ||
-    (options.includeAssets !== undefined && typeof options.includeAssets !== "boolean")
+    (options.includeAssets !== undefined && typeof options.includeAssets !== "boolean") ||
+    (options.includeTemplatePackages !== undefined &&
+      typeof options.includeTemplatePackages !== "boolean")
   )
     unavailable();
   // The native administrative list uses webhooks:update, not only read.
@@ -168,12 +198,14 @@ export async function exportLinkDependencies(
   }
   if (options.includeAiPreference) assertCan(actor, "ai:read");
   if (options.includeAssets === true) assertCan(actor, "links:update");
+  if (options.includeTemplatePackages === true) assertCan(actor, "visualtemplates:read");
 
   const templates = new Map<
     string,
     { portable: PortableTemplate; version: VisualTemplateVersion }
   >();
   const identities = new Set<string>();
+  const packages: PortableTemplatePackage[] = [];
   const privacyPolicies = new Map<string, PortablePrivacy>();
   const secrets: SecretSlot[] = [];
   const warnings: Diagnostic[] = [];
@@ -237,6 +269,29 @@ export async function exportLinkDependencies(
           },
           version,
         };
+        if (options.includeTemplatePackages === true) {
+          if (readers.templatePackages === undefined) return unavailable();
+          const pkg = await readers.templatePackages.readVerified(organizationId, id, number);
+          if (
+            !Number.isSafeInteger(pkg.sizeBytes) ||
+            pkg.sizeBytes <= 0 ||
+            pkg.sizeBytes > 21 * 1024 * 1024 ||
+            !/^[a-f0-9]{64}$/.test(pkg.sha256) ||
+            !/^[a-f0-9]{64}$/.test(pkg.manifestSha256)
+          )
+            return unavailable();
+          const ref = `asset-package-${packages.length + 1}`;
+          packages.push({
+            ref,
+            kind: "template_package",
+            fileName: `${ref}.onirtech-template`,
+            mime: "application/zip",
+            sizeBytes: pkg.sizeBytes,
+            sha256: pkg.sha256,
+          });
+          entry.portable.packageAssetRef = ref;
+          entry.portable.manifestSha256 = pkg.manifestSha256;
+        }
         templates.set(key, entry);
       }
       const manifest = entry.version.manifest;
@@ -379,7 +434,7 @@ export async function exportLinkDependencies(
     },
     templates: [...templates.values()].map((entry) => entry.portable),
     privacyPolicies: [...privacyPolicies.values()],
-    assets,
+    assets: [...assets, ...packages],
     secrets,
     webhooks,
     warnings,

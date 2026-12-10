@@ -5,7 +5,12 @@ import { parseLinkQuotas } from "@/application/use-cases/links/link-fields";
 import { assertMappingsForDefinition } from "@/application/use-cases/webhooks/parse-webhook-config";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
 import { missingRequiredMappings } from "@/domain/webhook-trigger-contract";
-import { type AssetInspection, type AssetInspectionReaders, inspectAssets } from "./inspect-assets";
+import {
+  type AssetInputMode,
+  type AssetInspection,
+  type AssetInspectionReaders,
+  inspectAssets,
+} from "./inspect-assets";
 import { inspectPortableWebhookShape, type PortableWebhook } from "./portable-webhook-shape";
 import type { BundleIssue } from "./validate-bundle";
 
@@ -122,9 +127,18 @@ export async function inspectWebhooksAndQuotas(
   dataOptions: unknown = {},
   supplied: ReadonlyMap<string, Uint8Array> = new Map(),
   webhookOptions: unknown = {},
+  inputMode: AssetInputMode = "explicit",
 ): Promise<AutomationInspection> {
   const choices = options(webhookOptions);
-  const assets = await inspectAssets(readers, actor, text, bindingOptions, dataOptions, supplied);
+  const assets = await inspectAssets(
+    readers,
+    actor,
+    text,
+    bindingOptions,
+    dataOptions,
+    supplied,
+    inputMode,
+  );
   if (!assets.ok) return assets;
   const parsed = readers.parse(text);
   if (!parsed.ok) return parsed;

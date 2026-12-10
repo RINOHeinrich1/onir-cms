@@ -113,6 +113,13 @@ export type ImportPreview =
       counts: { recordsToCreate: number; recordsToReuse: number; plannedAssetBytes: number };
     };
 
+/** Internal-only transport context. Construct from readBundleArchive, never
+ * from a JSON envelope. No upload or persistence is authorized by this context. */
+export type ArchiveInspectionContext = {
+  digest: string;
+  supplied: ReadonlyMap<string, Uint8Array>;
+};
+
 /** Internal composition shared by preview and the future transaction.
  * The public projection is an allowlist. Never serialize this composition to HTTP. */
 export async function composeChatbotImport(
@@ -120,6 +127,7 @@ export async function composeChatbotImport(
   actor: Actor,
   input: PreviewInput,
   now = Date.now(),
+  archive?: ArchiveInspectionContext,
 ): Promise<
   | { preview: Extract<ImportPreview, { ok: false }> }
   | {
@@ -129,6 +137,8 @@ export async function composeChatbotImport(
     }
 > {
   const org = assertPreviewAccess(actor);
+  if (archive !== undefined && !/^[a-f0-9]{64}$/.test(archive.digest))
+    throw new ValidationError("Empreinte archive invalide");
   const original = readers.parse(input.bundle);
   let parsed = original;
   if (!parsed.ok)
@@ -170,8 +180,9 @@ export async function composeChatbotImport(
     input.bundle,
     bindingOptions,
     input.dataOptions,
-    new Map(),
+    archive?.supplied ?? new Map(),
     input.webhookOptions,
+    archive === undefined ? "explicit" : "verified_archive",
   );
   if (!inspected.ok)
     return {
@@ -311,6 +322,16 @@ export async function composeChatbotImport(
       action: "blocked",
       code: "specific_prospect_binding_not_supported",
     });
+  // Preparation only: keep archive commit unavailable until the durable
+  // storage coordinator and transaction-bound materializers exist.
+  if (archive !== undefined)
+    decisions.push({
+      stage: "assets",
+      ref: "chatbot",
+      action: "blocked",
+      code: "archive_materialization_unavailable",
+      path: "/dependencies/assets",
+    });
   const blocked = decisions.some((d) => d.action === "blocked");
   const otherChoices = decisions.some(
     (d) => d.action === "choice_required" && d.code !== "webhook_secret_values_required",
@@ -330,6 +351,7 @@ export async function composeChatbotImport(
   const planHash = readers.sha256(
     canonicalBundleJson({
       version: 1,
+      ...(archive === undefined ? {} : { archiveDigest: archive.digest }),
       actor: { id: actor.id, org, role: actor.role, isSuperAdmin: actor.isSuperAdmin },
       bundle: original.ok ? original.bundle : resolved.bundle,
       resolvedBundle: resolved.bundle,

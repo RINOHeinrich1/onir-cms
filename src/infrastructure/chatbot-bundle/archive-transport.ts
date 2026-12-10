@@ -1,13 +1,18 @@
 import { createHash } from "node:crypto";
 import { ValidationError } from "@/application/errors";
 import { collectPortableAssetUses } from "@/application/use-cases/chatbot-bundle/validate-bundle";
-import { readChatbotZip, writeChatbotZip } from "@/infrastructure/archive/chatbot-bundle-zip";
+import {
+  readBundleTemplateZip,
+  readChatbotZip,
+  writeChatbotZip,
+} from "@/infrastructure/archive/chatbot-bundle-zip";
 import { parseBundle } from "./parse-bundle";
 
 type Asset = {
   ref: string;
   kind: "template_package" | "template_param" | "fiche_resource";
   fileName: string;
+  mime: string;
   sizeBytes: number;
   sha256: string;
   archivePath?: string;
@@ -30,12 +35,22 @@ function manifest(text: string): Manifest {
   const { issues, uses } = collectPortableAssetUses(parsed.bundle);
   const doc = parsed.bundle as Manifest;
   const used = new Set(uses.map((use) => use.ref));
-  if (issues.length > 0 || doc.dependencies.assets.some((asset) => !used.has(asset.ref))) invalid();
+  if (
+    issues.length > 0 ||
+    doc.dependencies.assets.some((asset) => !used.has(asset.ref)) ||
+    doc.dependencies.assets.filter((asset) => asset.kind === "template_package").length > 2
+  )
+    invalid();
   return doc;
 }
 function verify(asset: Asset, bytes: Buffer | undefined): Buffer {
   if (bytes === undefined || bytes.length !== asset.sizeBytes || hash(bytes) !== asset.sha256)
     invalid();
+  if (asset.kind === "template_package") {
+    if (asset.mime !== "application/zip") invalid();
+    // Validate the bounded inner transport before any native manifest handling.
+    readBundleTemplateZip(bytes);
+  }
   return bytes;
 }
 
@@ -52,15 +67,12 @@ export function createArchiveCapture() {
       if (total > 64 * 1024 * 1024 || captured.size >= 100) invalid();
       captured.set(sha256, data);
     },
-    /** B06.A base: physical presentation/record assets only. Template packages
-     * must come through an explicit redistribution-authorized native reader.
-     * Until that policy is available, reject rather than invent a grant. */
+    /** Packages are captured by the same authorized native snapshot. */
     assemble(text: string): { text: string; archive: Buffer; archiveDigest: string } {
       const doc = manifest(text);
       const files = new Map<string, Buffer>();
       for (const asset of doc.dependencies.assets) {
-        if (asset.kind === "template_package") invalid();
-        const path = `assets/${asset.fileName}`;
+        const path = `${asset.kind === "template_package" ? "templates" : "assets"}/${asset.fileName}`;
         if (files.has(path)) invalid();
         files.set(path, verify(asset, captured.get(asset.sha256)));
         asset.archivePath = path;
@@ -92,6 +104,7 @@ export function createArchiveCapture() {
 export function readBundleArchive(archive: Buffer): {
   text: string;
   supplied: ReadonlyMap<string, Buffer>;
+  archiveDigest: string;
 } {
   const files = readChatbotZip(archive);
   let text: string;
@@ -111,5 +124,5 @@ export function readBundleArchive(archive: Buffer): {
   }
   if (files.size !== expected.size || [...files.keys()].some((path) => !expected.has(path)))
     invalid();
-  return { text, supplied };
+  return { text, supplied, archiveDigest: hash(archive) };
 }

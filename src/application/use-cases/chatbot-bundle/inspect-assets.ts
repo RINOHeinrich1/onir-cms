@@ -61,7 +61,9 @@ const MAX_PRESENTATION_BYTES = 32 * 1024 * 1024;
 const MAX_RECORD_BYTES = 64 * 1024 * 1024;
 const MAX_PER_KIND = 100;
 
-/** Internal dry-run, for JSON import only. supplied is an ephemeral, request-bound
+export type AssetInputMode = "explicit" | "verified_archive";
+
+/** Internal dry-run. supplied is an ephemeral, request-bound
  * collection of explicitly provided bytes; never resolve a key, URL, path or hash
  * from the client to storage. The trusted caller must bound transport before allocation.
  * B06 handles archive intake. B04 must revalidate real bytes and native references. */
@@ -72,6 +74,7 @@ export async function inspectAssets(
   bindingOptions: unknown = {},
   dataOptions: unknown = {},
   supplied: ReadonlyMap<string, Uint8Array> = new Map(),
+  inputMode: AssetInputMode = "explicit",
 ): Promise<AssetInspection> {
   const records = await inspectRecords(readers, actor, text, bindingOptions, dataOptions);
   if (!records.ok) return records;
@@ -105,8 +108,15 @@ export async function inspectAssets(
     });
     if (asset.kind !== "template_package" && paths.length > 0) required.set(asset.ref, paths);
   }
-  // A byte submission for an omitted/unresolved/unknown reference is not accepted.
-  if (supplied.size > MAX_PER_KIND * 2 || [...supplied.keys()].some((ref) => !required.has(ref)))
+  // The explicit input contract stays strict. A complete archive has already
+  // passed transport checks for every declared entry, including omitted ones.
+  // Only the selected/required subset below can enter native inspection or quota.
+  const declared = new Set(bundle.dependencies.assets.map((asset) => asset.ref));
+  const invalidSupplied =
+    inputMode === "verified_archive"
+      ? supplied.size !== declared.size || [...supplied.keys()].some((ref) => !declared.has(ref))
+      : [...supplied.keys()].some((ref) => !required.has(ref));
+  if (supplied.size > MAX_PER_KIND * 2 || invalidSupplied)
     throw new ValidationError("Ressources fournies hors du périmètre de l'inspection");
 
   const result: Extract<AssetInspection, { ok: true }> = {

@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
 import { StorageUnavailableError } from "@/application/errors";
 import type { AttachmentStorage } from "@/application/ports/attachment-storage";
-import type { MediaStorage, StoredFile } from "@/application/ports/media-storage";
+import type { StoredFile } from "@/application/ports/media-storage";
+import type { PreparedMediaStorage } from "@/application/ports/prepared-media-storage";
 import type { StandaloneBuildStorage } from "@/application/ports/standalone-build-storage";
 import { attachmentExtension } from "@/domain/entities/attachment";
 import {
@@ -17,6 +19,11 @@ import {
   isNewFicheResourceKey,
 } from "@/domain/fiche-resource";
 import type { S3Config } from "@/lib/env";
+import {
+  assertPreparedBytes,
+  assertPreparedObject,
+  prepareMediaObject,
+} from "./prepared-media-object";
 
 const MEDIA_MIME_BY_EXTENSION: Record<string, string> = {
   ".png": "image/png",
@@ -84,9 +91,38 @@ function isMissing(error: unknown): boolean {
   );
 }
 
-export function s3MediaStorage(config: S3Config): MediaStorage {
+export function s3MediaStorage(config: S3Config): PreparedMediaStorage {
   const bucket = config.bucket;
   return {
+    prepare: prepareMediaObject,
+    async putPrepared(object, data) {
+      assertPreparedBytes(object, data);
+      try {
+        await client(config).send(
+          new PutObjectCommand({
+            Bucket: bucket,
+            Key: objectKey(config, object.key),
+            Body: data,
+            ContentType: object.contentType,
+            IfNoneMatch: "*",
+          }),
+        );
+      } catch (error) {
+        throw new StorageUnavailableError(undefined, error);
+      }
+    },
+    async existsPrepared(object) {
+      assertPreparedObject(object);
+      try {
+        await client(config).send(
+          new HeadObjectCommand({ Bucket: bucket, Key: objectKey(config, object.key) }),
+        );
+        return true;
+      } catch (error) {
+        if (isMissing(error)) return false;
+        throw new StorageUnavailableError(undefined, error);
+      }
+    },
     async save({ data, contentType, organizationId, namespace, customExtension }): Promise<string> {
       const extension =
         namespace === "fiche-resource"

@@ -60,7 +60,10 @@ export function parseExportOptions(input: unknown): ChatbotExportOptions {
     if (!Object.hasOwn(FLAG_DEFAULTS, key) || typeof value !== "boolean") invalid();
     flags[key as keyof Flags] = value;
   }
-  if (flags.includeTemplatePackages || (flags.includeRecordAssets && !flags.includeRecords))
+  if (
+    (flags.includeTemplatePackages && transport !== "archive") ||
+    (flags.includeRecordAssets && !flags.includeRecords)
+  )
     invalid();
   const raw = Object.hasOwn(input, "selections") ? input.selections : [];
   if (!Array.isArray(raw) || raw.length > 500 || (!flags.includeRecords && raw.length !== 0))
@@ -102,6 +105,7 @@ export function assertChatbotExportAccess(actor: Actor, options: ChatbotExportOp
   }
   if (options.includeAiPreference) assertCan(actor, "ai:read");
   if (options.includeAssets) assertCan(actor, "links:update");
+  if (options.includeTemplatePackages) assertCan(actor, "visualtemplates:read");
   return org;
 }
 
@@ -205,7 +209,7 @@ export async function exportChatbot(
       path: "/chatbot/prospectBinding",
       message: "Association au prospect à résoudre dans l'organisation cible.",
     });
-  if (projection.templates.length > 0)
+  if (projection.templates.length > 0 && !options.includeTemplatePackages)
     warnings.push({
       code: "template_packages_not_included",
       path: "/dependencies/templates",
