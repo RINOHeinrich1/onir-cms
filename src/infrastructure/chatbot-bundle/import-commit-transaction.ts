@@ -400,9 +400,10 @@ async function prepareArchiveAssets(
       version: plan.manifest.version,
       manifestSha256: plan.sourceManifestSha256,
     });
+    const expectedLocalManifest = { ...verified.iframeManifest, id: plan.manifest.id };
     if (
       verified.inventoryDigest !== plan.inventoryDigest ||
-      packageManifestDigest(verified.iframeManifest) !== packageManifestDigest(plan.manifest) ||
+      packageManifestDigest(expectedLocalManifest) !== packageManifestDigest(plan.manifest) ||
       verified.files.size !== plan.files.length
     )
       throw new ConflictError("Package planifié modifié");

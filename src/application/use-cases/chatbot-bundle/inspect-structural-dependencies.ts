@@ -391,9 +391,24 @@ export async function inspectStructuralDependencies(
         "blocked",
         matches.length > 1 ? "template_ambiguous" : "template_install_required",
       );
-    else if (t.manifestSha256 !== undefined && t.manifestSha256 !== match.manifestSha256)
+    else if (t.manifestSha256 !== undefined && t.manifestSha256 !== match.manifestSha256) {
+      // A same-key template with different content is a private alias, not a
+      // platform reuse and not a destructive overwrite.
+      if (
+        readers.planArchiveTemplate &&
+        t.packageAssetRef &&
+        actorCan(actor, "visualtemplates:upload")
+      ) {
+        const planned = await readers.planArchiveTemplate(organizationId, t);
+        if (planned !== null) {
+          result.plannedTemplates ??= [];
+          result.plannedTemplates.push(planned);
+          decision("template", t.ref, "create", "template_private_install_planned");
+          continue;
+        }
+      }
       decision("template", t.ref, "blocked", "template_digest_mismatch");
-    else if (!match.channelCompatible)
+    } else if (!match.channelCompatible)
       decision("template", t.ref, "blocked", "template_channel_incompatible");
     else {
       decision(
