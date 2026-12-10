@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { Pool } from "pg";
 import example from "../../docs/examples/chatbot-bundle-inform-v1.json";
@@ -44,6 +46,39 @@ async function loginWith(
 }
 async function login(request: import("@playwright/test").APIRequestContext) {
   await loginWith(request, fixture);
+}
+
+async function seedPlatformTemplate() {
+  const manifest = JSON.parse(readFileSync("template-kit/template/onirtech.template.json", "utf8"));
+  manifest.id = "b06-platform-template";
+  manifest.version = "1.0.0";
+  const template = await pool.query<{ id: string }>(
+    "INSERT INTO visual_templates (key, name) VALUES ($1, $2) RETURNING id",
+    [manifest.id, "B06 platform template"],
+  );
+  const templateId = template.rows[0]?.id;
+  if (!templateId) throw new Error("Template fixture absent");
+  const version = await pool.query<{ id: string }>(
+    `INSERT INTO visual_template_versions
+      (template_id, version, host_protocol, trust_level, mode, manifest, entry, integrity)
+     VALUES ($1,$2,'onirtech.template-host.v1','official',$3,$4::jsonb,$5,$6)
+     RETURNING id`,
+    [
+      templateId,
+      manifest.version,
+      manifest.ui.mode,
+      JSON.stringify(manifest),
+      manifest.ui.entry,
+      manifest.ui.integrity,
+    ],
+  );
+  const versionId = version.rows[0]?.id;
+  if (!versionId) throw new Error("Version fixture absente");
+  await pool.query(
+    "INSERT INTO organization_visual_templates (organization_id, template_id) VALUES ($1,$2)",
+    [fixture.organizationId, templateId],
+  );
+  return { templateId, versionId, manifest };
 }
 const headers = { "content-type": "application/octet-stream", "x-onir-bundle-archive": "1" };
 test("HTTP archive réel : preview, 201, replay 200 sans duplication", async ({ request }) => {
@@ -308,5 +343,80 @@ test("HTTP archive réel : échec SQL avant COMMIT conserve le journal", async (
     }
   } finally {
     await failure.cleanup();
+  }
+});
+
+test("HTTP archive réel : template plateforme local réutilisé sans package", async ({
+  request,
+}) => {
+  await login(request);
+  const seeded = await seedPlatformTemplate();
+  try {
+    const doc = structuredClone(example) as any;
+    doc.dependencies.templates = [
+      {
+        ref: "ui",
+        publisherId: seeded.manifest.publisher.id,
+        key: seeded.manifest.id,
+        version: seeded.manifest.version,
+      },
+    ];
+    doc.chatbot.channels.page.templateRef = "ui";
+    const zip = writeChatbotZip(new Map([["chatbot.json", Buffer.from(JSON.stringify(doc))]]));
+    const frame = (metadata: unknown) => {
+      const meta = Buffer.from(JSON.stringify(metadata));
+      const size = Buffer.alloc(4);
+      size.writeUInt32BE(meta.length);
+      return Buffer.concat([size, meta, zip]);
+    };
+    const key = randomUUID();
+    const metadata = { bindingOptions: {}, dataOptions: {}, webhookOptions: {} };
+    const preview = await request.post("/api/links/import/archive/preview", {
+      headers,
+      data: frame(metadata),
+    });
+    expect(preview.status()).toBe(200);
+    const plan = await preview.json();
+    expect(plan.status).toBe("ready");
+    expect(plan.decisions).toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: "template_identity_only" })]),
+    );
+    const commit = await request.post("/api/links/import/archive", {
+      headers,
+      data: frame({
+        ...metadata,
+        planHash: plan.planHash,
+        confirmation: plan.confirmation,
+        idempotencyKey: key,
+        secretValues: [],
+      }),
+    });
+    expect(commit.status()).toBe(201);
+    const result = await commit.json();
+    const link = await pool.query(
+      "SELECT visual_template_id, visual_template_version FROM chat_links WHERE id=$1 AND organization_id=$2",
+      [result.linkId, fixture.organizationId],
+    );
+    expect(link.rows[0]).toEqual({
+      visual_template_id: seeded.templateId,
+      visual_template_version: seeded.manifest.version,
+    });
+    const replay = await request.post("/api/links/import/archive", {
+      headers,
+      data: frame({
+        ...metadata,
+        planHash: plan.planHash,
+        confirmation: plan.confirmation,
+        idempotencyKey: key,
+        secretValues: [],
+      }),
+    });
+    expect(replay.status()).toBe(200);
+    expect((await replay.json()).replayed).toBe(true);
+  } finally {
+    await pool.query("DELETE FROM organization_visual_templates WHERE template_id=$1", [
+      seeded.templateId,
+    ]);
+    await pool.query("DELETE FROM visual_templates WHERE id=$1", [seeded.templateId]);
   }
 });

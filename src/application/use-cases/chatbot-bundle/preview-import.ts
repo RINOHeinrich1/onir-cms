@@ -330,8 +330,7 @@ export async function composeChatbotImport(
   // are implemented.
   const archiveRequiresUnsupportedMaterialization =
     archive !== undefined &&
-    ((document.dependencies.assets ?? []).some((asset) => asset.kind !== "fiche_resource") ||
-      (document.dependencies.templates?.length ?? 0) > 0);
+    (document.dependencies.assets ?? []).some((asset) => asset.kind !== "fiche_resource");
   if (archiveRequiresUnsupportedMaterialization)
     decisions.push({
       stage: "assets",
