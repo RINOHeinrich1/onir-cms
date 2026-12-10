@@ -63,10 +63,12 @@ function isExpired(link: ChatLinkRow, nowIso: string): boolean {
 }
 
 function linkStatus(link: ChatLinkRow, nowIso: string): { label: string; tone: ChatbotTone } {
+  // Active/inactive is the primary business state. Expiration and quota blocks
+  // remain independent controls and are shown in the details/edit screens.
+  if (!link.actif) return { label: "Inactif", tone: "muted" };
   if (isExpired(link, nowIso)) return { label: "Expiré", tone: "warn" };
   if (chatLinkBlockReason(link) !== null) return { label: "Bloqué", tone: "warn" };
-  if (link.actif) return { label: "Actif", tone: "success" };
-  return { label: "Inactif", tone: "muted" };
+  return { label: "Actif", tone: "success" };
 }
 
 function linkSurfaceSummary(link: ChatLinkRow): string {

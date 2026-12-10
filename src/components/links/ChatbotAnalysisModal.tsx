@@ -48,13 +48,13 @@ export function ChatbotAnalysisModal({
       ? "Défaut organisation"
       : (aiProviders.find((entry) => entry.id === link.aiProviderId)?.label ??
         "Fournisseur indisponible");
-  const status = expired
-    ? { label: "Expiré", className: "warn" }
-    : blockReason !== null
-      ? { label: "Bloqué", className: "warn" }
-      : link.actif
-        ? { label: "Actif", className: "success" }
-        : { label: "Révoqué", className: "muted" };
+  const status = !link.actif
+    ? { label: "Inactif", className: "muted" }
+    : expired
+      ? { label: "Expiré", className: "warn" }
+      : blockReason !== null
+        ? { label: "Bloqué", className: "warn" }
+        : { label: "Actif", className: "success" };
   const initial = (link.label.trim() || "?").slice(0, 1).toLocaleUpperCase("fr");
 
   return (
