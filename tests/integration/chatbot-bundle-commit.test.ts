@@ -2,12 +2,16 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Actor } from "@/application/actor";
+import { canonicalBundleJson } from "@/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
 import { parseCommitImportInput } from "@/application/use-cases/chatbot-bundle/parse-import-input";
 import { parsePreviewInput } from "@/application/use-cases/chatbot-bundle/preview-import";
+import { exportChatbotSnapshot } from "@/infrastructure/chatbot-bundle/export-snapshot";
 import { commitBundleImport } from "@/infrastructure/chatbot-bundle/import-commit-transaction";
+import { parseBundle } from "@/infrastructure/chatbot-bundle/parse-bundle";
 import { issuePreviewReceipt } from "@/infrastructure/chatbot-bundle/preview-receipt";
 import { previewChatbotSnapshot } from "@/infrastructure/chatbot-bundle/preview-snapshot";
 import { sessionSecret } from "@/infrastructure/config/app-secrets";
+import { pgWebhookEndpointRepository } from "@/infrastructure/db/webhook-endpoint-repository";
 import { addMembership, makeOrganization, makeUser, setupDb } from "./helpers/db";
 
 let pool: Pool;
@@ -122,6 +126,227 @@ async function makeCommitRequest(idempotencyKey = randomUUID(), document = manif
     secretValues: [],
   });
 }
+// Narrow normalizer for this fixture: seven distinct auth types, no assets or
+// records, and one referenced model. Never ignore business fields or arbitrary
+// strings. The exporter allocates webhook/slot refs in DB enumeration order.
+type RoundTripHook = {
+  ref: string;
+  auth: { type: string } & Record<string, unknown>;
+  headers: Record<string, unknown>[];
+  queryParams: Record<string, unknown>[];
+} & Record<string, unknown>;
+type RoundTripDocument = {
+  chatbot: { activationRequested: boolean };
+  dependencies: { secrets: { ref: string; label: string }[] };
+  webhooks: RoundTripHook[];
+};
+
+function readRoundTripDocument(text: string): RoundTripDocument {
+  const parsed = parseBundle(text);
+  if (!parsed.ok) throw new Error("Round-trip export failed B01 validation");
+  return parsed.bundle as RoundTripDocument;
+}
+
+function normalizedRoundTrip(text: string): string {
+  const document = readRoundTripDocument(text);
+  const byHook = new Map(document.webhooks.map((hook) => [hook.ref, hook.auth.type]));
+  expect(byHook.size).toBe(7);
+  expect(new Set(byHook.values()).size).toBe(7);
+  const refs = new Map<string, string>();
+  for (const slot of document.dependencies.secrets) {
+    const separator = slot.label.indexOf(" : ");
+    const authType = byHook.get(slot.label.slice(0, separator));
+    if (separator < 0 || authType === undefined) throw new Error("Unexpected slot label");
+    const canonical = `${authType}:${slot.label.slice(separator + 3)}`;
+    refs.set(slot.ref, canonical);
+    slot.ref = canonical;
+    slot.label = canonical;
+  }
+  expect(new Set(refs.values()).size).toBe(refs.size);
+  const rewrite = (item: Record<string, unknown>, keys: string[]) => {
+    for (const key of keys) {
+      if (!Object.hasOwn(item, key)) continue;
+      const value = item[key];
+      const canonical = typeof value === "string" ? refs.get(value) : undefined;
+      if (canonical === undefined) throw new Error("Unexpected slot reference");
+      item[key] = canonical;
+    }
+  };
+  for (const hook of document.webhooks) {
+    hook.ref = hook.auth.type;
+    rewrite(hook, ["urlRef", "bodyTemplateRef"]);
+    rewrite(hook.auth, [
+      "tokenRef",
+      "usernameRef",
+      "passwordRef",
+      "keyRef",
+      "secretRef",
+      "tokenUrlRef",
+      "clientIdRef",
+      "clientSecretRef",
+    ]);
+    for (const entry of [...hook.headers, ...hook.queryParams]) rewrite(entry, ["secretRef"]);
+  }
+  document.webhooks.sort((a, b) => a.ref.localeCompare(b.ref));
+  document.dependencies.secrets.sort((a, b) => a.ref.localeCompare(b.ref));
+  return canonicalBundleJson(document);
+}
+
+async function qualifyWebhookRoundTrip(sourceLinkId: string, sourceSecrets: string[]) {
+  const options = { acknowledgeSensitiveContent: true, includeWebhooks: true };
+  const noStorage = (): never => {
+    throw new Error("No storage access expected");
+  };
+  const first = await exportChatbotSnapshot(pool, actor, sourceLinkId, options, noStorage);
+  const source = readRoundTripDocument(first.text);
+  expect(source.chatbot.activationRequested).toBe(false);
+  expect(source.webhooks).toHaveLength(7);
+  for (const secret of sourceSecrets) expect(first.text).not.toContain(secret);
+  expect(first.text).not.toContain("roundTrip");
+  expect(first.text).not.toContain(sourceLinkId);
+  const targetOrg = await makeOrganization(pool, "Round-trip target");
+  const targetUser = await makeUser(pool, "round-trip-target@example.test");
+  await addMembership(pool, targetOrg, targetUser);
+  const targetActor: Actor = {
+    id: targetUser,
+    organizationId: targetOrg,
+    role: "admin",
+    isSuperAdmin: false,
+  };
+  const tokenHash = randomUUID().replaceAll("-", "") + randomUUID().replaceAll("-", "");
+  const sessionRow = await pool.query<{ id: string }>(
+    "INSERT INTO sessions (token_hash, user_id, active_organization_id, expires_at) VALUES ($1, $2, $3, now() + interval '1 hour') RETURNING id",
+    [tokenHash, targetUser, targetOrg],
+  );
+  const targetSession = {
+    id: sessionRow.rows[0]?.id ?? "",
+    tokenHash,
+    userId: targetUser,
+    activeOrganizationId: targetOrg,
+    expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+    createdAt: new Date().toISOString(),
+  };
+  expect(targetSession.id).not.toBe("");
+  const previewInput = parsePreviewInput({
+    bundle: first.text,
+    webhookOptions: { reviewWebhookRefs: source.webhooks.map((hook) => hook.ref) },
+  });
+  const preview = await previewChatbotSnapshot(pool, targetActor, previewInput);
+  if (!preview.ok || preview.status !== "secrets_required")
+    throw new Error("Round-trip preview not ready for secret resolution");
+  const targetValues = new Map<string, string>();
+  for (const slot of source.dependencies.secrets) {
+    const label = slot.label.slice(slot.label.indexOf(" : ") + 3);
+    const value =
+      label === "Destination HTTP"
+        ? "https://target.example.invalid/hook"
+        : label === "URL OAuth2"
+          ? "https://target.example.invalid/token"
+          : label === "Corps HTTP"
+            ? '{"roundTrip":true}'
+            : `target-test-${slot.ref}`;
+    targetValues.set(slot.ref, value);
+  }
+  const input = parseCommitImportInput({
+    ...previewInput,
+    planHash: preview.planHash,
+    confirmation: issuePreviewReceipt(sessionSecret(), {
+      actor: targetActor,
+      sessionId: targetSession.id,
+      planHash: preview.planHash,
+    }),
+    idempotencyKey: randomUUID(),
+    secretValues: [...targetValues].map(([ref, value]) => ({ ref, value })),
+  });
+  // Force a real PostgreSQL failure at the final audit insert, after the
+  // idempotent result and all business writes. Do not alter production code.
+  const snapshot = async () => {
+    const { rows } = await pool.query(
+      `SELECT
+       (SELECT count(*)::int FROM chat_links WHERE organization_id=$1) AS links,
+       (SELECT count(*)::int FROM chat_link_channels c JOIN chat_links l ON l.id=c.link_id WHERE l.organization_id=$1) AS channels,
+       (SELECT count(*)::int FROM chatbot_configs WHERE organization_id=$1) AS configs,
+       (SELECT count(*)::int FROM fiche_collectes WHERE organization_id=$1) AS models,
+       (SELECT count(*)::int FROM fiche_collecte_versions v JOIN fiche_collectes m ON m.id=v.fiche_collecte_id WHERE m.organization_id=$1) AS versions,
+       (SELECT count(*)::int FROM webhook_endpoints WHERE organization_id=$1) AS hooks,
+       (SELECT count(*)::int FROM chatbot_bundle_import_results WHERE organization_id=$1) AS results,
+       (SELECT count(*)::int FROM chatbot_bundle_audit WHERE organization_id=$1) AS audits,
+       (SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY r.namespace,r.scope_id),'[]'::jsonb) FROM runtime_cache_revisions r WHERE organization_id=$1) AS revisions`,
+      [targetOrg],
+    );
+    return rows[0];
+  };
+  const before = await snapshot();
+  await pool.query(`CREATE FUNCTION test_bundle_roundtrip_fail_audit() RETURNS trigger
+    LANGUAGE plpgsql AS $$ BEGIN
+      RAISE EXCEPTION 'test_bundle_roundtrip_fail_audit';
+    END; $$`);
+  try {
+    await pool.query(`CREATE TRIGGER test_bundle_roundtrip_fail_audit
+      BEFORE INSERT ON chatbot_bundle_audit FOR EACH ROW
+      WHEN (NEW.operation = 'import' AND NEW.outcome = 'committed')
+      EXECUTE FUNCTION test_bundle_roundtrip_fail_audit()`);
+    await expect(
+      commitBundleImport(pool, targetActor, targetSession, input, randomUUID()),
+    ).rejects.toThrow("test_bundle_roundtrip_fail_audit");
+    expect(await snapshot()).toEqual(before);
+  } finally {
+    await pool.query(
+      "DROP TRIGGER IF EXISTS test_bundle_roundtrip_fail_audit ON chatbot_bundle_audit",
+    );
+    await pool.query("DROP FUNCTION IF EXISTS test_bundle_roundtrip_fail_audit()");
+  }
+  const result = await commitBundleImport(pool, targetActor, targetSession, input, randomUUID());
+  expect(result.linkId).not.toBe(sourceLinkId);
+  expect(result.counts.webhooksCreated).toBe(7);
+  expect(result.replayed).toBe(false);
+  const second = await exportChatbotSnapshot(pool, targetActor, result.linkId, options, noStorage);
+  expect(readRoundTripDocument(second.text).chatbot.activationRequested).toBe(false);
+  expect(second.text).not.toContain(result.linkId);
+  expect(second.text).not.toContain(sourceLinkId);
+  for (const secret of [...sourceSecrets, ...targetValues.values()])
+    expect(second.text).not.toContain(secret);
+  expect(second.text).not.toContain("roundTrip");
+  // This comparison keeps the entire manifest, including exportReport,
+  // definitions, scopes, snapshots, mappings, triggers and network settings.
+  expect(normalizedRoundTrip(second.text)).toBe(normalizedRoundTrip(first.text));
+  const targetHooks = await pgWebhookEndpointRepository(pool).list(targetOrg, {
+    chatLinkId: result.linkId,
+  });
+  expect(targetHooks).toHaveLength(7);
+  expect(targetHooks.every((hook) => !hook.enabled)).toBe(true);
+  expect(targetHooks.every((hook) => hook.url === "https://target.example.invalid/hook")).toBe(
+    true,
+  );
+  expect(targetHooks.every((hook) => hook.bodyTemplate === '{"roundTrip":true}')).toBe(true);
+  for (const hook of source.webhooks) {
+    const native = targetHooks.find((candidate) => candidate.auth.type === hook.auth.type);
+    if (!native) throw new Error("Missing target authentication");
+    const expected: Record<string, unknown> = { type: hook.auth.type };
+    for (const [key, value] of Object.entries(hook.auth)) {
+      if (!key.endsWith("Ref")) {
+        expected[key] = value;
+        continue;
+      }
+      if (typeof value !== "string" || !targetValues.has(value))
+        throw new Error("Missing target authentication slot");
+      expected[key.slice(0, -3)] = targetValues.get(value);
+    }
+    expect(native.auth).toMatchObject(expected);
+  }
+  const replay = await commitBundleImport(pool, targetActor, targetSession, input, randomUUID());
+  expect(replay).toEqual({ ...result, replayed: true });
+  expect(
+    (
+      await pgWebhookEndpointRepository(pool).list(targetOrg, {
+        chatLinkId: result.linkId,
+      })
+    ).length,
+  ).toBe(7);
+  const sourceAgain = await exportChatbotSnapshot(pool, actor, sourceLinkId, options, noStorage);
+  expect(normalizedRoundTrip(sourceAgain.text)).toBe(normalizedRoundTrip(first.text));
+}
+
 beforeAll(async () => {
   process.env.SESSION_SECRET = "c".repeat(64);
   process.env.LINK_TOKEN_KEY = "d".repeat(64);
@@ -389,7 +614,7 @@ describe("B04.C commit and idempotency PostgreSQL", () => {
       headers: [],
       queryParams: [],
       bodyMode: "json",
-      bodyTemplate: "{}",
+      bodyTemplate: '{"roundTrip":true}',
       fieldMappings: [],
       triggers: [{ eventType: "fiche.validated", fieldKey: null, fieldKeys: null }],
       timeoutMs: 10_000,
@@ -478,5 +703,6 @@ describe("B04.C commit and idempotency PostgreSQL", () => {
     expect(rows.rows.every((row) => row.url === "https://example.invalid/hook")).toBe(true);
     const serialized = JSON.stringify(result);
     for (const value of Object.values(slotValues)) expect(serialized).not.toContain(value);
+    await qualifyWebhookRoundTrip(result.linkId, Object.values(slotValues));
   });
 });
