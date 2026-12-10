@@ -65,9 +65,10 @@ export async function materializeStructuralDependencies(
   expectedPlanHash: string,
   futureLinkId: string,
   now = Date.now(),
+  composition?: Awaited<ReturnType<typeof composeChatbotImport>>,
 ) {
   const org = organizationOf(actor);
-  const composed = await composeChatbotImport(readers, actor, input, now);
+  const composed = composition ?? (await composeChatbotImport(readers, actor, input, now));
   if (
     !("inspected" in composed) ||
     (composed.preview.status !== "ready" && composed.preview.status !== "secrets_required") ||

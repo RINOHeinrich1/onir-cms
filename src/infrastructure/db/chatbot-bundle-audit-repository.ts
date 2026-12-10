@@ -53,3 +53,34 @@ export async function recordBundlePreviewAudit(
     ],
   );
 }
+
+export type ImportAudit = {
+  organizationId: string;
+  actorId: string;
+  linkId: string | null;
+  correlationId: string;
+  outcome: "committed" | "replayed" | "denied" | "failed";
+  status: number;
+};
+
+/** Import audit inside the commit transaction, or after a filtered refusal. */
+export async function recordBundleImportAudit(
+  db: Pick<Pool, "query">,
+  event: ImportAudit,
+): Promise<void> {
+  await db.query(
+    `INSERT INTO chatbot_bundle_audit
+       (organization_id, actor_id, chat_link_id, correlation_id, operation, outcome, http_status,
+        include_records, include_assets, include_record_assets, include_ai_preference,
+        include_webhooks, record_count, asset_count)
+     VALUES ($1, $2, $3, $4, 'import', $5, $6, false, false, false, false, false, 0, 0)`,
+    [
+      event.organizationId,
+      event.actorId,
+      event.linkId,
+      event.correlationId,
+      event.outcome,
+      event.status,
+    ],
+  );
+}

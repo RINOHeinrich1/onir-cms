@@ -16,7 +16,7 @@ import {
 import { bundleInspectionReaders } from "./preview-snapshot";
 import { provisionBundleInTransaction } from "./provisioning-writer";
 
-function structuralWriter(
+export function structuralWriter(
   client: PoolClient,
   org: string,
   actorId: string,

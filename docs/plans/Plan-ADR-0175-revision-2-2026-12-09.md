@@ -78,6 +78,8 @@ Le contrat HTTP détaillé de cette preview est documenté dans `docs/adr/0175-c
 - Avant et pendant commit : revalider acteur, tenant, actions cumulatives, plan/digest, révisions, quotas, conflits ; refuser le plan périmé. Définir l'idempotence persistante liée à acteur/tenant et contenu/décisions, avec conflit si clé réutilisée pour une autre opération. Même un retry doit revalider les droits. Transaction unique pour toutes les écritures métier, résultat idempotent dans la transaction ; invalidations existantes après commit et audit filtré. Une migration ciblée n'est justifiée que si la persistance nécessaire manque ; faire valider avant ajout.
 - Route proposée `POST /api/links/import` exposée seulement lorsque les trois sous-lots sont complets. Résultat : IDs locaux du nouveau chatbot, résumé de créations/réemplois/omissions, avertissements, jamais secrets.
 
+Le contrat de commit, l’idempotence 0133 et la dette technique webhook indépendante sont documentés dans `docs/adr/0175-contrat-import-commit.md`. Aucun changement du schéma webhook n’est autorisé pour ce lot.
+
 **Acceptation B04 complet :** round-trip inter-organisations avec équivalence canonique modulo IDs, dates locales, secrets, activation et choix de portée explicitement approuvés ; import d'un JSON créé de zéro sans appel IA ; tests PostgreSQL de rollback à chaque étape, concurrence, retry, révocation entre preview/commit, changement de tenant, quotas, absence de webhook et d'état partiel. Tester ensuite un webhook activé volontairement avec un récepteur de test contrôlé. Vérifier l'accès inter-nœuds après commit et l'absence de mutation d'une dépendance réutilisée.
 
 ## B05 — Interface utilisateur, documentation et skill externe

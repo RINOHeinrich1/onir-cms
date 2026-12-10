@@ -1,4 +1,4 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import type {
   WebhookEndpointRepository,
   WebhookEndpointWriteInput,
@@ -245,6 +245,32 @@ async function replaceTriggers(
   }
 }
 
+/** Native INSERT + triggers on a caller-owned transaction. No commit, network
+ * operation or cache invalidation. The caller owns authorization and rollback. */
+export async function insertWebhookEndpointInTransaction(
+  client: PoolClient,
+  organizationId: string,
+  input: WebhookEndpointWriteInput,
+): Promise<WebhookEndpoint> {
+  const values = writeParams(input);
+  const { rows } = await client.query<EndpointRow>(
+    `INSERT INTO webhook_endpoints
+       (organization_id, chat_link_id, fiche_key, name, description,
+        enabled, http_method, url, query_params, headers, body_mode, body_template,
+        field_mappings, auth_type, auth_config_enc, timeout_ms, max_attempts,
+        retry_backoff_ms, follow_redirects, tls_verify, allow_insecure_http,
+        allow_private_network, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+             $17, $18, $19, $20, $21, $22, $23)
+     RETURNING ${COLUMNS}`,
+    [organizationId, ...values, input.createdBy],
+  );
+  const row = rows[0];
+  if (!row) throw new Error("Échec de création du webhook");
+  await replaceTriggers(client, row.id, input.triggers);
+  return toEntity({ ...row, triggers: input.triggers });
+}
+
 /** Adapter PostgreSQL des endpoints de webhooks, scopé organisation. */
 export function pgWebhookEndpointRepository(
   pool: Pick<Pool, "query" | "connect">,
@@ -276,27 +302,12 @@ export function pgWebhookEndpointRepository(
     },
 
     async create(organizationId, input) {
-      const values = writeParams(input);
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
-        const { rows } = await client.query<EndpointRow>(
-          `INSERT INTO webhook_endpoints
-             (organization_id, chat_link_id, fiche_key, name, description,
-              enabled, http_method, url, query_params, headers, body_mode, body_template,
-              field_mappings, auth_type, auth_config_enc, timeout_ms, max_attempts,
-              retry_backoff_ms, follow_redirects, tls_verify, allow_insecure_http,
-              allow_private_network, created_by)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                   $17, $18, $19, $20, $21, $22, $23)
-           RETURNING ${COLUMNS}`,
-          [organizationId, ...values, input.createdBy],
-        );
-        const row = rows[0];
-        if (!row) throw new Error("Échec de création du webhook");
-        await replaceTriggers(client, row.id, input.triggers);
+        const endpoint = await insertWebhookEndpointInTransaction(client, organizationId, input);
         await client.query("COMMIT");
-        return toEntity({ ...row, triggers: input.triggers });
+        return endpoint;
       } catch (error) {
         await client.query("ROLLBACK");
         throw error;

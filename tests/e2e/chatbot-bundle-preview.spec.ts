@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { Pool } from "pg";
 import example from "../../docs/examples/chatbot-bundle-hotel-v1.json";
@@ -185,4 +186,44 @@ test("HTTP réel : cross-site, tenant suspendu, révocation membership et sessio
   await pool.query("DELETE FROM sessions WHERE user_id = $1", [firstId]);
   expect((await request.post(route, { data: input() })).status()).toBe(401);
   expect(await content(fixture.organizationId)).toEqual(beforeFirst);
+});
+test("HTTP réel : commit, lien inactif, audit et replay idempotent", async ({ request }) => {
+  const login = await request.post("/api/auth/login", {
+    data: { email: fixture.adminEmail, password: fixture.adminPassword },
+  });
+  expect(login.ok()).toBe(true);
+  const preview = await request.post("/api/links/import/preview", { data: input() });
+  expect(preview.status()).toBe(200);
+  const plan = await preview.json();
+  expect(plan.status).toBe("ready");
+  const idempotencyKey = randomUUID();
+  const envelope = {
+    ...input(),
+    planHash: plan.planHash,
+    confirmation: plan.confirmation,
+    idempotencyKey,
+    secretValues: [],
+  };
+  const commit = await request.post("/api/links/import", { data: envelope });
+  expect(commit.status()).toBe(201);
+  expect(commit.headers()["cache-control"]).toContain("no-store");
+  const result = await commit.json();
+  expect(result).toMatchObject({ replayed: false, counts: { modelsCreated: expect.any(Number) } });
+  const link = await pool.query("SELECT actif, ai_provider_id FROM chat_links WHERE id=$1", [
+    result.linkId,
+  ]);
+  expect(link.rows[0]).toEqual({ actif: false, ai_provider_id: null });
+  const audit = await pool.query(
+    "SELECT operation, outcome FROM chatbot_bundle_audit WHERE organization_id=$1 AND chat_link_id=$2 ORDER BY id",
+    [fixture.organizationId, result.linkId],
+  );
+  expect(audit.rows).toEqual([{ operation: "import", outcome: "committed" }]);
+  const replay = await request.post("/api/links/import", { data: envelope });
+  expect(replay.status()).toBe(200);
+  expect((await replay.json()).replayed).toBe(true);
+  const count = await pool.query(
+    "SELECT count(*)::int AS n FROM chat_links WHERE organization_id=$1",
+    [fixture.organizationId],
+  );
+  expect(count.rows[0].n).toBe(2);
 });
