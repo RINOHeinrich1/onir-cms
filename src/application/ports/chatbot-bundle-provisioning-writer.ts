@@ -7,6 +7,12 @@ import type { CreateFicheInput } from "./fiche-repository";
 export interface BundleProvisioningWriter {
   createLink(input: Omit<CreateChatLinkInput, "tokenHash" | "tokenEnc">): Promise<void>;
   createRecord(input: CreateFicheInput): Promise<string>;
+  createFicheResource(input: {
+    storageKey: string;
+    mime: string;
+    sizeBytes: number;
+    sha256: string;
+  }): Promise<void>;
   createConfig(input: ChatbotConfigInput): Promise<void>;
   publishBinding(templateId: string, input: unknown): Promise<void>;
 }

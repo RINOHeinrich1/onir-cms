@@ -203,7 +203,7 @@ export async function composeChatbotImport(
   const structural = functional.structural;
   const document = resolved.bundle as {
     chatbot: { type: string; expiresAt: string | null };
-    dependencies: Record<string, { ref: string }[]>;
+    dependencies: Record<string, { ref: string; kind?: string }[]>;
     records?: { ref: string }[];
     bindings?: { surface: string; templateRef: string; contractKey: string }[];
   };
@@ -325,12 +325,14 @@ export async function composeChatbotImport(
   // Archive transport only completes without physical materialization when
   // there is no package/template and no supplied physical resource. The full
   // asset/package coordinator remains a later B06.B increment.
-  const archiveRequiresPhysical =
+  // B06.B first vertical: fiche_resource bytes can be materialized. Templates
+  // and presentation/package assets remain blocked until their coordinators
+  // are implemented.
+  const archiveRequiresUnsupportedMaterialization =
     archive !== undefined &&
-    (archive.supplied.size > 0 ||
-      (document.dependencies.assets?.length ?? 0) > 0 ||
+    ((document.dependencies.assets ?? []).some((asset) => asset.kind !== "fiche_resource") ||
       (document.dependencies.templates?.length ?? 0) > 0);
-  if (archiveRequiresPhysical)
+  if (archiveRequiresUnsupportedMaterialization)
     decisions.push({
       stage: "assets",
       ref: "chatbot",

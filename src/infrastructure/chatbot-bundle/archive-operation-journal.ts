@@ -95,7 +95,9 @@ export async function claimFreshArchiveOperation(
     [id, organizationId, owner],
   );
   requireOne(result);
-  return { id, organizationId, owner, epoch: result.rows[0]!.epoch };
+  const epoch = result.rows[0]?.epoch;
+  if (epoch === undefined) throw new Error("Journal d'import physique incohérent");
+  return { id, organizationId, owner, epoch };
 }
 const params = (f: ArchiveOperationFence) => [f.id, f.organizationId, f.owner, f.epoch];
 

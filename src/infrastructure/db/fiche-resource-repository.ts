@@ -51,3 +51,21 @@ export function pgFicheResourceRepository(pool: Pick<Pool, "query" | "connect">)
     },
   };
 }
+
+/** Transaction-bound native resource registration for B06.B. */
+export async function registerFicheResourceInTransaction(
+  client: import("pg").PoolClient,
+  organizationId: string,
+  key: string,
+  mime: string,
+  sizeBytes: number,
+): Promise<void> {
+  const info = ficheResourceKeyInfo(key);
+  if (info === null || info.legacy || info.organizationId !== organizationId || info.mime !== mime)
+    throw new Error("Clé de ressource de fiche invalide");
+  await pgStorageQuotaRepository(client).assertCanStore(organizationId, sizeBytes);
+  await client.query(
+    "INSERT INTO fiche_resources (organization_id, storage_key, mime, size_bytes) VALUES ($1,$2,$3,$4)",
+    [organizationId, key, mime, sizeBytes],
+  );
+}

@@ -33,6 +33,12 @@ import type {
 } from "./materialize-structural-dependencies";
 
 type Prepared = Awaited<ReturnType<typeof materializeStructuralDependencies>>;
+export type PhysicalAsset = {
+  key: string;
+  mime: string;
+  sizeBytes: number;
+  sha256: string;
+};
 type Obj = Record<string, unknown>;
 type PortableSnapshot<T> = Omit<T, "sourceFicheId" | "sourceVersion" | "subFiches"> & {
   sourceModelRef?: string;
@@ -143,6 +149,7 @@ export async function materializeChatbot(
   writer: BundleProvisioningWriter,
   actor: Actor,
   prepared: Prepared,
+  physicalAssets: ReadonlyMap<string, PhysicalAsset> = new Map(),
 ) {
   const org = organizationOf(actor);
   assertCan(actor, "links:import");
@@ -155,9 +162,9 @@ export async function materializeChatbot(
   const functional = bindings.functional;
   if (functional.structural.organizationId !== org || functional.structural.actorId !== actor.id)
     return unresolved();
-  // JSON B04 has no trusted resource materializer yet. A verified buffer is not
-  // a storage reference. Never persist a $asset marker or invent a URL.
-  if (assets.verifiedAssets.length !== 0 || assets.decisions.some((d) => d.action !== "omit"))
+  // This vertical supports fiche resources only. Presentation assets and
+  // packages remain blocked by the archive preview and are refused here too.
+  if (assets.verifiedAssets.some((asset) => asset.kind !== "fiche_resource"))
     throw new ValidationError("Ressources physiques non matérialisées");
   const doc = composed.document as Document; // exact B01-validated, renamed document
   const chatbot = doc.chatbot;
@@ -234,6 +241,33 @@ export async function materializeChatbot(
     ...ai,
     ...quotas,
   });
+  const registeredAssets = new Set<string>();
+  for (const asset of physicalAssets.values()) {
+    if (registeredAssets.has(asset.key)) continue;
+    await writer.createFicheResource({
+      storageKey: asset.key,
+      mime: asset.mime,
+      sizeBytes: asset.sizeBytes,
+      sha256: asset.sha256,
+    });
+    registeredAssets.add(asset.key);
+  }
+  const assetMapping = new Map(physicalAssets);
+  function replaceAssetMarkers(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(replaceAssetMarkers);
+    if (value !== null && typeof value === "object") {
+      const object = value as Record<string, unknown>;
+      if (typeof object.$asset === "string") {
+        const asset = assetMapping.get(object.$asset);
+        if (asset === undefined) return unresolved();
+        return asset.key;
+      }
+      return Object.fromEntries(
+        Object.entries(object).map(([key, child]) => [key, replaceAssetMarkers(child)]),
+      );
+    }
+    return value;
+  }
   const recordIds = new Map<string, { id: string; modelRef: string }>();
   if (records.records.length || records.recordTargets.length) assertCan(actor, "links:import_data");
   for (const target of records.recordTargets) {
@@ -282,9 +316,13 @@ export async function materializeChatbot(
       (definition.sourceFicheId !== undefined && definition.sourceFicheId !== model.id)
     )
       return unresolved();
-    const checked = validateTemplateData(definition, record.data, {}, true);
+    const mappedData = replaceAssetMarkers(record.data) as Record<string, unknown>;
+    const checked = validateTemplateData(definition, mappedData, {}, true);
     if (!checked.ok) throw new ValidationError("Données de fiche invalides");
-    await validateDataResources(definition, checked.value, org, undefined);
+    await validateDataResources(definition, checked.value, org, async (key) => {
+      const asset = [...assetMapping.values()].find((entry) => entry.key === key);
+      return asset === undefined ? null : { mime: asset.mime, sizeBytes: asset.sizeBytes };
+    });
     const statusKey = record.qualificationStatusKey ?? null;
     if (statusKey !== null) {
       const status = findFicheStatus(definition.statuses, statusKey);

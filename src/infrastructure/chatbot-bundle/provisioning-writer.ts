@@ -16,6 +16,7 @@ import {
 } from "@/infrastructure/db/chatbot-provisioning-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { insertFicheInTransaction } from "@/infrastructure/db/fiche-repository";
+import { registerFicheResourceInTransaction } from "@/infrastructure/db/fiche-resource-repository";
 import { pgTemplateFicheBindingRepository } from "@/infrastructure/db/template-fiche-data-repository";
 import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
 import { encryptLinkToken } from "@/lib/link-crypto";
@@ -27,6 +28,10 @@ export async function provisionBundleInTransaction(
   client: PoolClient,
   actor: Actor,
   prepared: Prepared,
+  physicalAssets: ReadonlyMap<
+    string,
+    { key: string; mime: string; sizeBytes: number; sha256: string }
+  > = new Map(),
 ) {
   const org = organizationOf(actor);
   const linkId = prepared.mapping.futureLinkId;
@@ -77,6 +82,21 @@ export async function provisionBundleInTransaction(
       const record = await insertFicheInTransaction(client, org, input);
       return record.id;
     },
+    async createFicheResource(input) {
+      if (
+        input.storageKey.length === 0 ||
+        !Number.isSafeInteger(input.sizeBytes) ||
+        input.sizeBytes < 1
+      )
+        throw new ConflictError("Ressource de fiche hors périmètre");
+      await registerFicheResourceInTransaction(
+        client,
+        org,
+        input.storageKey,
+        input.mime,
+        input.sizeBytes,
+      );
+    },
     async createConfig(config) {
       if (link === undefined || configured) throw new ConflictError("Configuration hors périmètre");
       await insertBundleConfigInTransaction(
@@ -121,5 +141,6 @@ export async function provisionBundleInTransaction(
     writer,
     actor,
     prepared,
+    physicalAssets,
   );
 }

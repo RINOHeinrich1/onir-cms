@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { type Actor, actorCan, organizationOf } from "@/application/actor";
 import { ConflictError, ForbiddenError, ValidationError } from "@/application/errors";
+import type { PreparedMediaObject } from "@/application/ports/prepared-media-storage";
 import type { Session } from "@/application/ports/session-repository";
 import { materializeStructuralDependencies } from "@/application/use-cases/chatbot-bundle/materialize-structural-dependencies";
 import {
@@ -24,11 +25,23 @@ import { sessionSecret } from "@/infrastructure/config/app-secrets";
 import { recordBundleImportAudit } from "@/infrastructure/db/chatbot-bundle-audit-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { insertWebhookEndpointInTransaction } from "@/infrastructure/db/webhook-endpoint-repository";
+import { mediaStorage } from "@/infrastructure/storage";
+import {
+  type ArchiveOperationFence,
+  claimFreshArchiveOperation,
+  createArchiveOperation,
+  lockArchiveForCommit,
+  markArchiveCommitPending,
+  markArchiveCommitted,
+  markArchivePutAttempted,
+  markArchivePutVerified,
+} from "./archive-operation-journal";
 import { importRequestMac, sameImportRequestMac } from "./import-request-mac";
 import { verifyPreviewReceipt } from "./preview-receipt";
 import { bundleInspectionReaders } from "./preview-snapshot";
 import { provisionBundleInTransaction } from "./provisioning-writer";
 import { structuralWriter } from "./structural-import-transaction";
+import { packageSha256Hex } from "./verify-template-package";
 
 export type CommitResult = {
   linkId: string;
@@ -288,6 +301,139 @@ function validateStoredResult(value: unknown): StoredResult {
   };
 }
 
+async function prepareArchiveAssets(
+  pool: Pick<Pool, "connect">,
+  org: string,
+  actorId: string,
+  input: CommitImportInput,
+  archive: ArchiveInspectionContext | undefined,
+): Promise<{
+  mapping: Map<string, { key: string; mime: string; sizeBytes: number; sha256: string }>;
+  fence: ArchiveOperationFence | null;
+}> {
+  const mapping = new Map<
+    string,
+    { key: string; mime: string; sizeBytes: number; sha256: string }
+  >();
+  if (archive === undefined || archive.supplied.size === 0) return { mapping, fence: null };
+  const document = JSON.parse(input.preview.bundle) as {
+    dependencies?: {
+      assets?: { ref: string; kind: string; mime: string; sizeBytes: number; sha256: string }[];
+    };
+  };
+  const assets = (document.dependencies?.assets ?? []).filter(
+    (asset) => asset.kind === "fiche_resource" && archive.supplied.has(asset.ref),
+  );
+  if (assets.length === 0) return { mapping, fence: null };
+  if (assets.length > 100) throw new ConflictError("Trop de ressources physiques");
+  const storage = mediaStorage(org);
+  const objects: PreparedMediaObject[] = [];
+  const payloads = new Map<string, Buffer>();
+  for (const asset of assets) {
+    const data = archive.supplied.get(asset.ref);
+    if (
+      data === undefined ||
+      data.length !== asset.sizeBytes ||
+      packageSha256Hex(Buffer.from(data)) !== asset.sha256
+    )
+      throw new ConflictError("Octets de ressource incohérents");
+    const object = storage.prepare({
+      organizationId: org,
+      namespace: "fiche-resource",
+      contentType: asset.mime,
+      data: Buffer.from(data),
+    });
+    if (object.sizeBytes !== asset.sizeBytes || object.sha256 !== asset.sha256)
+      throw new ConflictError("Préparation de ressource incohérente");
+    objects.push(object);
+    payloads.set(object.key, Buffer.from(data));
+    mapping.set(asset.ref, {
+      key: object.key,
+      mime: object.contentType,
+      sizeBytes: object.sizeBytes,
+      sha256: object.sha256,
+    });
+  }
+  const operationId = randomUUID();
+  const identity = {
+    id: operationId,
+    organizationId: org,
+    actorId,
+    idempotencyKey: input.idempotencyKey,
+    requestMac: importRequestMac(
+      sessionSecret(),
+      { organizationId: org, actorId },
+      input,
+      archive.digest,
+    ),
+    archiveDigest: archive.digest,
+    planHash: input.planHash,
+    storageLocationId:
+      (process.env.STORAGE_LOCATION_ID ?? "local-disk")
+        .replace(/[^A-Za-z0-9_-]/g, "-")
+        .slice(0, 100) || "local-disk",
+  };
+  const journal = await pool.connect();
+  let fence: ArchiveOperationFence;
+  try {
+    await journal.query("BEGIN");
+    await createArchiveOperation(journal, identity, objects);
+    fence = await claimFreshArchiveOperation(journal, operationId, org, randomUUID());
+    await journal.query("COMMIT");
+  } catch (error) {
+    await journal.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    journal.release();
+  }
+  for (const object of objects) {
+    const attempted = await pool.connect();
+    try {
+      await attempted.query("BEGIN");
+      await markArchivePutAttempted(attempted, fence, object.key);
+      await attempted.query("COMMIT");
+    } catch (error) {
+      await attempted.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      attempted.release();
+    }
+    const data = payloads.get(object.key);
+    if (data === undefined) throw new ConflictError("Inventaire physique incohérent");
+    await storage.putPrepared(object, data);
+    const stored = await storage.read(object.key, object.namespace);
+    if (
+      stored === null ||
+      stored.data.length !== object.sizeBytes ||
+      packageSha256Hex(stored.data) !== object.sha256
+    )
+      throw new ConflictError("Objet physique non vérifiable");
+    const verified = await pool.connect();
+    try {
+      await verified.query("BEGIN");
+      await markArchivePutVerified(verified, fence, object.key);
+      await verified.query("COMMIT");
+    } catch (error) {
+      await verified.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      verified.release();
+    }
+  }
+  const pending = await pool.connect();
+  try {
+    await pending.query("BEGIN");
+    await markArchiveCommitPending(pending, fence);
+    await pending.query("COMMIT");
+  } catch (error) {
+    await pending.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    pending.release();
+  }
+  return { mapping, fence };
+}
+
 /** Commit only after B04.C revalidation. The caller owns the distributed permit.
  * No new key or plan is accepted as a replay authorization. */
 export async function commitBundleImport(
@@ -300,6 +446,24 @@ export async function commitBundleImport(
   archive?: ArchiveInspectionContext,
 ): Promise<CommitResult> {
   const org = organizationOf(actor);
+  let physical: Awaited<ReturnType<typeof prepareArchiveAssets>> = {
+    mapping: new Map(),
+    fence: null,
+  };
+  if (archive !== undefined && archive.supplied.size > 0) {
+    const preflight = await pool.connect();
+    let existing = false;
+    try {
+      const result = await preflight.query(
+        "SELECT 1 FROM chatbot_bundle_import_results WHERE organization_id=$1 AND actor_id=$2 AND idempotency_key=$3",
+        [org, actor.id, input.idempotencyKey],
+      );
+      existing = result.rowCount === 1;
+    } finally {
+      preflight.release();
+    }
+    if (!existing) physical = await prepareArchiveAssets(pool, org, actor.id, input, archive);
+  }
   const client = await pool.connect();
   let transaction = false;
   let committed = false;
@@ -369,6 +533,7 @@ export async function commitBundleImport(
       await invalidateAfterCommit(org, row.chat_link_id);
       return result;
     }
+    if (physical.fence !== null) await lockArchiveForCommit(client, physical.fence);
     if (
       !verifyPreviewReceipt(
         sessionSecret(),
@@ -411,7 +576,12 @@ export async function commitBundleImport(
       Date.now(),
       composed,
     );
-    const provisioned = await provisionBundleInTransaction(client, current, prepared);
+    const provisioned = await provisionBundleInTransaction(
+      client,
+      current,
+      prepared,
+      physical.mapping,
+    );
     const webhooks = await materializeWebhooks(
       client,
       org,
@@ -470,6 +640,7 @@ export async function commitBundleImport(
       outcome: "committed",
       status: 201,
     });
+    if (physical.fence !== null) await markArchiveCommitted(client, physical.fence);
     await revalidateActor(client, current, session);
     assertHeld();
     await client.query("COMMIT");

@@ -30,14 +30,20 @@ function archive(metadata: unknown) {
   size.writeUInt32BE(meta.length);
   return Buffer.concat([size, meta, zip]);
 }
-async function login(request: import("@playwright/test").APIRequestContext) {
+async function loginWith(
+  request: import("@playwright/test").APIRequestContext,
+  target: E2EFixture,
+) {
   expect(
     (
       await request.post("/api/auth/login", {
-        data: { email: fixture.adminEmail, password: fixture.adminPassword },
+        data: { email: target.adminEmail, password: target.adminPassword },
       })
     ).ok(),
   ).toBe(true);
+}
+async function login(request: import("@playwright/test").APIRequestContext) {
+  await loginWith(request, fixture);
 }
 const headers = { "content-type": "application/octet-stream", "x-onir-bundle-archive": "1" };
 test("HTTP archive réel : preview, 201, replay 200 sans duplication", async ({ request }) => {
@@ -105,4 +111,199 @@ test("HTTP archive réel : preview, 201, replay 200 sans duplication", async ({ 
       ])
     ).rows[0].n,
   ).toBe(before + 1);
+});
+
+function resourceFixture(modelKey = "asset-model") {
+  const { createHash } = require("node:crypto") as typeof import("node:crypto");
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+  const sha = createHash("sha256").update(png).digest("hex");
+  const doc = structuredClone(example) as any;
+  doc.dependencies.models = [
+    {
+      ref: modelKey,
+      definition: {
+        key: modelKey,
+        label: "Asset",
+        description: "",
+        intent: "",
+        fields: [
+          {
+            name: "photo",
+            label: "Photo",
+            type: "file",
+            required: true,
+            file: { accept: ["image/png"], maxFiles: 1, maxBytes: 100 },
+          },
+        ],
+        statuses: [],
+        renderTemplate: "# {{photo}}",
+        instructions: "",
+      },
+      scope: { mode: "global" },
+      defaultScope: { mode: "none" },
+    },
+  ];
+  doc.dependencies.assets = [
+    {
+      ref: "asset-record-1",
+      kind: "fiche_resource",
+      fileName: "photo.png",
+      mime: "image/png",
+      sizeBytes: png.length,
+      sha256: sha,
+      archivePath: "assets/photo.png",
+    },
+  ];
+  doc.records = [
+    {
+      ref: "asset-record",
+      modelRef: modelKey,
+      data: { photo: { $asset: "asset-record-1" } },
+      scope: { mode: "global" },
+    },
+  ];
+  return { doc, png };
+}
+function resourceArchive(metadata: unknown, modelKey = "asset-model") {
+  const { doc, png } = resourceFixture(modelKey);
+  const zip = writeChatbotZip(
+    new Map([
+      ["chatbot.json", Buffer.from(JSON.stringify(doc))],
+      ["assets/photo.png", png],
+    ]),
+  );
+  const meta = Buffer.from(JSON.stringify(metadata));
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(meta.length);
+  return Buffer.concat([size, meta, zip]);
+}
+test("HTTP archive réel : fiche_resource, stockage disque, 201 et replay", async ({ request }) => {
+  await login(request);
+  const key = randomUUID();
+  const metadata = {
+    dataOptions: { includeRecords: true },
+    bindingOptions: {},
+    webhookOptions: {},
+  };
+  const preview = await request.post("/api/links/import/archive/preview", {
+    headers,
+    data: resourceArchive(metadata),
+  });
+  expect(preview.status()).toBe(200);
+  const plan = await preview.json();
+  expect(plan.status).toBe("ready");
+  const commit = await request.post("/api/links/import/archive", {
+    headers,
+    data: resourceArchive({
+      ...metadata,
+      planHash: plan.planHash,
+      confirmation: plan.confirmation,
+      idempotencyKey: key,
+      secretValues: [],
+    }),
+  });
+  expect(commit.status()).toBe(201);
+  const result = await commit.json();
+  const record = await pool.query(
+    "SELECT f.data FROM fiches f JOIN fiche_chat_links fc ON fc.fiche_id=f.id WHERE f.organization_id=$1 AND fc.chat_link_id=$2",
+    [fixture.organizationId, result.linkId],
+  );
+  expect(record.rows).toHaveLength(1);
+  const photo = (record.rows[0].data as { photo?: string }).photo;
+  expect(photo).toMatch(/^orgs\/[0-9a-f-]+\/fiche-resources\/[0-9a-f-]+\.png$/);
+  const resource = await pool.query(
+    "SELECT storage_key, mime, size_bytes FROM fiche_resources WHERE organization_id=$1 AND storage_key=$2",
+    [fixture.organizationId, photo],
+  );
+  expect(resource.rows).toHaveLength(1);
+  expect(resource.rows[0]).toMatchObject({
+    storage_key: photo,
+    mime: "image/png",
+    size_bytes: "12",
+  });
+  const file = await require("node:fs/promises").readFile(
+    require("node:path").join(process.env.MEDIA_DIR ?? "var/media", photo),
+  );
+  expect(file.subarray(0, 8)).toEqual(
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  );
+  const journal = await pool.query(
+    "SELECT state FROM chatbot_bundle_archive_operations WHERE organization_id=$1 AND idempotency_key=$2",
+    [fixture.organizationId, key],
+  );
+  expect(journal.rows).toEqual([{ state: "committed" }]);
+  const replay = await request.post("/api/links/import/archive", {
+    headers,
+    data: resourceArchive({
+      ...metadata,
+      planHash: plan.planHash,
+      confirmation: plan.confirmation,
+      idempotencyKey: key,
+      secretValues: [],
+    }),
+  });
+  expect(replay.status()).toBe(200);
+  expect((await replay.json()).replayed).toBe(true);
+});
+test("HTTP archive réel : échec SQL avant COMMIT conserve le journal", async ({ request }) => {
+  const failure = await createChatbotFixture();
+  try {
+    await loginWith(request, failure);
+    const before = (
+      await pool.query("SELECT count(*)::int AS n FROM chat_links WHERE organization_id=$1", [
+        failure.organizationId,
+      ])
+    ).rows[0].n;
+    const key = randomUUID();
+    const metadata = {
+      dataOptions: { includeRecords: true },
+      bindingOptions: {},
+      webhookOptions: {},
+    };
+    const preview = await request.post("/api/links/import/archive/preview", {
+      headers,
+      data: resourceArchive(metadata, "asset-failure"),
+    });
+    expect(preview.status()).toBe(200);
+    const plan = await preview.json();
+    await pool.query(
+      "CREATE OR REPLACE FUNCTION b06b_fail_config() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'b06b failure'; END; $$",
+    );
+    await pool.query(
+      "CREATE TRIGGER b06b_fail_config BEFORE INSERT ON chatbot_configs FOR EACH ROW EXECUTE FUNCTION b06b_fail_config()",
+    );
+    try {
+      const commit = await request.post("/api/links/import/archive", {
+        headers,
+        data: resourceArchive(
+          {
+            ...metadata,
+            planHash: plan.planHash,
+            confirmation: plan.confirmation,
+            idempotencyKey: key,
+            secretValues: [],
+          },
+          "asset-failure",
+        ),
+      });
+      expect(commit.status()).toBe(500);
+      expect(
+        (
+          await pool.query("SELECT count(*)::int AS n FROM chat_links WHERE organization_id=$1", [
+            failure.organizationId,
+          ])
+        ).rows[0].n,
+      ).toBe(before);
+      const journal = await pool.query(
+        "SELECT state FROM chatbot_bundle_archive_operations WHERE organization_id=$1 AND idempotency_key=$2",
+        [failure.organizationId, key],
+      );
+      expect(journal.rows).toEqual([{ state: "commit_pending" }]);
+    } finally {
+      await pool.query("DROP TRIGGER IF EXISTS b06b_fail_config ON chatbot_configs");
+      await pool.query("DROP FUNCTION IF EXISTS b06b_fail_config()");
+    }
+  } finally {
+    await failure.cleanup();
+  }
 });
