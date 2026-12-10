@@ -396,7 +396,7 @@ async function prepareArchiveAssets(
     if (!bytes) throw new ConflictError("Package planifié absent");
     const verified = verifyIncomingTemplatePackage(Buffer.from(bytes), {
       publisherId: plan.manifest.publisher.id,
-      key: plan.manifest.id,
+      key: plan.sourceKey,
       version: plan.manifest.version,
       manifestSha256: plan.sourceManifestSha256,
     });
