@@ -20,11 +20,11 @@
     "smoke:starter-sources": "node bin/test-starter-sources.mjs"
   },
   "dependencies": {
-    "fflate": "^0.8.3"
+    "fflate": "^0.8.4"
   },
   "devDependencies": {
     "@gltf-transform/cli": "^4.5.1",
     "esbuild": "^0.28.2",
-    "three": "^0.186.1"
+    "three": "^0.187.0"
   }
 }
