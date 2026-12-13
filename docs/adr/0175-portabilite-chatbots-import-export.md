@@ -61,6 +61,21 @@ Les modèles de source en `all` représentent une sélection dynamique : ne jama
 
 Transaction PostgreSQL unique pour toutes les écritures propres au nouvel assistant. Les appels au stockage objet ou à l'installateur de templates ne peuvent pas faire partie d'une transaction distribuée ACID : staging et compensation explicites. Installation d'un template manquant autorisée comme prérequis distinct validé et affiché ; pas de garantie de rollback d'un package partagé. Réutiliser les révisions transactionnelles existantes, ne pas introduire de cache d'import ou d'autorisation. Même clé d'idempotence et même plan = même résultat, sans nouveau lien ni double fiche ; même clé et contenu différent = conflit. Deux imports intentionnels avec deux clés créent deux assistants distincts.
 
+### Décision de compensation physique — B06.B
+
+Décision du mainteneur : pour cette version, la cohérence logique et transactionnelle est prioritaire sur la reprise automatique des crashes.
+
+- La transaction PostgreSQL B04 reste l’autorité : aucune donnée métier partielle, aucun chatbot à moitié créé, aucun doublon d’idempotence.
+- Les fichiers sont préparés et journalisés avant écriture ; en cas d’échec avant COMMIT, une compensation synchrone supprime les objets créés par cette opération uniquement.
+- Aucun worker automatique de reprise de crash n’est requis dans cette version.
+- `cleanup_pending` est un résidu explicite à traiter manuellement ; il ne doit jamais être présenté comme un succès d’import.
+- Le système ne garantit pas l’absence d’orphelin physique dans les cas rares suivants : arrêt brutal entre PUT et compensation, DELETE indisponible, issue de COMMIT inconnue.
+- Dans ces cas, la sécurité métier impose de ne jamais supprimer un objet potentiellement référencé : le journal et l’inventaire sont conservés, l’anomalie est signalée, et le nettoyage reste manuel.
+- Une réponse COMMIT incertaine ne doit pas être interprétée comme un rollback ; le client rejoue la même clé et le résultat 0133 fait foi.
+- Les alias et quotas de plusieurs templates planifiés sont évalués cumulativement avant écriture et revalidés sous verrou au commit, sans réservation persistante.
+
+Cette décision accepte explicitement un risque résiduel d’objet orphelin physique en panne rare, en échange d’une garantie stricte contre la corruption logique, les doublons et les états intermédiaires métier.
+
 ### Webhooks et événements de fiches
 
 Exporter l'endpoint et les cinq déclencheurs existants, les mappings, les paramètres HTTP et de reprise, le mode d'auth et les références de secrets. Un endpoint sans trigger est manuel. Ne pas ajouter de nouveaux événements au runtime. Les déclencheurs `field_filled` et `fields_filled` désignent des champs du snapshot de collecte (groupe ET pour le second). Le webhook sans `ficheKey` a un scope global au chatbot ; le code actuel valide contre la fiche primaire, ne pas élargir ce comportement ; vérifier les autres fiches applicables avant activation et signaler l'ambiguïté. Vérifier que chaque mapping requis est garanti par tous les triggers, y compris les champs conditionnels et les pièces jointes. Ne pas confondre les permissions de restitution `fieldUsage` avec l'autorisation de transmettre des données à un tiers.
