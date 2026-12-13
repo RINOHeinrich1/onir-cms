@@ -20,6 +20,7 @@ export function BundleExportPage({
   const [webhooks, setWebhooks] = useState(canExportWebhooks);
   const [selections, setSelections] = useState<{ modelRef: string; recordId: string }[]>([]);
   const [ack, setAck] = useState(false);
+  const [format, setFormat] = useState<"json" | "archive">("json");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState(false);
@@ -96,6 +97,7 @@ export function BundleExportPage({
           includeAssets: false,
           includeRecordAssets: false,
           includeTemplatePackages: false,
+          transport: format,
           selections: data && canExportData ? selections : [],
         }),
       });
@@ -108,7 +110,7 @@ export function BundleExportPage({
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = "chatbot.chatbot.json";
+      anchor.download = format === "archive" ? "chatbot.onir-chatbot" : "chatbot.chatbot.json";
       document.body.append(anchor);
       anchor.click();
       anchor.remove();
@@ -132,11 +134,24 @@ export function BundleExportPage({
           </a>
         </div>
         <p>
-          Le JSON contient la configuration portable et ses références. Il ne constitue pas une
-          archive autonome.
+          Le JSON contient la configuration portable et ses références. L’archive .onir-chatbot peut
+          inclure les ressources physiques autorisées.
         </p>
         <fieldset disabled={busy}>
-          <legend>Contenu du bundle JSON</legend>
+          <legend>Contenu du bundle</legend>
+          <label className="field">
+            Format
+            <select
+              value={format}
+              onChange={(e) => {
+                setFormat(e.target.value as "json" | "archive");
+                setAck(false);
+              }}
+            >
+              <option value="json">JSON portable</option>
+              <option value="archive">Archive .onir-chatbot</option>
+            </select>
+          </label>
           <label className="field">
             <input type="checkbox" checked disabled /> Configuration (incluse)
           </label>

@@ -79,3 +79,37 @@ export function withRef(
     next[other] = (options[other] as string[]).filter((item) => item !== ref);
   return next;
 }
+
+export type ArchiveMode = "json" | "archive";
+export type ArchiveCommitMetadata = Omit<CommitRequest, "bundle"> & { bundle?: never };
+const ARCHIVE_HEADERS = {
+  "Content-Type": "application/octet-stream",
+  "X-Onir-Bundle-Archive": "1",
+};
+export function buildArchiveRequest(
+  metadata: Record<string, unknown>,
+  zip: Uint8Array,
+): Uint8Array {
+  const encoded = new TextEncoder().encode(JSON.stringify(metadata));
+  const header = new Uint8Array(4);
+  new DataView(header.buffer).setUint32(0, encoded.length, false);
+  const body = new Uint8Array(4 + encoded.length + zip.length);
+  body.set(header, 0);
+  body.set(encoded, 4);
+  body.set(zip, 4 + encoded.length);
+  return body;
+}
+export function archiveHeaders(): Record<string, string> {
+  return { ...ARCHIVE_HEADERS };
+}
+export function archiveCommitMetadata(
+  input: PreviewInput,
+  preview: BundlePreview,
+  values: ReadonlyMap<string, string>,
+  key: string,
+  now: number,
+): Record<string, unknown> {
+  const request = commitRequest(input, preview, values, key, now);
+  const { bundle: _bundle, ...metadata } = request;
+  return metadata;
+}

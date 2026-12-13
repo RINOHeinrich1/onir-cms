@@ -6,8 +6,12 @@ import type {
   PreviewInput,
 } from "@/application/use-cases/chatbot-bundle/preview-import";
 import {
+  type ArchiveMode,
+  archiveCommitMetadata,
+  archiveHeaders,
   type BundleCommitResult,
   type BundlePreview,
+  buildArchiveRequest,
   canConfirm,
   commitRequest,
   MAX_BUNDLE_BYTES,
@@ -37,6 +41,9 @@ const statusLabels: Record<string, string> = {
 
 export function BundleImportPage({ canImportData }: { canImportData: boolean }) {
   const [input, setInput] = useState<PreviewInput>(() => newPreviewInput());
+  const [sourceMode, setSourceMode] = useState<ArchiveMode>("json");
+  const [archiveBytes, setArchiveBytes] = useState<Uint8Array | null>(null);
+  const [archiveName, setArchiveName] = useState("");
   const [preview, setPreview] = useState<BundlePreview | null>(null);
   const [values, setValues] = useState<Map<string, string>>(new Map());
   const [busy, setBusy] = useState(false);
@@ -51,7 +58,8 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
   >([]);
   const [recordOptionsError, setRecordOptionsError] = useState("");
   // Exact serialized request, including slots, only in ephemeral memory. Never log or store it.
-  const retryBody = useRef<string | null>(null);
+  const retryBody = useRef<string | Uint8Array | null>(null);
+  const retryHeaders = useRef<Record<string, string>>({ "Content-Type": "application/json" });
   const inFlight = useRef(false);
   const [resolutionPreview, setResolutionPreview] = useState<BundlePreview | null>(null);
   const [clock, setClock] = useState(0);
@@ -147,8 +155,15 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
   }
   async function inspect() {
     if (inFlight.current || retryBody.current) return;
-    if (!input.bundle.trim() || new TextEncoder().encode(input.bundle).length > MAX_BUNDLE_BYTES) {
+    if (
+      sourceMode === "json" &&
+      (!input.bundle.trim() || new TextEncoder().encode(input.bundle).length > MAX_BUNDLE_BYTES)
+    ) {
       setError("Fichier JSON requis (5 Mio maximum).");
+      return;
+    }
+    if (sourceMode === "archive" && archiveBytes === null) {
+      setError("Archive .onir-chatbot requise.");
       return;
     }
     inFlight.current = true;
@@ -156,11 +171,27 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
     clearPreview();
     setResolutionPreview(null);
     try {
-      const response = await fetch("/api/links/import/preview", {
+      const url =
+        sourceMode === "archive"
+          ? "/api/links/import/archive/preview"
+          : "/api/links/import/preview";
+      const body =
+        sourceMode === "archive"
+          ? buildArchiveRequest(
+              {
+                bindingOptions: input.bindingOptions,
+                dataOptions: input.dataOptions,
+                webhookOptions: input.webhookOptions,
+              },
+              archiveBytes as Uint8Array,
+            )
+          : JSON.stringify(input);
+      const response = await fetch(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers:
+          sourceMode === "archive" ? archiveHeaders() : { "Content-Type": "application/json" },
         cache: "no-store",
-        body: JSON.stringify(input),
+        body: body as BodyInit,
       });
       const data = (await response.json()) as BundlePreview;
       if ((data.ok === false && data.status === "invalid") || (response.ok && data.ok === true)) {
@@ -169,7 +200,11 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
         setResolutionPreview(data);
       } else setError(`Inspection impossible (HTTP ${response.status}).`);
     } catch {
-      setError("Inspection indisponible. Réessayez.");
+      setError(
+        sourceMode === "archive"
+          ? "Inspection archive indisponible. Réessayez."
+          : "Inspection indisponible. Réessayez.",
+      );
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -180,9 +215,17 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
     if (!retryBody.current) {
       if (!preview || !confirmed) return;
       try {
-        retryBody.current = JSON.stringify(
-          commitRequest(input, preview, values, crypto.randomUUID(), Date.now()),
-        );
+        retryBody.current =
+          sourceMode === "archive"
+            ? buildArchiveRequest(
+                archiveCommitMetadata(input, preview, values, crypto.randomUUID(), Date.now()),
+                archiveBytes as Uint8Array,
+              )
+            : JSON.stringify(
+                commitRequest(input, preview, values, crypto.randomUUID(), Date.now()),
+              );
+        retryHeaders.current =
+          sourceMode === "archive" ? archiveHeaders() : { "Content-Type": "application/json" };
       } catch (e) {
         setError(e instanceof Error ? e.message : "Confirmation impossible");
         return;
@@ -193,12 +236,15 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
     setBusy(true);
     setError("");
     try {
-      const response = await fetch("/api/links/import", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        cache: "no-store",
-        body: retryBody.current,
-      });
+      const response = await fetch(
+        sourceMode === "archive" ? "/api/links/import/archive" : "/api/links/import",
+        {
+          method: "POST",
+          headers: retryHeaders.current,
+          cache: "no-store",
+          body: retryBody.current as BodyInit,
+        },
+      );
       if (!response.ok) {
         setError(
           `Import non confirmé (HTTP ${response.status}). Réessayer la même demande ou vérifier la liste avant d’abandonner.`,
@@ -217,6 +263,9 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
       setResolutionPreview(null);
       setChoiceText({});
       setConfirmed(false);
+      setArchiveBytes(null);
+      setArchiveName("");
+      setSourceMode("json");
     } catch {
       setError(
         "Résultat inconnu. Réessayez exactement la même demande : aucun nouvel import ne sera demandé.",
@@ -428,8 +477,8 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
           </a>
         </div>
         <p>
-          Bundle JSON V1. L’assistant et ses webhooks seront créés désactivés. Les archives
-          autonomes et fichiers binaires ne sont pas encore pris en charge.
+          Importez un JSON portable ou une archive .onir-chatbot. L’assistant et ses webhooks sont
+          créés désactivés. Le mode archive est soumis au feature flag serveur.
         </p>
         {error && (
           <p role="alert" className="alert error">
@@ -460,6 +509,36 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
           <>
             <fieldset disabled={busy || pending}>
               <legend>1. Document et choix de données</legend>
+              <label className="field">
+                Format source
+                <select
+                  value={sourceMode}
+                  onChange={(event) => {
+                    setSourceMode(event.target.value as ArchiveMode);
+                    setArchiveBytes(null);
+                    setArchiveName("");
+                    clearPreview();
+                  }}
+                >
+                  <option value="json">JSON portable</option>
+                  <option value="archive">Archive .onir-chatbot</option>
+                </select>
+              </label>
+              <label className="field">
+                Archive .onir-chatbot
+                <input
+                  type="file"
+                  accept=".onir-chatbot,application/zip"
+                  onChange={async (event) => {
+                    const file = event.target.files?.[0];
+                    if (!file) return;
+                    setArchiveBytes(new Uint8Array(await file.arrayBuffer()));
+                    setArchiveName(file.name);
+                    clearPreview();
+                  }}
+                />
+                {archiveName ? <span className="hint">{archiveName}</span> : null}
+              </label>
               <label className="field">
                 Fichier JSON{" "}
                 <input
