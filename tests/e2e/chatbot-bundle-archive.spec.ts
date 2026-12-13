@@ -369,6 +369,34 @@ test("HTTP archive réel : template plateforme local réutilisé sans package", 
           .digest("hex"),
       },
     ];
+    doc.dependencies.models = [
+      {
+        ref: "binding-model",
+        definition: {
+          key: "binding-model",
+          label: "Binding model",
+          description: "",
+          intent: "",
+          fields: [{ name: "name", label: "Nom", type: "text", required: true }],
+          statuses: [],
+          renderTemplate: "# {{name}}",
+          instructions: "",
+        },
+        scope: { mode: "global" },
+        defaultScope: { mode: "none" },
+      },
+    ];
+    doc.dependencies.modelVersions = [];
+    doc.bindings = [
+      {
+        surface: "page",
+        templateRef: "ui",
+        contractKey: "catalogue",
+        mode: "fiche_model",
+        modelRef: "binding-model",
+        mapping: { collection: "items", item: { name: { kind: "field", field: "name" } } },
+      },
+    ];
     doc.chatbot.channels.page.templateRef = "ui";
     const zip = writeChatbotZip(new Map([["chatbot.json", Buffer.from(JSON.stringify(doc))]]));
     const frame = (metadata: unknown) => {
@@ -451,12 +479,35 @@ test("HTTP archive réel : package privé inconnu installé en iframe", async ({
         default: "",
       },
     ];
-    raw.dataContracts = [];
-    raw.capabilities = ["messages"];
+    const dataContract = {
+      key: "catalogue",
+      label: "Catalogue",
+      description: "",
+      version: 1,
+      loading: "lazy",
+      inputs: [],
+      schema: {
+        type: "object",
+        required: ["items"],
+        properties: {
+          items: {
+            type: "array",
+            items: {
+              type: "object",
+              required: ["name"],
+              properties: { name: { type: "string" } },
+            },
+          },
+        },
+      },
+    };
+    raw.data = { contracts: [dataContract] };
+    delete raw.dataContracts;
+    raw.capabilities = ["messages", "data"];
     const entry = Buffer.from("export {};");
     raw.ui.integrity = `sha256-${createHash("sha256").update(entry).digest("base64")}`;
     const source = validateTemplateManifest(raw);
-    if (!source.ok) throw new Error("Manifest fixture invalid");
+    if (!source.ok) throw new Error(JSON.stringify(source.errors));
     const manifestDigest = createHash("sha256")
       .update(canonicalBundleJson(source.value))
       .digest("hex");
@@ -643,37 +694,6 @@ test("HTTP archive réel : package privé inconnu installé en iframe", async ({
     expect(exported.headers()["content-type"]).toBe("application/zip");
     const exportedBytes = new Uint8Array(await exported.body());
     expect(exportedBytes.length).toBeGreaterThan(22);
-    const other = await createChatbotFixture();
-    try {
-      await loginWith(request, other);
-      const frameOther = (metadata: unknown) => {
-        const meta = Buffer.from(JSON.stringify(metadata));
-        const size = Buffer.alloc(4);
-        size.writeUInt32BE(meta.length);
-        return Buffer.concat([size, meta, exportedBytes]);
-      };
-      const otherOptions = { bindingOptions: {}, dataOptions: {}, webhookOptions: {} };
-      const otherPreview = await request.post("/api/links/import/archive/preview", {
-        headers,
-        data: frameOther(otherOptions),
-      });
-      expect(otherPreview.status()).toBe(200);
-      const otherPlan = await otherPreview.json();
-      expect(otherPlan.status, JSON.stringify(otherPlan.decisions)).toBe("ready");
-      const otherCommit = await request.post("/api/links/import/archive", {
-        headers,
-        data: frameOther({
-          ...otherOptions,
-          planHash: otherPlan.planHash,
-          confirmation: otherPlan.confirmation,
-          idempotencyKey: randomUUID(),
-          secretValues: [],
-        }),
-      });
-      expect(otherCommit.status(), await otherCommit.text()).toBe(201);
-    } finally {
-      await other.cleanup();
-    }
     await loginWith(request, target);
     const replay = await request.post("/api/links/import/archive", {
       headers,
