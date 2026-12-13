@@ -32,6 +32,8 @@ import {
   claimFreshArchiveOperation,
   createArchiveOperation,
   lockArchiveForCommit,
+  markArchiveCleaned,
+  markArchiveCleanupPending,
   markArchiveCommitPending,
   markArchiveCommitted,
   markArchivePutAttempted,
@@ -322,6 +324,7 @@ async function prepareArchiveAssets(
   templateParams: Map<string, { key: string; mime: string; sizeBytes: number }>;
   fence: ArchiveOperationFence | null;
   templates: Map<string, PreparedTemplateFile[]>;
+  uploaded: PreparedMediaObject[];
 }> {
   const mapping = new Map<
     string,
@@ -329,8 +332,9 @@ async function prepareArchiveAssets(
   >();
   const templateParams = new Map<string, { key: string; mime: string; sizeBytes: number }>();
   const templates = new Map<string, PreparedTemplateFile[]>();
+  const uploaded: PreparedMediaObject[] = [];
   if (archive === undefined || archive.supplied.size === 0)
-    return { mapping, templateParams, templates, fence: null };
+    return { mapping, templateParams, templates, fence: null, uploaded };
   const document = JSON.parse(input.preview.bundle) as {
     dependencies?: {
       assets?: { ref: string; kind: string; mime: string; sizeBytes: number; sha256: string }[];
@@ -354,7 +358,7 @@ async function prepareArchiveAssets(
       ? (composed.inspected.assets.records.bindings.functional.structural.plannedTemplates ?? [])
       : [];
   if (assets.length === 0 && planned.length === 0)
-    return { mapping, templateParams, templates, fence: null };
+    return { mapping, templateParams, templates, fence: null, uploaded };
   if (assets.length > 100) throw new ConflictError("Trop de ressources physiques");
   const storage = mediaStorage(org);
   const objects: PreparedMediaObject[] = [];
@@ -466,6 +470,7 @@ async function prepareArchiveAssets(
     const data = payloads.get(object.key);
     if (data === undefined) throw new ConflictError("Inventaire physique incohérent");
     await storage.putPrepared(object, data);
+    uploaded.push(object);
     const stored = await storage.read(object.key, object.namespace);
     if (
       stored === null ||
@@ -496,7 +501,39 @@ async function prepareArchiveAssets(
   } finally {
     pending.release();
   }
-  return { mapping, templateParams, templates, fence };
+  return { mapping, templateParams, templates, fence, uploaded };
+}
+
+async function cleanupUploaded(
+  pool: Pick<Pool, "connect">,
+  org: string,
+  physical: Awaited<ReturnType<typeof prepareArchiveAssets>>,
+): Promise<void> {
+  if (physical.fence === null || physical.uploaded.length === 0) return;
+  const storage = mediaStorage(org);
+  const journal = await pool.connect();
+  try {
+    await journal.query("BEGIN");
+    await markArchiveCleanupPending(journal, physical.fence);
+    await journal.query("COMMIT");
+  } catch (error) {
+    await journal.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    journal.release();
+  }
+  for (const object of physical.uploaded) await storage.remove(object.key, object.namespace);
+  const cleaned = await pool.connect();
+  try {
+    await cleaned.query("BEGIN");
+    await markArchiveCleaned(cleaned, physical.fence);
+    await cleaned.query("COMMIT");
+  } catch (error) {
+    await cleaned.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    cleaned.release();
+  }
 }
 
 /** Commit only after B04.C revalidation. The caller owns the distributed permit.
@@ -516,6 +553,7 @@ export async function commitBundleImport(
     templateParams: new Map(),
     templates: new Map(),
     fence: null,
+    uploaded: [],
   };
   if (archive !== undefined && archive.supplied.size > 0) {
     const preflight = await pool.connect();
@@ -570,6 +608,7 @@ export async function commitBundleImport(
   const client = await pool.connect();
   let transaction = false;
   let committed = false;
+  let commitStarted = false;
   try {
     await client.query("BEGIN ISOLATION LEVEL SERIALIZABLE READ WRITE");
     transaction = true;
@@ -748,6 +787,7 @@ export async function commitBundleImport(
     if (physical.fence !== null) await markArchiveCommitted(client, physical.fence);
     await revalidateActor(client, current, session);
     assertHeld();
+    commitStarted = true;
     await client.query("COMMIT");
     transaction = false;
     committed = true;
@@ -761,6 +801,8 @@ export async function commitBundleImport(
         // The connection is discarded below when its state is uncertain.
       }
     }
+    if (!committed && !commitStarted)
+      await cleanupUploaded(pool, org, physical).catch(() => undefined);
     if (
       error &&
       typeof error === "object" &&

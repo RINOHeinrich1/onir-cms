@@ -288,7 +288,7 @@ test("HTTP archive réel : fiche_resource, stockage disque, 201 et replay", asyn
   expect(replay.status()).toBe(200);
   expect((await replay.json()).replayed).toBe(true);
 });
-test("HTTP archive réel : échec SQL avant COMMIT conserve le journal", async ({ request }) => {
+test("HTTP archive réel : échec SQL avant COMMIT compense les objets", async ({ request }) => {
   const failure = await createChatbotFixture();
   try {
     await loginWith(request, failure);
@@ -341,7 +341,7 @@ test("HTTP archive réel : échec SQL avant COMMIT conserve le journal", async (
         "SELECT state FROM chatbot_bundle_archive_operations WHERE organization_id=$1 AND idempotency_key=$2",
         [failure.organizationId, key],
       );
-      expect(journal.rows).toEqual([{ state: "commit_pending" }]);
+      expect(journal.rows).toEqual([{ state: "cleaned" }]);
     } finally {
       await pool.query("DROP TRIGGER IF EXISTS b06b_fail_config ON chatbot_configs");
       await pool.query("DROP FUNCTION IF EXISTS b06b_fail_config()");

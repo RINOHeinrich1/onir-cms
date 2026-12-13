@@ -204,3 +204,26 @@ export async function markArchiveCommitted(db: Db, fence: ArchiveOperationFence)
 // Deliberately NO automatic cleanup transition or expired-lease takeover here.
 // The production coordinator must first fence the old writer and resolve any
 // uncertain SQL COMMIT and late PUTs; it must recheck all native registries.
+
+/** Mark an operation for synchronous cleanup after a known rollback. No worker. */
+export async function markArchiveCleanupPending(
+  db: Db,
+  fence: ArchiveOperationFence,
+): Promise<void> {
+  await db.query(
+    `UPDATE chatbot_bundle_archive_operations
+        SET state='cleanup_pending', updated_at=now()
+      WHERE id=$1 AND organization_id=$2 AND epoch=$3 AND state IN ('prepared','commit_pending')`,
+    [fence.id, fence.organizationId, fence.epoch],
+  );
+}
+
+/** Only after every object created by this operation has been removed. */
+export async function markArchiveCleaned(db: Db, fence: ArchiveOperationFence): Promise<void> {
+  await db.query(
+    `UPDATE chatbot_bundle_archive_operations
+        SET state='cleaned', lease_owner=NULL, lease_until=NULL, updated_at=now()
+      WHERE id=$1 AND organization_id=$2 AND epoch=$3 AND state='cleanup_pending'`,
+    [fence.id, fence.organizationId, fence.epoch],
+  );
+}
