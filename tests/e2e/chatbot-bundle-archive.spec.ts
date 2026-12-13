@@ -432,6 +432,7 @@ test("HTTP archive réel : template plateforme local réutilisé sans package", 
 test("HTTP archive réel : package privé inconnu installé en iframe", async ({ request }) => {
   // Isolated tenant and unique key; no existing template can satisfy the test.
   const target = await createChatbotFixture();
+  let platformTemplateId: string | undefined;
   try {
     await loginWith(request, target);
     const raw = JSON.parse(readFileSync("template-kit/template/onirtech.template.json", "utf8"));
@@ -459,6 +460,29 @@ test("HTTP archive réel : package privé inconnu installé en iframe", async ({
     const manifestDigest = createHash("sha256")
       .update(canonicalBundleJson(source.value))
       .digest("hex");
+    const platformRaw = { ...raw, name: `${raw.name} — plateforme collision` };
+    const platformTemplate = await pool.query<{ id: string }>(
+      "INSERT INTO visual_templates (key, name) VALUES ($1,$2) RETURNING id",
+      [raw.id, "Platform collision"],
+    );
+    platformTemplateId = platformTemplate.rows[0]?.id;
+    if (!platformTemplateId) throw new Error("Platform fixture absent");
+    const platformVersion = await pool.query<{ id: string }>(
+      `INSERT INTO visual_template_versions
+        (template_id, version, host_protocol, trust_level, mode, manifest, entry, integrity)
+       VALUES ($1,$2,'onirtech.template-host.v1','official','web-component',$3::jsonb,$4,$5) RETURNING id`,
+      [
+        platformTemplateId,
+        raw.version,
+        JSON.stringify(platformRaw),
+        platformRaw.ui.entry,
+        platformRaw.ui.integrity,
+      ],
+    );
+    await pool.query(
+      "INSERT INTO organization_visual_templates (organization_id, template_id) VALUES ($1,$2)",
+      [target.organizationId, platformTemplateId],
+    );
     const packageBytes = writeBundleTemplateZip(
       new Map([
         ["onirtech.template.json", Buffer.from(JSON.stringify(raw))],
@@ -560,6 +584,19 @@ test("HTTP archive réel : package privé inconnu installé en iframe", async ({
     );
     expect(rows.rows).toHaveLength(1);
     expect(rows.rows[0]).toMatchObject({ mode: "iframe", trust_level: "community", actif: false });
+    const privateTemplate = await pool.query(
+      "SELECT id, key FROM visual_templates WHERE id=$1 AND owner_organization_id=$2",
+      [rows.rows[0].id, target.organizationId],
+    );
+    expect(privateTemplate.rows[0].key).toBe(`${raw.id}-${manifestDigest.slice(0, 8)}`);
+    expect(
+      (
+        await pool.query(
+          "SELECT id FROM visual_templates WHERE id=$1 AND owner_organization_id IS NULL",
+          [platformTemplateId],
+        )
+      ).rowCount,
+    ).toBe(1);
     const { id, version_id } = rows.rows[0];
     const files = await pool.query(
       "SELECT path, storage_key FROM visual_template_assets WHERE version_id=$1 ORDER BY path",
@@ -593,6 +630,51 @@ test("HTTP archive réel : package privé inconnu installé en iframe", async ({
         )
       ).rows,
     ).toEqual([{ state: "committed" }]);
+    const exported = await request.post(`/api/links/${result.linkId}/export`, {
+      data: {
+        acknowledgeSensitiveContent: true,
+        transport: "archive",
+        includeAssets: true,
+        includeTemplatePackages: true,
+        includeWebhooks: false,
+      },
+    });
+    expect(exported.status(), await exported.text()).toBe(200);
+    expect(exported.headers()["content-type"]).toBe("application/zip");
+    const exportedBytes = new Uint8Array(await exported.body());
+    expect(exportedBytes.length).toBeGreaterThan(22);
+    const other = await createChatbotFixture();
+    try {
+      await loginWith(request, other);
+      const frameOther = (metadata: unknown) => {
+        const meta = Buffer.from(JSON.stringify(metadata));
+        const size = Buffer.alloc(4);
+        size.writeUInt32BE(meta.length);
+        return Buffer.concat([size, meta, exportedBytes]);
+      };
+      const otherOptions = { bindingOptions: {}, dataOptions: {}, webhookOptions: {} };
+      const otherPreview = await request.post("/api/links/import/archive/preview", {
+        headers,
+        data: frameOther(otherOptions),
+      });
+      expect(otherPreview.status()).toBe(200);
+      const otherPlan = await otherPreview.json();
+      expect(otherPlan.status, JSON.stringify(otherPlan.decisions)).toBe("ready");
+      const otherCommit = await request.post("/api/links/import/archive", {
+        headers,
+        data: frameOther({
+          ...otherOptions,
+          planHash: otherPlan.planHash,
+          confirmation: otherPlan.confirmation,
+          idempotencyKey: randomUUID(),
+          secretValues: [],
+        }),
+      });
+      expect(otherCommit.status(), await otherCommit.text()).toBe(201);
+    } finally {
+      await other.cleanup();
+    }
+    await loginWith(request, target);
     const replay = await request.post("/api/links/import/archive", {
       headers,
       data: frame(confirmation),
@@ -602,12 +684,18 @@ test("HTTP archive réel : package privé inconnu installé en iframe", async ({
     expect(
       (
         await pool.query(
-          "SELECT id FROM visual_templates WHERE owner_organization_id=$1 AND key=$2",
-          [target.organizationId, raw.id],
+          "SELECT id FROM visual_templates WHERE owner_organization_id=$1 AND key LIKE $2",
+          [target.organizationId, `${raw.id}-%`],
         )
       ).rowCount,
     ).toBe(1);
   } finally {
+    await pool
+      .query("DELETE FROM organization_visual_templates WHERE template_id=$1", [platformTemplateId])
+      .catch(() => undefined);
+    await pool
+      .query("DELETE FROM visual_templates WHERE id=$1", [platformTemplateId])
+      .catch(() => undefined);
     await target.cleanup();
   }
 });
