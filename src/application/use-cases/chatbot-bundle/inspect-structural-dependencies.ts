@@ -25,11 +25,13 @@ export type StructuralInspectionReaders = {
   planArchiveTemplate?: (
     organizationId: string,
     dependency: TemplateDependency,
+    reserved: ReadonlySet<string>,
   ) => Promise<PlannedTemplate | null>;
   planArchiveTemplateFromBytes?: (
     organizationId: string,
     dependency: TemplateDependency,
     bytes: Uint8Array,
+    reserved?: ReadonlySet<string>,
   ) => Promise<PlannedTemplate | null>;
 };
 type ModelDependency = {
@@ -361,7 +363,11 @@ export async function inspectStructuralDependencies(
         decision("template", t.ref, "blocked", "template_upload_forbidden");
         continue;
       }
-      const planned = await readers.planArchiveTemplate(organizationId, t);
+      const planned = await readers.planArchiveTemplate(
+        organizationId,
+        t,
+        new Set(result.plannedTemplates?.map((entry) => entry.manifest.id) ?? []),
+      );
       if (planned !== null) {
         const compatible = (["page", "widget"] as const).every((surface) => {
           const channel = bundle.chatbot.channels[surface];
@@ -399,7 +405,11 @@ export async function inspectStructuralDependencies(
         t.packageAssetRef &&
         actorCan(actor, "visualtemplates:upload")
       ) {
-        const planned = await readers.planArchiveTemplate(organizationId, t);
+        const planned = await readers.planArchiveTemplate(
+          organizationId,
+          t,
+          new Set(result.plannedTemplates?.map((entry) => entry.manifest.id) ?? []),
+        );
         if (planned !== null) {
           result.plannedTemplates ??= [];
           result.plannedTemplates.push(planned);

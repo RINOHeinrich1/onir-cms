@@ -42,8 +42,8 @@ export function bundleInspectionReaders(
   return {
     models: pgFicheCollecteRepository(db, { bypassCache: true }),
     templates,
-    planArchiveTemplateFromBytes: (org, dependency, bytes) =>
-      planPrivateArchiveTemplate(templates, org, dependency, bytes),
+    planArchiveTemplateFromBytes: (org, dependency, bytes, reserved) =>
+      planPrivateArchiveTemplate(templates, org, dependency, bytes, reserved),
     privacy: pgConfidentialiteRepository(db),
     aiProviders: pgAiProviderRepository(db),
     aiModels: pgAiProviderModelRepository(db),

@@ -179,14 +179,18 @@ export async function composeChatbotImport(
       ...(archive === undefined || planArchiveTemplateFromBytes === undefined
         ? {}
         : {
-            planArchiveTemplate: (organizationId: string, dependency: TemplateDependency) => {
+            planArchiveTemplate: (
+              organizationId: string,
+              dependency: TemplateDependency,
+              reserved: ReadonlySet<string>,
+            ) => {
               const bytes =
                 dependency.packageAssetRef === undefined
                   ? undefined
                   : archive.supplied.get(dependency.packageAssetRef);
               return bytes === undefined
                 ? Promise.resolve(null)
-                : planArchiveTemplateFromBytes(organizationId, dependency, bytes);
+                : planArchiveTemplateFromBytes(organizationId, dependency, bytes, reserved);
             },
           }),
       parse: (text) => {
