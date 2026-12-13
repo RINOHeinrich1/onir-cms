@@ -2,6 +2,7 @@ import { ValidationError } from "@/application/errors";
 import type { MediaStorage } from "@/application/ports/media-storage";
 import type { VisualTemplateRepository } from "@/application/ports/visual-template-repository";
 import type { TemplatePackageReader } from "@/application/use-cases/chatbot-bundle/export-link-dependencies";
+import { canonicalBundleJson } from "@/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
 import { mimeByExtension, validateTemplateManifest } from "@/domain/entities/visual-template";
 import { writeBundleTemplateZip } from "@/infrastructure/archive/chatbot-bundle-zip";
 
@@ -88,13 +89,22 @@ export function templatePackageReader(
       const checked = validateTemplateManifest(raw, {
         organizationTemplate: template.ownerOrganizationId !== null,
       });
+      const expectedLocal = checked.ok ? { ...checked.value, id: version.manifest.id } : null;
       if (
         !checked.ok ||
-        packageManifestDigest(checked.value) !== packageManifestDigest(version.manifest)
+        expectedLocal === null ||
+        packageManifestDigest(expectedLocal) !== packageManifestDigest(version.manifest)
       )
         invalid();
       verifyPackageEntries(files, checked.value);
-      const bytes = writeBundleTemplateZip(files);
+      // Export the normalized local identity so an aliased private template can
+      // be reimported. The source package was already integrity-checked above.
+      const exportedFiles = new Map(files);
+      exportedFiles.set(
+        "onirtech.template.json",
+        Buffer.from(canonicalBundleJson(version.manifest), "utf8"),
+      );
+      const bytes = writeBundleTemplateZip(exportedFiles);
       const sha256 = packageSha256Hex(bytes);
       capture(sha256, bytes);
       return {
