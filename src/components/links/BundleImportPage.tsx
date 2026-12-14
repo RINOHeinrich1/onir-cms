@@ -39,6 +39,46 @@ const statusLabels: Record<string, string> = {
   ready: "Prêt à confirmer",
 };
 
+const pendingCodes = new Set([
+  "model_unresolved",
+  "model_scope_unresolved",
+  "binding_model_unresolved",
+  "record_model_unresolved",
+  "asset_not_used_in_resolved_plan",
+]);
+const decisionHelp: Record<string, string> = {
+  model_rename_required:
+    "Un modèle existe déjà avec ce nom mais une autre définition. Choisissez un nouveau nom pour importer celui-ci.",
+  model_conflict: "Ce modèle entre en conflit avec un modèle existant.",
+  model_scope_conflict: "Ce modèle existe avec une portée incompatible.",
+  model_reuse_confirmation_required:
+    "Un modèle compatible existe déjà. Confirmez son réemploi pour cette importation.",
+  model_rename_target_unavailable: "Ce nouveau nom est déjà utilisé. Choisissez-en un autre.",
+  record_import_or_omission_required: "Cette fiche peut être importée ou omise.",
+  record_archive_confirmation_required: "Cette fiche est archivée. Confirmez son importation.",
+  binding_model_unresolved: "En attente de la résolution du modèle.",
+  record_model_unresolved: "En attente de la résolution du modèle.",
+  model_scope_unresolved: "En attente de la résolution du modèle.",
+  asset_not_used_in_resolved_plan: "Sera réévalué après les choix ci-dessus.",
+  model_unresolved: "En attente de la résolution du modèle.",
+};
+function isPendingDecision(d: PreviewDecision): boolean {
+  return pendingCodes.has(d.code);
+}
+function isPlannedDecision(d: PreviewDecision): boolean {
+  return ["create", "reuse", "validated", "publish", "none"].includes(d.action);
+}
+function modelKeySuggestion(ref: string): string {
+  const base = ref
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, "_")
+    .replace(/^[^a-z]+/, "")
+    .replace(/_+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  const safe = base.length >= 2 ? base : `model_${base}`.replace(/[^a-z0-9_]/g, "");
+  return `${safe}_import`.slice(0, 40).replace(/_+$/g, "");
+}
+
 export function BundleImportPage({ canImportData }: { canImportData: boolean }) {
   const [input, setInput] = useState<PreviewInput>(() => newPreviewInput());
   const [sourceMode, setSourceMode] = useState<ArchiveMode>("json");
@@ -290,7 +330,12 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
   function controls(d: PreviewDecision) {
     if (d.action !== "choice_required" && d.action !== "blocked") return null;
     const key = `${d.stage}:${d.ref}:${d.code}`;
-    const text = choiceText[key] ?? "";
+    const isModelRename =
+      d.code === "model_rename_required" ||
+      d.code === "model_conflict" ||
+      d.code === "model_scope_conflict" ||
+      d.code === "model_rename_target_unavailable";
+    const text = choiceText[key] ?? (isModelRename ? modelKeySuggestion(d.ref) : "");
     const textControl = (label: string, apply: () => void) => (
       <div>
         <label className="field">
@@ -454,7 +499,43 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
         return null;
     }
   }
+  function applyModelRenames(decisions: PreviewDecision[]) {
+    const raw = input.bindingOptions.renameModels;
+    const list = Array.isArray(raw) ? [...(raw as { ref: string; key: string }[])] : [];
+    const reuse = input.bindingOptions.reuseModelRefs;
+    for (const decision of decisions) {
+      const key = modelKeySuggestion(decision.ref);
+      const index = list.findIndex((entry) => entry.ref === decision.ref);
+      if (index >= 0) list[index] = { ref: decision.ref, key };
+      else list.push({ ref: decision.ref, key });
+    }
+    update("bindingOptions", {
+      ...input.bindingOptions,
+      renameModels: list,
+      ...(Array.isArray(reuse)
+        ? { reuseModelRefs: reuse.filter((ref) => !decisions.some((d) => d.ref === ref)) }
+        : {}),
+    });
+  }
   const displayed = resolutionPreview;
+  const actionableDecisions = displayed?.ok
+    ? displayed.decisions.filter((d) => !isPendingDecision(d) && !isPlannedDecision(d))
+    : [];
+  const pendingDecisions = displayed?.ok
+    ? displayed.decisions.filter((d) => isPendingDecision(d))
+    : [];
+  const plannedDecisions = displayed?.ok
+    ? displayed.decisions.filter((d) => !isPendingDecision(d) && isPlannedDecision(d))
+    : [];
+  const renameDecisions = actionableDecisions.filter(
+    (d) => d.code === "model_rename_required" || d.code === "model_conflict",
+  );
+  const omittedRecords = Array.isArray(input.dataOptions.omitRecordRefs)
+    ? (input.dataOptions.omitRecordRefs as string[])
+    : [];
+  const omittedRecordCount = displayed?.ok
+    ? displayed.decisions.filter((d) => d.code === "record_omitted").length
+    : omittedRecords.length;
   return (
     <section className="chatbot-config-page">
       <div className="panel" style={{ maxWidth: 960, margin: "24px auto", padding: 24 }}>
@@ -642,35 +723,110 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
                         Fiches à créer : {displayed.counts.recordsToCreate} · à réutiliser :{" "}
                         {displayed.counts.recordsToReuse}
                       </p>
-                      <ul>
-                        {displayed.decisions.map((d) => (
-                          <li key={`${d.stage}:${d.ref}:${d.code}`}>
-                            <strong>
-                              {actionLabels[d.action]} — {d.ref}
-                            </strong>{" "}
-                            · {d.code} <code>{d.path}</code>
-                            {controls(d)}
-                            {d.stage === "webhooks_quotas" &&
-                              d.path.startsWith("/webhooks/") &&
-                              d.action !== "omit" && (
-                                <button
-                                  type="button"
-                                  className="btn ghost small"
-                                  onClick={() =>
-                                    add(
-                                      "webhookOptions",
-                                      "omitWebhookRefs",
-                                      d.ref,
-                                      "reviewWebhookRefs",
-                                    )
-                                  }
-                                >
-                                  Omettre ce webhook
-                                </button>
-                              )}
-                          </li>
-                        ))}
-                      </ul>
+                      {actionableDecisions.length === 0 && pendingDecisions.length === 0 ? (
+                        <p role="status" className="hint">
+                          Aucun choix supplémentaire : vous pouvez confirmer l’importation.
+                        </p>
+                      ) : null}
+                      {actionableDecisions.length > 0 ? (
+                        <div>
+                          <h3>À traiter ({actionableDecisions.length})</h3>
+                          {renameDecisions.length > 0 ? (
+                            <p className="hint">
+                              Ces noms de modèles sont déjà utilisés dans l’organisation avec une
+                              autre définition. Choisissez un nouveau nom, ou utilisez le nom
+                              proposé. Les bindings, fiches et assets associés seront résolus
+                              automatiquement.
+                            </p>
+                          ) : null}
+                          {renameDecisions.length > 1 ? (
+                            <button
+                              type="button"
+                              className="btn ghost small"
+                              onClick={() => applyModelRenames(renameDecisions)}
+                            >
+                              Utiliser les noms proposés pour les {renameDecisions.length} modèles
+                            </button>
+                          ) : null}
+                          {omittedRecordCount > 0 ? (
+                            <button
+                              type="button"
+                              className="btn ghost small"
+                              onClick={() => {
+                                const next = { ...input.dataOptions };
+                                delete next.omitRecordRefs;
+                                update("dataOptions", next);
+                              }}
+                            >
+                              Réintégrer les fiches omises ({omittedRecordCount})
+                            </button>
+                          ) : null}
+                          <ul>
+                            {actionableDecisions.map((d) => (
+                              <li key={`${d.stage}:${d.ref}:${d.code}`}>
+                                <strong>
+                                  {actionLabels[d.action]} — {d.ref}
+                                </strong>
+                                {decisionHelp[d.code] ? (
+                                  <span className="hint"> — {decisionHelp[d.code]}</span>
+                                ) : null}
+                                <details>
+                                  <summary>Détail technique</summary>
+                                  <code>{d.code}</code> <code>{d.path}</code>
+                                </details>
+                                {controls(d)}
+                                {d.stage === "webhooks_quotas" &&
+                                  d.path.startsWith("/webhooks/") &&
+                                  d.action !== "omit" && (
+                                    <button
+                                      type="button"
+                                      className="btn ghost small"
+                                      onClick={() =>
+                                        add(
+                                          "webhookOptions",
+                                          "omitWebhookRefs",
+                                          d.ref,
+                                          "reviewWebhookRefs",
+                                        )
+                                      }
+                                    >
+                                      Omettre ce webhook
+                                    </button>
+                                  )}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
+                      {pendingDecisions.length > 0 ? (
+                        <details>
+                          <summary>
+                            {pendingDecisions.length} éléments en attente de résolution automatique
+                          </summary>
+                          <ul>
+                            {pendingDecisions.map((d) => (
+                              <li key={`${d.stage}:${d.ref}:${d.code}`}>
+                                {d.ref} — {d.code}
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      ) : null}
+                      {plannedDecisions.length > 0 ? (
+                        <details>
+                          <summary>{plannedDecisions.length} éléments prévus ou validés</summary>
+                          <ul>
+                            {plannedDecisions.map((d) => (
+                              <li key={`${d.stage}:${d.ref}:${d.code}`}>
+                                <strong>
+                                  {actionLabels[d.action]} — {d.ref}
+                                </strong>{" "}
+                                · {d.code} <code>{d.path}</code>
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      ) : null}
                       {displayed.decisions.some(
                         (d) => d.ref === "ai" && d.action === "choice_required",
                       ) && (
