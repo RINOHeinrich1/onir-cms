@@ -68,7 +68,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       413: "Archive trop volumineuse",
       503: "Importation momentanément indisponible",
     };
-    process.stderr.write(`[bundle-archive-import] ${correlationId} status=${status}\n`);
+    const reason = error instanceof Error ? `${error.name}: ${error.message}` : "unknown";
+    process.stderr.write(`[bundle-archive-import] ${correlationId} status=${status} ${reason}\n`);
     return NextResponse.json(
       { error: messages[status] ?? "Importation impossible" },
       { status, headers: { ...headers, ...(status === 503 ? { "Retry-After": "5" } : {}) } },
