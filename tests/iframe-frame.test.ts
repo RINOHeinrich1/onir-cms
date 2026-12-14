@@ -16,6 +16,9 @@ describe("renderIframeFrame", () => {
     expect(html).toContain("loadData");
     expect(html).toContain("onirtech-template-test");
     expect(html).toContain("dataResult");
+    expect(html).toContain("fragmentTarget");
+    expect(html).toContain("scrollIntoView");
+    expect(html).toContain("composedPath");
   });
 
   it("échappe le titre et les attributs", () => {

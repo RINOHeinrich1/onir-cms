@@ -175,6 +175,53 @@ export function renderIframeFrame(input: IframeFrameInput): string {
       sendEditor("select", region);
     }, true);
 
+    function fragmentTarget(hash) {
+      if (hash.length < 2) return null;
+      let id = hash.slice(1);
+      try { id = decodeURIComponent(id); } catch { return null; }
+      if (id === "") return null;
+      const roots = [document];
+      if (element !== null && element.shadowRoot !== null) roots.push(element.shadowRoot);
+      for (let index = 0; index < roots.length; index += 1) {
+        const root = roots[index];
+        const matches = root.querySelectorAll("*");
+        for (const node of matches) {
+          if (node.shadowRoot !== null) roots.push(node.shadowRoot);
+        }
+        const direct = typeof root.getElementById === "function" ? root.getElementById(id) : null;
+        if (direct !== null) return direct;
+        try {
+          const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function"
+            ? CSS.escape(id) : id.replace(/[^a-zA-Z0-9_-]/g, "");
+          const found = root.querySelector("#" + escaped);
+          if (found !== null) return found;
+        } catch {}
+      }
+      return null;
+    }
+
+    // Le <base> de la frame résout les ancres relatives vers les assets.
+    // Intercepter les clics sur href="#..." conserve la navigation interne.
+    document.addEventListener("click", (event) => {
+      if (event.defaultPrevented || event.button !== 0) return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+      const anchor = path.find((node) => node instanceof HTMLAnchorElement);
+      if (anchor === undefined) return;
+      if (anchor.target !== "") return;
+      const href = anchor.getAttribute("href");
+      if (href === null || href === "" || href.charAt(0) !== "#") return;
+      event.preventDefault();
+      if (href === "#") {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+      const target = fragmentTarget(href);
+      if (target !== null && typeof target.scrollIntoView === "function") {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }, true);
+
     function makeContext(context) {
       return {
         ...context,
