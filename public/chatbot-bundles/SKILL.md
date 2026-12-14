@@ -1,6 +1,6 @@
 ---
 name: onirtech-chatbot-bundle
-description: Générer un chatbot ONIR-CMS portable V1 (configuration, modèles, collectes, données, bindings et webhooks) pour importation JSON. Ne pas confondre avec le skill de création de templates visuels.
+description: Générer un chatbot ONIR-CMS portable V1 (configuration, modèles, collectes, données, bindings et webhooks) au format JSON ou archive .onir-chatbot. Ne pas confondre avec le skill de création de templates visuels.
 ---
 # Générer un chatbot ONIR-CMS
 
@@ -14,12 +14,36 @@ Pour une interface personnalisée, demander à l'utilisateur le catalogue authen
 2. Déclarer chaque dépendance avec une ref portable stable, et les définitions natives des modèles, versions, snapshots et collectes. Une clé de collecte peut être différente d'une clé de modèle. Utiliser uniquement les types de champs du schéma ; respecter les références typées et les sous-snapshots. Ne pas inventer UUID, ID de tenant, ID de fournisseur, ID de modèle/version locale, clé de stockage, token, URL signée ou identifiant de conversation/prospect.
 3. Préserver les sélections explicites (`selected` avec `recordRefs`, y compris une liste vide) et les `fieldUsage`. Ne jamais élargir une sélection à `all` pour résoudre un conflit. Les données livrées sont optionnelles et fictives dans les exemples. Respecter les portées et les politiques de confidentialité. Ne pas inclure de données de clients réels.
 4. Si des webhooks sont utiles, déclarer les déclencheurs et mappings sur les véritables clés de collecte et champs. Utiliser HTTPS, TLS vérifié, pas de redirections ni réseau privé. Remplacer les authentifications et valeurs sensibles par les références de slots définies dans le schéma ; déclarer chaque slot dans `dependencies.secrets`. Les valeurs sont saisies séparément par l'utilisateur dans ONIR-CMS. Ne jamais écrire un secret réel dans le JSON, les textes, les URL, les exemples, les prompts ou les logs. Les webhooks seront importés désactivés. Aucun appel réseau de validation.
-5. Utiliser le schéma exact, valider localement avec Draft 2020-12 et formats sans coercition ni suppression de propriétés ; une réussite structurelle ne remplace pas le parseur sémantique de l'instance. Produire un fichier JSON V1, pas l'enveloppe API, ni une archive ZIP, ni du code exécutable.
+5. Utiliser le schéma exact, valider localement avec Draft 2020-12 et formats sans coercition ni suppression de propriétés ; une réussite structurelle ne remplace pas le parseur sémantique de l'instance. Produire un fichier JSON V1, pas l'enveloppe API, ni du code exécutable.
+6. Un template privé ne peut être utilisé que par le canal `page` ou le canal `widget`. Une archive contient au plus deux packages de template, un par canal. Tout template privé déclaré doit être référencé par `chatbot.channels.page.templateRef` ou `chatbot.channels.widget.templateRef`. Ne pas déclarer de template inutilisé.
+
+## Archive autonome `.onir-chatbot`
+Utiliser ce format seulement si l'utilisateur demande explicitement une archive physique et si toutes les ressources sont disponibles. Sinon produire le JSON V1.
+
+Le fichier `.onir-chatbot` livré à l'utilisateur est un **ZIP nu**. L'interface
+d'import ajoute elle-même l'enveloppe de transport HTTP
+(`4 octets BE + JSON options + ZIP`). Ne pas livrer cette enveloppe : cela
+produirait un double emballage.
+
+Le ZIP contient obligatoirement :
+
+- `chatbot.json` : le bundle V1 complet, à la racine ;
+- chaque asset déclaré dans `dependencies.assets`, exactement à son `archivePath` :
+  - `assets/<fileName>` pour `fiche_resource` et `template_param` ;
+  - `templates/<fileName>` pour `template_package`.
+
+Contraintes :
+
+- aucun fichier supplémentaire dans le ZIP ;
+- `sizeBytes` et `sha256` doivent correspondre aux octets réels ;
+- les packages de template sont des ZIP valides, au maximum deux ;
+- aucun secret réel, aucune URL signée, aucun ID local ;
+- l'archive est un ZIP nu : l'enveloppe binaire est ajoutée par l'interface ONIR-CMS, pas par l'agent.
 
 ## Importation
 Dans le dashboard : Assistants IA > Importer. Prévisualiser, résoudre les choix explicites (réemploi/renommage, confidentialité, IA, exposition, sélection et omission), renouveler la prévisualisation après chaque modification, puis renseigner les slots séparément et confirmer. Les conflits indépendants restent bloquants. Ne pas contourner les droits ou désactiver une validation pour faire passer le document.
 
-Les API `/api/links/import/preview` et `/api/links/import` nécessitent une session native. Elles ne sont pas des API publiques pour un agent externe ; la preuve de confirmation est temporaire, liée à la session et au plan, jamais une autorisation. Un commit ambigu doit être rejoué avec la même demande exacte et la même clé d'idempotence, pas une nouvelle intention. Ne pas automatiser la confirmation ou l'activation sans décision utilisateur. La livraison B05 concerne JSON et dépendances résolues ; les archives physiques autonomes relèvent de B06.
+Les API `/api/links/import/preview` et `/api/links/import` nécessitent une session native. Elles ne sont pas des API publiques pour un agent externe ; la preuve de confirmation est temporaire, liée à la session et au plan, jamais une autorisation. Un commit ambigu doit être rejoué avec la même demande exacte et la même clé d'idempotence, pas une nouvelle intention. Ne pas automatiser la confirmation ou l'activation sans décision utilisateur. Le JSON et l'archive `.onir-chatbot` s'importent via la même interface. Pour une archive, livrer un ZIP nu et vérifier les `archivePath`, tailles et SHA avant remise du fichier.
 
 ## Sortie attendue
-Rendre le JSON, un résumé des dépendances/permissions nécessaires et des valeurs de slots à fournir (noms uniquement). Signaler les hypothèses et tout contrôle non exécuté. Ne pas affirmer qu'un import ou un test conversationnel a réussi sans résultat réel.
+Rendre le JSON V1 ou le fichier `.onir-chatbot` demandé, un résumé des dépendances/permissions nécessaires et des valeurs de slots à fournir (noms uniquement). Signaler les hypothèses et tout contrôle non exécuté. Ne pas affirmer qu'un import ou un test conversationnel a réussi sans résultat réel.
