@@ -3,12 +3,17 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { actorCan } from "@/application/actor";
 import { listFiches } from "@/application/use-cases/fiche/manage-fiches";
+import { DataGroupToggle } from "@/components/fiches/DataGroupToggle";
 import { DataModelCard } from "@/components/fiches/DataModelCard";
 import { ImportModelDialog } from "@/components/fiches/ImportModelDialog";
 import { NewBadge } from "@/components/ui/NewBadge";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
-import { ficheInLinkScope, loadChatLinkDataScope } from "@/infrastructure/db/link-data-scope";
+import {
+  ficheInLinkScope,
+  loadChatLinkDataScope,
+  loadDataChatbotGroups,
+} from "@/infrastructure/db/link-data-scope";
 import { getPool } from "@/infrastructure/db/pool";
 import { getSessionContext } from "@/infrastructure/session/current-user";
 
@@ -18,7 +23,7 @@ export const dynamic = "force-dynamic";
 export default async function DataPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ lien?: string | string[] }>;
+  searchParams?: Promise<{ lien?: string | string[]; grouper?: string }>;
 }) {
   const context = await getSessionContext();
   if (context === null) redirect("/login");
@@ -32,6 +37,10 @@ export default async function DataPage({
     rawLink === undefined
       ? null
       : await loadChatLinkDataScope(pool, context.actor.organizationId, rawLink);
+  const grouped = scope === null && filters?.grouper !== "0";
+  const chatbotGroups = grouped
+    ? await loadDataChatbotGroups(pool, context.actor.organizationId)
+    : [];
   const [allModels, allFiches] = await Promise.all([
     pgFicheCollecteRepository(pool).list(context.actor.organizationId),
     listFiches({ fiches: pgFicheRepository(pool) }, context.actor, "toutes"),
@@ -52,6 +61,23 @@ export default async function DataPage({
     if (fiche.ficheCollecteId === null || fiche.ficheCollecteId === undefined) continue;
     counts.set(fiche.ficheCollecteId, (counts.get(fiche.ficheCollecteId) ?? 0) + 1);
   }
+  const allModelById = new Map(allModels.map((model) => [model.id, model]));
+  const linkedModelIds = new Set(chatbotGroups.flatMap((group) => [...group.modelIds]));
+  const unlinkedModels = allModels.filter((model) => !linkedModelIds.has(model.id));
+  const chatbotGroupViews = chatbotGroups
+    .map((group) => {
+      const groupModels = allModels.filter((model) => group.modelIds.has(model.id));
+      const groupCounts = new Map<string, number>();
+      for (const fiche of allFiches) {
+        if (fiche.ficheCollecteId === null || fiche.ficheCollecteId === undefined) continue;
+        const model = allModelById.get(fiche.ficheCollecteId);
+        if (model === undefined || !group.modelIds.has(model.id)) continue;
+        if (!ficheInLinkScope(fiche, model, group.id)) continue;
+        groupCounts.set(model.id, (groupCounts.get(model.id) ?? 0) + 1);
+      }
+      return { ...group, models: groupModels, counts: groupCounts };
+    })
+    .filter((group) => group.models.length > 0);
   const standards = models.filter((model) => model.isDefault);
   const others = models.filter((model) => !model.isDefault);
   const canCreate = actorCan(context.actor, "fiches_collecte:create");
@@ -98,41 +124,85 @@ export default async function DataPage({
           Vue filtrée sur ce chatbot. <Link href="/donnees">Voir toutes les données</Link>
         </p>
       ) : null}
-      {scope !== null && models.length === 0 ? (
-        <div className="empty-state">
-          <strong>Aucune donnée associée à ce chatbot.</strong>
-          <span>Liez un modèle à ce chatbot ou importez ses données.</span>
-        </div>
-      ) : sections.length === 0 ? (
-        <div className="empty-state">
-          <strong>Aucun modèle de données.</strong>
-          <span>Les modèles de fiches apparaîtront ici.</span>
+      {scope === null && chatbotGroups.length > 0 ? <DataGroupToggle grouped={grouped} /> : null}
+      {grouped && chatbotGroups.length > 0 ? (
+        <div className="inbox-chatbot-cards conversations-overview-cards prospects-chatbot-cards">
+          {chatbotGroupViews.map((group) => (
+            <article className="inbox-chatbot-card" key={group.id}>
+              <div className="inbox-chatbot-card-head">
+                <strong title={group.label}>{group.label}</strong>
+                <span className="badge">{group.models.length} modèle(s)</span>
+              </div>
+              <div className="data-models-section" style={{ marginTop: 12 }}>
+                {group.models.map((model) => (
+                  <DataModelCard
+                    key={model.id}
+                    model={model}
+                    count={group.counts.get(model.id) ?? 0}
+                    linkId={group.id}
+                  />
+                ))}
+              </div>
+            </article>
+          ))}
+          {unlinkedModels.length > 0 ? (
+            <article className="inbox-chatbot-card" key="sans-chatbot">
+              <div className="inbox-chatbot-card-head">
+                <strong>Sans chatbot</strong>
+                <span className="badge">{unlinkedModels.length} modèle(s)</span>
+              </div>
+              <div className="data-models-section" style={{ marginTop: 12 }}>
+                {unlinkedModels.map((model) => (
+                  <DataModelCard
+                    key={model.id}
+                    model={model}
+                    count={counts.get(model.id) ?? 0}
+                    canDelete={canDelete && !model.isDefault && model.locked !== true}
+                  />
+                ))}
+              </div>
+            </article>
+          ) : null}
         </div>
       ) : (
-        sections.map((section) => (
-          <section className="data-models-section" key={section.title}>
-            <div className="data-models-section-head">
-              <div>
-                <h2>{section.title}</h2>
-                <p className="hint">{section.description}</p>
-              </div>
-              <span className="badge muted">{section.models.length}</span>
+        <>
+          {scope !== null && models.length === 0 ? (
+            <div className="empty-state">
+              <strong>Aucune donnée associée à ce chatbot.</strong>
+              <span>Liez un modèle à ce chatbot ou importez ses données.</span>
             </div>
-            <div className="data-models-grid">
-              {section.models.map((model) => (
-                <DataModelCard
-                  key={model.id}
-                  model={model}
-                  count={counts.get(model.id) ?? 0}
-                  canDelete={
-                    scope === null && canDelete && !model.isDefault && model.locked !== true
-                  }
-                  {...(scope === null ? {} : { linkId: scope.linkId })}
-                />
-              ))}
+          ) : sections.length === 0 ? (
+            <div className="empty-state">
+              <strong>Aucun modèle de données.</strong>
+              <span>Les modèles de fiches apparaîtront ici.</span>
             </div>
-          </section>
-        ))
+          ) : (
+            sections.map((section) => (
+              <section className="data-models-section" key={section.title}>
+                <div className="data-models-section-head">
+                  <div>
+                    <h2>{section.title}</h2>
+                    <p className="hint">{section.description}</p>
+                  </div>
+                  <span className="badge muted">{section.models.length}</span>
+                </div>
+                <div className="data-models-grid">
+                  {section.models.map((model) => (
+                    <DataModelCard
+                      key={model.id}
+                      model={model}
+                      count={counts.get(model.id) ?? 0}
+                      canDelete={
+                        scope === null && canDelete && !model.isDefault && model.locked !== true
+                      }
+                      {...(scope === null ? {} : { linkId: scope.linkId })}
+                    />
+                  ))}
+                </div>
+              </section>
+            ))
+          )}
+        </>
       )}
     </section>
   );

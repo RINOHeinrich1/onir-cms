@@ -62,3 +62,61 @@ export function ficheInLinkScope(
   if (model.scopeMode === "restricted") return model.chatLinkIds?.includes(linkId) === true;
   return true;
 }
+
+export type DataChatbotGroup = {
+  id: string;
+  label: string;
+  modelIds: Set<string>;
+};
+
+export async function loadDataChatbotGroups(
+  pool: Pool,
+  organizationId: string,
+): Promise<DataChatbotGroup[]> {
+  const [links, bindings, restricted] = await Promise.all([
+    pool.query<{ id: string; label: string }>(
+      "SELECT id, label FROM chat_links WHERE organization_id=$1 ORDER BY label, id",
+      [organizationId],
+    ),
+    pool.query<{ model_id: string; link_id: string }>(
+      `SELECT DISTINCT b.model_id, l.id AS link_id
+         FROM template_fiche_data_bindings b
+         JOIN chat_links l ON l.organization_id=b.organization_id
+          AND (
+            l.id = b.chat_link_id
+            OR (
+              b.chat_link_id IS NULL
+              AND b.template_version_id IN (
+                SELECT v.id FROM chat_link_channels c
+                JOIN visual_template_versions v
+                  ON v.template_id=c.visual_template_id
+                 AND v.version=c.visual_template_version
+                WHERE c.link_id=l.id
+              )
+            )
+          )
+        WHERE b.organization_id=$1 AND b.model_id IS NOT NULL`,
+      [organizationId],
+    ),
+    pool.query<{ model_id: string; link_id: string }>(
+      `SELECT m.id AS model_id, l.id AS link_id
+         FROM fiche_collectes m
+         JOIN chat_links l ON l.organization_id=m.organization_id
+          AND l.id = ANY(m.chat_link_ids)
+        WHERE m.organization_id=$1 AND m.chat_link_ids IS NOT NULL`,
+      [organizationId],
+    ),
+  ]);
+  const byLink = new Map<string, Set<string>>();
+  for (const row of [...bindings.rows, ...restricted.rows]) {
+    const set = byLink.get(row.link_id) ?? new Set<string>();
+    set.add(row.model_id);
+    byLink.set(row.link_id, set);
+  }
+  const labels = new Map(links.rows.map((row) => [row.id, row.label]));
+  return links.rows.map((row) => ({
+    id: row.id,
+    label: labels.get(row.id) || "Chatbot sans nom",
+    modelIds: byLink.get(row.id) ?? new Set<string>(),
+  }));
+}
