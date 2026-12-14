@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { actorCan, organizationOf } from "@/application/actor";
 import { exportConfigurationGraph } from "@/application/use-cases/chatbot-bundle/export-configuration-graph";
+import { ficheResourceForField } from "@/domain/fiche-resource";
 import {
   pgChatLinkRepository,
   readChatLinkForBundle,
@@ -91,10 +92,26 @@ export async function GET(
             (row.scopeMode === "inherit" && model.chatLinkIds?.includes(link.id) === true);
           return global || local;
         })
-        .map((row) => ({
-          id: row.id,
-          label: labelFor(row.data, row.definition?.fields ?? model.fields),
-        }));
+        .map((row) => {
+          const fields = row.definition?.fields ?? model.fields;
+          const requiresAssets = fields.some((field) => {
+            if (field.type !== "image" && field.type !== "file") return false;
+            const raw = row.data[field.name];
+            const values = Array.isArray(raw) ? raw : [raw];
+            return values.some(
+              (value) =>
+                typeof value === "string" &&
+                value.trim() !== "" &&
+                !/^https?:\/\//i.test(value.trim()) &&
+                ficheResourceForField(value, org, field.type) !== null,
+            );
+          });
+          return {
+            id: row.id,
+            label: labelFor(row.data, fields),
+            requiresAssets,
+          };
+        });
       if (records.length === 0) continue;
       models.push({ id: model.id, key: model.key, label: model.label, records });
     }

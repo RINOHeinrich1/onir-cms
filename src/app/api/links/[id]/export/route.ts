@@ -93,7 +93,7 @@ export async function POST(
     // Do not forward or log exception messages, causes or user-controlled data.
     const status = error instanceof AppError ? error.status : 500;
     const messages: Record<number, string> = {
-      400: "Options ou configuration d'export invalides",
+      400: "Export impossible : options invalides ou ressource locale non incluse (activez les assets des fiches).",
       401: "Authentification requise",
       403: "Export non autorisé",
       404: "Chatbot ou dépendance introuvable",

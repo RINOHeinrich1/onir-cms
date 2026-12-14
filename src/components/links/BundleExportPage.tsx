@@ -20,13 +20,19 @@ export function BundleExportPage({
   const [webhooks, setWebhooks] = useState(canExportWebhooks);
   const [selections, setSelections] = useState<{ modelRef: string; recordId: string }[]>([]);
   const [ack, setAck] = useState(false);
+  const [includeRecordAssets, setIncludeRecordAssets] = useState(false);
   const [format, setFormat] = useState<"json" | "archive">("json");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState(false);
   const inFlight = useRef(false);
   const [models, setModels] = useState<
-    { id: string; key: string; label: string; records: { id: string; label: string }[] }[]
+    {
+      id: string;
+      key: string;
+      label: string;
+      records: { id: string; label: string; requiresAssets?: boolean }[];
+    }[]
   >([]);
   const [selectedModelIds, setSelectedModelIds] = useState<string[]>([]);
   const [loadingData, setLoadingData] = useState(false);
@@ -75,7 +81,7 @@ export function BundleExportPage({
   }
   function toggleRecord(
     model: { id: string; key: string; label: string },
-    record: { id: string; label: string },
+    record: { id: string; label: string; requiresAssets?: boolean },
     checked: boolean,
   ): void {
     setSelections((old) => {
@@ -95,6 +101,14 @@ export function BundleExportPage({
     const record = model?.records.find((entry) => entry.id === selection.recordId);
     return { model: model?.label ?? selection.modelRef, record: record?.label ?? "Fiche" };
   }
+  const selectedNeedsAssets = selections.some((selection) =>
+    models
+      .find((model) => model.key === selection.modelRef)
+      ?.records.some(
+        (record) => record.id === selection.recordId && record.requiresAssets === true,
+      ),
+  );
+  const assetBlocked = selectedNeedsAssets && !includeRecordAssets;
   async function download() {
     if (!ack || inFlight.current) return;
     inFlight.current = true;
@@ -112,7 +126,7 @@ export function BundleExportPage({
           includeAiPreference: ai && canExportAi,
           includeWebhooks: webhooks && canExportWebhooks,
           includeAssets: false,
-          includeRecordAssets: false,
+          includeRecordAssets: data && canExportData && includeRecordAssets,
           includeTemplatePackages: false,
           transport: format,
           selections: data && canExportData ? selections : [],
@@ -169,10 +183,12 @@ export function BundleExportPage({
               <option value="archive">Archive .onir-chatbot</option>
             </select>
           </label>
-          <label className="field">
-            <input type="checkbox" checked disabled /> Configuration (incluse)
+          <label className="inbox-group-toggle">
+            <input type="checkbox" checked disabled />
+            <span className="inbox-group-toggle-track" aria-hidden="true" />
+            <span>Configuration (incluse)</span>
           </label>
-          <label className="field">
+          <label className="inbox-group-toggle">
             <input
               type="checkbox"
               checked={webhooks}
@@ -181,10 +197,11 @@ export function BundleExportPage({
                 setWebhooks(e.target.checked);
                 setAck(false);
               }}
-            />{" "}
-            Configuration des webhooks, sans valeurs secrètes
+            />
+            <span className="inbox-group-toggle-track" aria-hidden="true" />
+            <span>Configuration des webhooks, sans valeurs secrètes</span>
           </label>
-          <label className="field">
+          <label className="inbox-group-toggle">
             <input
               type="checkbox"
               checked={ai}
@@ -193,10 +210,11 @@ export function BundleExportPage({
                 setAi(e.target.checked);
                 setAck(false);
               }}
-            />{" "}
-            Préférence IA, sans clé API
+            />
+            <span className="inbox-group-toggle-track" aria-hidden="true" />
+            <span>Préférence IA, sans clé API</span>
           </label>
-          <label className="field">
+          <label className="inbox-group-toggle">
             <input
               type="checkbox"
               checked={data}
@@ -206,9 +224,29 @@ export function BundleExportPage({
                 setSelections([]);
                 setAck(false);
               }}
-            />{" "}
-            Fiches explicitement sélectionnées
+            />
+            <span className="inbox-group-toggle-track" aria-hidden="true" />
+            <span>Fiches explicitement sélectionnées</span>
           </label>
+          <label className="inbox-group-toggle">
+            <input
+              type="checkbox"
+              checked={includeRecordAssets}
+              disabled={!canExportData || !data}
+              onChange={(e) => {
+                setIncludeRecordAssets(e.target.checked);
+                setAck(false);
+              }}
+            />
+            <span className="inbox-group-toggle-track" aria-hidden="true" />
+            <span>Inclure les assets des fiches (images locales)</span>
+          </label>
+          {assetBlocked ? (
+            <p role="alert" className="alert error">
+              Certaines fiches sélectionnées contiennent des images locales. Activez « Inclure les
+              assets des fiches » ou utilisez l’archive .onir-chatbot.
+            </p>
+          ) : null}
           {data && (
             <div>
               <p>
@@ -226,53 +264,59 @@ export function BundleExportPage({
                 ).length;
                 return (
                   <fieldset key={model.id} style={{ marginBottom: 12, padding: 12 }}>
-                    <label className="field" style={{ marginBottom: 6 }}>
+                    <label className="inbox-group-toggle">
                       <input
                         type="checkbox"
                         checked={selected}
                         onChange={(event) => toggleModel(model.id, event.target.checked)}
                       />
-                      {model.label} <span className="hint">({model.key})</span>
+                      <span className="inbox-group-toggle-track" aria-hidden="true" />
+                      <span>
+                        {model.label} <small className="hint">({model.key})</small>
+                        {selected ? (
+                          <strong>
+                            {" "}
+                            — {selectedCount}/{model.records.length}
+                          </strong>
+                        ) : null}
+                      </span>
                     </label>
                     {selected ? (
-                      <div>
-                        <p className="hint">
-                          {selectedCount}/{model.records.length} fiche(s) sélectionnée(s)
-                          {" · "}
-                          <button
-                            type="button"
-                            className="btn ghost small"
-                            onClick={() => {
-                              const full =
-                                model.records.length +
-                                selections.filter((entry) => entry.modelRef !== model.key).length;
-                              const shouldCheck = selectedCount !== model.records.length;
-                              setSelections((old) => {
-                                if (!shouldCheck)
-                                  return old.filter((entry) => entry.modelRef !== model.key);
-                                const remaining =
-                                  500 - old.filter((entry) => entry.modelRef !== model.key).length;
-                                const chosen = model.records
-                                  .slice(0, Math.max(0, remaining))
-                                  .map((record) => ({
-                                    modelRef: model.key,
-                                    recordId: record.id,
-                                  }));
-                                return [
-                                  ...old.filter((entry) => entry.modelRef !== model.key),
-                                  ...chosen,
-                                ];
-                              });
-                              setAck(false);
-                            }}
-                          >
-                            {selectedCount === model.records.length
-                              ? "Tout désélectionner"
-                              : "Tout sélectionner"}
-                          </button>
-                        </p>
+                      <div style={{ marginTop: 10 }}>
+                        <button
+                          type="button"
+                          className="btn ghost small"
+                          onClick={() => {
+                            const shouldCheck = selectedCount !== model.records.length;
+                            setSelections((old) => {
+                              if (!shouldCheck)
+                                return old.filter((entry) => entry.modelRef !== model.key);
+                              const remaining =
+                                500 - old.filter((entry) => entry.modelRef !== model.key).length;
+                              const chosen = model.records
+                                .slice(0, Math.max(0, remaining))
+                                .map((record) => ({
+                                  modelRef: model.key,
+                                  recordId: record.id,
+                                }));
+                              return [
+                                ...old.filter((entry) => entry.modelRef !== model.key),
+                                ...chosen,
+                              ];
+                            });
+                            setAck(false);
+                          }}
+                        >
+                          {selectedCount === model.records.length
+                            ? "Tout désélectionner"
+                            : "Tout sélectionner"}
+                        </button>
                         {model.records.map((record) => (
-                          <label className="field" key={record.id} style={{ marginBottom: 4 }}>
+                          <label
+                            className="inbox-group-toggle"
+                            key={record.id}
+                            style={{ display: "flex", marginTop: 6 }}
+                          >
                             <input
                               type="checkbox"
                               checked={selections.some((entry) => entry.recordId === record.id)}
@@ -280,7 +324,13 @@ export function BundleExportPage({
                                 toggleRecord(model, record, event.target.checked)
                               }
                             />
-                            {record.label}
+                            <span className="inbox-group-toggle-track" aria-hidden="true" />
+                            <span>
+                              {record.label}
+                              {record.requiresAssets ? (
+                                <small className="hint"> · image locale</small>
+                              ) : null}
+                            </span>
                           </label>
                         ))}
                       </div>
@@ -288,48 +338,24 @@ export function BundleExportPage({
                   </fieldset>
                 );
               })}
-              {selections.length > 0 ? (
-                <div>
-                  <h3>Fiches sélectionnées ({selections.length})</h3>
-                  <ul>
-                    {selections.map((selection) => {
-                      const labels = recordLabel(selection);
-                      return (
-                        <li key={`${selection.modelRef}:${selection.recordId}`}>
-                          <strong>{labels.model}</strong> — {labels.record}{" "}
-                          <button
-                            type="button"
-                            className="btn ghost small"
-                            onClick={() => {
-                              setSelections((old) =>
-                                old.filter((entry) => entry.recordId !== selection.recordId),
-                              );
-                              setAck(false);
-                            }}
-                          >
-                            Retirer
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              ) : null}
             </div>
           )}
           <p className="hint">
-            Fichiers associés, packages et archive autonome : non disponibles dans B05. Une
-            dépendance physique peut empêcher le transport JSON.
+            Les images locales nécessitent « Inclure les assets des fiches » ou le format archive
+            .onir-chatbot.
           </p>
-          <label className="field">
-            <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} /> J’ai
-            vérifié le contenu : les prompts et données sélectionnées peuvent contenir des
-            informations confidentielles.
+          <label className="inbox-group-toggle">
+            <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
+            <span className="inbox-group-toggle-track" aria-hidden="true" />
+            <span>
+              J’ai vérifié le contenu : les prompts et données sélectionnées peuvent contenir des
+              informations confidentielles.
+            </span>
           </label>
           <button
             type="button"
             className="btn primary"
-            disabled={!ack || selections.some((s) => !s.modelRef || !s.recordId)}
+            disabled={!ack || assetBlocked || selections.some((s) => !s.modelRef || !s.recordId)}
             onClick={() => void download()}
           >
             Télécharger le JSON
