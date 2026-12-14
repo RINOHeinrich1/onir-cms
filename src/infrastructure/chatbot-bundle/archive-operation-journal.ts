@@ -1,4 +1,5 @@
 import type { PoolClient } from "pg";
+import { ConflictError } from "@/application/errors";
 import type { PreparedMediaObject } from "@/application/ports/prepared-media-storage";
 import { assertPreparedObject } from "@/infrastructure/storage/prepared-media-object";
 
@@ -27,13 +28,13 @@ function requireOne(result: { rowCount: number | null }): void {
   if (result.rowCount !== 1) throw new Error("Journal d'import physique incohérent");
 }
 
-/** Insert a new operation only. A conflict MUST be resolved by checking the
- * existing request MAC and idempotent result, not by replacing the inventory. */
+/** Insert or restart a cleanly compensated operation. A live or committed
+ * operation is never replaced; only a matching `cleaned` inventory can restart. */
 export async function createArchiveOperation(
   db: Db,
   identity: ArchiveOperationIdentity,
   objects: readonly PreparedMediaObject[],
-): Promise<void> {
+): Promise<string> {
   if (
     objects.length > 1200 ||
     new Set(objects.map((o) => o.key)).size !== objects.length ||
@@ -48,7 +49,8 @@ export async function createArchiveOperation(
   await db.query(
     `INSERT INTO chatbot_bundle_archive_operations
        (id, organization_id, actor_id, idempotency_key, request_mac, archive_digest, plan_hash, storage_location_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+     ON CONFLICT (organization_id, actor_id, idempotency_key) DO NOTHING`,
     [
       identity.id,
       identity.organizationId,
@@ -60,13 +62,61 @@ export async function createArchiveOperation(
       identity.storageLocationId,
     ],
   );
+  const stored = await db.query<{
+    id: string;
+    request_mac: string;
+    archive_digest: string;
+    plan_hash: string;
+    state: string;
+  }>(
+    `SELECT id, request_mac, archive_digest, plan_hash, state
+       FROM chatbot_bundle_archive_operations
+      WHERE organization_id=$1 AND actor_id=$2 AND idempotency_key=$3
+      FOR UPDATE`,
+    [identity.organizationId, identity.actorId, identity.idempotencyKey],
+  );
+  const row = stored.rows[0];
+  if (stored.rowCount !== 1 || row === undefined)
+    throw new Error("Journal d'import physique incohérent");
+  if (
+    row.request_mac !== identity.requestMac ||
+    row.archive_digest !== identity.archiveDigest ||
+    row.plan_hash !== identity.planHash
+  )
+    throw new ConflictError("Clé d'idempotence archive réutilisée avec une autre requête");
+  if (row.id !== identity.id) {
+    // A failed attempt may have been synchronously compensated. Reusing the
+    // same request key restarts that operation instead of violating the unique
+    // constraint forever. Other states are never overwritten.
+    if (row.state !== "cleaned")
+      throw new ConflictError("Opération archive déjà en cours ou terminée");
+    await db.query(
+      "DELETE FROM chatbot_bundle_archive_objects WHERE operation_id=$1 AND organization_id=$2",
+      [row.id, identity.organizationId],
+    );
+    await db.query(
+      `UPDATE chatbot_bundle_archive_operations
+          SET request_mac=$3, archive_digest=$4, plan_hash=$5, storage_location_id=$6,
+              state='prepared', epoch=0, lease_owner=NULL, lease_until=NULL, updated_at=now()
+        WHERE id=$1 AND organization_id=$2`,
+      [
+        row.id,
+        identity.organizationId,
+        identity.requestMac,
+        identity.archiveDigest,
+        identity.planHash,
+        identity.storageLocationId,
+      ],
+    );
+  }
+  const operationId = row.id;
   for (const [ordinal, object] of objects.entries()) {
     await db.query(
       `INSERT INTO chatbot_bundle_archive_objects
          (operation_id, organization_id, ordinal, storage_key, namespace, mime, size_bytes, sha256)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
       [
-        identity.id,
+        operationId,
         identity.organizationId,
         ordinal,
         object.key,
@@ -77,6 +127,7 @@ export async function createArchiveOperation(
       ],
     );
   }
+  return operationId;
 }
 
 /** One initial writer only. Expiry does NOT authorize another writer or

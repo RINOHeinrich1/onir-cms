@@ -5,6 +5,8 @@ import {
   claimFreshArchiveOperation,
   createArchiveOperation,
   lockArchiveForCommit,
+  markArchiveCleaned,
+  markArchiveCleanupPending,
   markArchiveCommitPending,
   markArchiveCommitted,
   markArchivePutAttempted,
@@ -107,6 +109,39 @@ describe("B06.B journal and B04 transaction boundary", () => {
         .rows[0]?.state,
     ).toBe("committed");
   });
+
+  it("restarts a cleaned operation when the same request key is retried", async () => {
+    const org = await makeOrganization(pool, "Retry cleaned archive");
+    const op = identity(org);
+    const first = prepareMediaObject({
+      organizationId: org,
+      data: Buffer.from("first"),
+      contentType: "text/plain",
+    });
+    await tx((db) => createArchiveOperation(db, op, [first]));
+    const fence = await tx((db) => claimFreshArchiveOperation(db, op.id, org, randomUUID()));
+    await tx((db) => markArchiveCleanupPending(db, fence));
+    await tx((db) => markArchiveCleaned(db, fence));
+    const retry = prepareMediaObject({
+      organizationId: org,
+      data: Buffer.from("retry"),
+      contentType: "text/plain",
+    });
+    const operationId = await tx((db) =>
+      createArchiveOperation(db, { ...op, id: randomUUID() }, [retry]),
+    );
+    expect(operationId).toBe(op.id);
+    const objects = await pool.query<{ storage_key: string }>(
+      "SELECT storage_key FROM chatbot_bundle_archive_objects WHERE operation_id=$1",
+      [op.id],
+    );
+    expect(objects.rows.map((row) => row.storage_key)).toEqual([retry.key]);
+    expect(
+      (await pool.query("SELECT state FROM chatbot_bundle_archive_operations WHERE id=$1", [op.id]))
+        .rows[0]?.state,
+    ).toBe("prepared");
+  });
+
   it("does not lose an unresolved inventory when an organization is deleted", async () => {
     const org = await makeOrganization(pool, "Deleted journal owner");
     const op = identity(org);

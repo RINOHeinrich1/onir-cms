@@ -423,9 +423,8 @@ async function prepareArchiveAssets(
     }
     templates.set(plan.ref, entries);
   }
-  const operationId = randomUUID();
   const identity = {
-    id: operationId,
+    id: randomUUID(),
     organizationId: org,
     actorId,
     idempotencyKey: input.idempotencyKey,
@@ -446,7 +445,7 @@ async function prepareArchiveAssets(
   let fence: ArchiveOperationFence;
   try {
     await journal.query("BEGIN");
-    await createArchiveOperation(journal, identity, objects);
+    const operationId = await createArchiveOperation(journal, identity, objects);
     fence = await claimFreshArchiveOperation(journal, operationId, org, randomUUID());
     await journal.query("COMMIT");
   } catch (error) {
