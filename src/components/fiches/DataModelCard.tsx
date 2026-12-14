@@ -20,14 +20,20 @@ export function DataModelCard({
   model,
   count,
   canDelete = false,
+  linkId,
 }: {
   model: FicheCollecteDto;
   count: number;
   canDelete?: boolean;
+  linkId?: string;
 }) {
+  const query = linkId ? `?lien=${encodeURIComponent(linkId)}` : "";
   return (
     <article className="data-model-card">
-      <Link className="data-model-card-main" href={`/donnees/${encodeURIComponent(model.key)}`}>
+      <Link
+        className="data-model-card-main"
+        href={`/donnees/${encodeURIComponent(model.key)}${query}`}
+      >
         <span className={`data-model-icon ${model.isDefault ? "default" : ""}`}>
           <FolderIcon />
         </span>
@@ -42,7 +48,7 @@ export function DataModelCard({
       <details className="data-model-menu">
         <summary aria-label={`Actions pour ${model.label}`}>⋯</summary>
         <div className="data-model-menu-panel">
-          <Link href={`/donnees/${encodeURIComponent(model.key)}`}>Ouvrir les fiches</Link>
+          <Link href={`/donnees/${encodeURIComponent(model.key)}${query}`}>Ouvrir les fiches</Link>
           <Link href={`/donnees/${encodeURIComponent(model.key)}/parametres`}>
             Voir la configuration
           </Link>

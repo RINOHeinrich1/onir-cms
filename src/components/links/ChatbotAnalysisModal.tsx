@@ -221,7 +221,7 @@ export function ChatbotAnalysisModal({
           Voir les conversations
         </button>
         <button type="button" className="btn ghost small" onClick={onLeads}>
-          Voir les fiches associées
+          Voir les données associées
         </button>
         <button type="button" className="btn small" onClick={onEdit}>
           Modifier

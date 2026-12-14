@@ -846,8 +846,11 @@ export function LinksTable({
                     >
                       Voir les conversations
                     </button>
-                    <button type="button" onClick={() => router.push("/donnees")}>
-                      Voir les fiches associées
+                    <button
+                      type="button"
+                      onClick={() => router.push(`/donnees?lien=${encodeURIComponent(link.id)}`)}
+                    >
+                      Voir les données associées
                     </button>
                     <button
                       type="button"
@@ -1101,7 +1104,7 @@ export function LinksTable({
                 onConversations={() =>
                   router.push(chatbotContentHref("/conversations", detailsLink.label))
                 }
-                onLeads={() => router.push("/donnees")}
+                onLeads={() => router.push(`/donnees?lien=${encodeURIComponent(detailsLink.id)}`)}
                 onEdit={() => router.push(`/liens/${detailsLink.id}/modifier`)}
               />
             );
