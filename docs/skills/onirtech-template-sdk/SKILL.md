@@ -45,6 +45,15 @@ le template est une interface UI-only.
     un `string`/`text` contenant du JSON à parser.
 13. Toute clé de schéma, à **toute profondeur** (`params[]`, `properties[]`,
     `items.properties[]`…), doit respecter `^[a-z][a-z0-9_]{1,40}$`.
+14. Un template généré doit inclure `preview.png` (ou `assets/preview.png`) dans
+    le package : c’est l’aperçu du catalogue et de la fiche. Sans lui, l’URL
+    `/api/template-assets/<id>/<version>/preview.png` répond 404.
+15. Dans une iframe, ne jamais utiliser `<a href="#section">` : le `<base>` de
+    la frame transforme l’ancre en URL d’asset. Utiliser un bouton ou
+    `event.preventDefault()` + `scrollIntoView()`.
+16. Par défaut, déclarer `editor.version: 2` et les marqueurs
+    `data-onir-region` pour permettre l’inspection et l’édition dans le studio.
+    Un template sans bloc `editor` n’a pas d’inspecteur V2 éditable.
 
 ## Modèle mental
 
@@ -83,6 +92,7 @@ Prérequis : Node.js 20.19+ (recommandé 22), npm.
 │  ├─ styles.css        styles (inlinés) — vanilla : styles.js (constante CSS)
 │  └─ manifest.ts       manifeste typé (React/Vue) — vanilla : onirtech.template.json
 ├─ tests/               Vitest + happy-dom
+├─ preview.png          aperçu 16:9 du catalogue (obligatoire pour la génération)
 ├─ harness/host.mjs     hôte simulé (mock)
 ├─ tools/               validate, pack, dev (React/Vue)
 ├─ vite.config.ts       React/Vue/TS
@@ -481,75 +491,126 @@ Règles d'usage :
 - `finish` : une seule fois, masquer le bouton après succès.
 - `request` : facultatif, les données sont déjà dans le contexte initial.
 
-## Zones d’inspection (ADR-0105)
+## Prévisualisation du catalogue
 
-Le mode d’inspection V1 ne modifie **pas** le template. Il permet à l’opérateur
-de cliquer une zone et de filtrer l’inspecteur du studio sur les paramètres
-rattachés à cette zone.
+Le package doit contenir `preview.png` à la racine (ou `assets/preview.png`).
+C’est un PNG 16:9 représentatif de la surface page. Le fichier n’a pas de clé
+de manifeste : il est découvert par son chemin.
 
-### Déclaration dans le manifeste
+- le joindre dans le ZIP packagé ;
+- vérifier `GET /api/template-assets/<id>/<version>/preview.png` après import ;
+- toute nouvelle version doit fournir son propre aperçu.
 
-Ajouter un bloc `editor` optionnel :
+## Navigation interne et ancres (iframe)
+
+Le document hôte d’une iframe contient un `<base href="/api/template-assets/<id>/<version>/">`
+pour résoudre les modules et assets relatifs. Conséquence : dans une iframe,
+`<a href="#oeuvres">` navigue vers `/api/template-assets/.../#oeuvres` et produit
+une 404.
+
+Règles :
+
+- ne pas utiliser `href="#..."` pour naviguer dans la page ;
+- utiliser un `<button>` ou un clic avec `event.preventDefault()` puis
+  `element.scrollIntoView({ behavior: "smooth", block: "start" })` ;
+- tester chaque entrée de menu dans l’iframe, pas seulement dans le harness ;
+- les liens externes restent possibles uniquement avec une URL `http(s)` et une
+  capacité `network` compatible.
+
+## Zones d’inspection et édition V2 (ADR-0105)
+
+Sans bloc `editor`, le studio ne peut pas afficher l’inspecteur ni éditer les
+paramètres du template. Pour une expérience d’édition complète, déclarer
+`editor.version: 2`, des régions et des bindings, avec des marqueurs
+`data-onir-region` stables dans le DOM.
+
+### Activation minimale V2 (paramètres plats)
 
 ```json
 {
   "editor": {
-    "version": 1,
+    "version": 2,
     "regions": [
       { "id": "header", "label": "En-tête" },
-      { "id": "welcome", "label": "Bienvenue" }
+      { "id": "hero", "label": "Hero" },
+      { "id": "contact", "label": "Contact" }
     ],
     "bindings": [
-      {
-        "param": "chat_title",
-        "regions": ["header"],
-        "category": "content"
-      },
-      {
-        "param": "primary_color",
-        "regions": ["header", "welcome", "composer"],
-        "category": "appearance"
-      }
+      { "param": "brand_name", "regions": ["header", "hero"], "category": "content" },
+      { "param": "color_ink", "regions": ["header", "hero", "contact"], "category": "appearance" },
+      { "param": "contact_note", "regions": ["contact"], "category": "content" }
     ]
   }
 }
 ```
 
-- `category` : `content`, `appearance` ou `action`.
-- Un paramètre présent dans **une** zone est local.
-- Un paramètre présent dans **plusieurs** zones est **partagé**.
-- Aucun champ `scope` : le statut partagé est déduit de `regions.length > 1`.
-- `visibilityParam` peut désigner un booléen pour les zones masquables.
-
-### Marqueurs DOM
-
-Le template doit exposer des zones stables :
-
 ```html
 <header data-onir-region="header">...</header>
-<div data-onir-region="welcome">...</div>
+<section data-onir-region="hero">...</section>
+<footer data-onir-region="contact">...</footer>
 ```
 
-Règles :
+Règles de base :
 
-- `data-onir-region` doit correspondre à un `id` déclaré dans `editor.regions` ;
-- placer le marqueur sur un conteneur stable, pas sur un élément recréé à chaque
-  frappe ou à chaque message ;
-- ne pas utiliser de sélecteur CSS arbitraire dans le manifeste ;
-- ne pas mettre de marqueur sur les contenus dynamiques du chat ;
-- `data-onir-param` est **réservé à la V2** (édition directe), pas nécessaire en V1.
+- `version` vaut `2` ; `regions` et `bindings` sont non vides ;
+- `regions[].id` : `^[a-z][a-z0-9_-]{0,40}$`, unique ; `label` non vide ;
+- `bindings[].param` doit exister dans `params` (chemin pointé pour un objet) ;
+- `bindings[].regions` référence des régions déclarées (ou un motif dynamique) ;
+- `bindings[].category` : `content`, `appearance` ou `action` ;
+- `region.parent` doit exister et ne jamais former de cycle ;
+- `region.visibilityParam` doit pointer un paramètre `boolean` existant ;
+- `data-onir-region` marque la zone cliquable stable ; ne pas le placer sur un
+  élément recréé à chaque message ou frappe ;
+- `data-onir-param` ne remplace pas `editor` : il est réservé à l’édition
+  directe future et n’est pas nécessaire pour activer l’inspecteur V2 actuel.
+
+### V2 avancée : collections, champs et structure
+
+Ajouter ces blocs quand le template expose des paramètres `object`/`array`
+structurés :
+
+- `collections[]` : une collection est un paramètre `array` d’objets ;
+  `param`, `label`, `itemKey` (champ identifiant), `itemLabel`,
+  `itemKind`, `labelFallback`.
+- `dynamicRegions[]` : motif `prefix:{key}`, `collection`, `keyField`
+  (égal à `itemKey`). Exemple de marqueur : `data-onir-region="items:abc"`.
+- `fields[]` : règle d’affichage d’un champ d’objet/collection :
+  `{ "param": "items", "field": "title", "visibleWhen": { ... } }`.
+  `visibleWhen` accepte un seul opérateur : `equals`, `notEquals`,
+  `in`, `notIn`, `truthy` ou `falsy`.
+- `groups[]` : regroupement de champs : `param`, `id`, `label`, `fields[]`,
+  `collapsedByDefault` optionnel.
+- `valueLabels{}` : libellés lisibles de valeurs de champs.
+- `references[]` : lien entre collections : `from`, `field`, `to` **ou**
+  `targets` + `discriminator`, `targetKey`, `optional`, `onDelete`
+  (`clear`, `cascade`, `restrict`).
+- `structure{}` : `roots` (collection racine), `regions` (collection de
+  régions et champs structurels) et/ou `children` (`collection`, `through`,
+  `parentKey`, `childKey`, `parentKindKey`, `orderKey`, `slotKey`).
+- `scopes[]` : `{ "param": "...", "scope": "global" | "shared" | "page" | "local" }`.
+- `insertion[]` : règles d’ajout : `parentKind`, `childCollection`,
+  `allowedKinds[]`, `slot`, `maxItems`, `defaults` optionnels.
+- Un binding de collection peut porter `itemKey` et `itemId` ; `itemId` exige
+  une région dynamique correspondante.
+
+Tous les chemins de paramètres doivent exister dans `params`. Toute validation
+échoue au manifeste si un paramètre, une région, un champ, une collection ou une
+clé de référence est inconnu.
 
 ### Transports
 
 - **Web Component** : le host accède au `shadowRoot` **open**. Un shadow DOM
   `closed` désactive l’inspection.
 - **iframe** : le pont d’inspection est fourni par la frame hôte ; les marqueurs
-  doivent rester dans le DOM accessible de la frame.
+  `data-onir-region` doivent rester dans le DOM accessible de la frame.
+- Vérifier dans `/liens/<id>/apercu?surface=page` que les zones sont
+  sélectionnables et que les paramètres sont éditables.
 
 ### Versionnement
 
-Toute ajout de zones ou de bindings impose une **nouvelle version** du template.
-Ne jamais modifier une version déjà publiée.
+Toute modification des régions, bindings, marqueurs, structure ou de l’aperçu
+impose une **nouvelle version** du template. Ne jamais modifier une version déjà
+publiée.
 
 ## Vérifications obligatoires
 
