@@ -5,6 +5,13 @@ Toutes les évolutions notables de ce projet sont documentées dans ce fichier.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 versionnement suit [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [0.48.0](https://github.com/RINOHeinrich1/onir-cms/compare/v0.47.0...v0.48.0) (2026-12-14)
+
+
+### Features
+
+* **chatbot-bundle:** portabilité, archives et expérience de données ([#353](https://github.com/RINOHeinrich1/onir-cms/issues/353)) ([9980975](https://github.com/RINOHeinrich1/onir-cms/commit/998097556bc981263fef5b2bb119e4aa55d389c7))
+
 ## [0.47.0](https://github.com/RINOHeinrich1/onir-cms/compare/v0.46.0...v0.47.0) (2026-12-09)
 
 
