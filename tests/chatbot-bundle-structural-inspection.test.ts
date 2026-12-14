@@ -188,12 +188,13 @@ describe("B03.A structural dependency inspection", () => {
     expect(r.decisions.some((d) => d.code === "model_conflict")).toBe(true);
     expect(r.targets.models).toEqual([]);
   });
-  it("blocks existing restricted models instead of broadening ACLs", async () => {
+  it("reuses a compatible restricted model with explicit ACL extension", async () => {
     const f = fixture();
     f.reuseReservation().scopeMode = "restricted";
     const r = await f.run({ reuseModelRefs: ["reservation-demo"] });
     if (!r.ok) throw new Error("Invalid bundle");
-    expect(r.decisions.some((d) => d.code === "model_scope_conflict")).toBe(true);
+    expect(r.decisions.some((d) => d.code === "model_compatible_acl_extended")).toBe(true);
+    expect(r.targets.models[0]?.extendAcl).toBe(true);
   });
   it("blocks foreign models and templates without disclosing target identifiers", async () => {
     const f = fixture();
