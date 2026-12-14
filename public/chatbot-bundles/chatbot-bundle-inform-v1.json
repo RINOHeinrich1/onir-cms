@@ -1,0 +1,85 @@
+{
+  "format": "onir.chatbot-bundle",
+  "formatVersion": 1,
+  "metadata": {
+    "name": "Assistant inform — démonstration fictive",
+    "language": "fr"
+  },
+  "chatbot": {
+    "label": "Assistant inform (démo)",
+    "type": "standard",
+    "expiresAt": null,
+    "activationRequested": false,
+    "userStateEnabled": false,
+    "quotas": {
+      "maxFiches": null,
+      "maxTokens": null,
+      "tokenResetMode": "manual",
+      "tokenResetDays": null
+    },
+    "ai": {
+      "mode": "inherit"
+    },
+    "channels": {
+      "page": {
+        "enabled": true,
+        "identificationMode": "anonymous",
+        "templateRef": null,
+        "privacyRef": null,
+        "theme": {},
+        "params": {},
+        "widgetConfig": {}
+      },
+      "widget": {
+        "enabled": false,
+        "identificationMode": "anonymous",
+        "templateRef": null,
+        "privacyRef": null,
+        "theme": {},
+        "params": {},
+        "widgetConfig": {}
+      }
+    },
+    "config": {
+      "mission": "inform",
+      "behaviorMode": "expert",
+      "collectionMode": "ai",
+      "systemPrompt": "Tu présentes un service fictif. Ne demande aucune donnée personnelle et ne promets aucune action réelle.",
+      "simple": {
+        "role": "Assistant",
+        "objective": "Informer",
+        "language": {
+          "mode": "auto"
+        },
+        "tone": "Professionnel",
+        "guardrails": [],
+        "extraInstructions": ""
+      },
+      "replyMaxTokens": 400,
+      "fallback": {
+        "enabled": false,
+        "intro": "",
+        "questions": [],
+        "showCollectionForm": false
+      },
+      "fiches": [],
+      "informationSources": {
+        "dataSources": {
+          "models": {}
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "templates": [],
+    "models": [],
+    "modelVersions": [],
+    "privacyPolicies": [],
+    "assets": [],
+    "recordReferences": [],
+    "secrets": []
+  },
+  "records": [],
+  "bindings": [],
+  "webhooks": []
+}

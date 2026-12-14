@@ -100,6 +100,8 @@ function isScalar(value: unknown): value is TemplateParamScalar {
 }
 
 function isHttpUrl(value: string): boolean {
+  // Native template parameter assets are persisted as private local URLs.
+  if (/^\/api\/template-param-assets\/[0-9a-f-]{36}$/.test(value)) return true;
   try {
     const parsed = new URL(value);
     return parsed.protocol === "http:" || parsed.protocol === "https:";

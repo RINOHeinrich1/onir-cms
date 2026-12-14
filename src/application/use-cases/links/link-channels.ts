@@ -28,7 +28,7 @@ export type ResolveLinkChannelsInput = {
   existing?: ChatLinkChannels;
   /** Politique par défaut du canal page (création). */
   defaultConfidentialiteId?: string | null;
-  visualTemplates: VisualTemplateRepository;
+  visualTemplates: Pick<VisualTemplateRepository, "findVersion" | "findAssignedById">;
   organizationId: string;
 };
 

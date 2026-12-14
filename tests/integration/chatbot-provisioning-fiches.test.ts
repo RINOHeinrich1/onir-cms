@@ -94,6 +94,11 @@ function input(): ProvisionChatbotInput {
 it("crée une fiche de modèle arbitraire avec sa portée et préserve la configuration", async () => {
   const result = await pgChatbotProvisioningRepository(pool).create(input());
   expect(result.records.created).toBe(1);
+  const link = await pool.query(
+    "SELECT id, actif FROM chat_links WHERE id = $1 AND organization_id = $2",
+    [result.linkId, org],
+  );
+  expect(link.rows).toEqual([{ id: result.linkId, actif: true }]);
   const rows = await pool.query(
     "SELECT f.data, f.scope_mode FROM fiches f JOIN fiche_chat_links l ON l.fiche_id = f.id WHERE l.chat_link_id = $1",
     [result.linkId],

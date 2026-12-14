@@ -1,0 +1,183 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { expect, test } from "@playwright/test";
+import { Pool } from "pg";
+import example from "../../docs/examples/chatbot-bundle-inform-v1.json";
+import schema from "../../src/domain/chatbot-bundle/schema-v1.json";
+import {
+  createChatbotFixture,
+  type E2EFixture,
+  e2eBaseUrl,
+  e2eDatabaseUrl,
+} from "./helpers/adr0067-fixtures";
+
+// Opt-in; only the same local disposable database as Next.
+test.skip(process.env.E2E_BUNDLE_UI !== "1", "E2E_BUNDLE_UI=1 requis");
+let a: E2EFixture;
+let b: E2EFixture;
+let pool: Pool;
+
+test.beforeAll(async () => {
+  const url = e2eDatabaseUrl();
+  if (
+    process.env.DATABASE_URL !== url ||
+    !["127.0.0.1", "localhost", "[::1]"].includes(new URL(e2eBaseUrl()).hostname)
+  ) {
+    throw new Error("Next local et base jetable identique requis");
+  }
+  pool = new Pool({ connectionString: url });
+  a = await createChatbotFixture();
+  b = await createChatbotFixture();
+});
+test.afterAll(async () => {
+  await b?.cleanup();
+  await a?.cleanup();
+  await pool?.end();
+});
+
+async function linkCount(org: string): Promise<number> {
+  const { rows } = await pool.query<{ n: number }>(
+    "SELECT count(*)::int AS n FROM chat_links WHERE organization_id=$1",
+    [org],
+  );
+  return rows[0]?.n ?? 0;
+}
+
+function digest(body: string | null): string {
+  if (body === null) throw new Error("Corps de commit absent");
+  return createHash("sha256").update(body).digest("hex");
+}
+
+test("B05 UI réelle : fichier, réponse perdue après commit, rejeu, export HTTP, collage tenant B", async ({
+  page,
+  browser,
+}) => {
+  const beforeA = await linkCount(a.organizationId);
+  const beforeB = await linkCount(b.organizationId);
+  // Public schema is exactly the canonical contract; catalog is not public.
+  const publicSchema = await page.request.get("/api/chatbot-bundles/schema");
+  expect(publicSchema.ok()).toBe(true);
+  expect(await publicSchema.json()).toEqual(schema);
+  expect((await page.request.get("/api/chatbot-bundles/templates")).status()).toBe(401);
+  const login = await page.request.post("/api/auth/login", {
+    data: { email: a.adminEmail, password: a.adminPassword },
+  });
+  expect(login.ok()).toBe(true);
+  await page.goto("/liens/importer");
+  await expect(page.getByRole("heading", { name: "Importer un assistant IA" })).toBeVisible();
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "inform.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(example)),
+  });
+  await expect(
+    page.getByRole("checkbox", { name: /Importer les fiches livrées/ }),
+  ).not.toBeChecked();
+  await page.getByRole("button", { name: "Prévisualiser", exact: true }).click();
+  await expect(page.getByText("Prêt à confirmer", { exact: true })).toBeVisible();
+  expect(await linkCount(a.organizationId)).toBe(beforeA);
+  await page.getByRole("checkbox", { name: /Je confirme le plan/ }).check();
+
+  // Send the real request to Next/PG; withhold only its response from the UI.
+  // This is a deterministic lost-response simulation, not a second Next node.
+  let firstStatus = 0;
+  let firstDigest = "";
+  let replayDigest = "";
+  await page.route("**/api/links/import", async (route) => {
+    if (firstDigest === "") {
+      firstDigest = digest(route.request().postData());
+      const actual = await route.fetch({ maxRetries: 0 });
+      firstStatus = actual.status();
+      await actual.dispose();
+      await route.abort("failed");
+    } else {
+      replayDigest = digest(route.request().postData());
+      await route.continue();
+    }
+  });
+  await page.getByRole("button", { name: "Importer", exact: true }).click();
+  await expect(page.getByText(/Résultat inconnu/)).toBeVisible();
+  expect(firstStatus).toBe(201);
+  expect(await linkCount(a.organizationId)).toBe(beforeA + 1);
+  await page.getByRole("button", { name: "Réessayer la même demande" }).click();
+  await expect(
+    page.getByRole("heading", { name: /Importation réussie.*résultat récupéré/ }),
+  ).toBeVisible();
+  expect(replayDigest).toBe(firstDigest);
+  expect(await linkCount(a.organizationId)).toBe(beforeA + 1);
+  await page.unroute("**/api/links/import");
+  const href = await page
+    .getByRole("link", { name: "Ouvrir l’assistant désactivé" })
+    .getAttribute("href");
+  const linkId = href?.match(/^\/liens\/([0-9a-f-]+)\/modifier$/i)?.[1];
+  if (!linkId) throw new Error("Lien importé absent");
+  const row = await pool.query("SELECT actif FROM chat_links WHERE id=$1 AND organization_id=$2", [
+    linkId,
+    a.organizationId,
+  ]);
+  expect(row.rows).toEqual([{ actif: false }]);
+  await page.getByRole("link", { name: "Ouvrir l’assistant désactivé" }).click();
+  await expect(page).toHaveURL(new RegExp(`/liens/${linkId}/modifier`));
+
+  await page.goto(`/liens/${linkId}/exporter`);
+  await expect(page.getByRole("heading", { name: /^Exporter / })).toBeVisible();
+  await page.getByRole("checkbox", { name: /J’ai vérifié le contenu/ }).check();
+  const responsePromise = page.waitForResponse(
+    (response) =>
+      response.url().endsWith(`/api/links/${linkId}/export`) &&
+      response.request().method() === "POST",
+  );
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Télécharger le JSON" }).click();
+  const response = await responsePromise;
+  expect(response.status()).toBe(200);
+  expect(response.headers()["cache-control"]).toContain("no-store");
+  const download = await downloadPromise;
+  const path = await download.path();
+  if (!path) throw new Error("Téléchargement absent");
+  const exported = await readFile(path, "utf8");
+  expect(exported.length).toBeGreaterThan(0);
+  expect(JSON.parse(exported)).toMatchObject({ format: "onir.chatbot-bundle", formatVersion: 1 });
+  const audit = await pool.query(
+    "SELECT operation, outcome FROM chatbot_bundle_audit WHERE correlation_id=$1 AND organization_id=$2 AND chat_link_id=$3",
+    [response.headers()["x-request-id"], a.organizationId, linkId],
+  );
+  expect(audit.rows).toEqual([{ operation: "export", outcome: "prepared" }]);
+
+  const contextB = await browser.newContext({ baseURL: e2eBaseUrl() });
+  try {
+    const other = await contextB.newPage();
+    expect(
+      (
+        await other.request.post("/api/auth/login", {
+          data: { email: b.adminEmail, password: b.adminPassword },
+        })
+      ).ok(),
+    ).toBe(true);
+    const forbidden = await other.request.post(`/api/links/${linkId}/export`, {
+      data: { acknowledgeSensitiveContent: true },
+    });
+    expect([403, 404]).toContain(forbidden.status());
+    await other.goto("/liens/importer");
+    await other.getByRole("textbox", { name: /Ou coller le JSON/ }).fill(exported);
+    await other.getByRole("button", { name: "Prévisualiser", exact: true }).click();
+    await expect(other.getByText("Prêt à confirmer", { exact: true })).toBeVisible();
+    const renewed = other.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/links/import/preview") &&
+        response.request().method() === "POST",
+    );
+    await other.getByRole("button", { name: "Actualiser la prévisualisation" }).click();
+    expect((await renewed).ok()).toBe(true);
+    await expect(other.getByText("Prêt à confirmer", { exact: true })).toBeVisible();
+    await other.getByRole("checkbox", { name: /Je confirme le plan/ }).check();
+    await other.getByRole("button", { name: "Importer", exact: true }).click();
+    await expect(
+      other.getByRole("heading", { name: "Importation réussie", exact: true }),
+    ).toBeVisible();
+    expect(await linkCount(b.organizationId)).toBe(beforeB + 1);
+    expect(await linkCount(a.organizationId)).toBe(beforeA + 1);
+  } finally {
+    await contextB.close();
+  }
+});

@@ -161,6 +161,24 @@ describe("RBAC — matrice des rôles (RM-ROLE-*)", () => {
     }
   });
 
+  it("bundle : permissions dédiées sans élargir les opérations natives", () => {
+    const bundleActions = [
+      "links:import",
+      "links:export",
+      "links:import_data",
+      "links:export_data",
+    ] as const;
+    for (const action of bundleActions) {
+      expect(can("admin", action)).toBe(true);
+      expect(can("marketeur", action)).toBe(action !== "links:export_data");
+      for (const role of ["lecteur", "operateur", "utilisateur_assistant"] as const) {
+        expect(can(role, action)).toBe(false);
+      }
+    }
+    expect(can("marketeur", "webhooks:create")).toBe(false);
+    expect(can("marketeur", "visualtemplates:install")).toBe(false);
+  });
+
   it("refuse une action inconnue pour tous les rôles", () => {
     const unknown = "inexistant:action" as Action;
     expect(can("admin", unknown)).toBe(false);

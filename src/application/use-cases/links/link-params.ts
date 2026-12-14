@@ -22,7 +22,7 @@ import {
  * utilisées »), jamais rejetées.
  */
 export async function prepareLinkParams(
-  visualTemplates: VisualTemplateRepository,
+  visualTemplates: Pick<VisualTemplateRepository, "findVersion">,
   visualTemplateId: string | null,
   visualTemplateVersion: string | null,
   raw: unknown,

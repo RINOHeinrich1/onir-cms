@@ -176,6 +176,17 @@ describe("updateChatLink", () => {
     ).rejects.toThrow(/120/);
   });
 
+  it("active et désactive explicitement le lien", async () => {
+    const links = repo({ ...linkRow(null), actif: false });
+    const updated = await updateChatLink({ links, visualTemplates }, ACTOR, "link-1", {
+      actif: true,
+    });
+    expect(updated.actif).toBe(true);
+    await expect(
+      updateChatLink({ links, visualTemplates }, ACTOR, "link-1", { actif: "oui" }),
+    ).rejects.toThrow(/activation/i);
+  });
+
   it("bascule vers un fournisseur/modèle explicite", async () => {
     const providers = memoryAiProviderRepository();
     const models = memoryAiModelRepository();

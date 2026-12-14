@@ -10,6 +10,7 @@ import { FicheArchiveButton } from "@/components/fiches/FicheArchiveButton";
 import { NewBadge } from "@/components/ui/NewBadge";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
+import { ficheInLinkScope, loadChatLinkDataScope } from "@/infrastructure/db/link-data-scope";
 import { getPool } from "@/infrastructure/db/pool";
 import { getSessionContext } from "@/infrastructure/session/current-user";
 import { ficheImageSource } from "@/lib/fiche-image";
@@ -19,7 +20,7 @@ export const dynamic = "force-dynamic";
 
 type PageProps = {
   params: Promise<{ key: string }>;
-  searchParams?: Promise<{ q?: string; archive?: string }>;
+  searchParams?: Promise<{ q?: string; archive?: string; lien?: string | string[] }>;
 };
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -73,6 +74,7 @@ export default async function DataModelPage({ params, searchParams }: PageProps)
 
   const { key } = await params;
   const filters = await searchParams;
+  const rawLink = Array.isArray(filters?.lien) ? filters.lien[0] : filters?.lien;
   const query = (filters?.q ?? "").trim();
   const archiveFilter =
     filters?.archive === "archivees"
@@ -87,7 +89,17 @@ export default async function DataModelPage({ params, searchParams }: PageProps)
   ]);
   const model = models.find((entry) => entry.key === key);
   if (model === undefined) notFound();
-  const records = fiches.filter((fiche) => fiche.ficheCollecteId === model.id);
+  const scope =
+    rawLink === undefined
+      ? null
+      : await loadChatLinkDataScope(pool, context.actor.organizationId, rawLink);
+  if (scope !== null && !scope.modelIds.has(model.id)) notFound();
+  const records = fiches.filter(
+    (fiche) =>
+      fiche.ficheCollecteId === model.id &&
+      (scope === null || ficheInLinkScope(fiche, model, scope.linkId)),
+  );
+  const linkQuery = scope === null ? "" : `?lien=${encodeURIComponent(scope.linkId)}`;
   const activeRecords = records.filter((fiche) => !fiche.archivee);
   const archivedRecords = records.filter((fiche) => fiche.archivee);
   const visibleRecords =
@@ -110,7 +122,11 @@ export default async function DataModelPage({ params, searchParams }: PageProps)
   return (
     <section>
       <nav className="breadcrumb" aria-label="Fil d’Ariane">
-        <Link href="/donnees">Données</Link>
+        <Link
+          href={scope === null ? "/donnees" : `/donnees?lien=${encodeURIComponent(scope.linkId)}`}
+        >
+          Données
+        </Link>
         <span aria-hidden="true">/</span>
         <span>{model.label}</span>
       </nav>
@@ -120,6 +136,9 @@ export default async function DataModelPage({ params, searchParams }: PageProps)
             Modèle de fiches <NewBadge />
           </span>
           <h1 className="text-title">{model.label}</h1>
+          {scope !== null ? (
+            <p className="hint">Données associées au chatbot « {scope.label || "sans nom"} ».</p>
+          ) : null}
           <p className="muted-text">
             {activeRecords.length} active{activeRecords.length > 1 ? "s" : ""} ·{" "}
             {archivedRecords.length} archivée{archivedRecords.length > 1 ? "s" : ""} ·{" "}
@@ -137,6 +156,7 @@ export default async function DataModelPage({ params, searchParams }: PageProps)
       {canWrite ? <DataBulkToolbar modelKey={model.key} /> : null}
       <form className="data-search-form" method="get">
         <input type="hidden" name="archive" value={archiveFilter} />
+        {scope === null ? null : <input type="hidden" name="lien" value={scope.linkId} />}
         <select name="archive" defaultValue={archiveFilter} aria-label="Filtre d’archivage">
           <option value="actives">Actives</option>
           <option value="archivees">Archivées</option>
@@ -153,7 +173,7 @@ export default async function DataModelPage({ params, searchParams }: PageProps)
           Rechercher
         </button>
         {query === "" ? null : (
-          <Link className="btn ghost small" href={`/donnees/${model.key}`}>
+          <Link className="btn ghost small" href={`/donnees/${model.key}${linkQuery}`}>
             Effacer
           </Link>
         )}
@@ -167,7 +187,7 @@ export default async function DataModelPage({ params, searchParams }: PageProps)
       ) : filtered.length === 0 ? (
         <div className="empty-state">
           <strong>Aucune fiche ne correspond à « {query} ».</strong>
-          <Link className="link" href={`/donnees/${model.key}`}>
+          <Link className="link" href={`/donnees/${model.key}${linkQuery}`}>
             Effacer la recherche
           </Link>
         </div>

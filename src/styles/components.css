@@ -13010,3 +13010,15 @@ a.subtab {
   gap: 0.4rem;
   margin-top: 0.35rem;
 }
+
+
+.data-model-card { position: relative; }
+.data-model-select {
+  display: none;
+  position: absolute;
+  top: 0.55rem;
+  right: 0.55rem;
+  z-index: 2;
+}
+.data-page.is-selecting .data-model-select { display: inline-flex; }
+.data-model-selection .links-selection-toolbar { margin-bottom: 0.75rem; }
