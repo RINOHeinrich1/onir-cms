@@ -744,46 +744,50 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
                   {archiveName ? <span className="hint">{archiveName}</span> : null}
                 </label>
               )}
-              <label className="field">
-                Fichier JSON{" "}
-                <input
-                  type="file"
-                  accept=".json,application/json"
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    if (file.size > MAX_BUNDLE_BYTES) {
-                      setError("Fichier trop volumineux");
-                      return;
-                    }
-                    inFlight.current = true;
-                    setBusy(true);
-                    try {
-                      const text = await file.text();
-                      inFlight.current = false;
-                      changeInput(newPreviewInput(text), true);
-                    } catch {
-                      setError("Lecture du fichier impossible");
-                    } finally {
-                      inFlight.current = false;
-                      setBusy(false);
-                    }
-                  }}
-                />
-              </label>
-              <label className="field">
-                Ou coller le JSON
-                <textarea
-                  rows={9}
-                  value={input.bundle}
-                  spellCheck={false}
-                  onChange={(e) => changeInput(newPreviewInput(e.target.value), true)}
-                />
-              </label>
-              <p className="hint">
-                Ne collez pas de secrets réels dans ce document. Les valeurs des slots sont
-                demandées séparément.
-              </p>
+              {sourceMode === "json" ? (
+                <>
+                  <label className="field">
+                    Fichier JSON{" "}
+                    <input
+                      type="file"
+                      accept=".json,application/json"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        if (file.size > MAX_BUNDLE_BYTES) {
+                          setError("Fichier trop volumineux");
+                          return;
+                        }
+                        inFlight.current = true;
+                        setBusy(true);
+                        try {
+                          const text = await file.text();
+                          inFlight.current = false;
+                          changeInput(newPreviewInput(text), true);
+                        } catch {
+                          setError("Lecture du fichier impossible");
+                        } finally {
+                          inFlight.current = false;
+                          setBusy(false);
+                        }
+                      }}
+                    />
+                  </label>
+                  <label className="field">
+                    Ou coller le JSON
+                    <textarea
+                      rows={9}
+                      value={input.bundle}
+                      spellCheck={false}
+                      onChange={(e) => changeInput(newPreviewInput(e.target.value), true)}
+                    />
+                  </label>
+                  <p className="hint">
+                    Ne collez pas de secrets réels dans ce document. Les valeurs des slots sont
+                    demandées séparément.
+                  </p>
+                </>
+              ) : null}
               <label className="field">
                 <input
                   type="checkbox"
