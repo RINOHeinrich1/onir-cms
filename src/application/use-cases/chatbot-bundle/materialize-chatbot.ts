@@ -20,6 +20,7 @@ import {
 } from "@/domain/entities/chatbot-config";
 import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
 import { findFicheStatus } from "@/domain/entities/fiche-status";
+import { ficheResourceForField } from "@/domain/fiche-resource";
 import {
   assertSearchToolConfigAllowedForLink,
   defaultSearchToolConfig,
@@ -352,7 +353,9 @@ export async function materializeChatbot(
     )
       return unresolved();
     const mappedData = replaceAssetMarkers(record.data) as Record<string, unknown>;
-    const checked = validateTemplateData(definition, mappedData, {}, true);
+    const checked = validateTemplateData(definition, mappedData, {}, true, {
+      allowFicheResource: (value) => ficheResourceForField(value, org, "image") !== null,
+    });
     if (!checked.ok) throw new ValidationError("Données de fiche invalides");
     await validateDataResources(definition, checked.value, org, async (key) => {
       const asset = [...assetMapping.values()].find((entry) => entry.key === key);

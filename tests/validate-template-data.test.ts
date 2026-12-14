@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
+import { ficheResourceForField } from "@/domain/fiche-resource";
 import { validatePartialTemplateData, validateTemplateData } from "@/domain/validate-template-data";
 
 const DEFINITION: TemplateDefinition = {
@@ -149,6 +150,25 @@ describe("validateTemplateData — champs number, date et image (ADR-0067)", () 
       validateTemplateData(TYPED, { loyer: 1, photo: "https://exemple.mg/photo.jpg" }).ok,
     ).toBe(true);
     expect(validateTemplateData(TYPED, { loyer: 1, photo: "photo.jpg" }).ok).toBe(false);
+  });
+
+  it("accepte une clé fiche-resource uniquement via le contexte autorisé", () => {
+    const org = "11111111-1111-1111-1111-111111111111";
+    const key = `orgs/${org}/fiche-resources/22222222-2222-2222-2222-222222222222.png`;
+    const options = {
+      allowFicheResource: (value: string) => ficheResourceForField(value, org, "image") !== null,
+    };
+    expect(validateTemplateData(TYPED, { loyer: 1, photo: key }, {}, true, options).ok).toBe(true);
+    expect(validateTemplateData(TYPED, { loyer: 1, photo: key }).ok).toBe(false);
+    expect(
+      validateTemplateData(
+        TYPED,
+        { loyer: 1, photo: key.replace(org, "33333333-3333-3333-3333-333333333333") },
+        {},
+        true,
+        options,
+      ).ok,
+    ).toBe(false);
   });
 
   it("normalise l'effacement partiel d'un nombre en chaîne vide", () => {

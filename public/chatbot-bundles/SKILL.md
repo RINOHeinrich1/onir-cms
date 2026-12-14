@@ -38,6 +38,10 @@ Contraintes :
 - aucun fichier supplémentaire dans le ZIP ;
 - `sizeBytes` et `sha256` doivent correspondre aux octets réels ;
 - les packages de template sont des ZIP valides, au maximum deux ;
+- un `$asset` ne s'utilise que dans un champ `image` ou `file` d'un record et
+  référence un asset `fiche_resource` ; le serveur le convertit en clé de
+  ressource interne puis en URL signée au rendu. Ne jamais y mettre une URL,
+  une clé de stockage ou un identifiant local ;
 - aucun secret réel, aucune URL signée, aucun ID local ;
 - l'archive est un ZIP nu : l'enveloppe binaire est ajoutée par l'interface ONIR-CMS, pas par l'agent.
 
