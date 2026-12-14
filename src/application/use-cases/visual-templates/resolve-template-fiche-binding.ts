@@ -7,7 +7,7 @@ import { TemplateFicheError } from "@/domain/template-fiche-mapping";
 
 /** Résout uniquement un binding de fiches publié ; aucun fallback SQL legacy. */
 export async function resolveTemplateFicheBinding(
-  deps: { fiches: TemplateFicheBindingRepository },
+  deps: { fiches: Pick<TemplateFicheBindingRepository, "findPublished"> },
   scope: TemplateFicheBindingScope,
 ): Promise<ResolvedTemplateDataBinding> {
   function fromFiche(

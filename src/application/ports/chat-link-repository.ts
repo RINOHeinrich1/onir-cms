@@ -86,6 +86,7 @@ export interface ChatLinkRepository {
       sources: ChatLinkSources;
       confidentialiteId?: string | null;
       userStateEnabled: boolean;
+      actif?: boolean;
       visualTemplateId?: string | null;
       visualTemplateVersion?: string | null;
       visualTemplateConfig?: Record<string, string>;

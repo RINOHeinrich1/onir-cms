@@ -61,7 +61,16 @@ function childDefinition(
   return definition.subFiches?.find((entry) => entry.key === field.ficheKey);
 }
 
-function checkType(field: TemplateField, value: unknown): string | null {
+export type TemplateDataValidationOptions = {
+  /** Autorise une référence de ressource de fiche interne sur un champ image. */
+  allowFicheResource?: (value: string, field: TemplateField) => boolean;
+};
+
+function checkType(
+  field: TemplateField,
+  value: unknown,
+  options: TemplateDataValidationOptions = {},
+): string | null {
   switch (field.type) {
     case "text":
     case "textarea":
@@ -75,7 +84,14 @@ function checkType(field: TemplateField, value: unknown): string | null {
     case "url":
       return httpUrl(value) === null ? `« ${field.label} » doit être un lien http(s)` : null;
     case "image":
-      return httpUrl(value) === null ? `« ${field.label} » doit être une image http(s)` : null;
+      return httpUrl(value) === null &&
+        !(
+          typeof value === "string" &&
+          value.trim() !== "" &&
+          options.allowFicheResource?.(value.trim(), field) === true
+        )
+        ? `« ${field.label} » doit être une image http(s) ou une ressource de fiche`
+        : null;
     case "number":
       return numericValue(value) === null ? `« ${field.label} » doit être un nombre` : null;
     case "date":
@@ -135,6 +151,7 @@ export function validateTemplateData(
   attachmentCounts: Record<string, number> = {},
   /** Alimentation manuelle uniquement ; ne pas transformer les valeurs IA en pièces jointes. */
   directFiles = false,
+  options: TemplateDataValidationOptions = {},
 ): { ok: true; value: Record<string, unknown> } | { ok: false; errors: string[] } {
   const errors: string[] = [];
   const source =
@@ -209,7 +226,7 @@ export function validateTemplateData(
           errors.push(`« ${field.label} » doit être un objet`);
           continue;
         }
-        const nested = validateTemplateData(child, value, {}, directFiles);
+        const nested = validateTemplateData(child, value, {}, directFiles, options);
         if (!nested.ok) {
           errors.push(...nested.errors.map((error) => `${field.label} : ${error}`));
           continue;
@@ -229,7 +246,7 @@ export function validateTemplateData(
           rowError = true;
           continue;
         }
-        const nested = validateTemplateData(child, row, {}, directFiles);
+        const nested = validateTemplateData(child, row, {}, directFiles, options);
         if (!nested.ok) {
           errors.push(...nested.errors.map((error) => `${field.label} : ${error}`));
           rowError = true;
@@ -240,7 +257,7 @@ export function validateTemplateData(
       if (!rowError) normalized[field.name] = rows;
       continue;
     }
-    const typeError = checkType(field, value);
+    const typeError = checkType(field, value, options);
     if (typeError !== null) {
       errors.push(typeError);
       continue;
@@ -263,6 +280,7 @@ export function validateTemplateData(
 export function validatePartialTemplateData(
   definition: TemplateDefinition,
   data: unknown,
+  options: TemplateDataValidationOptions = {},
 ): { ok: true; value: Record<string, unknown> } | { ok: false; errors: string[] } {
   const errors: string[] = [];
   const source =
@@ -287,7 +305,7 @@ export function validatePartialTemplateData(
           errors.push(`« ${field.label} » doit être un objet`);
           continue;
         }
-        const nested = validatePartialTemplateData(child, value);
+        const nested = validatePartialTemplateData(child, value, options);
         if (!nested.ok) {
           errors.push(...nested.errors.map((error) => `${field.label} : ${error}`));
           continue;
@@ -307,7 +325,7 @@ export function validatePartialTemplateData(
           rowError = true;
           continue;
         }
-        const nested = validatePartialTemplateData(child, row);
+        const nested = validatePartialTemplateData(child, row, options);
         if (!nested.ok) {
           errors.push(...nested.errors.map((error) => `${field.label} : ${error}`));
           rowError = true;
@@ -324,7 +342,7 @@ export function validatePartialTemplateData(
       continue;
     }
 
-    const typeError = checkType(field, value);
+    const typeError = checkType(field, value, options);
     if (typeError !== null) {
       errors.push(typeError);
       continue;

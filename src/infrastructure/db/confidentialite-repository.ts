@@ -32,7 +32,7 @@ function toEntity(row: Row): Confidentialite {
 }
 
 /** Adapter PostgreSQL du port `ConfidentialiteRepository` (scopé ADR-0025). */
-export function pgConfidentialiteRepository(pool: Pool): ConfidentialiteRepository {
+export function pgConfidentialiteRepository(pool: Pick<Pool, "query">): ConfidentialiteRepository {
   return {
     async findById(organizationId, id): Promise<Confidentialite | null> {
       const { rows } = await pool.query<Row>(

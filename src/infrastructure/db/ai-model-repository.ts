@@ -68,7 +68,7 @@ function toEntity(row: Row): AiProviderModel {
 }
 
 /** Adapter PostgreSQL du catalogue de modèles fournisseur (ADR-0030). */
-export function pgAiProviderModelRepository(pool: Pool): AiProviderModelRepository {
+export function pgAiProviderModelRepository(pool: Pick<Pool, "query">): AiProviderModelRepository {
   return {
     async list(organizationId, providerId, options = {}) {
       const { rows } = await pool.query<Row>(

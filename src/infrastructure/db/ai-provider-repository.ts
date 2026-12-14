@@ -99,7 +99,7 @@ function settingsFromRow(row: {
 }
 
 /** Adapter PostgreSQL du port `AiProviderRepository` (ADR-0029, ADR-0025). */
-export function pgAiProviderRepository(pool: Pool): AiProviderRepository {
+export function pgAiProviderRepository(pool: Pick<Pool, "query">): AiProviderRepository {
   return {
     async list(organizationId, options = {}) {
       const includeArchived = options.includeArchived === true;

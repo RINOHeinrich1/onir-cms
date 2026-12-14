@@ -63,7 +63,9 @@ function toBinding(
     conditions: Array.isArray(row.conditions) ? row.conditions : [],
   } as TemplateFicheBinding;
 }
-export function pgTemplateFicheBindingRepository(pool: Pool): TemplateFicheBindingRepository {
+export function pgTemplateFicheBindingRepository(
+  pool: Pick<Pool, "query">,
+): TemplateFicheBindingRepository {
   return {
     async findPublished(scope: TemplateFicheBindingScope): Promise<TemplateFicheBinding | null> {
       // Ne pas masquer une ligne invalide par un JOIN : cela réactiverait SQL.

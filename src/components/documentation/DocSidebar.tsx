@@ -27,6 +27,7 @@ const SECTIONS = [
     title: "Pour les agents IA",
     items: [
       { href: "/documentation/skill", label: "Skill SDK" },
+      { href: "/documentation/chatbot-bundle", label: "Skill Chatbot Bundle" },
       { href: "/documentation/template-migration", label: "Adapter un ancien template" },
     ],
   },

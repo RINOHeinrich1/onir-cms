@@ -1,0 +1,2165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:onir:chatbot-bundle:1",
+  "title": "ONIR Chatbot Bundle V1 — structure",
+  "description": "Validation structurelle uniquement. Les références, droits, contraintes natives et limites globales nécessitent le parseur et le plan serveur.",
+  "type": "object",
+  "properties": {
+    "format": {
+      "const": "onir.chatbot-bundle"
+    },
+    "formatVersion": {
+      "const": 1
+    },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        },
+        "language": {
+          "type": "string"
+        },
+        "exportedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name"],
+      "additionalProperties": false
+    },
+    "chatbot": {
+      "$ref": "#/$defs/chatbot"
+    },
+    "dependencies": {
+      "$ref": "#/$defs/dependencies"
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/record"
+      },
+      "maxItems": 500
+    },
+    "bindings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/binding"
+      }
+    },
+    "webhooks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/webhook"
+      },
+      "maxItems": 20
+    },
+    "exportReport": {
+      "$ref": "#/$defs/report"
+    }
+  },
+  "required": ["format", "formatVersion", "metadata", "chatbot", "dependencies"],
+  "additionalProperties": false,
+  "$defs": {
+    "safeKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "not": {
+        "enum": ["__proto__", "constructor", "prototype"]
+      }
+    },
+    "reference": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$",
+      "not": {
+        "enum": ["__proto__", "constructor", "prototype"]
+      }
+    },
+    "jsonValue": {
+      "anyOf": [
+        {
+          "type": ["string", "number", "boolean", "null"]
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/safeKey"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        }
+      ]
+    },
+    "simple": {
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "objective": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "language": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "const": "auto"
+                }
+              },
+              "required": ["mode"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "const": "fixed"
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 80,
+                  "minLength": 1
+                }
+              },
+              "required": ["mode", "value"],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "tone": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "guardrails": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1
+          },
+          "maxItems": 20,
+          "uniqueItems": true
+        },
+        "extraInstructions": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": ["role", "objective", "language", "tone", "guardrails", "extraInstructions"],
+      "additionalProperties": false
+    },
+    "field": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/safeKey"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "enum": [
+            "text",
+            "textarea",
+            "select",
+            "multi",
+            "url",
+            "email",
+            "number",
+            "date",
+            "image",
+            "file",
+            "fiche",
+            "tableau_de_fiches"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "requiredIf": {
+          "type": "object",
+          "properties": {
+            "field": {
+              "$ref": "#/$defs/safeKey"
+            },
+            "equals": {
+              "type": "string"
+            }
+          },
+          "required": ["field", "equals"],
+          "additionalProperties": false
+        },
+        "example": {
+          "type": "string"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "ficheKey": {
+          "$ref": "#/$defs/reference"
+        },
+        "file": {
+          "type": "object",
+          "properties": {
+            "accept": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "uniqueItems": true
+            },
+            "customExtensions": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 30,
+              "uniqueItems": true
+            },
+            "maxFiles": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "maxBytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10485760
+            }
+          },
+          "required": ["accept", "maxFiles", "maxBytes"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["name", "label", "type", "required"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": ["fiche", "tableau_de_fiches"]
+              }
+            }
+          },
+          "then": {
+            "required": ["ficheKey"]
+          },
+          "else": {
+            "not": {
+              "required": ["ficheKey"]
+            }
+          }
+        }
+      ]
+    },
+    "status": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80,
+          "minLength": 1
+        },
+        "order": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "color": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "isDefault": {
+          "type": "boolean"
+        },
+        "archivedAt": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["key", "label", "order", "isDefault"],
+      "additionalProperties": false
+    },
+    "retrieval": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "enum": ["index", "search", "hybrid", "search_v2"]
+        },
+        "indexFields": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/safeKey"
+              },
+              "label": {
+                "type": "string"
+              },
+              "multiple": {
+                "type": "boolean"
+              }
+            },
+            "required": ["name"],
+            "additionalProperties": false
+          }
+        },
+        "maxCandidates": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxResults": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "fallback": {
+          "enum": ["index", "title"]
+        }
+      },
+      "required": ["mode", "indexFields"],
+      "additionalProperties": false
+    },
+    "modelDefinition": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 160,
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "intent": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/field"
+          }
+        },
+        "statuses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/status"
+          }
+        },
+        "renderTemplate": {
+          "type": "string",
+          "minLength": 1
+        },
+        "instructions": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "retrieval": {
+          "$ref": "#/$defs/retrieval"
+        }
+      },
+      "required": [
+        "key",
+        "label",
+        "description",
+        "intent",
+        "fields",
+        "statuses",
+        "renderTemplate",
+        "instructions"
+      ],
+      "additionalProperties": false
+    },
+    "versionDefinition": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 160,
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "intent": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/field"
+          }
+        },
+        "statuses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/status"
+          }
+        },
+        "renderTemplate": {
+          "type": "string",
+          "minLength": 1
+        },
+        "instructions": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "key",
+        "label",
+        "description",
+        "intent",
+        "fields",
+        "statuses",
+        "renderTemplate",
+        "instructions"
+      ],
+      "additionalProperties": false
+    },
+    "collectionDefinition": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 160,
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "intent": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/field"
+          }
+        },
+        "statuses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/status"
+          }
+        },
+        "renderTemplate": {
+          "type": "string",
+          "minLength": 1
+        },
+        "instructions": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "subFiches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/collectionDefinition"
+          }
+        },
+        "sourceModelRef": {
+          "$ref": "#/$defs/reference"
+        },
+        "sourceModelVersionRef": {
+          "$ref": "#/$defs/reference"
+        }
+      },
+      "required": [
+        "key",
+        "label",
+        "description",
+        "intent",
+        "fields",
+        "renderTemplate",
+        "instructions"
+      ],
+      "additionalProperties": false
+    },
+    "recordDefinition": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 160,
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/field"
+          }
+        },
+        "renderTemplate": {
+          "type": "string",
+          "minLength": 1
+        },
+        "statuses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/status"
+          }
+        },
+        "systemPrompt": {
+          "type": "string"
+        },
+        "simple": {
+          "$ref": "#/$defs/simple"
+        },
+        "subFiches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/recordDefinition"
+          }
+        },
+        "sourceModelRef": {
+          "$ref": "#/$defs/reference"
+        },
+        "sourceModelVersionRef": {
+          "$ref": "#/$defs/reference"
+        }
+      },
+      "required": ["key", "label", "description", "fields", "renderTemplate", "systemPrompt"],
+      "additionalProperties": false
+    },
+    "model": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "$ref": "#/$defs/reference"
+        },
+        "definition": {
+          "$ref": "#/$defs/modelDefinition"
+        },
+        "scope": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "enum": ["global", "restricted"]
+            },
+            "links": {
+              "type": "array",
+              "items": {
+                "const": "self"
+              },
+              "maxItems": 1,
+              "uniqueItems": true
+            }
+          },
+          "required": ["mode"],
+          "additionalProperties": false
+        },
+        "defaultScope": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "enum": ["global", "restricted", "none"]
+            },
+            "links": {
+              "type": "array",
+              "items": {
+                "const": "self"
+              },
+              "maxItems": 1,
+              "uniqueItems": true
+            }
+          },
+          "required": ["mode"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["ref", "definition", "scope", "defaultScope"],
+      "additionalProperties": false
+    },
+    "modelVersion": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "$ref": "#/$defs/reference"
+        },
+        "modelRef": {
+          "$ref": "#/$defs/reference"
+        },
+        "sourceVersion": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "definition": {
+          "$ref": "#/$defs/versionDefinition"
+        }
+      },
+      "required": ["ref", "modelRef", "definition"],
+      "additionalProperties": false
+    },
+    "template": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "$ref": "#/$defs/reference"
+        },
+        "publisherId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "manifestSha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "packageAssetRef": {
+          "$ref": "#/$defs/reference"
+        }
+      },
+      "required": ["ref", "publisherId", "key", "version"],
+      "additionalProperties": false
+    },
+    "asset": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "$ref": "#/$defs/reference"
+        },
+        "kind": {
+          "enum": ["template_package", "template_param", "fiche_resource"]
+        },
+        "fileName": {
+          "type": "string",
+          "maxLength": 255,
+          "minLength": 1
+        },
+        "mime": {
+          "type": "string",
+          "maxLength": 255,
+          "minLength": 1
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "customExtension": {
+          "type": "string"
+        },
+        "archivePath": {
+          "type": "string",
+          "pattern": "^(templates|assets)/[^\\\\/]+(?:/[^\\\\/]+)*$"
+        }
+      },
+      "required": ["ref", "kind", "fileName", "mime", "sizeBytes", "sha256"],
+      "additionalProperties": false
+    },
+    "privacy": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "$ref": "#/$defs/reference"
+        },
+        "titre": {
+          "type": "string"
+        },
+        "texte": {
+          "type": "string"
+        },
+        "lien": {
+          "type": "string"
+        },
+        "actif": {
+          "type": "boolean"
+        }
+      },
+      "required": ["ref", "titre", "texte", "lien", "actif"],
+      "additionalProperties": false
+    },
+    "recordReference": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "$ref": "#/$defs/reference"
+        },
+        "modelRef": {
+          "$ref": "#/$defs/reference"
+        }
+      },
+      "required": ["ref", "modelRef"],
+      "additionalProperties": false
+    },
+    "secret": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "$ref": "#/$defs/reference"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["ref", "label"],
+      "additionalProperties": false
+    },
+    "record": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "$ref": "#/$defs/reference"
+        },
+        "modelRef": {
+          "$ref": "#/$defs/reference"
+        },
+        "modelVersionRef": {
+          "$ref": "#/$defs/reference"
+        },
+        "definitionSnapshot": {
+          "$ref": "#/$defs/recordDefinition"
+        },
+        "data": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/safeKey"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        },
+        "scope": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "enum": ["inherit", "global", "restricted", "none"]
+            },
+            "links": {
+              "type": "array",
+              "items": {
+                "const": "self"
+              },
+              "maxItems": 1,
+              "uniqueItems": true
+            }
+          },
+          "required": ["mode"],
+          "additionalProperties": false
+        },
+        "qualificationStatusKey": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/safeKey"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "archivee": {
+          "type": "boolean"
+        }
+      },
+      "required": ["ref", "modelRef", "data", "scope"],
+      "additionalProperties": false
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "mode": {
+          "enum": ["all", "selected"]
+        },
+        "recordRefs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/reference"
+          },
+          "maxItems": 2000,
+          "uniqueItems": true
+        },
+        "fieldUsage": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/safeKey"
+          },
+          "additionalProperties": {
+            "enum": ["excluded", "context", "context_and_source"]
+          }
+        }
+      },
+      "required": ["enabled", "mode", "fieldUsage"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "selected"
+              }
+            }
+          },
+          "then": {
+            "required": ["recordRefs"]
+          }
+        }
+      ]
+    },
+    "channel": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "identificationMode": {
+          "enum": ["contact", "anonymous", "otp", "internal"]
+        },
+        "templateRef": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/reference"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "privacyRef": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/reference"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "theme": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/safeKey"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "params": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/safeKey"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        },
+        "widgetConfig": {
+          "type": "object",
+          "properties": {
+            "position": {
+              "enum": ["bottom-right", "bottom-left", "top-right", "top-left"]
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "enabled",
+        "identificationMode",
+        "templateRef",
+        "privacyRef",
+        "theme",
+        "params",
+        "widgetConfig"
+      ],
+      "additionalProperties": false
+    },
+    "ai": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "const": "inherit"
+            }
+          },
+          "required": ["mode"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "const": "preferred"
+            },
+            "preset": {
+              "enum": ["infomaniak", "openai", "deepseek", "openrouter", "deepinfra", "custom"]
+            },
+            "providerLabel": {
+              "type": "string",
+              "minLength": 1
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": {
+              "type": "boolean"
+            }
+          },
+          "required": ["mode", "preset", "model", "required"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "quotas": {
+      "type": "object",
+      "properties": {
+        "maxFiches": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "maxTokens": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tokenResetMode": {
+          "enum": ["manual", "duration"]
+        },
+        "tokenResetDays": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3650
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["maxFiches", "maxTokens", "tokenResetMode", "tokenResetDays"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "tokenResetMode": {
+                "const": "manual"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "tokenResetDays": {
+                "const": null
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "tokenResetDays": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3650
+              }
+            }
+          }
+        }
+      ]
+    },
+    "config": {
+      "type": "object",
+      "properties": {
+        "mission": {
+          "enum": ["collect", "inform", "hybrid"]
+        },
+        "behaviorMode": {
+          "enum": ["guided", "expert"]
+        },
+        "collectionMode": {
+          "enum": ["ai", "semi_heuristic"]
+        },
+        "systemPrompt": {
+          "type": "string"
+        },
+        "simple": {
+          "$ref": "#/$defs/simple"
+        },
+        "replyMaxTokens": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 2000
+        },
+        "fallback": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "intro": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "questions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/reference"
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "minLength": 1
+                  },
+                  "answer": {
+                    "type": "string",
+                    "maxLength": 4000,
+                    "minLength": 1
+                  }
+                },
+                "required": ["id", "label", "answer"],
+                "additionalProperties": false
+              },
+              "maxItems": 20
+            },
+            "showCollectionForm": {
+              "type": "boolean"
+            }
+          },
+          "required": ["enabled", "intro", "questions", "showCollectionForm"],
+          "additionalProperties": false
+        },
+        "fiches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/collectionDefinition"
+          },
+          "maxItems": 8
+        },
+        "informationSources": {
+          "type": "object",
+          "properties": {
+            "dataSources": {
+              "type": "object",
+              "properties": {
+                "models": {
+                  "type": "object",
+                  "propertyNames": {
+                    "$ref": "#/$defs/reference"
+                  },
+                  "additionalProperties": {
+                    "$ref": "#/$defs/source"
+                  }
+                }
+              },
+              "required": ["models"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["dataSources"],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "mission",
+        "behaviorMode",
+        "collectionMode",
+        "replyMaxTokens",
+        "fallback",
+        "fiches",
+        "informationSources"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "behaviorMode": {
+                "const": "guided"
+              }
+            }
+          },
+          "then": {
+            "required": ["simple"]
+          },
+          "else": {
+            "required": ["systemPrompt"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mission": {
+                "const": "inform"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "fiches": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    "chatbot": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "type": {
+          "enum": ["standard", "specifique"]
+        },
+        "prospectBinding": {
+          "const": "required"
+        },
+        "expiresAt": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "activationRequested": {
+          "type": "boolean"
+        },
+        "userStateEnabled": {
+          "type": "boolean"
+        },
+        "quotas": {
+          "$ref": "#/$defs/quotas"
+        },
+        "ai": {
+          "$ref": "#/$defs/ai"
+        },
+        "channels": {
+          "type": "object",
+          "properties": {
+            "page": {
+              "$ref": "#/$defs/channel"
+            },
+            "widget": {
+              "$ref": "#/$defs/channel"
+            }
+          },
+          "required": ["page", "widget"],
+          "additionalProperties": false
+        },
+        "config": {
+          "$ref": "#/$defs/config"
+        }
+      },
+      "required": [
+        "label",
+        "type",
+        "expiresAt",
+        "activationRequested",
+        "userStateEnabled",
+        "quotas",
+        "channels",
+        "config"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "specifique"
+              }
+            }
+          },
+          "then": {
+            "required": ["prospectBinding"]
+          },
+          "else": {
+            "not": {
+              "required": ["prospectBinding"]
+            }
+          }
+        }
+      ]
+    },
+    "mappingNode": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "field"
+            },
+            "field": {
+              "$ref": "#/$defs/safeKey"
+            }
+          },
+          "required": ["kind", "field"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "meta"
+            },
+            "key": {
+              "enum": ["id", "index"]
+            }
+          },
+          "required": ["kind", "key"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "constant"
+            },
+            "value": {
+              "type": ["string", "boolean", "number"]
+            }
+          },
+          "required": ["kind", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": ["object", "array"]
+            },
+            "field": {
+              "$ref": "#/$defs/safeKey"
+            },
+            "modelRef": {
+              "$ref": "#/$defs/reference"
+            },
+            "modelVersionRef": {
+              "$ref": "#/$defs/reference"
+            },
+            "item": {
+              "type": "object",
+              "propertyNames": {
+                "$ref": "#/$defs/safeKey"
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/mappingNode"
+              }
+            }
+          },
+          "required": ["kind", "field", "modelRef", "modelVersionRef", "item"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "mapping": {
+      "type": "object",
+      "properties": {
+        "collection": {
+          "$ref": "#/$defs/safeKey"
+        },
+        "constants": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/safeKey"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        },
+        "item": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/safeKey"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/mappingNode"
+          }
+        }
+      },
+      "required": ["collection", "item"],
+      "additionalProperties": false
+    },
+    "condition": {
+      "type": "object",
+      "properties": {
+        "field": {
+          "$ref": "#/$defs/safeKey"
+        },
+        "operator": {
+          "enum": [
+            "eq",
+            "neq",
+            "contains",
+            "startsWith",
+            "gt",
+            "gte",
+            "lt",
+            "lte",
+            "empty",
+            "notEmpty"
+          ]
+        },
+        "value": {
+          "type": ["string", "number"]
+        }
+      },
+      "required": ["field", "operator"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "operator": {
+                "enum": ["empty", "notEmpty"]
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": ["value"]
+            }
+          },
+          "else": {
+            "required": ["value"]
+          }
+        }
+      ]
+    },
+    "binding": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "surface": {
+              "enum": ["page", "widget"]
+            },
+            "templateRef": {
+              "$ref": "#/$defs/reference"
+            },
+            "contractKey": {
+              "$ref": "#/$defs/safeKey"
+            },
+            "mode": {
+              "enum": ["disabled", "unbound"]
+            }
+          },
+          "required": ["surface", "templateRef", "contractKey", "mode"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "surface": {
+              "enum": ["page", "widget"]
+            },
+            "templateRef": {
+              "$ref": "#/$defs/reference"
+            },
+            "contractKey": {
+              "$ref": "#/$defs/safeKey"
+            },
+            "mode": {
+              "const": "fiche_model"
+            },
+            "modelRef": {
+              "$ref": "#/$defs/reference"
+            },
+            "modelVersionRef": {
+              "$ref": "#/$defs/reference"
+            },
+            "mapping": {
+              "$ref": "#/$defs/mapping"
+            },
+            "conditions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              },
+              "maxItems": 20
+            },
+            "maxRows": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          "required": [
+            "surface",
+            "templateRef",
+            "contractKey",
+            "mode",
+            "modelRef",
+            "modelVersionRef",
+            "mapping"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "header": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "value": {
+              "type": "string"
+            },
+            "secret": {
+              "const": false
+            }
+          },
+          "required": ["name", "value", "secret"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "secret": {
+              "const": true
+            },
+            "secretRef": {
+              "$ref": "#/$defs/reference"
+            }
+          },
+          "required": ["name", "secret", "secretRef"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "trigger": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "eventType": {
+              "const": "fiche.draft.field_filled"
+            },
+            "fieldKey": {
+              "$ref": "#/$defs/safeKey"
+            },
+            "fieldKeys": {
+              "const": null
+            }
+          },
+          "required": ["eventType", "fieldKey"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "eventType": {
+              "const": "fiche.draft.fields_filled"
+            },
+            "fieldKey": {
+              "const": null
+            },
+            "fieldKeys": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/safeKey"
+              },
+              "minItems": 2,
+              "uniqueItems": true
+            }
+          },
+          "required": ["eventType", "fieldKey", "fieldKeys"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "eventType": {
+              "enum": [
+                "fiche.draft.all_fields_filled",
+                "fiche.draft.required_fields_filled",
+                "fiche.validated"
+              ]
+            },
+            "fieldKey": {
+              "const": null
+            },
+            "fieldKeys": {
+              "const": null
+            }
+          },
+          "required": ["eventType", "fieldKey"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "fieldMapping": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "enum": ["field", "meta", "prospect", "attachment"]
+        },
+        "field": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "fileMode": {
+          "enum": ["signed_url", "base64", "multipart"]
+        }
+      },
+      "required": ["source", "field", "target", "required", "fileMode"],
+      "additionalProperties": false
+    },
+    "auth": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "none"
+            }
+          },
+          "required": ["type"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "bearer"
+            },
+            "tokenRef": {
+              "$ref": "#/$defs/reference"
+            }
+          },
+          "required": ["type", "tokenRef"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "basic"
+            },
+            "username": {
+              "type": "string",
+              "minLength": 1
+            },
+            "usernameRef": {
+              "$ref": "#/$defs/reference"
+            },
+            "passwordRef": {
+              "$ref": "#/$defs/reference"
+            }
+          },
+          "required": ["type", "passwordRef"],
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "oneOf": [
+                {
+                  "required": ["username"],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": ["usernameRef"]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "required": ["usernameRef"],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": ["username"]
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "api_key_header"
+            },
+            "headerName": {
+              "type": "string",
+              "minLength": 1
+            },
+            "keyRef": {
+              "$ref": "#/$defs/reference"
+            }
+          },
+          "required": ["type", "headerName", "keyRef"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "api_key_query"
+            },
+            "paramName": {
+              "type": "string",
+              "minLength": 1
+            },
+            "keyRef": {
+              "$ref": "#/$defs/reference"
+            }
+          },
+          "required": ["type", "paramName", "keyRef"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "hmac"
+            },
+            "secretRef": {
+              "$ref": "#/$defs/reference"
+            }
+          },
+          "required": ["type", "secretRef"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "oauth2_client_credentials"
+            },
+            "tokenUrl": {
+              "type": "string",
+              "maxLength": 2000,
+              "minLength": 1
+            },
+            "tokenUrlRef": {
+              "$ref": "#/$defs/reference"
+            },
+            "clientId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "clientIdRef": {
+              "$ref": "#/$defs/reference"
+            },
+            "clientSecretRef": {
+              "$ref": "#/$defs/reference"
+            },
+            "scope": {
+              "type": "string"
+            }
+          },
+          "required": ["type", "clientSecretRef", "scope"],
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "oneOf": [
+                {
+                  "required": ["tokenUrl"],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": ["tokenUrlRef"]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "required": ["tokenUrlRef"],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": ["tokenUrl"]
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "oneOf": [
+                {
+                  "required": ["clientId"],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": ["clientIdRef"]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "required": ["clientIdRef"],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": ["clientId"]
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "webhook": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "$ref": "#/$defs/reference"
+        },
+        "ficheKey": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/safeKey"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 2
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "enabledRequested": {
+          "type": "boolean"
+        },
+        "httpMethod": {
+          "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 2000,
+          "minLength": 1
+        },
+        "urlRef": {
+          "$ref": "#/$defs/reference"
+        },
+        "headers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/header"
+          },
+          "maxItems": 50
+        },
+        "queryParams": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/header"
+          },
+          "maxItems": 50
+        },
+        "bodyMode": {
+          "enum": ["json", "form_urlencoded", "multipart", "raw"]
+        },
+        "bodyTemplate": {
+          "type": "string",
+          "maxLength": 100000
+        },
+        "bodyTemplateRef": {
+          "$ref": "#/$defs/reference"
+        },
+        "fieldMappings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fieldMapping"
+          },
+          "maxItems": 100
+        },
+        "triggers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/trigger"
+          }
+        },
+        "auth": {
+          "$ref": "#/$defs/auth"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 30000
+        },
+        "maxAttempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "retryBackoffMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 900000
+        },
+        "followRedirects": {
+          "type": "boolean"
+        },
+        "tlsVerify": {
+          "type": "boolean"
+        },
+        "allowInsecureHttp": {
+          "type": "boolean"
+        },
+        "allowPrivateNetwork": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ref",
+        "ficheKey",
+        "name",
+        "description",
+        "enabledRequested",
+        "httpMethod",
+        "headers",
+        "queryParams",
+        "bodyMode",
+        "fieldMappings",
+        "triggers",
+        "auth",
+        "timeoutMs",
+        "maxAttempts",
+        "retryBackoffMs",
+        "followRedirects",
+        "tlsVerify",
+        "allowInsecureHttp",
+        "allowPrivateNetwork"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": ["url"],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": ["urlRef"]
+                  }
+                ]
+              }
+            },
+            {
+              "required": ["urlRef"],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": ["url"]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "oneOf": [
+            {
+              "required": ["bodyTemplate"],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": ["bodyTemplateRef"]
+                  }
+                ]
+              }
+            },
+            {
+              "required": ["bodyTemplateRef"],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": ["bodyTemplate"]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "if": {
+            "properties": {
+              "bodyMode": {
+                "const": "multipart"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "bodyTemplate": {
+                "const": ""
+              }
+            },
+            "required": ["bodyTemplate"]
+          }
+        }
+      ]
+    },
+    "diagnostic": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": ["code", "path", "message"],
+      "additionalProperties": false
+    },
+    "report": {
+      "type": "object",
+      "properties": {
+        "complete": {
+          "type": "boolean"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/diagnostic"
+          }
+        },
+        "omissions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/diagnostic"
+          }
+        },
+        "options": {
+          "type": "object",
+          "properties": {
+            "includeRecords": {
+              "type": "boolean"
+            },
+            "includeAssets": {
+              "type": "boolean"
+            },
+            "includeRecordAssets": {
+              "type": "boolean"
+            },
+            "includeTemplatePackages": {
+              "type": "boolean"
+            },
+            "includeAiPreference": {
+              "type": "boolean"
+            },
+            "includeWebhooks": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "includeRecords",
+            "includeAssets",
+            "includeRecordAssets",
+            "includeTemplatePackages",
+            "includeAiPreference",
+            "includeWebhooks"
+          ],
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "includeRecordAssets": {
+                    "const": true
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "includeRecords": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "required": ["complete", "warnings", "omissions", "options"],
+      "additionalProperties": false
+    },
+    "dependencies": {
+      "type": "object",
+      "properties": {
+        "templates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/template"
+          }
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/model"
+          },
+          "maxItems": 20
+        },
+        "modelVersions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/modelVersion"
+          }
+        },
+        "privacyPolicies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/privacy"
+          }
+        },
+        "assets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/asset"
+          },
+          "maxItems": 100
+        },
+        "recordReferences": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/recordReference"
+          }
+        },
+        "secrets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/secret"
+          }
+        }
+      },
+      "required": [
+        "templates",
+        "models",
+        "modelVersions",
+        "privacyPolicies",
+        "assets",
+        "recordReferences",
+        "secrets"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -11,7 +11,7 @@ type ResourceRegistryReader = {
 
 /** Après autorisation du demandeur : contrôle commun aux routes dashboard et conversation. */
 export async function readFicheResource(
-  deps: { storage: MediaStorage; registry: ResourceRegistryReader },
+  deps: { storage: Pick<MediaStorage, "read">; registry: ResourceRegistryReader },
   organizationId: string,
   key: string,
 ): Promise<StoredFile | null> {

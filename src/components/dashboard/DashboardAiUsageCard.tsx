@@ -1,3 +1,4 @@
+import { CompactNumber } from "@/components/ui/CompactNumber";
 import {
   AI_OPERATION_PHASE_LABELS,
   describeAiOperation,
@@ -23,8 +24,14 @@ function percent(used: number, max: number | null): number {
   return Math.min(100, Math.round((used / max) * 100));
 }
 
-function remainingLabel(remaining: number | null): string {
-  return remaining === null ? "Illimité" : `${tokens(remaining)} restant(s)`;
+function remainingLabel(remaining: number | null) {
+  return remaining === null ? (
+    "Illimité"
+  ) : (
+    <>
+      <CompactNumber value={remaining} /> restant(s)
+    </>
+  );
 }
 
 export function DashboardAiUsageCard({ usage }: { usage: OrganizationAiUsageOverview }) {
@@ -50,7 +57,9 @@ export function DashboardAiUsageCard({ usage }: { usage: OrganizationAiUsageOver
         <div className="dash-ai-summary">
           <div className="dash-ai-total">
             <span className="dash-metric-label">Tokens consommés · toutes périodes</span>
-            <strong>{tokens(usage.totalTokens)}</strong>
+            <strong>
+              <CompactNumber value={usage.totalTokens} />
+            </strong>
             <small>tokens</small>
             <p className="dash-note">Total cumulé de votre organisation</p>
           </div>
@@ -117,9 +126,14 @@ export function DashboardAiUsageCard({ usage }: { usage: OrganizationAiUsageOver
             </>
           ) : (
             <p className="dash-note">
-              {budget === null
-                ? "Aucun quota global configuré : consommation illimitée."
-                : `${tokens(budget.tokensUsed)} tokens consommés sur la période, sans plafond.`}
+              {budget === null ? (
+                "Aucun quota global configuré : consommation illimitée."
+              ) : (
+                <>
+                  <CompactNumber value={budget.tokensUsed} /> tokens consommés sur la période, sans
+                  plafond.
+                </>
+              )}
             </p>
           )}
           {budget !== null ? (
@@ -146,7 +160,9 @@ export function DashboardAiUsageCard({ usage }: { usage: OrganizationAiUsageOver
             return (
               <div className="dash-ai-quota-values" key={phase}>
                 <span>{label}</span>
-                <strong>{tokens(value)} tokens</strong>
+                <strong>
+                  <CompactNumber value={value} /> tokens
+                </strong>
               </div>
             );
           })}
@@ -166,12 +182,14 @@ export function DashboardAiUsageCard({ usage }: { usage: OrganizationAiUsageOver
                     <article className="dash-ai-allocation" key={row.operation}>
                       <div className="dash-ai-allocation-head">
                         <strong title={row.operation}>{definition.label}</strong>
-                        <span>{tokens(row.totalTokens)}</span>
+                        <span>
+                          <CompactNumber value={row.totalTokens} />
+                        </span>
                       </div>
                       <div className="dash-ai-allocation-meta">
                         <span>{AI_OPERATION_PHASE_LABELS[definition.phase]}</span>
                         <span>
-                          {tokens(row.usageRecords)} usages · {share.toFixed(1)} %
+                          <CompactNumber value={row.usageRecords} /> usages · {share.toFixed(1)} %
                         </span>
                       </div>
                     </article>
@@ -185,7 +203,9 @@ export function DashboardAiUsageCard({ usage }: { usage: OrganizationAiUsageOver
         <div className="dash-ai-allocations-block">
           <div className="dash-ai-allocations-title">
             <span>Quotas par modèle / cluster</span>
-            <span>{usage.allocations.length}</span>
+            <span>
+              <CompactNumber value={usage.allocations.length} />
+            </span>
           </div>
           {usage.allocations.length === 0 ? (
             <p className="dash-note">Aucun quota par modèle ou cluster configuré.</p>
@@ -205,10 +225,15 @@ export function DashboardAiUsageCard({ usage }: { usage: OrganizationAiUsageOver
                     </div>
                     <div className="dash-ai-allocation-meta">
                       <span>
-                        {tokens(allocation.tokensUsed)}
-                        {allocation.maxTokens === null
-                          ? " / ∞"
-                          : ` / ${tokens(allocation.maxTokens)}`}
+                        <CompactNumber value={allocation.tokensUsed} />
+                        {allocation.maxTokens === null ? (
+                          " / ∞"
+                        ) : (
+                          <>
+                            {" "}
+                            / <CompactNumber value={allocation.maxTokens} />
+                          </>
+                        )}
                       </span>
                       <span>{allocation.target.kind === "cluster" ? "Cluster" : "Modèle"}</span>
                     </div>

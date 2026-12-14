@@ -63,10 +63,12 @@ function isExpired(link: ChatLinkRow, nowIso: string): boolean {
 }
 
 function linkStatus(link: ChatLinkRow, nowIso: string): { label: string; tone: ChatbotTone } {
+  // Active/inactive is the primary business state. Expiration and quota blocks
+  // remain independent controls and are shown in the details/edit screens.
+  if (!link.actif) return { label: "Inactif", tone: "muted" };
   if (isExpired(link, nowIso)) return { label: "Expiré", tone: "warn" };
   if (chatLinkBlockReason(link) !== null) return { label: "Bloqué", tone: "warn" };
-  if (link.actif) return { label: "Actif", tone: "success" };
-  return { label: "Révoqué", tone: "muted" };
+  return { label: "Actif", tone: "success" };
 }
 
 function linkSurfaceSummary(link: ChatLinkRow): string {
@@ -216,11 +218,15 @@ function placeActionMenu(details: HTMLDetailsElement): void {
 
 /** Table des liens de chat : création, URL copiable, édition, suppression (US-LIENS-001). */
 export function LinksTable({
+  canImport = false,
+  canExport = false,
   initialLinks,
   initialDrafts,
   aiProviders,
   nowIso,
 }: {
+  canImport?: boolean;
+  canExport?: boolean;
   initialLinks: ChatLinkRow[];
   initialDrafts: ChatbotDraftRow[];
   aiProviders: AiProviderOption[];
@@ -286,6 +292,7 @@ export function LinksTable({
   const [loadingWidgetId, setLoadingWidgetId] = useState<string | null>(null);
   const [detailsLinkId, setDetailsLinkId] = useState<string | null>(null);
   const [generatingId, setGeneratingId] = useState<string | null>(null);
+  const [activationPendingId, setActivationPendingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   useToastOnMessage(error);
   const [creatorFilter, setCreatorFilter] = useState<string[]>([]);
@@ -366,6 +373,28 @@ export function LinksTable({
       setError("Impossible de recharger la liste");
     }
     router.refresh();
+  };
+
+  const toggleActivation = async (link: ChatLinkRow): Promise<void> => {
+    if (activationPendingId !== null) return;
+    setActivationPendingId(link.id);
+    setError(null);
+    try {
+      const response = await fetch(`/api/links/${encodeURIComponent(link.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ actif: !link.actif }),
+      });
+      if (!response.ok) {
+        setError(link.actif ? "Désactivation impossible." : "Activation impossible.");
+        return;
+      }
+      await refresh();
+    } catch {
+      setError("Erreur réseau pendant le changement d’état.");
+    } finally {
+      setActivationPendingId(null);
+    }
   };
 
   const visibleDraftIds = visibleDrafts.map((draft) => draft.id);
@@ -580,6 +609,11 @@ export function LinksTable({
       </section>
 
       <div className="list-filters links-toolbar">
+        {canImport && (
+          <a className="btn ghost" href="/liens/importer">
+            Importer un assistant
+          </a>
+        )}
         <SearchInput
           value={search}
           onChange={(value) => {
@@ -812,14 +846,36 @@ export function LinksTable({
                     >
                       Voir les conversations
                     </button>
-                    <button type="button" onClick={() => router.push("/donnees")}>
-                      Voir les fiches associées
+                    <button
+                      type="button"
+                      onClick={() => router.push(`/donnees?lien=${encodeURIComponent(link.id)}`)}
+                    >
+                      Voir les données associées
                     </button>
                     <button
                       type="button"
                       onClick={() => router.push(`/liens/${link.id}/deploiement-standalone`)}
                     >
                       Déploiement standalone
+                    </button>
+                    {canExport && (
+                      <button
+                        type="button"
+                        onClick={() => router.push(`/liens/${link.id}/exporter`)}
+                      >
+                        Exporter le JSON
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={activationPendingId !== null}
+                      onClick={() => void toggleActivation(link)}
+                    >
+                      {activationPendingId === link.id
+                        ? "Mise à jour…"
+                        : link.actif
+                          ? "Désactiver"
+                          : "Activer"}
                     </button>
                     <button type="button" onClick={() => router.push(`/liens/${link.id}/modifier`)}>
                       Modifier
@@ -1048,7 +1104,7 @@ export function LinksTable({
                 onConversations={() =>
                   router.push(chatbotContentHref("/conversations", detailsLink.label))
                 }
-                onLeads={() => router.push("/donnees")}
+                onLeads={() => router.push(`/donnees?lien=${encodeURIComponent(detailsLink.id)}`)}
                 onEdit={() => router.push(`/liens/${detailsLink.id}/modifier`)}
               />
             );

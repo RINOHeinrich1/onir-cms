@@ -231,7 +231,7 @@ function channelsFromInput(input: {
 }
 
 async function loadChannels(
-  pool: Pool,
+  pool: Pick<Pool, "query">,
   rows: ChatLinkRow[],
 ): Promise<Map<string, ChatLinkChannels>> {
   const result = new Map<string, ChatLinkChannels>();
@@ -322,17 +322,27 @@ async function deleteLinks(pool: Pool, organizationId: string, ids: string[]): P
   }
 }
 
+/** Read configuration without resetting token counters. The bundle must use a
+ * read-only snapshot; the ordinary findById retains its quota-reset behavior. */
+export async function readChatLinkForBundle(
+  db: Pick<Pool, "query">,
+  organizationId: string,
+  id: string,
+): Promise<ChatLink | null> {
+  const { rows } = await db.query<ChatLinkRow>(
+    `SELECT ${COLUMNS} FROM chat_links WHERE organization_id = $1 AND id = $2`,
+    [organizationId, id],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  return toEntity(row, (await loadChannels(db, [row])).get(row.id) ?? fallbackChannels(row));
+}
+
 export function pgChatLinkRepository(pool: Pool): ChatLinkRepository {
   return {
     async findById(organizationId, id): Promise<ChatLink | null> {
       await resetExpiredTokenPeriod(pool, "organization_id = $1 AND id = $2", [organizationId, id]);
-      const { rows } = await pool.query<ChatLinkRow>(
-        `SELECT ${COLUMNS} FROM chat_links WHERE organization_id = $1 AND id = $2`,
-        [organizationId, id],
-      );
-      const row = rows[0];
-      if (!row) return null;
-      return toEntity(row, (await loadChannels(pool, [row])).get(row.id) ?? fallbackChannels(row));
+      return readChatLinkForBundle(pool, organizationId, id);
     },
 
     async findByTokenHash(tokenHash): Promise<ChatLink | null> {
@@ -486,6 +496,7 @@ export function pgChatLinkRepository(pool: Pool): ChatLinkRepository {
         sources: ChatLinkSources;
         confidentialiteId?: string | null;
         userStateEnabled: boolean;
+        actif?: boolean;
         visualTemplateId?: string | null;
         visualTemplateVersion?: string | null;
         visualTemplateConfig?: Record<string, string>;
@@ -527,8 +538,8 @@ export function pgChatLinkRepository(pool: Pool): ChatLinkRepository {
       try {
         await client.query("BEGIN");
         const { rows } = await client.query<ChatLinkRow>(
-          `UPDATE chat_links SET label = $1, surface = $2, identification_mode = $3, expires_at = $4, sources = $5, confidentialite_id = $6, user_state_enabled = $7, visual_template_id = $8, visual_template_version = $9, visual_template_config = $10, visual_template_params = $11, widget_config = $12, ai_provider_id = $13, ai_model = $14, max_fiches = $15, max_tokens = $16, token_reset_mode = $17, token_reset_days = $18
-            WHERE organization_id = $19 AND id = $20
+          `UPDATE chat_links SET label = $1, surface = $2, identification_mode = $3, expires_at = $4, sources = $5, confidentialite_id = $6, user_state_enabled = $7, visual_template_id = $8, visual_template_version = $9, visual_template_config = $10, visual_template_params = $11, widget_config = $12, ai_provider_id = $13, ai_model = $14, max_fiches = $15, max_tokens = $16, token_reset_mode = $17, token_reset_days = $18, actif = $19
+            WHERE organization_id = $20 AND id = $21
             RETURNING ${COLUMNS}`,
           [
             patch.label,
@@ -549,6 +560,7 @@ export function pgChatLinkRepository(pool: Pool): ChatLinkRepository {
             maxTokens,
             tokenResetMode,
             tokenResetDays,
+            patch.actif ?? existingRow.actif,
             organizationId,
             id,
           ],
