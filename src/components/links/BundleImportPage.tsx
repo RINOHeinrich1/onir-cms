@@ -242,7 +242,12 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
         setResolutionPreview(data);
         setConflictConfirm({});
         setConflictMode(
-          data.ok && data.decisions.some((decision) => decision.code === "model_rename_planned")
+          data.ok &&
+            data.decisions.some(
+              (decision) =>
+                decision.code === "model_rename_planned" ||
+                decision.code === "model_reuse_confirmation_required",
+            )
             ? "rename"
             : null,
         );
@@ -528,13 +533,38 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
   async function replaceConflictingModels() {
     const refs = displayed?.ok
       ? displayed.decisions
-          .filter((decision) => decision.code === "model_rename_planned")
+          .filter(
+            (decision) =>
+              decision.code === "model_rename_planned" ||
+              decision.code === "model_reuse_confirmation_required",
+          )
           .map((decision) => decision.ref)
       : [];
     if (refs.length === 0) return;
     const next: PreviewInput = {
       ...input,
       bindingOptions: { ...input.bindingOptions, replaceModelRefs: refs },
+    };
+    setInput(next);
+    setConflictMode(null);
+    await inspect(next);
+  }
+  async function reuseCompatibleModels() {
+    const refs = displayed?.ok
+      ? displayed.decisions
+          .filter((decision) => decision.code === "model_reuse_confirmation_required")
+          .map((decision) => decision.ref)
+      : [];
+    if (refs.length === 0) return;
+    const current = Array.isArray(input.bindingOptions.reuseModelRefs)
+      ? (input.bindingOptions.reuseModelRefs as string[])
+      : [];
+    const next: PreviewInput = {
+      ...input,
+      bindingOptions: {
+        ...input.bindingOptions,
+        reuseModelRefs: [...new Set([...current, ...refs])],
+      },
     };
     setInput(next);
     setConflictMode(null);
@@ -610,29 +640,49 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
             >
               <h2 id="model-conflict-title">Modèles déjà présents</h2>
               <p>
-                Les modèles suivants existent déjà avec une définition différente. Choisissez
-                comment les traiter.
+                Les modèles suivants existent déjà. Choisissez comment traiter chacun : réutiliser
+                s’il est compatible, renommer le nouveau, ou remplacer l’ancien.
               </p>
               <ul>
                 {displayed.decisions
-                  .filter((decision) => decision.code === "model_rename_planned")
+                  .filter(
+                    (decision) =>
+                      decision.code === "model_rename_planned" ||
+                      decision.code === "model_reuse_confirmation_required",
+                  )
                   .map((decision) => (
-                    <li key={decision.ref}>
-                      <code>{decision.ref}</code>
+                    <li key={`${decision.ref}:${decision.code}`}>
+                      <code>{decision.ref}</code> —{" "}
+                      {decision.code === "model_reuse_confirmation_required"
+                        ? "compatible, réemploi possible"
+                        : "définition différente"}
                     </li>
                   ))}
               </ul>
               {conflictMode === "rename" ? (
                 <>
+                  {displayed.decisions.some(
+                    (decision) => decision.code === "model_reuse_confirmation_required",
+                  ) ? (
+                    <>
+                      <p className="hint">
+                        Modèle compatible : réutilisez l’existant sans créer de doublon, sans
+                        renommage et sans suppression.
+                      </p>
+                      <button
+                        type="button"
+                        className="btn primary"
+                        onClick={() => void reuseCompatibleModels()}
+                      >
+                        Réutiliser les modèles compatibles
+                      </button>{" "}
+                    </>
+                  ) : null}
                   <p className="hint">
-                    Option recommandée : les nouveaux modèles seront importés sous une nouvelle clé.
-                    Les anciens modèles, records et liens sont conservés.
+                    Renommer importe les nouveaux modèles sous une nouvelle clé. Les anciens
+                    modèles, records et liens sont conservés.
                   </p>
-                  <button
-                    type="button"
-                    className="btn primary"
-                    onClick={() => setConflictMode(null)}
-                  >
+                  <button type="button" className="btn ghost" onClick={() => setConflictMode(null)}>
                     Renommer automatiquement et continuer
                   </button>{" "}
                   <button
@@ -651,7 +701,11 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
                     liens et leurs autres données sont conservés.
                   </p>
                   {displayed.decisions
-                    .filter((decision) => decision.code === "model_rename_planned")
+                    .filter(
+                      (decision) =>
+                        decision.code === "model_rename_planned" ||
+                        decision.code === "model_reuse_confirmation_required",
+                    )
                     .map((decision) => (
                       <label className="field" key={`confirm-${decision.ref}`}>
                         Retapez <code>{decision.ref}</code> pour confirmer sa suppression
@@ -670,7 +724,11 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
                     type="button"
                     className="btn primary"
                     disabled={displayed.decisions
-                      .filter((decision) => decision.code === "model_rename_planned")
+                      .filter(
+                        (decision) =>
+                          decision.code === "model_rename_planned" ||
+                          decision.code === "model_reuse_confirmation_required",
+                      )
                       .some((decision) => conflictConfirm[decision.ref] !== decision.ref)}
                     onClick={() => void replaceConflictingModels()}
                   >
