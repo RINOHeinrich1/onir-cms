@@ -170,13 +170,43 @@ choisie par le template, pas une source spéciale du CMS.
   du manifeste (clé, libellé, description, version, schéma, `inputs` et mode `eager` ou `lazy`). L’exploitant associe le
   contrat à un modèle de fiches et configure les mappings et filtres dans le CMS
   (paramètres d’affichage dynamiques, ADR-0161).
-- Pour un contrat `eager`, lire `ctx.resources.data?.[key]` ; pour un contrat
-  `lazy`, appeler `ctx.data.load(key, options?)` avec les entrées déclarées
-  (`options.inputs` si nécessaire). Traiter `status: "ok"` et `data`, ou
-  `status: "error"` et `code` / `message`.
-  Ne jamais lire les fiches ou le stockage directement depuis le template.
-- `ctx.params` contient les paramètres visuels résolus ; les bindings de fiches
-  restent côté serveur et leurs résultats passent par les contrats de données.
+- Pour un contrat `eager`, lire `ctx.resources.data?.[key]` : la valeur est
+  directement le contenu du contrat (par exemple `{ "items": [...] }`). Pour un
+  contrat `lazy`, appeler `ctx.data.load(key, options?)` avec les entrées
+  déclarées (`options.inputs` si nécessaire). Le retour a exactement la forme :
+
+  ```ts
+  type TemplateDataResult<T> =
+    | { status: "ok"; data: T; meta: { cached: boolean; generatedAt: string; revision: number; truncated: boolean } }
+    | { status: "error"; code: string; message: string };
+  ```
+
+  Pour un contrat de collection, `T` est `{ items: Item[] }`. Ne jamais déballer
+  `result.data.data` et ne jamais envelopper une seconde fois un résultat déjà
+  stocké :
+
+  ```ts
+  // Correct — eager
+  const itemsEager = ctx.resources.data?.series?.items ?? [];
+
+  // Correct — lazy
+  const result = await ctx.data.load("series");
+  if (result.status !== "ok") return renderError(result.code);
+  const items = result.data.items;
+
+  // Incorrect — double niveau
+  // const items = result.data.data.items;
+  ```
+
+  Prévoir l’état vide et l’état d’erreur ; ne jamais supposer que `items` existe
+  sans vérifier le schéma du contrat. Ne jamais lire les fiches ou le stockage
+  directement depuis le template.
+- `ctx.params` contient les paramètres visuels résolus (couleurs, textes,
+  libellés, options de mise en page, paramètres structurés du manifeste) ;
+  il ne contient pas les fiches métier. Les bindings de fiches restent côté
+  serveur et leurs résultats passent par les contrats de données
+  `ctx.data.load` / `ctx.resources.data`. Ne pas utiliser les paramètres pour
+  simuler une galerie ou un catalogue : utiliser un contrat de données.
 - Rendre les ressources retournées sans reconstruire leurs URL. Respecter les
   champs projetés, les limites et les erreurs du contrat ; prévoir un état vide.
 - Pour illustrer une réponse de chat, utiliser `message.sources` (voir ci-dessous), pas les contrats d’affichage
