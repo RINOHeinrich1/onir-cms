@@ -91,6 +91,8 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
   const [result, setResult] = useState<BundleCommitResult | null>(null);
   const [error, setError] = useState("");
   const [choiceText, setChoiceText] = useState<Record<string, string>>({});
+  const [conflictMode, setConflictMode] = useState<"rename" | "replace" | null>(null);
+  const [conflictConfirm, setConflictConfirm] = useState<Record<string, string>>({});
   const [recordOptions, setRecordOptions] = useState<
     { id: string; label: string; modelKey: string }[]
   >([]);
@@ -191,11 +193,13 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
   function setText(key: string, value: string) {
     setChoiceText((old) => ({ ...old, [key]: value }));
   }
-  async function inspect() {
+  async function inspect(override?: PreviewInput) {
     if (inFlight.current || retryBody.current) return;
+    const activeInput = override ?? input;
     if (
       sourceMode === "json" &&
-      (!input.bundle.trim() || new TextEncoder().encode(input.bundle).length > MAX_BUNDLE_BYTES)
+      (!activeInput.bundle.trim() ||
+        new TextEncoder().encode(activeInput.bundle).length > MAX_BUNDLE_BYTES)
     ) {
       setError("Fichier JSON requis (5 Mio maximum).");
       return;
@@ -217,13 +221,13 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
         sourceMode === "archive"
           ? buildArchiveRequest(
               {
-                bindingOptions: input.bindingOptions,
-                dataOptions: input.dataOptions,
-                webhookOptions: input.webhookOptions,
+                bindingOptions: activeInput.bindingOptions,
+                dataOptions: activeInput.dataOptions,
+                webhookOptions: activeInput.webhookOptions,
               },
               archiveBytes as Uint8Array,
             )
-          : JSON.stringify(input);
+          : JSON.stringify(activeInput);
       const response = await fetch(url, {
         method: "POST",
         headers:
@@ -236,6 +240,12 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
         setClock(Date.now());
         setPreview(data);
         setResolutionPreview(data);
+        setConflictConfirm({});
+        setConflictMode(
+          data.ok && data.decisions.some((decision) => decision.code === "model_rename_planned")
+            ? "rename"
+            : null,
+        );
       } else setError(`Inspection impossible (HTTP ${response.status}).`);
     } catch {
       setError(
@@ -515,6 +525,21 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
         : {}),
     });
   }
+  async function replaceConflictingModels() {
+    const refs = displayed?.ok
+      ? displayed.decisions
+          .filter((decision) => decision.code === "model_rename_planned")
+          .map((decision) => decision.ref)
+      : [];
+    if (refs.length === 0) return;
+    const next: PreviewInput = {
+      ...input,
+      bindingOptions: { ...input.bindingOptions, replaceModelRefs: refs },
+    };
+    setInput(next);
+    setConflictMode(null);
+    await inspect(next);
+  }
   const displayed = resolutionPreview;
   const actionableDecisions = displayed?.ok
     ? displayed.decisions.filter((d) => !isPendingDecision(d) && !isPlannedDecision(d))
@@ -564,6 +589,105 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
             {error}
           </p>
         )}
+        {conflictMode !== null && displayed?.ok ? (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="model-conflict-title"
+            style={{
+              position: "fixed",
+              inset: 0,
+              background: "rgba(0,0,0,.45)",
+              zIndex: 50,
+              display: "grid",
+              placeItems: "center",
+              padding: 16,
+            }}
+          >
+            <div
+              className="panel"
+              style={{ maxWidth: 640, width: "100%", padding: 24, background: "white" }}
+            >
+              <h2 id="model-conflict-title">Modèles déjà présents</h2>
+              <p>
+                Les modèles suivants existent déjà avec une définition différente. Choisissez
+                comment les traiter.
+              </p>
+              <ul>
+                {displayed.decisions
+                  .filter((decision) => decision.code === "model_rename_planned")
+                  .map((decision) => (
+                    <li key={decision.ref}>
+                      <code>{decision.ref}</code>
+                    </li>
+                  ))}
+              </ul>
+              {conflictMode === "rename" ? (
+                <>
+                  <p className="hint">
+                    Option recommandée : les nouveaux modèles seront importés sous une nouvelle clé.
+                    Les anciens modèles, records et liens sont conservés.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn primary"
+                    onClick={() => setConflictMode(null)}
+                  >
+                    Renommer automatiquement et continuer
+                  </button>{" "}
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    onClick={() => setConflictMode("replace")}
+                  >
+                    Remplacer les anciens modèles
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p role="alert" className="hint">
+                    Action destructive : l’ancien modèle, ses records et ses versions seront
+                    supprimés. Si des liens utilisent ce modèle, leurs bindings seront retirés ; les
+                    liens et leurs autres données sont conservés.
+                  </p>
+                  {displayed.decisions
+                    .filter((decision) => decision.code === "model_rename_planned")
+                    .map((decision) => (
+                      <label className="field" key={`confirm-${decision.ref}`}>
+                        Retapez <code>{decision.ref}</code> pour confirmer sa suppression
+                        <input
+                          value={conflictConfirm[decision.ref] ?? ""}
+                          onChange={(event) =>
+                            setConflictConfirm((old) => ({
+                              ...old,
+                              [decision.ref]: event.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                    ))}
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={displayed.decisions
+                      .filter((decision) => decision.code === "model_rename_planned")
+                      .some((decision) => conflictConfirm[decision.ref] !== decision.ref)}
+                    onClick={() => void replaceConflictingModels()}
+                  >
+                    Supprimer les anciens modèles et importer
+                  </button>{" "}
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    onClick={() => setConflictMode("rename")}
+                  >
+                    Retour
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        ) : null}
         {result ? (
           <div role="status">
             <h2>Importation réussie{result.replayed ? " (résultat récupéré)" : ""}</h2>

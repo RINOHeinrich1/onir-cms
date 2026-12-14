@@ -101,11 +101,21 @@ function options(value: unknown) {
   if (
     !object(value) ||
     Object.keys(value).some(
-      (key) => !["reuseModelRefs", "reusePrivacyRefs", "privacyLinks", "aiChoice"].includes(key),
+      (key) =>
+        ![
+          "reuseModelRefs",
+          "replaceModelRefs",
+          "reusePrivacyRefs",
+          "privacyLinks",
+          "aiChoice",
+        ].includes(key),
     )
   )
     return invalidOptions();
   const reuseModelRefs = refs(Object.hasOwn(value, "reuseModelRefs") ? value.reuseModelRefs : []);
+  const replaceModelRefs = refs(
+    Object.hasOwn(value, "replaceModelRefs") ? value.replaceModelRefs : [],
+  );
   const reusePrivacyRefs = refs(
     Object.hasOwn(value, "reusePrivacyRefs") ? value.reusePrivacyRefs : [],
   );
@@ -137,7 +147,7 @@ function options(value: unknown) {
       aiChoice = { mode: "assign", providerId: raw.providerId, model: raw.model };
     } else return invalidOptions();
   }
-  return { reuseModelRefs, reusePrivacyRefs, privacyLinks, aiChoice };
+  return { reuseModelRefs, replaceModelRefs, reusePrivacyRefs, privacyLinks, aiChoice };
 }
 function same(a: unknown, b: unknown) {
   return canonicalBundleJson(a) === canonicalBundleJson(b);
@@ -299,7 +309,7 @@ export async function inspectFunctionalDependencies(
     },
     actor,
     text,
-    { reuseModelRefs: opts.reuseModelRefs },
+    { reuseModelRefs: opts.reuseModelRefs, replaceModelRefs: opts.replaceModelRefs },
   );
   if (!structural.ok) return structural;
   const result: Extract<FunctionalInspection, { ok: true }> = {

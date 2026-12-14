@@ -125,22 +125,26 @@ function definition(input: FicheCollecteInput): FicheCollecteInput {
 function equal(a: unknown, b: unknown): boolean {
   return canonicalBundleJson(a) === canonicalBundleJson(b);
 }
-function options(value: unknown): Set<string> {
-  if (value === null || typeof value !== "object" || Array.isArray(value))
-    throw new ValidationError("Options d'inspection invalides");
-  if (Object.keys(value).some((key) => key !== "reuseModelRefs"))
-    throw new ValidationError("Options d'inspection invalides");
-  const refs: unknown = Object.hasOwn(value, "reuseModelRefs")
-    ? (value as Record<string, unknown>).reuseModelRefs
-    : [];
+function modelRefs(value: unknown): Set<string> {
   if (
-    !Array.isArray(refs) ||
-    refs.length > 20 ||
-    refs.some((ref) => typeof ref !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(ref)) ||
-    new Set(refs).size !== refs.length
+    !Array.isArray(value) ||
+    value.length > 20 ||
+    value.some((ref) => typeof ref !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(ref)) ||
+    new Set(value).size !== value.length
   )
     throw new ValidationError("Options d'inspection invalides");
-  return new Set<string>(refs);
+  return new Set<string>(value);
+}
+function options(value: unknown): { reuse: Set<string>; replace: Set<string> } {
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    throw new ValidationError("Options d'inspection invalides");
+  if (Object.keys(value).some((key) => key !== "reuseModelRefs" && key !== "replaceModelRefs"))
+    throw new ValidationError("Options d'inspection invalides");
+  const raw = value as Record<string, unknown>;
+  return {
+    reuse: modelRefs(Object.hasOwn(raw, "reuseModelRefs") ? raw.reuseModelRefs : []),
+    replace: modelRefs(Object.hasOwn(raw, "replaceModelRefs") ? raw.replaceModelRefs : []),
+  };
 }
 
 export async function inspectStructuralDependencies(
@@ -154,7 +158,7 @@ export async function inspectStructuralDependencies(
   assertCan(actor, "links:create");
   assertCan(actor, "project:read");
   assertCan(actor, "project:write");
-  const reuse = options(input);
+  const { reuse, replace } = options(input);
   const parsed = readers.parse(text);
   if (!parsed.ok) return parsed;
   // Trusted parser B01 validates the exact versioned contract before this cast.
@@ -189,7 +193,10 @@ export async function inspectStructuralDependencies(
     const versions = modelVersions.filter((v) => v.modelRef === m.ref);
     let action: Decision["action"];
     let code: string;
-    if (existing === null) {
+    if (existing !== null && replace.has(m.ref) && !reuse.has(m.ref)) {
+      action = "create";
+      code = "model_replace_confined";
+    } else if (existing === null) {
       if (reuse.has(m.ref)) {
         action = "blocked";
         code = "reuse_target_missing";

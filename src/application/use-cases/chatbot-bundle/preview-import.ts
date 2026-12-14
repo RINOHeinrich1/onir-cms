@@ -157,6 +157,7 @@ async function automaticModelRenames(
   parsed: Extract<ReturnType<AutomationInspectionReaders["parse"]>, { ok: true }>,
   explicit: unknown,
   reuse: unknown,
+  replace: unknown,
 ): Promise<unknown[]> {
   const bundle = parsed.bundle as { dependencies?: { models?: PortableModel[] } };
   const models = bundle.dependencies?.models ?? [];
@@ -171,10 +172,16 @@ async function automaticModelRenames(
   const reuseRefs = new Set(
     Array.isArray(reuse) ? reuse.filter((entry): entry is string => typeof entry === "string") : [],
   );
+  const replaceRefs = new Set(
+    Array.isArray(replace)
+      ? replace.filter((entry): entry is string => typeof entry === "string")
+      : [],
+  );
   const taken = new Set(models.map((model) => model.definition.key));
   const result: unknown[] = Array.isArray(explicit) ? [...explicit] : [];
   for (const model of models) {
-    if (explicitRefs.has(model.ref) || reuseRefs.has(model.ref)) continue;
+    if (explicitRefs.has(model.ref) || reuseRefs.has(model.ref) || replaceRefs.has(model.ref))
+      continue;
     const key = model.definition.key;
     const existing = await readers.models.findByKey(organizationId, key);
     if (existing === null) continue;
@@ -235,6 +242,7 @@ export async function composeChatbotImport(
     parsed,
     renameModels,
     bindingOptions.reuseModelRefs,
+    bindingOptions.replaceModelRefs,
   );
   const renamed = renamePortableModels(
     parsed,

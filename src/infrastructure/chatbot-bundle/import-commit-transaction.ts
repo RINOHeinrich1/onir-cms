@@ -82,6 +82,8 @@ function requiredActions(composed: Awaited<ReturnType<typeof composeChatbotImpor
   const records = inspected.assets.records;
   const structural = records.bindings.functional.structural;
   if (structural.targets.models.length > 0) actions.add("fiches_collecte:read");
+  if (structural.decisions.some((d) => d.code === "model_replace_confined"))
+    actions.add("fiches_collecte:delete");
   if (structural.decisions.some((d) => d.kind === "model" && d.action === "create")) {
     actions.add("fiches_collecte:create");
     actions.add("fiches_collecte:update");
@@ -212,6 +214,42 @@ function toDefinition(model: {
     renderTemplate: model.renderTemplate,
     systemPrompt: "",
   };
+}
+
+async function deleteReplacedModels(
+  client: PoolClient,
+  organizationId: string,
+  composed: Awaited<ReturnType<typeof composeChatbotImport>>,
+  replaceRefs: readonly string[],
+): Promise<void> {
+  if (replaceRefs.length === 0 || !("inspected" in composed)) return;
+  const document = composed.document as {
+    dependencies?: { models?: { ref: string; definition: { key: string } }[] };
+  };
+  const keys = (document.dependencies?.models ?? [])
+    .filter((model) => replaceRefs.includes(model.ref))
+    .map((model) => model.definition.key);
+  if (keys.length === 0) return;
+  const ids = await client.query<{ id: string }>(
+    `SELECT id FROM fiche_collectes
+      WHERE organization_id=$1 AND key = ANY($2::text[]) FOR UPDATE`,
+    [organizationId, keys],
+  );
+  const modelIds = ids.rows.map((row) => row.id);
+  if (modelIds.length === 0) return;
+  await client.query(
+    `DELETE FROM template_fiche_data_bindings
+      WHERE organization_id=$1 AND model_id = ANY($2::uuid[])`,
+    [organizationId, modelIds],
+  );
+  await client.query(
+    "DELETE FROM fiches WHERE organization_id=$1 AND fiche_collecte_id = ANY($2::uuid[])",
+    [organizationId, modelIds],
+  );
+  await client.query(
+    "DELETE FROM fiche_collectes WHERE organization_id=$1 AND id = ANY($2::uuid[])",
+    [organizationId, modelIds],
+  );
 }
 
 async function materializeWebhooks(
@@ -706,6 +744,12 @@ export async function commitBundleImport(
     assertActions(current, actions);
     assertExactImportSlots(composed.inspected.secretSlots, input.secretValues);
     if (physical.fence !== null) await lockArchiveForCommit(client, physical.fence);
+    const replaceRefs = Array.isArray(input.preview.bindingOptions.replaceModelRefs)
+      ? (input.preview.bindingOptions.replaceModelRefs as unknown[]).filter(
+          (ref): ref is string => typeof ref === "string",
+        )
+      : [];
+    await deleteReplacedModels(client, org, composed, replaceRefs);
     const futureLinkId = randomUUID();
     const prepared = await materializeStructuralDependencies(
       readers,
