@@ -2,10 +2,7 @@ import { NextResponse } from "next/server";
 import { actorCan, organizationOf } from "@/application/actor";
 import { exportConfigurationGraph } from "@/application/use-cases/chatbot-bundle/export-configuration-graph";
 import { ficheResourceForField } from "@/domain/fiche-resource";
-import {
-  pgChatLinkRepository,
-  readChatLinkForBundle,
-} from "@/infrastructure/db/chat-link-repository";
+import { readChatLinkForBundle } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";

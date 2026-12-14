@@ -171,46 +171,42 @@ export default async function DataPage({
             </details>
           ) : null}
         </div>
+      ) : scope !== null && models.length === 0 ? (
+        <div className="empty-state">
+          <strong>Aucune donnée associée à ce chatbot.</strong>
+          <span>Liez un modèle à ce chatbot ou importez ses données.</span>
+        </div>
+      ) : sections.length === 0 ? (
+        <div className="empty-state">
+          <strong>Aucun modèle de données.</strong>
+          <span>Les modèles de fiches apparaîtront ici.</span>
+        </div>
       ) : (
-        <>
-          {scope !== null && models.length === 0 ? (
-            <div className="empty-state">
-              <strong>Aucune donnée associée à ce chatbot.</strong>
-              <span>Liez un modèle à ce chatbot ou importez ses données.</span>
+        sections.map((section) => (
+          <section className="data-models-section" key={section.title}>
+            <div className="data-models-section-head">
+              <div>
+                <h2>{section.title}</h2>
+                <p className="hint">{section.description}</p>
+              </div>
+              <span className="badge muted">{section.models.length}</span>
             </div>
-          ) : sections.length === 0 ? (
-            <div className="empty-state">
-              <strong>Aucun modèle de données.</strong>
-              <span>Les modèles de fiches apparaîtront ici.</span>
+            <div className="data-models-grid">
+              {section.models.map((model) => (
+                <DataModelCard
+                  key={model.id}
+                  model={model}
+                  count={counts.get(model.id) ?? 0}
+                  canDelete={
+                    scope === null && canDelete && !model.isDefault && model.locked !== true
+                  }
+                  selectable={canDelete && !model.isDefault && model.locked !== true}
+                  {...(scope === null ? {} : { linkId: scope.linkId })}
+                />
+              ))}
             </div>
-          ) : (
-            sections.map((section) => (
-              <section className="data-models-section" key={section.title}>
-                <div className="data-models-section-head">
-                  <div>
-                    <h2>{section.title}</h2>
-                    <p className="hint">{section.description}</p>
-                  </div>
-                  <span className="badge muted">{section.models.length}</span>
-                </div>
-                <div className="data-models-grid">
-                  {section.models.map((model) => (
-                    <DataModelCard
-                      key={model.id}
-                      model={model}
-                      count={counts.get(model.id) ?? 0}
-                      canDelete={
-                        scope === null && canDelete && !model.isDefault && model.locked !== true
-                      }
-                      selectable={canDelete && !model.isDefault && model.locked !== true}
-                      {...(scope === null ? {} : { linkId: scope.linkId })}
-                    />
-                  ))}
-                </div>
-              </section>
-            ))
-          )}
-        </>
+          </section>
+        ))
       )}
     </section>
   );

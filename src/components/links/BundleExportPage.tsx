@@ -93,14 +93,6 @@ export function BundleExportPage({
     });
     setAck(false);
   }
-  function recordLabel(selection: { modelRef: string; recordId: string }): {
-    model: string;
-    record: string;
-  } {
-    const model = models.find((entry) => entry.key === selection.modelRef);
-    const record = model?.records.find((entry) => entry.id === selection.recordId);
-    return { model: model?.label ?? selection.modelRef, record: record?.label ?? "Fiche" };
-  }
   const selectedNeedsAssets = selections.some((selection) =>
     models
       .find((model) => model.key === selection.modelRef)
