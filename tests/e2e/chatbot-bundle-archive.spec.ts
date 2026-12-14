@@ -10,6 +10,7 @@ import {
   writeBundleTemplateZip,
   writeChatbotZip,
 } from "../../src/infrastructure/archive/chatbot-bundle-zip";
+import { readBundleArchive } from "../../src/infrastructure/chatbot-bundle/archive-transport";
 import {
   createChatbotFixture,
   type E2EFixture,
@@ -709,6 +710,38 @@ test("HTTP archive réel : package privé inconnu installé en iframe", async ({
         )
       ).rowCount,
     ).toBe(1);
+
+    const other = await createChatbotFixture();
+    try {
+      await loginWith(request, other);
+      const frameOther = (metadata: unknown) => {
+        const meta = Buffer.from(JSON.stringify(metadata));
+        const size = Buffer.alloc(4);
+        size.writeUInt32BE(meta.length);
+        return Buffer.concat([size, meta, exportedBytes]);
+      };
+      const otherOptions = { bindingOptions: {}, dataOptions: {}, webhookOptions: {} };
+      const otherPreview = await request.post("/api/links/import/archive/preview", {
+        headers,
+        data: frameOther(otherOptions),
+      });
+      expect(otherPreview.status()).toBe(200);
+      const otherPlan = await otherPreview.json();
+      expect(otherPlan.status, JSON.stringify(otherPlan.decisions)).toBe("ready");
+      const otherCommit = await request.post("/api/links/import/archive", {
+        headers,
+        data: frameOther({
+          ...otherOptions,
+          planHash: otherPlan.planHash,
+          confirmation: otherPlan.confirmation,
+          idempotencyKey: randomUUID(),
+          secretValues: [],
+        }),
+      });
+      expect(otherCommit.status(), await otherCommit.text()).toBe(201);
+    } finally {
+      await other.cleanup();
+    }
   } finally {
     await pool
       .query("DELETE FROM organization_visual_templates WHERE template_id=$1", [platformTemplateId])

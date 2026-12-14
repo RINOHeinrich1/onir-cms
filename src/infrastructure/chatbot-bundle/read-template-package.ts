@@ -2,7 +2,6 @@ import { ValidationError } from "@/application/errors";
 import type { MediaStorage } from "@/application/ports/media-storage";
 import type { VisualTemplateRepository } from "@/application/ports/visual-template-repository";
 import type { TemplatePackageReader } from "@/application/use-cases/chatbot-bundle/export-link-dependencies";
-import { canonicalBundleJson } from "@/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
 import { mimeByExtension, validateTemplateManifest } from "@/domain/entities/visual-template";
 import { writeBundleTemplateZip } from "@/infrastructure/archive/chatbot-bundle-zip";
 
@@ -100,10 +99,10 @@ export function templatePackageReader(
       // Export the normalized local identity so an aliased private template can
       // be reimported. The source package was already integrity-checked above.
       const exportedFiles = new Map(files);
-      exportedFiles.set(
-        "onirtech.template.json",
-        Buffer.from(canonicalBundleJson(version.manifest), "utf8"),
-      );
+      // Preserve the source manifest shape (notably data.contracts) while
+      // applying only the deterministic local identity alias.
+      const exportedRaw = { ...(raw as Record<string, unknown>), id: version.manifest.id };
+      exportedFiles.set("onirtech.template.json", Buffer.from(JSON.stringify(exportedRaw), "utf8"));
       const bytes = writeBundleTemplateZip(exportedFiles);
       const sha256 = packageSha256Hex(bytes);
       capture(sha256, bytes);
