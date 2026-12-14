@@ -160,4 +160,6 @@ jobs:
           printf '%s\n' "$PROD_HAPROXY_SSH_KEY" > "$HOME/.ssh/prod_haproxy"
           chmod 600 "$HOME/.ssh/prod_node1" "$HOME/.ssh/prod_node2" "$HOME/.ssh/prod_haproxy"
       - name: Deploy
+        env:
+          BUNDLE_ARCHIVE_IMPORT_ENABLED: ${{ vars.BUNDLE_ARCHIVE_IMPORT_ENABLED }}
         run: bash scripts/bluegreen-prod.sh "${{ needs.publish.outputs.version }}"

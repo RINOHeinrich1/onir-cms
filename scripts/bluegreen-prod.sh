@@ -12,6 +12,7 @@ NODE1_HOST="${NODE1_HOST:-141.94.213.19}"
 NODE2_HOST="${NODE2_HOST:-167.114.66.243}"
 LB_HOST="${LB_HOST:-51.38.83.166}"
 IMAGE="ghcr.io/rinoheinrich1/onir-cms:${TAG}"
+BUNDLE_ARCHIVE_IMPORT_ENABLED="${BUNDLE_ARCHIVE_IMPORT_ENABLED:-}"
 SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 -o BatchMode=yes)
 
 ssh1() { ssh -i "$NODE1_KEY" "${SSH_OPTS[@]}" "${NODE1_USER}@${NODE1_HOST}" "$@"; }
@@ -52,6 +53,15 @@ echo "[prod-bluegreen] node1 ${active_node1} -> ${target_node1}; node2 ${active_
 local_env="$(mktemp)"
 ssh1 "sudo docker inspect ${source_container} --format '{{range .Config.Env}}{{println .}}{{end}}'" > "$local_env"
 sed -i "s/^ONIR_CMS_VERSION=.*/ONIR_CMS_VERSION=${TAG}/" "$local_env"
+if [ -n "${BUNDLE_ARCHIVE_IMPORT_ENABLED}" ]; then
+  case "${BUNDLE_ARCHIVE_IMPORT_ENABLED}" in
+    true|1) flag_value=1 ;;
+    false|0) flag_value=0 ;;
+    *) echo "[prod-bluegreen] BUNDLE_ARCHIVE_IMPORT_ENABLED invalide" >&2; exit 1 ;;
+  esac
+  sed -i '/^BUNDLE_ARCHIVE_IMPORT_ENABLED=/d' "$local_env"
+  printf 'BUNDLE_ARCHIVE_IMPORT_ENABLED=%s\n' "${flag_value}" >> "$local_env"
+fi
 chmod 600 "$local_env"
 remote_env="/tmp/onir-prod-node1-${TAG}.env"
 ssh1 "sudo tee ${remote_env} >/dev/null" < "$local_env"
@@ -62,8 +72,15 @@ ssh1 "sudo rm -f ${remote_env}"
 rm -f "$local_env"
 wait_health node1 "$port_node1" "node1-${target_node1}"
 
+# Sauvegarde PostgreSQL obligatoire avant toute migration.
+echo "[prod-bluegreen] backup PostgreSQL avant migration"
+ssh1 "cd /opt/onir-cms && sudo env APP_CONTAINER=${source_container} bash backup.sh"
+
 # Node 2 : mise à jour de l'environnement et du slot inactif.
 ssh2 "sudo sed -i 's/^ONIR_CMS_VERSION=.*/ONIR_CMS_VERSION=${TAG}/' /opt/onir-cms/.env.release"
+if [ -n "${BUNDLE_ARCHIVE_IMPORT_ENABLED}" ]; then
+  ssh2 "sudo sed -i '/^BUNDLE_ARCHIVE_IMPORT_ENABLED=/d' /opt/onir-cms/.env.release && printf 'BUNDLE_ARCHIVE_IMPORT_ENABLED=%s\n' '${flag_value}' | sudo tee -a /opt/onir-cms/.env.release >/dev/null"
+fi
 ssh2 "sudo docker compose -p onir-cms-node --env-file /opt/onir-cms/.env.release -f /opt/onir-cms/docker-compose.node.yml -f /opt/onir-cms/docker-compose.bluegreen.yml pull ${target_node2} migrate >/dev/null"
 ssh2 "sudo docker compose -p onir-cms-node --env-file /opt/onir-cms/.env.release -f /opt/onir-cms/docker-compose.node.yml -f /opt/onir-cms/docker-compose.bluegreen.yml run --rm migrate >/dev/null"
 ssh2 "sudo docker compose -p onir-cms-node --env-file /opt/onir-cms/.env.release -f /opt/onir-cms/docker-compose.node.yml -f /opt/onir-cms/docker-compose.bluegreen.yml up -d --no-deps ${target_node2} >/dev/null"
