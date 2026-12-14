@@ -524,21 +524,23 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
                   <option value="archive">Archive .onir-chatbot</option>
                 </select>
               </label>
-              <label className="field">
-                Archive .onir-chatbot
-                <input
-                  type="file"
-                  accept=".onir-chatbot,application/zip"
-                  onChange={async (event) => {
-                    const file = event.target.files?.[0];
-                    if (!file) return;
-                    setArchiveBytes(new Uint8Array(await file.arrayBuffer()));
-                    setArchiveName(file.name);
-                    clearPreview();
-                  }}
-                />
-                {archiveName ? <span className="hint">{archiveName}</span> : null}
-              </label>
+              {sourceMode === "archive" && (
+                <label className="field">
+                  Archive .onir-chatbot
+                  <input
+                    type="file"
+                    accept=".onir-chatbot,application/zip"
+                    onChange={async (event) => {
+                      const file = event.target.files?.[0];
+                      if (!file) return;
+                      setArchiveBytes(new Uint8Array(await file.arrayBuffer()));
+                      setArchiveName(file.name);
+                      clearPreview();
+                    }}
+                  />
+                  {archiveName ? <span className="hint">{archiveName}</span> : null}
+                </label>
+              )}
               <label className="field">
                 Fichier JSON{" "}
                 <input
