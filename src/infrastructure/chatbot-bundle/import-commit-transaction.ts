@@ -84,6 +84,8 @@ function requiredActions(composed: Awaited<ReturnType<typeof composeChatbotImpor
   if (structural.targets.models.length > 0) actions.add("fiches_collecte:read");
   if (structural.decisions.some((d) => d.code === "model_replace_confined"))
     actions.add("fiches_collecte:delete");
+  if (structural.decisions.some((d) => d.code === "model_compatible_acl_extended"))
+    actions.add("fiches_collecte:update");
   if (structural.decisions.some((d) => d.kind === "model" && d.action === "create")) {
     actions.add("fiches_collecte:create");
     actions.add("fiches_collecte:update");

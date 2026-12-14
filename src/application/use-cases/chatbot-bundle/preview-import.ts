@@ -186,7 +186,6 @@ async function automaticModelRenames(
     const existing = await readers.models.findByKey(organizationId, key);
     if (existing === null) continue;
     const incompatible =
-      existing.scopeMode === "restricted" ||
       canonicalBundleJson(modelDefinition(existing as unknown as Record<string, unknown>)) !==
         canonicalBundleJson(modelDefinition(model.definition)) ||
       canonicalBundleJson(existing.retrieval) !== canonicalBundleJson(model.definition.retrieval);

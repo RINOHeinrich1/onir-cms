@@ -172,7 +172,7 @@ export async function inspectBindings(
         found.key !== m.definition.key ||
         found.version !== target.version ||
         found.updatedAt !== target.updatedAt ||
-        found.scopeMode === "restricted" ||
+        (found.scopeMode === "restricted" && target.extendAcl !== true) ||
         !equal(definition(found), definition(m.definition))
       )
         return invalid();

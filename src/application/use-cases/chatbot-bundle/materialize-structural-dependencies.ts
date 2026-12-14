@@ -102,6 +102,11 @@ export async function materializeStructuralDependencies(
   // other property of a reused dependency is ever modified by this operation.
   for (const target of [...structural.targets.models].sort((a, b) => a.id.localeCompare(b.id))) {
     await writer.lockModel(target.id);
+    if (target.extendAcl) {
+      if (!writer.extendModelAcl) throw new ConflictError("Extension ACL indisponible");
+      assertCan(actor, "fiches_collecte:update");
+      await writer.extendModelAcl(target.id, futureLinkId);
+    }
     const model = deps.models.find((m) => m.ref === target.ref) ?? missing();
     mapping.models.set(target.ref, {
       id: target.id,

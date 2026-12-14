@@ -34,6 +34,7 @@ export interface BundleStructuralWriter {
   ): Promise<void>;
   createPrivacy(input: ConfidentialiteInput): Promise<string>;
   lockModel(id: string): Promise<void>;
+  extendModelAcl?(modelId: string, linkId: string): Promise<void>;
   lockVersion(modelId: string, version: number): Promise<void>;
   lockPrivacy(id: string): Promise<void>;
   lockTemplate(templateId: string, versionId: string): Promise<void>;

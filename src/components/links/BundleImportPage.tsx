@@ -667,7 +667,8 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
                     <>
                       <p className="hint">
                         Modèle compatible : réutilisez l’existant sans créer de doublon, sans
-                        renommage et sans suppression.
+                        renommage et sans suppression. S’il est restreint à d’autres chatbots, le
+                        nouveau chatbot sera ajouté à sa portée d’accès.
                       </p>
                       <button
                         type="button"

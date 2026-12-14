@@ -131,6 +131,18 @@ export function structuralWriter(
       });
       return policy.id;
     },
+    async extendModelAcl(modelId, linkId) {
+      if (linkId !== futureLinkId) throw new ConflictError("Portée d'importation invalide");
+      const updated = await client.query(
+        `UPDATE fiche_collectes
+            SET chat_link_ids = CASE WHEN $3::uuid = ANY(chat_link_ids)
+                  THEN chat_link_ids ELSE array_append(chat_link_ids, $3::uuid) END,
+                updated_at = now()
+          WHERE organization_id=$1 AND id=$2 AND scope_mode='restricted'`,
+        [org, modelId, linkId],
+      );
+      if (updated.rowCount !== 1) throw new ConflictError("Extension ACL impossible");
+    },
     lockModel(id) {
       return lock(
         "SELECT id FROM fiche_collectes WHERE organization_id = $1 AND id = $2 FOR SHARE",

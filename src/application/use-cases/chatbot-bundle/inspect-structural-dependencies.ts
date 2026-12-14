@@ -78,7 +78,13 @@ export type StructuralInspection =
       actorId: string;
       decisions: Decision[];
       targets: {
-        models: { ref: string; id: string; version: number; updatedAt: string }[];
+        models: {
+          ref: string;
+          id: string;
+          version: number;
+          updatedAt: string;
+          extendAcl?: boolean;
+        }[];
         versions: { ref: string; modelId: string; version: number }[];
         templates: {
           ref: string;
@@ -225,14 +231,26 @@ export async function inspectStructuralDependencies(
           : "blocked";
       code = action === "choice_required" ? "model_rename_required" : "model_conflict";
     } else if (existing.scopeMode === "restricted") {
-      // A new link cannot use an existing restricted model without changing its ACL.
-      action =
-        !reuse.has(m.ref) &&
-        actorCan(actor, "fiches_collecte:create") &&
-        actorCan(actor, "fiches_collecte:update")
-          ? "choice_required"
-          : "blocked";
-      code = action === "choice_required" ? "model_rename_required" : "model_scope_conflict";
+      if (!reuse.has(m.ref)) {
+        const canReuse =
+          actorCan(actor, "fiches_collecte:create") && actorCan(actor, "fiches_collecte:update");
+        action = canReuse ? "choice_required" : "blocked";
+        code = canReuse ? "model_reuse_confirmation_required" : "model_scope_conflict";
+      } else if (!actorCan(actor, "fiches_collecte:update")) {
+        action = "blocked";
+        code = "model_scope_conflict";
+      } else {
+        action = "reuse";
+        code = "model_compatible_acl_extended";
+        result.targets.models.push({
+          ref: m.ref,
+          id: existing.id,
+          version: existing.version,
+          updatedAt: existing.updatedAt,
+          extendAcl: true,
+        });
+        result.exposureReviewRequired.push(m.ref);
+      }
     } else if (!reuse.has(m.ref)) {
       action = "choice_required";
       code = "model_reuse_confirmation_required";
