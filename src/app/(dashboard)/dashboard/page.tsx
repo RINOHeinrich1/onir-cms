@@ -9,6 +9,7 @@ import { listChatLinks } from "@/application/use-cases/links/manage-chat-links";
 import { getExpirationAlertDays } from "@/application/use-cases/organizations/manage-organization-settings";
 import { listProspects } from "@/application/use-cases/prospects/list-prospects";
 import { DashboardAiUsageCard } from "@/components/dashboard/DashboardAiUsageCard";
+import { CompactNumber } from "@/components/ui/CompactNumber";
 import { ROLE_LABELS } from "@/domain/entities/user";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatOperatorScopeRepository } from "@/infrastructure/db/chat-operator-scope-repository";
@@ -123,13 +124,6 @@ export default async function DashboardHomePage() {
   const linksTotal = linksActifs + liensExpires;
   const activeLinksWidth = linksTotal === 0 ? 0 : (linksActifs / linksTotal) * 100;
   const expiredLinksWidth = linksTotal === 0 ? 0 : (liensExpires / linksTotal) * 100;
-  const tokenFormatter = new Intl.NumberFormat("fr-FR");
-  const globalQuotaLabel =
-    aiUsage.budget === null || aiUsage.budget.maxTokens === null
-      ? "∞ Illimité"
-      : `${tokenFormatter.format(aiUsage.budget.tokensUsed)} / ${tokenFormatter.format(
-          aiUsage.budget.maxTokens,
-        )}`;
   const allocationLabel =
     aiUsage.allocations.length === 0
       ? "Aucun quota par modèle ou cluster configuré"
@@ -166,13 +160,15 @@ export default async function DashboardHomePage() {
           <div className="dash-panel-body">
             <span className="dash-metric-label">Prospects enregistrés</span>
             <Link className="dash-big-metric" href="/prospects">
-              {prospects.length}
+              <CompactNumber value={prospects.length} />
               <small>prospects</small>
             </Link>
             <Link className="dash-spotlight" href="/donnees">
               <span>
                 <span className="dash-spotlight-label">Leads</span>
-                <strong>{fiches.length}</strong>
+                <strong>
+                  <CompactNumber value={fiches.length} />
+                </strong>
                 <small className="dash-spotlight-note">Fiches qualifiées</small>
               </span>
               <span className="dash-spotlight-arrow" aria-hidden="true">
@@ -193,11 +189,15 @@ export default async function DashboardHomePage() {
           <div className="dash-panel-body">
             <div className="dash-metric-pair">
               <Link href="/conversations?filtre=en_cours" className="dash-pair-item">
-                <strong>{conversations.enCours}</strong>
+                <strong>
+                  <CompactNumber value={conversations.enCours} />
+                </strong>
                 <span>En cours</span>
               </Link>
               <Link href="/conversations?filtre=finalisees&grouper=0" className="dash-pair-item">
-                <strong>{conversations.finalisees}</strong>
+                <strong>
+                  <CompactNumber value={conversations.finalisees} />
+                </strong>
                 <span>Finalisées</span>
               </Link>
             </div>
@@ -212,7 +212,9 @@ export default async function DashboardHomePage() {
                     }}
                   />
                 </span>
-                <strong>{conversations.enCours}</strong>
+                <strong>
+                  <CompactNumber value={conversations.enCours} />
+                </strong>
               </div>
               <div className="dash-bar-row">
                 <span>Finalisées</span>
@@ -224,7 +226,9 @@ export default async function DashboardHomePage() {
                     }}
                   />
                 </span>
-                <strong>{conversations.finalisees}</strong>
+                <strong>
+                  <CompactNumber value={conversations.finalisees} />
+                </strong>
               </div>
             </div>
             <p className="dash-note">Les barres comparent les comptes, sans tendance temporelle.</p>
@@ -241,11 +245,15 @@ export default async function DashboardHomePage() {
           <div className="dash-panel-body">
             <div className="dash-metric-pair">
               <Link href="/liens" className="dash-pair-item">
-                <strong>{linksActifs}</strong>
+                <strong>
+                  <CompactNumber value={linksActifs} />
+                </strong>
                 <span>Liens actifs</span>
               </Link>
               <Link href="/liens" className="dash-pair-item">
-                <strong>{liensExpires}</strong>
+                <strong>
+                  <CompactNumber value={liensExpires} />
+                </strong>
                 <span>Liens expirés</span>
               </Link>
             </div>
@@ -279,14 +287,18 @@ export default async function DashboardHomePage() {
                 href="/conversations?filtre=toutes&incident=ai_reply_failed&prise_en_main=non"
               >
                 <span>Conversations IA en erreur</span>
-                <strong>{aiErrors}</strong>
+                <strong>
+                  <CompactNumber value={aiErrors} />
+                </strong>
               </Link>
               <Link
                 className={`dash-status-row${ficheErrors > 0 ? " is-warn" : ""}`}
                 href="/conversations?filtre=toutes&incident=fiche_generation_failed&prise_en_main=non"
               >
                 <span>Générations de fiche en erreur</span>
-                <strong>{ficheErrors}</strong>
+                <strong>
+                  <CompactNumber value={ficheErrors} />
+                </strong>
               </Link>
             </div>
             <p className="dash-note">Les erreurs de génération nécessitent une vérification.</p>
@@ -309,7 +321,16 @@ export default async function DashboardHomePage() {
             <div className="dash-quota-lines">
               <div className="dash-quota-line">
                 <span className="badge">Quota global</span>
-                <span>{globalQuotaLabel}</span>
+                <span>
+                  {aiUsage.budget === null || aiUsage.budget.maxTokens === null ? (
+                    "∞ Illimité"
+                  ) : (
+                    <>
+                      <CompactNumber value={aiUsage.budget.tokensUsed} /> /{" "}
+                      <CompactNumber value={aiUsage.budget.maxTokens} />
+                    </>
+                  )}
+                </span>
               </div>
               <div className="dash-quota-line">
                 <span className="badge muted">Modèles / clusters</span>
