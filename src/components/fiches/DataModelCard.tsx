@@ -20,16 +20,25 @@ export function DataModelCard({
   model,
   count,
   canDelete = false,
+  selectable = false,
   linkId,
 }: {
   model: FicheCollecteDto;
   count: number;
   canDelete?: boolean;
+  selectable?: boolean;
   linkId?: string;
 }) {
   const query = linkId ? `?lien=${encodeURIComponent(linkId)}` : "";
   return (
     <article className="data-model-card">
+      {selectable ? (
+        <input
+          type="checkbox"
+          data-model-id={model.id}
+          aria-label={`Sélectionner le modèle ${model.label}`}
+        />
+      ) : null}
       <Link
         className="data-model-card-main"
         href={`/donnees/${encodeURIComponent(model.key)}${query}`}

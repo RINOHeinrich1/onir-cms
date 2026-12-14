@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { actorCan } from "@/application/actor";
 import { listFiches } from "@/application/use-cases/fiche/manage-fiches";
 import { DataGroupToggle } from "@/components/fiches/DataGroupToggle";
+import { DataModelBulkToolbar } from "@/components/fiches/DataModelBulkToolbar";
 import { DataModelCard } from "@/components/fiches/DataModelCard";
 import { ImportModelDialog } from "@/components/fiches/ImportModelDialog";
 import { NewBadge } from "@/components/ui/NewBadge";
@@ -124,6 +125,7 @@ export default async function DataPage({
         </p>
       ) : null}
       {scope === null && chatbotGroups.length > 0 ? <DataGroupToggle grouped={grouped} /> : null}
+      {canDelete ? <DataModelBulkToolbar /> : null}
       {grouped && chatbotGroups.length > 0 ? (
         <div className="data-chatbot-drive">
           {chatbotGroupViews.map((group) => (
@@ -140,6 +142,7 @@ export default async function DataPage({
                     key={model.id}
                     model={model}
                     count={group.counts.get(model.id) ?? 0}
+                    selectable={canDelete && !model.isDefault && model.locked !== true}
                     linkId={group.id}
                   />
                 ))}
@@ -161,6 +164,7 @@ export default async function DataPage({
                     model={model}
                     count={counts.get(model.id) ?? 0}
                     canDelete={canDelete && !model.isDefault && model.locked !== true}
+                    selectable={canDelete && !model.isDefault && model.locked !== true}
                   />
                 ))}
               </div>
@@ -198,6 +202,7 @@ export default async function DataPage({
                       canDelete={
                         scope === null && canDelete && !model.isDefault && model.locked !== true
                       }
+                      selectable={canDelete && !model.isDefault && model.locked !== true}
                       {...(scope === null ? {} : { linkId: scope.linkId })}
                     />
                   ))}
