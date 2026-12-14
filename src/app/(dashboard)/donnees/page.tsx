@@ -126,14 +126,16 @@ export default async function DataPage({
       ) : null}
       {scope === null && chatbotGroups.length > 0 ? <DataGroupToggle grouped={grouped} /> : null}
       {grouped && chatbotGroups.length > 0 ? (
-        <div className="inbox-chatbot-cards conversations-overview-cards prospects-chatbot-cards">
+        <div className="data-chatbot-drive">
           {chatbotGroupViews.map((group) => (
-            <article className="inbox-chatbot-card" key={group.id}>
-              <div className="inbox-chatbot-card-head">
-                <strong title={group.label}>{group.label}</strong>
-                <span className="badge">{group.models.length} modèle(s)</span>
-              </div>
-              <div className="data-models-section" style={{ marginTop: 12 }}>
+            <details className="data-chatbot-folder" key={group.id} open>
+              <summary>
+                <span>
+                  <strong>{group.label}</strong>{" "}
+                  <span className="badge muted">{group.models.length} modèle(s)</span>
+                </span>
+              </summary>
+              <div className="data-models-grid">
                 {group.models.map((model) => (
                   <DataModelCard
                     key={model.id}
@@ -143,15 +145,17 @@ export default async function DataPage({
                   />
                 ))}
               </div>
-            </article>
+            </details>
           ))}
           {unlinkedModels.length > 0 ? (
-            <article className="inbox-chatbot-card" key="sans-chatbot">
-              <div className="inbox-chatbot-card-head">
-                <strong>Sans chatbot</strong>
-                <span className="badge">{unlinkedModels.length} modèle(s)</span>
-              </div>
-              <div className="data-models-section" style={{ marginTop: 12 }}>
+            <details className="data-chatbot-folder">
+              <summary>
+                <span>
+                  <strong>Sans chatbot</strong>{" "}
+                  <span className="badge muted">{unlinkedModels.length} modèle(s)</span>
+                </span>
+              </summary>
+              <div className="data-models-grid">
                 {unlinkedModels.map((model) => (
                   <DataModelCard
                     key={model.id}
@@ -161,7 +165,7 @@ export default async function DataPage({
                   />
                 ))}
               </div>
-            </article>
+            </details>
           ) : null}
         </div>
       ) : (
