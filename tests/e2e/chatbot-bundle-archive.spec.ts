@@ -56,8 +56,16 @@ async function login(request: import("@playwright/test").APIRequestContext) {
 
 async function seedPlatformTemplate() {
   const manifest = JSON.parse(readFileSync("template-kit/template/onirtech.template.json", "utf8"));
+  await pool.query(
+    "DELETE FROM organization_visual_templates WHERE template_id IN (SELECT id FROM visual_templates WHERE key=$1)",
+    [manifest.id],
+  );
+  await pool.query("DELETE FROM visual_templates WHERE key=$1", [manifest.id]);
   manifest.id = "b06-platform-template";
   manifest.version = "1.0.0";
+  const normalized = validateTemplateManifest(manifest);
+  if (!normalized.ok) throw new Error("Platform manifest invalid");
+  const storedManifest = normalized.value;
   const template = await pool.query<{ id: string }>(
     "INSERT INTO visual_templates (key, name) VALUES ($1, $2) RETURNING id",
     [manifest.id, "B06 platform template"],
@@ -71,11 +79,11 @@ async function seedPlatformTemplate() {
      RETURNING id`,
     [
       templateId,
-      manifest.version,
-      manifest.ui.mode,
-      JSON.stringify(manifest),
-      manifest.ui.entry,
-      manifest.ui.integrity,
+      storedManifest.version,
+      storedManifest.ui.mode,
+      JSON.stringify(storedManifest),
+      storedManifest.ui.entry,
+      storedManifest.ui.integrity,
     ],
   );
   const versionId = version.rows[0]?.id;
@@ -84,7 +92,7 @@ async function seedPlatformTemplate() {
     "INSERT INTO organization_visual_templates (organization_id, template_id) VALUES ($1,$2)",
     [fixture.organizationId, templateId],
   );
-  return { templateId, versionId, manifest };
+  return { templateId, versionId, manifest: storedManifest };
 }
 const headers = { "content-type": "application/octet-stream", "x-onir-bundle-archive": "1" };
 test("HTTP archive réel : preview, 201, replay 200 sans duplication", async ({ request }) => {
@@ -366,36 +374,17 @@ test("HTTP archive réel : template plateforme local réutilisé sans package", 
         key: seeded.manifest.id,
         version: seeded.manifest.version,
         manifestSha256: createHash("sha256")
-          .update(canonicalBundleJson(seeded.manifest), "utf8")
+          .update(
+            canonicalBundleJson(
+              (() => {
+                const normalized = validateTemplateManifest(seeded.manifest);
+                if (!normalized.ok) throw new Error("Platform manifest invalid");
+                return normalized.value;
+              })(),
+            ),
+            "utf8",
+          )
           .digest("hex"),
-      },
-    ];
-    doc.dependencies.models = [
-      {
-        ref: "binding-model",
-        definition: {
-          key: "binding-model",
-          label: "Binding model",
-          description: "",
-          intent: "",
-          fields: [{ name: "name", label: "Nom", type: "text", required: true }],
-          statuses: [],
-          renderTemplate: "# {{name}}",
-          instructions: "",
-        },
-        scope: { mode: "global" },
-        defaultScope: { mode: "none" },
-      },
-    ];
-    doc.dependencies.modelVersions = [];
-    doc.bindings = [
-      {
-        surface: "page",
-        templateRef: "ui",
-        contractKey: "catalogue",
-        mode: "fiche_model",
-        modelRef: "binding-model",
-        mapping: { collection: "items", item: { name: { kind: "field", field: "name" } } },
       },
     ];
     doc.chatbot.channels.page.templateRef = "ui";
@@ -414,7 +403,7 @@ test("HTTP archive réel : template plateforme local réutilisé sans package", 
     });
     expect(preview.status()).toBe(200);
     const plan = await preview.json();
-    expect(plan.status).toBe("ready");
+    expect(plan.status, JSON.stringify(plan.decisions)).toBe("ready");
     expect(plan.decisions).toEqual(
       expect.arrayContaining([expect.objectContaining({ code: "template_digest_verified" })]),
     );

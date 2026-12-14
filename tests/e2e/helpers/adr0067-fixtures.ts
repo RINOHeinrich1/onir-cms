@@ -125,6 +125,9 @@ async function api(path: string, init: RequestInit & { cookie?: string } = {}): 
 export async function loginAs(email: string, password: string): Promise<string> {
   const response = await api("/api/auth/login", {
     method: "POST",
+    headers: {
+      "x-forwarded-for": `10.${randomBytes(1)[0]}.${randomBytes(1)[0]}.${randomBytes(1)[0]}`,
+    },
     body: JSON.stringify({ email, password }),
   });
   if (!response.ok) {
