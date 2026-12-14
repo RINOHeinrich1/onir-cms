@@ -71,12 +71,10 @@ function isPlannedDecision(d: PreviewDecision): boolean {
 function modelKeySuggestion(ref: string): string {
   const base = ref
     .toLowerCase()
-    .replace(/[^a-z0-9_]+/g, "_")
-    .replace(/^[^a-z]+/, "")
-    .replace(/_+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  const safe = base.length >= 2 ? base : `model_${base}`.replace(/[^a-z0-9_]/g, "");
-  return `${safe}_import`.slice(0, 40).replace(/_+$/g, "");
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 72);
+  return base === "" ? "model-import" : `${base}-import`.slice(0, 80).replace(/-+$/g, "");
 }
 
 export function BundleImportPage({ canImportData }: { canImportData: boolean }) {

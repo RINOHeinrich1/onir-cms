@@ -122,6 +122,84 @@ export type ArchiveInspectionContext = {
 
 /** Internal composition shared by preview and the future transaction.
  * The public projection is an allowlist. Never serialize this composition to HTTP. */
+type PortableModel = {
+  ref: string;
+  definition: Record<string, unknown> & { key: string; retrieval?: unknown };
+};
+
+function modelDefinition(value: Record<string, unknown>): Record<string, unknown> {
+  return {
+    key: value.key,
+    label: value.label,
+    description: value.description,
+    intent: value.intent,
+    fields: value.fields,
+    statuses: value.statuses,
+    renderTemplate: value.renderTemplate,
+    instructions: value.instructions,
+  };
+}
+
+function kebabModelKey(value: string): string {
+  const base = value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 72);
+  return base === "" ? "model" : base;
+}
+
+/** Les conflits de clés sont un détail d'implémentation, pas une décision
+ * métier : une nouvelle clé libre est choisie sans interrompre l'utilisateur. */
+async function automaticModelRenames(
+  readers: AutomationInspectionReaders,
+  organizationId: string,
+  parsed: Extract<ReturnType<AutomationInspectionReaders["parse"]>, { ok: true }>,
+  explicit: unknown,
+  reuse: unknown,
+): Promise<unknown[]> {
+  const bundle = parsed.bundle as { dependencies?: { models?: PortableModel[] } };
+  const models = bundle.dependencies?.models ?? [];
+  if (models.length === 0) return Array.isArray(explicit) ? explicit : [];
+  const explicitRefs = new Set(
+    Array.isArray(explicit)
+      ? explicit.flatMap((entry) =>
+          object(entry) && typeof entry.ref === "string" ? [entry.ref] : [],
+        )
+      : [],
+  );
+  const reuseRefs = new Set(
+    Array.isArray(reuse) ? reuse.filter((entry): entry is string => typeof entry === "string") : [],
+  );
+  const taken = new Set(models.map((model) => model.definition.key));
+  const result: unknown[] = Array.isArray(explicit) ? [...explicit] : [];
+  for (const model of models) {
+    if (explicitRefs.has(model.ref) || reuseRefs.has(model.ref)) continue;
+    const key = model.definition.key;
+    const existing = await readers.models.findByKey(organizationId, key);
+    if (existing === null) continue;
+    const incompatible =
+      existing.scopeMode === "restricted" ||
+      canonicalBundleJson(modelDefinition(existing as unknown as Record<string, unknown>)) !==
+        canonicalBundleJson(modelDefinition(model.definition)) ||
+      canonicalBundleJson(existing.retrieval) !== canonicalBundleJson(model.definition.retrieval);
+    if (!incompatible) continue;
+    const base = kebabModelKey(key);
+    let candidate = base;
+    for (let suffix = 2; suffix < 10000; suffix += 1) {
+      if (
+        !taken.has(candidate) &&
+        (await readers.models.findByKey(organizationId, candidate)) === null
+      )
+        break;
+      candidate = `${base}-${suffix}`;
+    }
+    taken.add(candidate);
+    result.push({ ref: model.ref, key: candidate });
+  }
+  return result;
+}
+
 export async function composeChatbotImport(
   readers: AutomationInspectionReaders,
   actor: Actor,
@@ -151,7 +229,18 @@ export async function composeChatbotImport(
       },
     };
   const { renameModels, ...bindingOptions } = input.bindingOptions;
-  const renamed = renamePortableModels(parsed, renameModels, bindingOptions.reuseModelRefs);
+  const effectiveRenames = await automaticModelRenames(
+    readers,
+    org,
+    parsed,
+    renameModels,
+    bindingOptions.reuseModelRefs,
+  );
+  const renamed = renamePortableModels(
+    parsed,
+    effectiveRenames.length === 0 ? undefined : effectiveRenames,
+    bindingOptions.reuseModelRefs,
+  );
   if (renamed.renames.length > 0) {
     parsed = readers.parse(canonicalBundleJson(renamed.document));
     if (!parsed.ok)
