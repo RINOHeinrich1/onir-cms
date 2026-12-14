@@ -25,38 +25,28 @@ export function BundleExportPage({
   const [message, setMessage] = useState("");
   const [error, setError] = useState(false);
   const inFlight = useRef(false);
-  const [models, setModels] = useState<{ id: string; key: string; label: string }[]>([]);
-  const [records, setRecords] = useState<{ id: string; ficheCollecteId: string; label: string }[]>(
-    [],
-  );
-  const [modelId, setModelId] = useState("");
-  const [recordId, setRecordId] = useState("");
+  const [models, setModels] = useState<
+    { id: string; key: string; label: string; records: { id: string; label: string }[] }[]
+  >([]);
+  const [selectedModelIds, setSelectedModelIds] = useState<string[]>([]);
   const [loadingData, setLoadingData] = useState(false);
   useEffect(() => {
     if (!data || !canExportData) return;
     let cancelled = false;
     setLoadingData(true);
-    void Promise.all([
-      fetch("/api/fiches-collecte", { cache: "no-store" }),
-      fetch("/api/fiches?filtre=toutes", { cache: "no-store" }),
-    ])
-      .then(async ([modelsResponse, recordsResponse]) => {
-        if (!modelsResponse.ok || !recordsResponse.ok) throw new Error("Données indisponibles");
-        const modelJson = (await modelsResponse.json()) as {
-          fiches?: { id: string; key: string; label: string }[];
-        };
-        const recordJson = (await recordsResponse.json()) as {
-          fiches?: { id: string; ficheCollecteId: string; data?: Record<string, unknown> }[];
+    void fetch(`/api/links/${encodeURIComponent(linkId)}/export/options`, { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Données indisponibles");
+        const json = (await response.json()) as {
+          models?: {
+            id: string;
+            key: string;
+            label: string;
+            records: { id: string; label: string }[];
+          }[];
         };
         if (cancelled) return;
-        setModels(modelJson.fiches ?? []);
-        setRecords(
-          (recordJson.fiches ?? []).map((row) => ({
-            id: row.id,
-            ficheCollecteId: row.ficheCollecteId,
-            label: String(row.data?.nom ?? row.data?.label ?? row.id),
-          })),
-        );
+        setModels(json.models ?? []);
       })
       .catch(() => {
         if (!cancelled) {
@@ -72,12 +62,39 @@ export function BundleExportPage({
     return () => {
       cancelled = true;
     };
-  }, [data, canExportData]);
-  const availableRecords = records.filter(
-    (record) =>
-      record.ficheCollecteId === modelId &&
-      !selections.some((selection) => selection.recordId === record.id),
-  );
+  }, [data, canExportData, linkId]);
+  function toggleModel(id: string, checked: boolean): void {
+    setSelectedModelIds((old) =>
+      checked ? [...new Set([...old, id])] : old.filter((entry) => entry !== id),
+    );
+    const model = models.find((entry) => entry.id === id);
+    if (!checked && model !== undefined) {
+      setSelections((old) => old.filter((entry) => entry.modelRef !== model.key));
+    }
+    setAck(false);
+  }
+  function toggleRecord(
+    model: { id: string; key: string; label: string },
+    record: { id: string; label: string },
+    checked: boolean,
+  ): void {
+    setSelections((old) => {
+      if (checked) {
+        if (old.length >= 500 || old.some((entry) => entry.recordId === record.id)) return old;
+        return [...old, { modelRef: model.key, recordId: record.id }];
+      }
+      return old.filter((entry) => entry.recordId !== record.id);
+    });
+    setAck(false);
+  }
+  function recordLabel(selection: { modelRef: string; recordId: string }): {
+    model: string;
+    record: string;
+  } {
+    const model = models.find((entry) => entry.key === selection.modelRef);
+    const record = model?.records.find((entry) => entry.id === selection.recordId);
+    return { model: model?.label ?? selection.modelRef, record: record?.label ?? "Fiche" };
+  }
   async function download() {
     if (!ack || inFlight.current) return;
     inFlight.current = true;
@@ -195,79 +212,109 @@ export function BundleExportPage({
           {data && (
             <div>
               <p>
-                Sélectionnez explicitement les fiches autorisées. Aucune sélection automatique. Une
+                Sélectionnez les modèles associés à ce chatbot, puis les fiches à exporter. Une
                 liste vide n’exporte aucune fiche.
               </p>
               {loadingData ? <p className="hint">Chargement des fiches locales…</p> : null}
-              <label className="field">
-                Modèle
-                <select
-                  value={modelId}
-                  onChange={(e) => {
-                    setModelId(e.target.value);
-                    setRecordId("");
-                  }}
-                >
-                  <option value="">Choisir un modèle…</option>
-                  {models.map((model) => (
-                    <option key={model.id} value={model.id}>
-                      {model.label} ({model.key})
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="field">
-                Fiche locale
-                <select
-                  value={recordId}
-                  disabled={!modelId}
-                  onChange={(e) => setRecordId(e.target.value)}
-                >
-                  <option value="">Choisir une fiche…</option>
-                  {availableRecords.map((record) => (
-                    <option key={record.id} value={record.id}>
-                      {record.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                className="btn ghost small"
-                type="button"
-                disabled={!modelId || !recordId || selections.length >= 500}
-                onClick={() => {
-                  const model = models.find((entry) => entry.id === modelId);
-                  if (!model) return;
-                  setSelections((old) => [...old, { modelRef: model.key, recordId }]);
-                  setRecordId("");
-                  setAck(false);
-                }}
-              >
-                Ajouter la fiche sélectionnée
-              </button>
-              <ul>
-                {selections.map((selection) => (
-                  <li key={`${selection.modelRef}:${selection.recordId}`}>
-                    <code>{selection.modelRef}</code> — <code>{selection.recordId}</code>{" "}
-                    <button
-                      type="button"
-                      className="btn ghost small"
-                      onClick={() => {
-                        setSelections((old) =>
-                          old.filter(
-                            (entry) =>
-                              entry.recordId !== selection.recordId ||
-                              entry.modelRef !== selection.modelRef,
-                          ),
-                        );
-                        setAck(false);
-                      }}
-                    >
-                      Retirer
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              {!loadingData && models.length === 0 ? (
+                <p className="hint">Aucun modèle ni fiche exportable n’est associé à ce chatbot.</p>
+              ) : null}
+              {models.map((model) => {
+                const selected = selectedModelIds.includes(model.id);
+                const selectedCount = selections.filter(
+                  (entry) => entry.modelRef === model.key,
+                ).length;
+                return (
+                  <fieldset key={model.id} style={{ marginBottom: 12, padding: 12 }}>
+                    <label className="field" style={{ marginBottom: 6 }}>
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        onChange={(event) => toggleModel(model.id, event.target.checked)}
+                      />
+                      {model.label} <span className="hint">({model.key})</span>
+                    </label>
+                    {selected ? (
+                      <div>
+                        <p className="hint">
+                          {selectedCount}/{model.records.length} fiche(s) sélectionnée(s)
+                          {" · "}
+                          <button
+                            type="button"
+                            className="btn ghost small"
+                            onClick={() => {
+                              const full =
+                                model.records.length +
+                                selections.filter((entry) => entry.modelRef !== model.key).length;
+                              const shouldCheck = selectedCount !== model.records.length;
+                              setSelections((old) => {
+                                if (!shouldCheck)
+                                  return old.filter((entry) => entry.modelRef !== model.key);
+                                const remaining =
+                                  500 - old.filter((entry) => entry.modelRef !== model.key).length;
+                                const chosen = model.records
+                                  .slice(0, Math.max(0, remaining))
+                                  .map((record) => ({
+                                    modelRef: model.key,
+                                    recordId: record.id,
+                                  }));
+                                return [
+                                  ...old.filter((entry) => entry.modelRef !== model.key),
+                                  ...chosen,
+                                ];
+                              });
+                              setAck(false);
+                            }}
+                          >
+                            {selectedCount === model.records.length
+                              ? "Tout désélectionner"
+                              : "Tout sélectionner"}
+                          </button>
+                        </p>
+                        {model.records.map((record) => (
+                          <label className="field" key={record.id} style={{ marginBottom: 4 }}>
+                            <input
+                              type="checkbox"
+                              checked={selections.some((entry) => entry.recordId === record.id)}
+                              onChange={(event) =>
+                                toggleRecord(model, record, event.target.checked)
+                              }
+                            />
+                            {record.label}
+                          </label>
+                        ))}
+                      </div>
+                    ) : null}
+                  </fieldset>
+                );
+              })}
+              {selections.length > 0 ? (
+                <div>
+                  <h3>Fiches sélectionnées ({selections.length})</h3>
+                  <ul>
+                    {selections.map((selection) => {
+                      const labels = recordLabel(selection);
+                      return (
+                        <li key={`${selection.modelRef}:${selection.recordId}`}>
+                          <strong>{labels.model}</strong> — {labels.record}{" "}
+                          <button
+                            type="button"
+                            className="btn ghost small"
+                            onClick={() => {
+                              setSelections((old) =>
+                                old.filter((entry) => entry.recordId !== selection.recordId),
+                              );
+                              setAck(false);
+                            }}
+                          >
+                            Retirer
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ) : null}
             </div>
           )}
           <p className="hint">
