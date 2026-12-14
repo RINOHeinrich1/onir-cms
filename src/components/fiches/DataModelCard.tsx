@@ -33,11 +33,13 @@ export function DataModelCard({
   return (
     <article className="data-model-card">
       {selectable ? (
-        <input
-          type="checkbox"
-          data-model-id={model.id}
-          aria-label={`Sélectionner le modèle ${model.label}`}
-        />
+        <label className="round-checkbox data-model-select">
+          <input
+            type="checkbox"
+            data-model-id={model.id}
+            aria-label={`Sélectionner le modèle ${model.label}`}
+          />
+        </label>
       ) : null}
       <Link
         className="data-model-card-main"

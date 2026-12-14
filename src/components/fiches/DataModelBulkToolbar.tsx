@@ -2,46 +2,50 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { RoundCheckbox } from "@/components/ui/RoundCheckbox";
 
 export function DataModelBulkToolbar() {
   const router = useRouter();
+  const [selectionMode, setSelectionMode] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
+  const [total, setTotal] = useState(0);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
-  useEffect(() => {
-    const sync = (): void => {
-      setSelected([
-        ...new Set(
-          [...document.querySelectorAll<HTMLInputElement>("input[data-model-id]:checked")]
-            .map((input) => input.dataset.modelId ?? "")
-            .filter(Boolean),
-        ),
-      ]);
-    };
-    document.addEventListener("change", sync);
-    return () => document.removeEventListener("change", sync);
-  }, []);
-
-  function selectAll(): void {
-    for (const input of document.querySelectorAll<HTMLInputElement>("input[data-model-id]")) {
-      input.checked = true;
-    }
+  function sync(): void {
+    const inputs = [...document.querySelectorAll<HTMLInputElement>("input[data-model-id]")];
+    setTotal(inputs.length);
     setSelected([
       ...new Set(
-        [...document.querySelectorAll<HTMLInputElement>("input[data-model-id]")]
-          .map((input) => input.dataset.modelId ?? "")
-          .filter(Boolean),
+        inputs.filter((input) => input.checked).map((input) => input.dataset.modelId ?? ""),
       ),
     ]);
   }
 
-  function clear(): void {
-    for (const input of document.querySelectorAll<HTMLInputElement>("input[data-model-id]")) {
-      input.checked = false;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sync reads only DOM state
+  useEffect(() => {
+    sync();
+    document.addEventListener("change", sync);
+    return () => document.removeEventListener("change", sync);
+  }, []);
+
+  function setMode(next: boolean): void {
+    setSelectionMode(next);
+    document.querySelector(".data-page")?.classList.toggle("is-selecting", next);
+    if (!next) {
+      for (const input of document.querySelectorAll<HTMLInputElement>("input[data-model-id]")) {
+        input.checked = false;
+      }
+      setSelected([]);
+      setMessage(null);
     }
-    setSelected([]);
-    setMessage(null);
+  }
+
+  function toggleAll(checked: boolean): void {
+    for (const input of document.querySelectorAll<HTMLInputElement>("input[data-model-id]")) {
+      input.checked = checked;
+    }
+    sync();
   }
 
   async function removeSelection(): Promise<void> {
@@ -75,7 +79,7 @@ export function DataModelBulkToolbar() {
               .filter(Boolean)
               .join(" ; ")}`,
       );
-      clear();
+      toggleAll(false);
       router.refresh();
     } catch (cause) {
       setMessage(cause instanceof Error ? cause.message : "Suppression impossible");
@@ -84,32 +88,50 @@ export function DataModelBulkToolbar() {
     }
   }
 
+  const allSelected = total > 0 && selected.length === total;
+  const partial = selected.length > 0 && selected.length < total;
+
   return (
-    <div className="data-bulk-toolbar">
-      {selected.length === 0 ? (
-        <>
-          <button type="button" className="btn ghost small" onClick={selectAll}>
-            Tout sélectionner
-          </button>
-          <span className="hint">Sélectionnez des modèles pour agir en groupe.</span>
-        </>
-      ) : (
-        <>
+    <div className="data-model-selection">
+      <div className="list-filters links-toolbar" style={{ marginBottom: 12 }}>
+        <button
+          type="button"
+          className="btn ghost small links-select-toggle"
+          aria-pressed={selectionMode}
+          onClick={() => setMode(!selectionMode)}
+        >
+          {selectionMode ? "Terminer" : "Sélectionner"}
+        </button>
+      </div>
+      {selectionMode ? (
+        <div className="links-selection-toolbar">
+          <RoundCheckbox
+            checked={allSelected}
+            indeterminate={partial}
+            disabled={total === 0}
+            onChange={toggleAll}
+            ariaLabel={allSelected ? "Tout désélectionner" : "Tout sélectionner"}
+          >
+            {allSelected ? "Tout désélectionner" : "Tout sélectionner"}
+            <span className="connaissance-select-count">({total})</span>
+          </RoundCheckbox>
+          <span className="hint">Sélectionnez les modèles à supprimer.</span>
+        </div>
+      ) : null}
+      {selected.length > 0 ? (
+        <div className="links-bulk-bar" role="status">
           <strong>{selected.length} modèle(s) sélectionné(s)</strong>
-          <button type="button" className="btn ghost small" onClick={clear}>
-            Annuler
-          </button>
           <button
             type="button"
-            className="btn small"
+            className="btn danger small"
             disabled={pending}
             onClick={() => void removeSelection()}
           >
             {pending ? "Suppression…" : "Supprimer la sélection"}
           </button>
-        </>
-      )}
-      {message ? <span className="hint">{message}</span> : null}
+        </div>
+      ) : null}
+      {message ? <p className="hint">{message}</p> : null}
     </div>
   );
 }
