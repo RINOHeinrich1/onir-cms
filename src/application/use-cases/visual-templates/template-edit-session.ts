@@ -770,6 +770,39 @@ export async function applyTemplateEditSessionProposal(
   return { session: saved, values };
 }
 
+export async function discardTemplateEditSessionProposal(
+  deps: TemplateEditSessionDependencies,
+  actor: Actor,
+  context: TemplateEditSessionContext,
+  sessionId: string,
+): Promise<TemplateEditSession> {
+  assertCan(actor, "links:update");
+  const organizationId = organizationOf(actor);
+  const session = await deps.sessions.find(organizationId, context.linkId, sessionId);
+  if (session === null) throw new NotFoundError("Session d’édition introuvable");
+  if (session.state.pendingProposal === null) return session;
+  const state = {
+    ...session.state,
+    pendingProposal: null,
+    pendingValues: null,
+    pendingCandidate: null,
+    pendingBaseHash: null,
+  };
+  const saved = await deps.sessions.save(organizationId, context.linkId, sessionId, state);
+  if (saved === null) throw new NotFoundError("Session d’édition introuvable");
+  await deps.audit.record({
+    organizationId,
+    linkId: context.linkId,
+    sessionId,
+    actorId: actor.id,
+    event: "proposal_discarded",
+    templateId: context.templateId,
+    templateVersion: context.templateVersion,
+    metadata: { surface: context.surface },
+  });
+  return saved;
+}
+
 export async function recordTemplateEditLinkSaved(
   deps: TemplateEditSessionDependencies,
   actor: Actor,

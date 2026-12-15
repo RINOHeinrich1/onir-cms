@@ -66,8 +66,14 @@ export function DisplayEditAssistantDrawer({
     })
       .then(readJson<SendResponse>)
       .then((json) => {
-        if (!cancelled) {
-          setSession(json.session);
+        if (cancelled) return;
+        setSession(json.session);
+        const last = [...json.session.state.messages]
+          .reverse()
+          .find((message) => message.role === "assistant");
+        if (json.session.state.pendingProposal !== null && last?.proposal !== undefined) {
+          setStep(3);
+          void preview(json.session);
         }
       })
       .catch((cause: unknown) => {
@@ -98,6 +104,8 @@ export function DisplayEditAssistantDrawer({
     setBusy(true);
     setError(null);
     setEvents([]);
+    context.onCancelPreview();
+    setPreviewApplied(false);
     try {
       const response = await fetch(`${base}/${session.id}/messages/stream`, {
         method: "POST",
@@ -150,7 +158,11 @@ export function DisplayEditAssistantDrawer({
       setInput("");
       setStep(3);
       setPreviewApplied(false);
-      if (finalSession.state.pendingProposal !== null) void preview(finalSession);
+      const last = [...finalSession.state.messages]
+        .reverse()
+        .find((message) => message.role === "assistant");
+      if (finalSession.state.pendingProposal !== null && last?.proposal !== undefined)
+        void preview(finalSession);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Réponse indisponible");
     } finally {
@@ -191,6 +203,7 @@ export function DisplayEditAssistantDrawer({
     setError(null);
     try {
       await context.onSave();
+      await discardPending();
       await fetch(`${base}/${session.id}/saved`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -204,11 +217,21 @@ export function DisplayEditAssistantDrawer({
     }
   };
 
+  const discardPending = async (): Promise<void> => {
+    if (session === null) return;
+    await fetch(`${base}/${session.id}/discard`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ params: context.params, surface: context.surface }),
+    }).catch(() => undefined);
+  };
+
   const cancelProposal = (): void => {
     context.onCancelPreview();
     setPreviewApplied(false);
     setInput("");
     setStep(2);
+    void discardPending();
   };
 
   const copyAudit = async (): Promise<void> => {
@@ -257,9 +280,12 @@ export function DisplayEditAssistantDrawer({
   const lastAssistantMessage = [...messages]
     .reverse()
     .find((message) => message.role === "assistant");
-  const lastProposalMessage = [...messages]
-    .reverse()
-    .find((message) => message.role === "assistant" && message.proposal !== undefined);
+  const currentProposalMessage =
+    session !== null &&
+    session.state.pendingProposal !== null &&
+    lastAssistantMessage?.proposal !== undefined
+      ? lastAssistantMessage
+      : undefined;
 
   const steps = [
     { id: 1, label: "Partie" },
@@ -375,24 +401,45 @@ export function DisplayEditAssistantDrawer({
               <p>{lastAssistantMessage.content}</p>
             </div>
           )}
-          {lastProposalMessage?.proposal === undefined ? (
-            <p className="hint">
-              Aucune modification applicable n’est proposée pour cette demande.
-            </p>
+          {currentProposalMessage?.proposal === undefined ? (
+            <form
+              className="display-assistant-composer"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void send(input);
+              }}
+            >
+              <label className="field">
+                Répondre à la question
+                <textarea
+                  rows={3}
+                  value={input}
+                  placeholder="Précisez votre réponse pour continuer"
+                  onChange={(event) => setInput(event.target.value)}
+                />
+              </label>
+              <button
+                type="submit"
+                className="btn primary"
+                disabled={busy || input.trim() === "" || !hasSelection}
+              >
+                {busy ? "Analyse…" : "Répondre"}
+              </button>
+            </form>
           ) : (
             <>
-              {applying || !previewApplied ? (
-                <p className="hint">Préparation de l’aperçu de la proposition…</p>
+              {applying ? <p className="hint">Préparation de l’aperçu de la proposition…</p> : null}
+              {previewApplied ? (
+                <PlanProposal
+                  proposal={currentProposalMessage.proposal}
+                  candidate={currentProposalMessage.candidate}
+                  applying={applying}
+                  onApply={() => void save()}
+                  onCancel={() => cancelProposal()}
+                  applyLabel="Enregistrer"
+                  cancelLabel="Annuler"
+                />
               ) : null}
-              <PlanProposal
-                proposal={lastProposalMessage.proposal}
-                candidate={lastProposalMessage.candidate}
-                applying={applying || !previewApplied}
-                onApply={() => void save()}
-                onCancel={() => cancelProposal()}
-                applyLabel="Enregistrer"
-                cancelLabel="Annuler"
-              />
             </>
           )}
           {lastAssistantMessage?.candidates === undefined ? null : (
