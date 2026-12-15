@@ -256,6 +256,10 @@ export function createStandaloneEdgeServer(deps: StandaloneEdgeDependencies): Se
       response.setHeader("Content-Length", String(file.data.byteLength));
       response.setHeader("Cache-Control", cacheControlFor(path));
       response.setHeader("X-Content-Type-Options", "nosniff");
+      // Le document iframe sandboxé a une origine opaque ("null") : les modules
+      // du template nécessitent donc un accès CORS explicite aux assets publics.
+      response.setHeader("Access-Control-Allow-Origin", "*");
+      response.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
       if (request.method === "HEAD") {
         response.end();
       } else {
