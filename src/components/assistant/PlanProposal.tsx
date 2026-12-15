@@ -84,12 +84,16 @@ export function PlanProposal({
   applying,
   onApply,
   onCancel,
+  applyLabel,
+  cancelLabel,
 }: {
   proposal: TemplateEditProposal;
   candidate: TemplateEditCandidate | null | undefined;
   applying: boolean;
   onApply: () => void;
   onCancel: () => void;
+  applyLabel?: string;
+  cancelLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [technical, setTechnical] = useState(false);
@@ -157,10 +161,10 @@ export function PlanProposal({
 
       <div className="display-assistant-actions">
         <button type="button" className="btn small" disabled={applying} onClick={onApply}>
-          {applying ? "Application…" : "Appliquer au brouillon"}
+          {applying ? "Application…" : (applyLabel ?? "Appliquer au brouillon")}
         </button>
         <button type="button" className="btn ghost small" onClick={onCancel}>
-          Annuler
+          {cancelLabel ?? "Annuler"}
         </button>
       </div>
     </section>

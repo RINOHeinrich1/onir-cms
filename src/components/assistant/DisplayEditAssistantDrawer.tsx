@@ -45,6 +45,7 @@ export function DisplayEditAssistantDrawer({
   const [error, setError] = useState<string | null>(null);
   const [events, setEvents] = useState<TemplateEditExecutionEvent[]>([]);
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [previewApplied, setPreviewApplied] = useState(false);
   const applyRef = useRef(context.onApply);
   applyRef.current = context.onApply;
   const paramsRef = useRef(context.params);
@@ -94,6 +95,7 @@ export function DisplayEditAssistantDrawer({
     setInput("");
     setError(null);
     setEvents([]);
+    setPreviewApplied(false);
   }, [context.selectedRegion]);
 
   const send = async (message: string): Promise<void> => {
@@ -152,6 +154,8 @@ export function DisplayEditAssistantDrawer({
       setSession(finalSession);
       setInput("");
       setStep(3);
+      setPreviewApplied(false);
+      if (finalSession.state.pendingProposal !== null) void apply(finalSession);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Réponse indisponible");
     } finally {
@@ -163,13 +167,14 @@ export function DisplayEditAssistantDrawer({
     void send(`Je veux modifier « ${candidate.label} »`);
   };
 
-  const apply = async (): Promise<void> => {
-    if (session === null || applying) return;
+  const apply = async (target?: TemplateEditSession): Promise<void> => {
+    const active = target ?? session;
+    if (active === null || applying) return;
     setApplying(true);
     setError(null);
     try {
       const json = await readJson<ApplyResponse>(
-        await fetch(`${base}/${session.id}/apply`, {
+        await fetch(`${base}/${active.id}/apply`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ params: context.params, surface: context.surface }),
@@ -177,7 +182,7 @@ export function DisplayEditAssistantDrawer({
       );
       context.onApply(json.values);
       setSession(json.session);
-      setStep(4);
+      setPreviewApplied(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Application impossible");
     } finally {
@@ -196,11 +201,18 @@ export function DisplayEditAssistantDrawer({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ params: context.params, surface: context.surface }),
       }).catch(() => undefined);
+      setStep(4);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Enregistrement impossible");
     } finally {
       setSaving(false);
     }
+  };
+
+  const cancelProposal = async (): Promise<void> => {
+    context.onCancelPreview();
+    setPreviewApplied(false);
+    await restart();
   };
 
   const copyAudit = async (): Promise<void> => {
@@ -256,8 +268,7 @@ export function DisplayEditAssistantDrawer({
   const steps = [
     { id: 1, label: "Partie" },
     { id: 2, label: "Demande" },
-    { id: 3, label: "Faisabilité" },
-    { id: 4, label: "Application" },
+    { id: 3, label: "Proposition" },
   ] as const;
 
   const content = (
@@ -402,7 +413,7 @@ export function DisplayEditAssistantDrawer({
             </div>
           )}
           <div className="display-assistant-actions" style={{ marginTop: 12 }}>
-            <button type="button" className="btn ghost small" onClick={() => setStep(2)}>
+            <button type="button" className="btn ghost small" onClick={() => void cancelProposal()}>
               Reformuler la demande
             </button>
             <button
@@ -419,24 +430,14 @@ export function DisplayEditAssistantDrawer({
       ) : null}
 
       {step === 4 && session !== null ? (
-        <section aria-label="Application des modifications">
+        <section aria-label="Modifications enregistrées">
           <p role="status">
-            Les modifications ont été appliquées au brouillon pour la partie{" "}
+            Les modifications ont été enregistrées pour la partie{" "}
             <strong>{context.selectedRegion}</strong>.
           </p>
-          <div className="display-assistant-save">
-            <button
-              type="button"
-              className="btn primary"
-              disabled={saving}
-              onClick={() => void save()}
-            >
-              {saving ? "Enregistrement…" : "Enregistrer les modifications"}
-            </button>{" "}
-            <button type="button" className="btn ghost small" onClick={() => void restart()}>
-              Nouvelle demande
-            </button>
-          </div>
+          <button type="button" className="btn ghost small" onClick={() => void restart()}>
+            Nouvelle demande
+          </button>
         </section>
       ) : null}
     </>

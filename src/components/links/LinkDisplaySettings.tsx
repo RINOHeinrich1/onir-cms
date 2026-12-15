@@ -256,6 +256,7 @@ export function LinkDisplaySettings({
   } | null>(null);
   const [inspectMode, setInspectMode] = useState(false);
   const [aiEditActive, setAiEditActive] = useState(false);
+  const [aiPreviewParams, setAiPreviewParams] = useState<TemplateParamValues | null>(null);
   const [selectedRegion, setSelectedRegion] = useState<string | null>(null);
   const [savedDrafts, setSavedDrafts] = useState(() => JSON.stringify(initialDrafts(link)));
   const dirty = JSON.stringify(drafts) !== savedDrafts;
@@ -611,7 +612,7 @@ export function LinkDisplaySettings({
                 token: previewTokenRef.current,
                 surface,
                 template: draft.visualTemplate === "" ? null : draft.visualTemplate,
-                params: draft.params,
+                params: aiPreviewParams ?? draft.params,
               }),
               signal: controller.signal,
             },
@@ -648,7 +649,7 @@ export function LinkDisplaySettings({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [draft.params, draft.visualTemplate, link.id, surface]);
+  }, [aiPreviewParams, draft.params, draft.visualTemplate, link.id, surface]);
 
   const restorePreviewFocus = useCallback((): void => {
     const saved = previewFocusRef.current;
@@ -714,6 +715,7 @@ export function LinkDisplaySettings({
   };
 
   const recordParams = (next: TemplateParamValues): void => {
+    setAiPreviewParams(null);
     const history = paramHistoryRef.current[surface];
     const stack = history.stack.slice(0, history.index + 1);
     stack.push(cloneParams(next));
@@ -927,18 +929,25 @@ export function LinkDisplaySettings({
     router.push(`/liens/${nextId}/apercu?surface=${surface}`);
   };
 
-  const save = async (): Promise<void> => {
+  const save = async (overrideParams?: TemplateParamValues): Promise<void> => {
     if (!canEdit || saving) return;
     setError(null);
     setSaving(true);
     try {
+      const payloadDrafts =
+        overrideParams === undefined
+          ? drafts
+          : {
+              ...drafts,
+              [surface]: { ...drafts[surface], params: overrideParams },
+            };
       const response = await fetch(`/api/links/${link.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           channels: {
-            page: channelApiPayload(drafts.page),
-            widget: channelApiPayload(drafts.widget),
+            page: channelApiPayload(payloadDrafts.page),
+            widget: channelApiPayload(payloadDrafts.widget),
           },
         }),
       });
@@ -947,8 +956,12 @@ export function LinkDisplaySettings({
         setError(json.error ?? "Enregistrement impossible");
         return;
       }
+      if (overrideParams !== undefined) {
+        setDrafts(payloadDrafts);
+        setAiPreviewParams(null);
+      }
       toast.success("Paramètres d’affichage enregistrés.");
-      setSavedDrafts(JSON.stringify(drafts));
+      setSavedDrafts(JSON.stringify(payloadDrafts));
       router.refresh();
     } catch {
       setError("Erreur réseau, veuillez réessayer");
@@ -964,9 +977,9 @@ export function LinkDisplaySettings({
   };
 
   displayAssistantActions.current = {
-    apply: (values) => recordParams(values),
+    apply: (values) => setAiPreviewParams(values),
     save: async () => {
-      await save();
+      await save(aiPreviewParams ?? undefined);
     },
   };
 
@@ -984,6 +997,7 @@ export function LinkDisplaySettings({
       aiEditActive,
       setAiEditActive,
       onApply: (values) => displayAssistantActions.current.apply(values),
+      onCancelPreview: () => setAiPreviewParams(null),
       onSave: () => displayAssistantActions.current.save(),
     });
     return () => setDisplayAssistant(null);
@@ -992,8 +1006,16 @@ export function LinkDisplaySettings({
   useEffect(() => {
     if (!canEdit) return;
     setInspectMode(aiEditActive);
-    if (!aiEditActive) setSelectedRegion(null);
+    if (!aiEditActive) {
+      setSelectedRegion(null);
+      setAiPreviewParams(null);
+    }
   }, [aiEditActive, canEdit]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset preview on context changes
+  useEffect(() => {
+    setAiPreviewParams(null);
+  }, [selectedRegion, surface, draft.visualTemplate]);
 
   const aiPanelContext: DisplayAssistantContext | null = canEdit
     ? {
@@ -1004,7 +1026,8 @@ export function LinkDisplaySettings({
         canEdit,
         aiEditActive,
         setAiEditActive,
-        onApply: (values) => displayAssistantActions.current.apply(values),
+        onApply: (values) => setAiPreviewParams(values),
+        onCancelPreview: () => setAiPreviewParams(null),
         onSave: () => displayAssistantActions.current.save(),
       }
     : null;
@@ -1199,6 +1222,11 @@ export function LinkDisplaySettings({
           {aiEditActive && selectedRegion === null ? (
             <p role="status" className="hint" style={{ margin: "0 0 8px" }}>
               Édition par IA activée, cliquez sur les éléments à éditer.
+            </p>
+          ) : null}
+          {aiPreviewParams !== null ? (
+            <p role="status" className="hint" style={{ margin: "0 0 8px" }}>
+              Aperçu de la proposition IA — non enregistrée.
             </p>
           ) : null}
           {renderPreviewToolbar()}

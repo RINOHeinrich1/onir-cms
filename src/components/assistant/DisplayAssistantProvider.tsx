@@ -12,6 +12,7 @@ export type DisplayAssistantContext = {
   aiEditActive: boolean;
   setAiEditActive: (active: boolean) => void;
   onApply: (values: TemplateParamValues) => void;
+  onCancelPreview: () => void;
   onSave: () => Promise<void>;
 };
 
