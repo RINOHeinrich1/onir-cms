@@ -6,6 +6,7 @@ import type { FicheCollecteDto } from "@/components/fiches-collecte/types";
 import { ChatLinkPicker } from "@/components/links/ChatLinkPicker";
 import { type ChatLinkOption, loadChatLinkOptions } from "@/components/ui/chat-link-options";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import { BULK_STORAGE_PREFIX } from "./DataBulkToolbar";
 
 export function DataBulkEditor({ model }: { model: FicheCollecteDto }) {
@@ -98,7 +99,7 @@ export function DataBulkEditor({ model }: { model: FicheCollecteDto }) {
         <p className="hint">Remplace la portée actuelle des fiches sélectionnées.</p>
         <label className="field">
           Permission
-          <select
+          <UiSelect
             value={scopeMode}
             disabled={pending}
             onChange={(event) => setScopeMode(event.target.value as typeof scopeMode)}
@@ -106,7 +107,7 @@ export function DataBulkEditor({ model }: { model: FicheCollecteDto }) {
             <option value="global">Partagée avec tous les chatbots</option>
             <option value="restricted">Restreinte à certains chatbots</option>
             <option value="none">Sans accès chatbot</option>
-          </select>
+          </UiSelect>
         </label>
         {scopeMode === "restricted" ? (
           <div className="field">

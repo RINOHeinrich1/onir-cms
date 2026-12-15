@@ -3,6 +3,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 import type { FicheCollecteDto } from "@/components/fiches-collecte/types";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import type { TemplateField } from "@/domain/entities/chat-template";
 
 type LinkedChatbot = { id: string; label: string };
@@ -137,7 +138,7 @@ export function FicheForm({ links, onSaved, onCancel }: FicheFormProps) {
         <label className="field" key={field.name}>
           {field.label}
           {field.required ? " *" : ""}
-          <select
+          <UiSelect
             value={typeof values[field.name] === "string" ? String(values[field.name]) : ""}
             disabled={pending}
             required={field.required}
@@ -149,7 +150,7 @@ export function FicheForm({ links, onSaved, onCancel }: FicheFormProps) {
                 {option}
               </option>
             ))}
-          </select>
+          </UiSelect>
         </label>
       );
     }
@@ -209,7 +210,7 @@ export function FicheForm({ links, onSaved, onCancel }: FicheFormProps) {
 
       <label className="field">
         Modèle de fiches *
-        <select
+        <UiSelect
           value={collecteId}
           disabled={pending || collectes === null}
           required
@@ -221,7 +222,7 @@ export function FicheForm({ links, onSaved, onCancel }: FicheFormProps) {
               {collecte.label} (v{collecte.version})
             </option>
           ))}
-        </select>
+        </UiSelect>
       </label>
 
       {collectes !== null && collectes.length === 0 ? (

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { UiSelect } from "@/components/ui/UiSelect";
 
 /** Sélection parmi les modèles ACTIFS enregistrés pour un fournisseur. */
 export function AiModelSelect({
@@ -60,7 +61,7 @@ export function AiModelSelect({
 
   return (
     <div>
-      <select
+      <UiSelect
         value={value}
         disabled={disabled || loading || models.length === 0}
         onChange={(event) => onChange(event.target.value)}
@@ -71,7 +72,7 @@ export function AiModelSelect({
             {model}
           </option>
         ))}
-      </select>
+      </UiSelect>
       {loading ? <span className="hint">Chargement des modèles…</span> : null}
       {!loading && note !== "" ? <span className="hint">{note}</span> : null}
     </div>

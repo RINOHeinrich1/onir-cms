@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ExtractedText } from "@/application/use-cases/fiches/extract-text-from-sources";
 import { ConnaissanceConflictModal } from "@/components/links/ConnaissanceConflictModal";
 import { Modal } from "@/components/ui/Modal";
+import { UiSelect } from "@/components/ui/UiSelect";
 import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
 import { mapImportedText, textImportMappings } from "@/domain/fiche-text-import";
 
@@ -343,7 +344,7 @@ export function KnowledgeImportDialog({ onClose }: { onClose: () => void }) {
               <h4>Modèle de fiche et correspondance des champs</h4>
               <label>
                 Modèle cible
-                <select
+                <UiSelect
                   value={modelId}
                   disabled={extracting}
                   onChange={(event) => {
@@ -357,11 +358,11 @@ export function KnowledgeImportDialog({ onClose }: { onClose: () => void }) {
                       {entry.label}
                     </option>
                   ))}
-                </select>
+                </UiSelect>
               </label>
               <label>
                 Champs titre / contenu
-                <select
+                <UiSelect
                   value={mappingIndex}
                   disabled={extracting || mappings.length === 0}
                   onChange={(event) => setMappingIndex(Number(event.target.value))}
@@ -371,7 +372,7 @@ export function KnowledgeImportDialog({ onClose }: { onClose: () => void }) {
                       {entry.titleLabel} / {entry.contentLabel}
                     </option>
                   ))}
-                </select>
+                </UiSelect>
               </label>
               <p className="hint">
                 Les modèles proposés permettent de renseigner deux champs textuels sans omettre de

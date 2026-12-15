@@ -5,6 +5,7 @@ import { useState } from "react";
 import { confirmDialog } from "@/components/ui/confirm";
 import { Modal } from "@/components/ui/Modal";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import { ROLE_LABELS, ROLES, type Role } from "@/domain/entities/user";
 import type { UserDto } from "./types";
 import { UserForm } from "./UserForm";
@@ -149,7 +150,7 @@ export function UsersTable({
             </label>
             <label className="field">
               Rôle
-              <select
+              <UiSelect
                 value={attachRole}
                 onChange={(event) => setAttachRole(event.target.value as Role)}
               >
@@ -158,7 +159,7 @@ export function UsersTable({
                     {ROLE_LABELS[value]}
                   </option>
                 ))}
-              </select>
+              </UiSelect>
             </label>
           </div>
           <button

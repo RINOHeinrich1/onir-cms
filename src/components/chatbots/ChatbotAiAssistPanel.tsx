@@ -3,6 +3,7 @@
 import type { ChangeEvent } from "react";
 import { useEffect, useMemo, useState } from "react";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import type { ChatbotAiGenerationDto, ChatbotAiModelsDto } from "./ai-types";
 
 const MAX_FILES = 5;
@@ -228,7 +229,7 @@ export function ChatbotAiAssistPanel({
         <div className="grid-2">
           <label className="field">
             Fournisseur IA
-            <select
+            <UiSelect
               value={providerId}
               onChange={(event) => onProviderChange(event.target.value)}
               disabled={pending}
@@ -238,11 +239,11 @@ export function ChatbotAiAssistPanel({
                   {provider.label}
                 </option>
               ))}
-            </select>
+            </UiSelect>
           </label>
           <label className="field">
             Modèle IA
-            <select
+            <UiSelect
               value={model}
               onChange={(event) => setModel(event.target.value)}
               disabled={pending}
@@ -253,7 +254,7 @@ export function ChatbotAiAssistPanel({
                   {entry.label}
                 </option>
               ))}
-            </select>
+            </UiSelect>
           </label>
         </div>
       ) : (

@@ -1,6 +1,7 @@
 "use client";
 
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { UiSelect } from "@/components/ui/UiSelect";
 import type {
   TemplateEditorCollection,
   TemplateEditorFieldRule,
@@ -451,7 +452,7 @@ function ReferenceSelect({
     labelCounts.set(option.label, (labelCounts.get(option.label) ?? 0) + 1);
   }
   return (
-    <select value={value} onChange={(event) => onChange(event.target.value)}>
+    <UiSelect value={value} onChange={(event) => onChange(event.target.value)}>
       {target.optional || value === "" ? <option value="">Non défini</option> : null}
       {!hasCurrent && value !== "" ? <option value={value}>Valeur actuelle</option> : null}
       {options.map((option) => (
@@ -459,7 +460,7 @@ function ReferenceSelect({
           {labelCounts.get(option.label) === 1 ? option.label : `${option.label} · ${option.key}`}
         </option>
       ))}
-    </select>
+    </UiSelect>
   );
 }
 
@@ -969,7 +970,7 @@ function renderControl(
       );
     case "select":
       return (
-        <select
+        <UiSelect
           id={controlId}
           value={typeof value === "string" ? value : String(param.default)}
           onChange={(event) => onChange(event.target.value)}
@@ -979,7 +980,7 @@ function renderControl(
               {option.label}
             </option>
           ))}
-        </select>
+        </UiSelect>
       );
     case "url":
       return (

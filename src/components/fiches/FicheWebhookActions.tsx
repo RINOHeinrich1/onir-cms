@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 
 type PublicEndpoint = {
   id: string;
@@ -152,7 +153,7 @@ export function FicheWebhookActions({
           {error !== null ? <p className="alert error">{error}</p> : null}
           <label className="field">
             Webhook
-            <select
+            <UiSelect
               value={endpointId}
               onChange={(event) => {
                 setEndpointId(event.target.value);
@@ -165,7 +166,7 @@ export function FicheWebhookActions({
                   {item.name}
                 </option>
               ))}
-            </select>
+            </UiSelect>
           </label>
           {endpoint?.description !== "" ? <p className="hint">{endpoint?.description}</p> : null}
 

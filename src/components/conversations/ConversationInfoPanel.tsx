@@ -2,6 +2,7 @@
 
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useToast } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import type { FicheInstanceStatus } from "@/domain/entities/conversation-fiche-instance";
 import type {
   ConversationFicheView,
@@ -148,7 +149,7 @@ function FieldEditor({
   if (field.type === "select") {
     return (
       <div className="info-field-value">
-        <select
+        <UiSelect
           className="input"
           aria-label={field.label}
           value={asText(value)}
@@ -163,7 +164,7 @@ function FieldEditor({
               {option}
             </option>
           ))}
-        </select>
+        </UiSelect>
         {requiredHint !== null ? <span className="info-hint">{requiredHint}</span> : null}
       </div>
     );

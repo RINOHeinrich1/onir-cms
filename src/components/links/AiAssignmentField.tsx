@@ -1,6 +1,7 @@
 "use client";
 
 import { AiModelSelect } from "@/components/ai/AiModelSelect";
+import { UiSelect } from "@/components/ui/UiSelect";
 import type { AiProviderOption } from "./types";
 
 export type LinkAiValue = {
@@ -52,7 +53,7 @@ export function AiAssignmentField({
 
       <label className="field">
         Mode
-        <select
+        <UiSelect
           value={explicit ? "explicit" : "inherit"}
           disabled={!canAssign}
           onChange={(event) => {
@@ -67,14 +68,14 @@ export function AiAssignmentField({
           <option value="explicit" disabled={providers.length === 0}>
             Choisir un fournisseur et un modèle
           </option>
-        </select>
+        </UiSelect>
       </label>
 
       {explicit ? (
         <>
           <label className="field">
             Fournisseur
-            <select
+            <UiSelect
               value={value.aiProviderId ?? ""}
               disabled={!canAssign}
               onChange={(event) => selectProvider(event.target.value)}
@@ -87,7 +88,7 @@ export function AiAssignmentField({
               {selectedProvider === null && value.aiProviderId !== null ? (
                 <option value={value.aiProviderId}>Fournisseur indisponible</option>
               ) : null}
-            </select>
+            </UiSelect>
           </label>
           <div className="field">
             <span>Modèle</span>

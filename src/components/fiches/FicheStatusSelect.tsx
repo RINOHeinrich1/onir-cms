@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useToast } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import type { FicheStatusDefinition } from "@/domain/entities/fiche-status";
 
 export function FicheStatusSelect({
@@ -48,7 +49,7 @@ export function FicheStatusSelect({
   return (
     <label className="field" style={{ minWidth: 180 }}>
       Statut de qualification
-      <select
+      <UiSelect
         value={current?.key ?? ""}
         disabled={pending}
         onChange={(event) => void change(event.target.value)}
@@ -61,7 +62,7 @@ export function FicheStatusSelect({
               {status.label}
             </option>
           ))}
-      </select>
+      </UiSelect>
     </label>
   );
 }

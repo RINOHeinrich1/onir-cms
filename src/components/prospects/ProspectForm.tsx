@@ -3,6 +3,7 @@
 import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import { NATURES_PROSPECT } from "@/domain/entities/prospect";
 import type { ProspectDto } from "./types";
 
@@ -86,13 +87,13 @@ export function ProspectForm({ editing, onSaved, onCancel }: ProspectFormProps) 
       <div className="grid-2">
         <label className="field">
           Nature *
-          <select value={nature} onChange={(event) => setNature(event.target.value)}>
+          <UiSelect value={nature} onChange={(event) => setNature(event.target.value)}>
             {NATURES_PROSPECT.map((value) => (
               <option key={value} value={value}>
                 {value === "physique" ? "Personne physique" : "Personne morale"}
               </option>
             ))}
-          </select>
+          </UiSelect>
         </label>
         <label className="field">
           Email *

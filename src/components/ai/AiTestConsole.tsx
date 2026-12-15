@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import type { AiProviderModel } from "@/domain/entities/ai-model";
 
 type TestMessage = { id: string; role: "user" | "assistant"; content: string };
@@ -192,7 +193,7 @@ export function AiTestConsole({
           <h1 className="ai-test-title">Test IA</h1>
           <label className="field ai-test-field">
             Fournisseur
-            <select
+            <UiSelect
               value={providerId}
               onChange={(event) => {
                 setProviderId(event.target.value);
@@ -205,11 +206,11 @@ export function AiTestConsole({
                   {provider.label}
                 </option>
               ))}
-            </select>
+            </UiSelect>
           </label>
           <label className="field ai-test-field">
             Modèle
-            <select
+            <UiSelect
               value={modelRowId}
               disabled={models.length === 0}
               onChange={(event) => {
@@ -223,7 +224,7 @@ export function AiTestConsole({
                   {model.label}
                 </option>
               ))}
-            </select>
+            </UiSelect>
           </label>
           {latency !== null ? <span className="hint ai-test-latency">{latency} ms</span> : null}
           <button

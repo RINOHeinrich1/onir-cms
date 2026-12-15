@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { confirmDialog } from "@/components/ui/confirm";
 import { Modal } from "@/components/ui/Modal";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import type { OrganizationProvisioning } from "@/domain/entities/organization-provisioning";
 
 type Offer = {
@@ -333,7 +334,7 @@ export function LimitProfilesManager() {
               </label>
               <label className="field">
                 Politique quand les messages sont épuisés
-                <select
+                <UiSelect
                   value={messageLimitPolicy}
                   onChange={(event) =>
                     setMessageLimitPolicy(event.target.value === "recycle" ? "recycle" : "block")
@@ -341,7 +342,7 @@ export function LimitProfilesManager() {
                 >
                   <option value="block">Bloquer les nouveaux messages</option>
                   <option value="recycle">Recycler les plus anciens messages</option>
-                </select>
+                </UiSelect>
               </label>
               <label className="field">
                 Stockage inclus (Mo, optionnel)
@@ -355,7 +356,7 @@ export function LimitProfilesManager() {
               </label>
               <label className="field">
                 Réinitialisation
-                <select
+                <UiSelect
                   value={resetMode}
                   onChange={(event) =>
                     setResetMode(event.target.value === "duration" ? "duration" : "manual")
@@ -363,7 +364,7 @@ export function LimitProfilesManager() {
                 >
                   <option value="manual">Manuelle</option>
                   <option value="duration">Automatique</option>
-                </select>
+                </UiSelect>
               </label>
               {resetMode === "duration" ? (
                 <label className="field">
@@ -397,14 +398,14 @@ export function LimitProfilesManager() {
             </p>
             <label className="field">
               Modèle ou cluster
-              <select value={resource} onChange={(event) => setResource(event.target.value)}>
+              <UiSelect value={resource} onChange={(event) => setResource(event.target.value)}>
                 <option value="">— Choisir une ressource —</option>
                 {resourceOptions().map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
                   </option>
                 ))}
-              </select>
+              </UiSelect>
             </label>
             <div className="tools">
               <button type="button" className="btn ghost small" onClick={addAllocation}>

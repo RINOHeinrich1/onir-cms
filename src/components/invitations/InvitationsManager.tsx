@@ -5,6 +5,7 @@ import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
 import { confirmDialog } from "@/components/ui/confirm";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import type { InvitationStatus } from "@/domain/entities/invitation";
 import { ROLE_LABELS, ROLES, type Role } from "@/domain/entities/user";
 
@@ -167,7 +168,7 @@ export function InvitationsManager({
         {isSuperAdmin ? (
           <label className="field">
             Organisation
-            <select
+            <UiSelect
               name="organizationId"
               value={organizationId}
               onChange={(event) => onOrganizationChange(event.target.value)}
@@ -178,7 +179,7 @@ export function InvitationsManager({
                   {organization.name}
                 </option>
               ))}
-            </select>
+            </UiSelect>
             <span className="hint">
               Sans organisation, l&apos;invité devient admin de sa propre organisation.
             </span>
@@ -188,7 +189,7 @@ export function InvitationsManager({
         {isSuperAdmin && organizationId === "" ? (
           <label className="field">
             Profil de limites
-            <select
+            <UiSelect
               name="limitProfileId"
               value={profileId}
               onChange={(event) => setProfileId(event.target.value)}
@@ -200,7 +201,7 @@ export function InvitationsManager({
                   {profile.active ? "" : " (inactif)"}
                 </option>
               ))}
-            </select>
+            </UiSelect>
             <span className="hint">
               Le profil pilote les limites, les ressources IA et les défauts.{" "}
               <Link href="/profils">Gérer les profils</Link>.
@@ -210,7 +211,7 @@ export function InvitationsManager({
 
         <label className="field">
           Rôle
-          <select
+          <UiSelect
             name="role"
             value={role}
             onChange={(event) => setRole(event.target.value as Role)}
@@ -221,7 +222,7 @@ export function InvitationsManager({
                 {ROLE_LABELS[value]}
               </option>
             ))}
-          </select>
+          </UiSelect>
         </label>
 
         <div className="tools">

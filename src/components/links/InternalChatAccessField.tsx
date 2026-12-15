@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { NewBadge } from "@/components/ui/NewBadge";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import { ROLE_LABELS, ROLES, type Role } from "@/domain/entities/user";
 
 type Member = {
@@ -143,14 +144,14 @@ export function InternalChatAccessField({ linkId, active, draftActive = false }:
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        <select value={role} onChange={(event) => setRole(event.target.value as "all" | Role)}>
+        <UiSelect value={role} onChange={(event) => setRole(event.target.value as "all" | Role)}>
           <option value="all">Tous les rôles</option>
           {ROLES.map((value) => (
             <option key={value} value={value}>
               {ROLE_LABELS[value]}
             </option>
           ))}
-        </select>
+        </UiSelect>
       </div>
 
       {saved ? <p className="alert success">Accès internes enregistrés.</p> : null}

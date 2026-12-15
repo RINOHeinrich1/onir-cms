@@ -1,6 +1,6 @@
 /* ============================================================
    Composants — identité produit ONIR CMS
-   vert profond #004a38 · mint #e1eedc · crème #f4f1e5 · orange #f08000
+   vert profond var(--primary) · mint var(--mint) · crème var(--bg) · orange var(--orange)
    Tokens uniquement ; thème piloté par `data-theme` sur <html>.
    ============================================================ */
 
@@ -10176,7 +10176,7 @@ a.subtab {
 
 /* ---------- Vue globale — tableau de bord ---------- */
 .dash-overview {
-  --dash-spotlight-bg: #004a38;
+  --dash-spotlight-bg: var(--primary);
   --dash-spotlight-fg: #ffffff;
 }
 
@@ -10854,7 +10854,7 @@ a.subtab {
     radial-gradient(circle at 83% 22%, rgb(255 255 255 / 0.65), transparent 24%),
     linear-gradient(125deg, #eef9f3 0%, #d7f0e4 48%, #b8e5d2 100%);
   box-shadow: 0 20px 46px -34px rgb(0 74 56 / 0.34);
-  color: #063d2e;
+  color: var(--ink);
 }
 
 .chatbots-hero::after {
@@ -10897,7 +10897,7 @@ a.subtab {
 
 .chatbots-hero h1 {
   margin: 0;
-  color: #063d2e;
+  color: var(--ink);
   font-size: clamp(2.1rem, 1.25rem + 2.4vw, 3.15rem);
   font-weight: 850;
   letter-spacing: -0.045em;
@@ -10919,7 +10919,7 @@ a.subtab {
   min-height: 2.5rem;
   border-color: transparent;
   border-radius: 999px;
-  background: #004a38;
+  background: var(--primary);
   color: #fff;
   font-size: 0.8rem;
   font-weight: 800;
@@ -10927,7 +10927,7 @@ a.subtab {
 }
 
 .chatbots-hero-cta:hover {
-  background: #003528;
+  background: var(--primary-hover);
 }
 
 .chatbots-hero-art {
@@ -11127,7 +11127,7 @@ a.subtab {
 .links-admin .chatbot-card-preview--fallback {
   display: grid;
   place-items: center;
-  color: #004a38;
+  color: var(--primary);
 }
 
 .links-admin .chatbot-card-fallback {
@@ -11366,7 +11366,7 @@ a.subtab {
   height: 4.2rem;
   border-radius: 1.3rem;
   background: rgb(255 255 255 / 0.72);
-  color: #004a38;
+  color: var(--primary);
   box-shadow: 0 8px 24px -18px rgb(0 74 56 / 0.5);
 }
 
@@ -13077,4 +13077,59 @@ a.subtab {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
+}
+
+.link-config-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 0 0 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.link-config-tab {
+  flex: 1;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.link-config-tab.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.data-binding-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.data-binding-head .hint {
+  margin: 0.35rem 0 0.75rem;
+}
+.data-binding-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.data-binding-toggle {
+  align-items: flex-start;
+  margin: 0 0 0.85rem;
+}
+.data-binding-toggle small {
+  display: block;
+  margin-top: 2px;
+  opacity: 0.8;
+}
+@media (max-width: 640px) {
+  .link-config-tabs {
+    flex-direction: column;
+  }
 }

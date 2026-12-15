@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { UiSelect } from "@/components/ui/UiSelect";
 
 export function BundleExportPage({
   linkId,
@@ -164,7 +165,7 @@ export function BundleExportPage({
           <legend>Contenu du bundle</legend>
           <label className="field">
             Format
-            <select
+            <UiSelect
               value={format}
               onChange={(e) => {
                 setFormat(e.target.value as "json" | "archive");
@@ -173,7 +174,7 @@ export function BundleExportPage({
             >
               <option value="json">JSON portable</option>
               <option value="archive">Archive .onir-chatbot</option>
-            </select>
+            </UiSelect>
           </label>
           <label className="inbox-group-toggle">
             <input type="checkbox" checked disabled />

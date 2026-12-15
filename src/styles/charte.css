@@ -1,0 +1,1715 @@
+/* ============================================================
+   ONIR Charte v2.2 — couche de conformité back-office.
+   Chargée après les feuilles historiques : même logique, mêmes
+   écrans, uniquement les tokens et composants visuels.
+   ============================================================ */
+
+:is(.dash, .auth-shell) {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+/* ---------- Typographie / titres ---------- */
+:is(.dash, .auth-shell) .eyebrow {
+  display: block;
+  margin: 0 0 6px;
+  padding: 0;
+  border: 0;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+:is(.dash, .auth-shell) .text-title {
+  font-family: var(--font-sans);
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+:is(.dash, .auth-shell) .text-title::after {
+  content: none;
+}
+:is(.dash, .auth-shell) .hint,
+:is(.dash, .auth-shell) .muted-text {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+:is(.dash, .auth-shell) .muted {
+  color: var(--muted);
+}
+
+/* ---------- Boutons ---------- */
+:is(.dash, .auth-shell) .btn,
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: var(--r-btn);
+  background: var(--primary);
+  color: var(--on-primary);
+  font-family: var(--font);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  text-transform: none;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: none;
+  transform: none;
+  transition:
+    background var(--dur-2) var(--ease-std),
+    transform var(--dur-1) var(--ease-std),
+    border-color var(--dur-2) var(--ease-std);
+}
+:is(.dash, .auth-shell) .btn:hover,
+.btn-primary:hover {
+  background: var(--primary-hover);
+  color: var(--on-primary);
+  box-shadow: none;
+  transform: none;
+}
+:is(.dash, .auth-shell) .btn:active,
+.btn-primary:active {
+  transform: scale(0.98);
+}
+:is(.dash, .auth-shell) .btn:disabled,
+.btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+:is(.dash, .auth-shell) .btn.small,
+.btn-sm {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+:is(.dash, .auth-shell) .btn.ghost,
+.btn-ghost {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--ink);
+}
+:is(.dash, .auth-shell) .btn.ghost:hover,
+.btn-ghost:hover {
+  background: var(--surface-2);
+  border-color: var(--line);
+  color: var(--ink);
+}
+:is(.dash, .auth-shell) .btn.light {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--ink);
+}
+:is(.dash, .auth-shell) .btn.light:hover {
+  background: var(--surface-2);
+}
+:is(.dash, .auth-shell) .btn.danger,
+.btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+:is(.dash, .auth-shell) .btn.danger:hover,
+.btn-danger:hover {
+  filter: brightness(0.95);
+  background: var(--danger);
+  color: #fff;
+}
+:is(.dash, .auth-shell) .btn.danger.ghost {
+  background: transparent;
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+  color: var(--danger);
+}
+:is(.dash, .auth-shell) .btn.danger.ghost:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+:is(.dash, .auth-shell) .btn.btn-accent,
+.btn-accent {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+:is(.dash, .auth-shell) .btn.btn-accent:hover,
+.btn-accent:hover {
+  background: var(--accent);
+  filter: brightness(1.08);
+}
+:root[data-theme="dark"]
+  :is(.dash, .auth-shell)
+  .btn:not(.ghost):not(.danger):not(.light):not(:disabled),
+:root[data-theme="dark"]
+  :is(.dash, .auth-shell)
+  .btn:not(.ghost):not(.danger):not(.light):not(:disabled):hover {
+  background: var(--primary);
+  color: var(--on-primary);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* ---------- Champs ---------- */
+:is(.dash, .auth-shell) .field {
+  display: block;
+  margin: 0 0 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+:is(.dash, .auth-shell) .field input,
+:is(.dash, .auth-shell) .field select,
+:is(.dash, .auth-shell) .field textarea,
+:is(.dash, .auth-shell) .input,
+:is(.dash, .auth-shell) select.input,
+:is(.dash, .auth-shell) textarea.input {
+  display: block;
+  width: 100%;
+  height: 36px;
+  min-height: 36px;
+  margin-top: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-field);
+  background: var(--surface);
+  color: var(--ink);
+  font: 400 14px / 1.4 var(--font-sans);
+  box-shadow: none;
+  transition:
+    border-color var(--dur-2) var(--ease-std),
+    box-shadow var(--dur-2) var(--ease-std);
+}
+:is(.dash, .auth-shell) .field textarea,
+:is(.dash, .auth-shell) textarea.input {
+  height: auto;
+  min-height: 88px;
+  padding: 10px 12px;
+  line-height: 1.55;
+}
+:is(.dash, .auth-shell) .field select[multiple] {
+  height: auto;
+  min-height: 88px;
+  padding: 8px 12px;
+}
+:is(.dash, .auth-shell) .field input:focus,
+:is(.dash, .auth-shell) .field select:focus,
+:is(.dash, .auth-shell) .field textarea:focus,
+:is(.dash, .auth-shell) .input:focus,
+:is(.dash, .auth-shell) select.input:focus,
+:is(.dash, .auth-shell) textarea.input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+:is(.dash, .auth-shell) .field input::placeholder,
+:is(.dash, .auth-shell) .field textarea::placeholder {
+  color: var(--muted);
+  opacity: 0.8;
+}
+:is(.dash, .auth-shell) .field.checkbox,
+:is(.dash, .auth-shell) .check {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 500;
+  min-height: 32px;
+  cursor: pointer;
+}
+:is(.dash, .auth-shell) .field.checkbox input[type="checkbox"],
+:is(.dash, .auth-shell) .check input[type="checkbox"],
+:is(.dash, .auth-shell) input[type="checkbox"],
+:is(.dash, .auth-shell) input[type="radio"] {
+  accent-color: var(--primary);
+}
+:is(.dash, .auth-shell) .field input[type="checkbox"],
+:is(.dash, .auth-shell) .field input[type="radio"] {
+  width: 17px;
+  height: 17px;
+  min-height: 0;
+  margin: 2px 0 0;
+  padding: 0;
+  border-radius: 4px;
+}
+:is(.dash, .auth-shell) .field label,
+:is(.dash, .auth-shell) label.fl {
+  font-size: 13px;
+  font-weight: 600;
+}
+:is(.dash, .auth-shell) label.fl {
+  display: block;
+  margin: 14px 0 6px;
+}
+:is(.dash, .auth-shell) .help {
+  font-size: 12.5px;
+  color: var(--muted);
+  margin-top: 5px;
+}
+:is(.dash, .auth-shell) .field-row {
+  gap: 12px;
+}
+
+/* ---------- Cartes ---------- */
+:is(.dash, .auth-shell) .card,
+:is(.dash, .auth-shell) .chatbot-card,
+:is(.dash, .auth-shell) .display-studio-panel {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  padding: 20px;
+  box-shadow: var(--sh-card);
+}
+:is(.dash, .auth-shell) .card:hover,
+:is(.dash, .auth-shell) .chatbot-card:hover,
+:is(.dash, .auth-shell) .display-studio-panel:hover {
+  border-color: var(--border-strong);
+}
+:is(.dash, .auth-shell) .card-link {
+  border: 1px solid var(--line);
+  border-top: 1px solid var(--line);
+  border-radius: var(--r-card);
+  padding: 20px;
+  background: var(--card);
+  box-shadow: var(--sh-card);
+}
+:is(.dash, .auth-shell) .card-link:hover {
+  transform: none;
+  box-shadow: var(--sh-card);
+  border-color: var(--border-strong);
+}
+:is(.dash, .auth-shell) .chatbot-card {
+  transform: none;
+}
+:is(.dash, .auth-shell) .chatbot-card:hover {
+  transform: none;
+}
+:is(.dash, .auth-shell) .chatbot-card-head h2,
+:is(.dash, .auth-shell) .chatbot-card-head h3 {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-style: normal;
+  letter-spacing: -0.01em;
+}
+
+/* ---------- Badges / pills / chips ---------- */
+:is(.dash, .auth-shell) .badge,
+:is(.dash, .auth-shell) .pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  height: auto;
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  overflow: visible;
+}
+:is(.dash, .auth-shell) .badge.success,
+:is(.dash, .auth-shell) .badge.ok,
+:is(.dash, .auth-shell) .pill.ok {
+  background: var(--success-soft);
+  color: var(--success);
+  border-color: transparent;
+}
+:is(.dash, .auth-shell) .badge.orange,
+:is(.dash, .auth-shell) .badge.warn,
+:is(.dash, .auth-shell) .pill.warn {
+  background: var(--warning-soft);
+  color: var(--warning);
+  border-color: transparent;
+}
+:is(.dash, .auth-shell) .badge.danger,
+:is(.dash, .auth-shell) .pill.err {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: transparent;
+}
+:is(.dash, .auth-shell) .badge.info,
+:is(.dash, .auth-shell) .pill.accent {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: transparent;
+}
+:is(.dash, .auth-shell) .badge.muted {
+  background: var(--surface-2);
+  color: var(--ink-2);
+  border-color: var(--line);
+}
+:is(.dash, .auth-shell) .chip,
+:is(.dash, .auth-shell) .fchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-family: var(--font);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+:is(.dash, .auth-shell) .chip:hover,
+:is(.dash, .auth-shell) .fchip:hover {
+  border-color: var(--border-strong);
+}
+:is(.dash, .auth-shell) .chip.on {
+  background: var(--primary);
+  color: var(--on-primary);
+  border-color: var(--primary);
+}
+:is(.dash, .auth-shell) .avatar {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+/* ---------- Onglets / filtres ---------- */
+:is(.dash, .auth-shell) .chatbot-tab,
+:is(.dash, .auth-shell) .channel-tab,
+:is(.dash, .auth-shell) .display-studio-param-tab,
+:is(.dash, .auth-shell) .link-config-tab,
+:is(.dash, .auth-shell) .display-editor-tab {
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-family: var(--font);
+  font-weight: 600;
+}
+:is(.dash, .auth-shell) .chatbot-tab:hover,
+:is(.dash, .auth-shell) .channel-tab:hover:not(:disabled),
+:is(.dash, .auth-shell) .display-studio-param-tab:hover,
+:is(.dash, .auth-shell) .link-config-tab:hover,
+:is(.dash, .auth-shell) .display-editor-tab:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+:is(.dash, .auth-shell) .chatbot-tab.active,
+:is(.dash, .auth-shell) .chatbot-tab[aria-selected="true"],
+:is(.dash, .auth-shell) .channel-tab[aria-selected="true"],
+:is(.dash, .auth-shell) .display-studio-param-tab.is-active,
+:is(.dash, .auth-shell) .link-config-tab.is-active,
+:is(.dash, .auth-shell) .display-editor-tab.is-active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+}
+:is(.dash, .auth-shell) .link-config-tabs {
+  border-bottom: 0;
+  gap: 8px;
+}
+:is(.dash, .auth-shell) .link-config-tab {
+  height: 36px;
+  padding: 0 16px;
+  font-size: 14px;
+}
+:is(.dash, .auth-shell) .channel-tabs {
+  border-bottom: 1px solid var(--line);
+}
+
+/* ---------- Tableaux ---------- */
+:is(.dash, .auth-shell) .table-scroll,
+:is(.dash, .auth-shell) .table-wrap {
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--card);
+  box-shadow: none;
+}
+:is(.dash, .auth-shell) .table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--card);
+  font-size: 14px;
+}
+:is(.dash, .auth-shell) .table th,
+:is(.dash, .auth-shell) table.tbl th {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-align: left;
+}
+:is(.dash, .auth-shell) .table td,
+:is(.dash, .auth-shell) table.tbl td {
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--hairline);
+  font-size: 14px;
+  vertical-align: middle;
+}
+:is(.dash, .auth-shell) .table tbody tr:hover td,
+:is(.dash, .auth-shell) .table tbody tr:hover {
+  background: var(--surface-2);
+}
+:is(.dash, .auth-shell) .table tr:last-child td {
+  border-bottom: 0;
+}
+
+/* ---------- Alertes / bannières / états ---------- */
+:is(.dash, .auth-shell) .alert,
+:is(.dash, .auth-shell) .banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 13px 15px;
+  border: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 400;
+}
+:is(.dash, .auth-shell) .alert.error,
+:is(.dash, .auth-shell) .banner.err {
+  background: var(--danger-soft);
+  border-color: transparent;
+  color: var(--danger);
+}
+:is(.dash, .auth-shell) .alert.success,
+:is(.dash, .auth-shell) .banner.ok {
+  background: var(--success-soft);
+  border-color: transparent;
+  color: var(--success);
+}
+:is(.dash, .auth-shell) .alert.warning,
+:is(.dash, .auth-shell) .alert.info,
+:is(.dash, .auth-shell) .banner.warn {
+  background: var(--warning-soft);
+  border-color: transparent;
+  color: var(--warning);
+}
+:is(.dash, .auth-shell) .banner.err {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+:is(.dash, .auth-shell) .empty-state,
+:is(.dash, .auth-shell) .empty {
+  padding: 26px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-card);
+  background: transparent;
+  color: var(--muted);
+  text-align: center;
+}
+:is(.dash, .auth-shell) .kpi {
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--card);
+}
+:is(.dash, .auth-shell) .kpi .label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+:is(.dash, .auth-shell) .kpi .value {
+  color: var(--ink);
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Menus ---------- */
+:is(.dash, .auth-shell) .action-menu-panel,
+:is(.dash, .auth-shell) .menu-panel {
+  width: 280px;
+  min-width: 280px;
+  max-width: calc(100vw - 32px);
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--sh-lifted);
+}
+:is(.dash, .auth-shell) .action-menu-panel button,
+:is(.dash, .auth-shell) .action-menu-panel a,
+:is(.dash, .auth-shell) .menu-panel button,
+:is(.dash, .auth-shell) .menu-panel a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+:is(.dash, .auth-shell) .action-menu-panel button:hover,
+:is(.dash, .auth-shell) .action-menu-panel a:hover,
+:is(.dash, .auth-shell) .menu-panel button:hover,
+:is(.dash, .auth-shell) .menu-panel a:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+:is(.dash, .auth-shell) .action-menu-panel button:active,
+:is(.dash, .auth-shell) .menu-panel button:active {
+  background: var(--active);
+}
+:is(.dash, .auth-shell) .action-menu-panel .danger {
+  color: var(--danger);
+}
+:is(.dash, .auth-shell) .action-menu-panel .danger:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+:is(.dash, .auth-shell) .action-menu-sheet-backdrop {
+  background: rgba(10, 10, 11, 0.48);
+  backdrop-filter: none;
+}
+:is(.dash, .auth-shell) .menu-sep {
+  height: 1px;
+  margin: 4px 12px;
+  background: var(--hairline);
+}
+:is(.dash, .auth-shell) .dash-toolbox-panel {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--sh-lifted);
+}
+:is(.dash, .auth-shell) .dash-toolbox-link {
+  border-radius: 8px;
+  color: var(--ink);
+}
+:is(.dash, .auth-shell) .dash-toolbox-link:hover {
+  background: var(--surface-2);
+}
+:is(.dash, .auth-shell) .dash-toolbox-backdrop {
+  background: rgba(10, 10, 11, 0.48);
+}
+
+/* ---------- Dialogues / modales ---------- */
+:is(.dash, .auth-shell) .modal-overlay,
+:is(.dash, .auth-shell) .modal-backdrop {
+  background: rgba(10, 10, 11, 0.48);
+}
+:is(.dash, .auth-shell) .modal {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: var(--sh-lifted);
+  padding: 24px;
+}
+:is(.dash, .auth-shell) .modal-head {
+  border-bottom: 1px solid var(--hairline);
+}
+:is(.dash, .auth-shell) .modal-head h3 {
+  color: var(--ink);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+:is(.dash, .auth-shell) .modal-close {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--ink);
+}
+:is(.dash, .auth-shell) .modal-close:hover {
+  background: var(--surface-2);
+}
+:is(.dash, .auth-shell) .modal-body h4 {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* ---------- Header / navigation ---------- */
+:is(.dash, .auth-shell) .bar {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  backdrop-filter: none;
+}
+:root[data-theme="dark"] :is(.dash, .auth-shell) .bar {
+  background: var(--surface);
+  border-bottom-color: var(--line);
+  backdrop-filter: none;
+}
+:is(.dash, .auth-shell) .bar-inner {
+  height: 64px;
+}
+:is(.dash, .auth-shell) .brand {
+  font-family: var(--font-sans);
+  font-style: normal;
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: -0.015em;
+  text-transform: none;
+  color: var(--ink);
+}
+:is(.dash, .auth-shell) .brand::before {
+  display: none;
+}
+:is(.dash, .auth-shell) .dash-nav a {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+:is(.dash, .auth-shell) .dash-nav a:hover {
+  color: var(--ink);
+}
+:is(.dash, .auth-shell) .dash-nav a[aria-current="page"] {
+  color: var(--primary);
+  text-decoration: none;
+}
+:is(.dash, .auth-shell) .navtoggle {
+  border-radius: 50%;
+}
+:is(.dash, .auth-shell) .navtoggle:hover {
+  background: var(--surface-2);
+}
+
+/* ---------- Toasts (viewport hors .dash) ---------- */
+.toast-viewport {
+  top: auto;
+  right: auto;
+  bottom: 24px;
+  left: 50%;
+  width: auto;
+  max-width: calc(100vw - 32px);
+  align-items: center;
+  transform: translateX(-50%);
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  height: auto;
+  padding: 8px 16px;
+  border: 0;
+  border-left: 0;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--on-primary);
+  box-shadow: var(--sh-lifted);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+.toast.success {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.toast.warning {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.toast.error {
+  background: var(--danger);
+  color: #fff;
+}
+:root[data-theme="dark"] .toast.error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.toast-body {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.toast-message {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+.toast-action {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: underline;
+}
+.toast-close {
+  color: inherit;
+  font-size: 16px;
+  line-height: 1;
+  opacity: 0.75;
+}
+.toast-close:hover {
+  opacity: 1;
+}
+
+/* ---------- Divers composants charte ---------- */
+:is(.dash, .auth-shell) .skeleton {
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--surface-2), var(--surface), var(--surface-2));
+  background-size: 200% 100%;
+}
+:is(.dash, .auth-shell) .spinner,
+:is(.dash, .auth-shell) .spin {
+  border: 2.5px solid var(--line);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+}
+:is(.dash, .auth-shell) .progress {
+  height: 6px;
+  border-radius: 99px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+:is(.dash, .auth-shell) .progress > i,
+:is(.dash, .auth-shell) .progress-bar {
+  background: var(--primary);
+}
+:is(.dash, .auth-shell) .kv {
+  font-size: 14px;
+}
+:is(.dash, .auth-shell) .kv dt {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+/* ---------- Responsive tactile ---------- */
+@media (max-width: 640px) {
+  :is(.dash, .auth-shell) .btn,
+  .btn-primary {
+    height: 44px;
+    min-height: 44px;
+  }
+  :is(.dash, .auth-shell) .btn.small,
+  .btn-sm {
+    height: 40px;
+    min-height: 40px;
+  }
+  :is(.dash, .auth-shell) .field input,
+  :is(.dash, .auth-shell) .field select,
+  :is(.dash, .auth-shell) .input,
+  :is(.dash, .auth-shell) select.input {
+    height: 44px;
+    min-height: 44px;
+  }
+  :is(.dash, .auth-shell) .action-menu-panel button,
+  :is(.dash, .auth-shell) .action-menu-panel a,
+  :is(.dash, .auth-shell) .menu-panel button,
+  :is(.dash, .auth-shell) .menu-panel a {
+    min-height: 44px;
+    height: auto;
+  }
+  :is(.dash, .auth-shell) .navtoggle,
+  :is(.dash, .auth-shell) .modal-close,
+  :is(.dash, .auth-shell) .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .toast-viewport {
+    right: 16px;
+    left: 16px;
+    transform: none;
+    align-items: center;
+  }
+  .toast {
+    width: fit-content;
+    max-width: 100%;
+    margin-inline: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.dash, .auth-shell) *,
+  :is(.dash, .auth-shell) *::before,
+  :is(.dash, .auth-shell) *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ---------- Authentification / pages plein écran back-office ---------- */
+.auth-shell {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.auth-card {
+  width: 100%;
+  max-width: 420px;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-top: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--card);
+  box-shadow: var(--sh-lifted);
+}
+.auth-card h1 {
+  margin: 0 0 4px;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+.auth-card .hint {
+  margin: 4px 0 0;
+}
+.auth-shell .form {
+  display: grid;
+  gap: 0;
+}
+.auth-shell .auth-switch {
+  margin: 18px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.auth-shell .auth-switch a {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+.auth-shell .auth-switch a:hover {
+  text-decoration: underline;
+}
+.auth-shell .password-control {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+.auth-shell .password-control > input {
+  padding-right: 42px;
+}
+.auth-shell .password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 3px;
+  width: 30px;
+  height: 30px;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+}
+.auth-shell .password-toggle:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.auth-shell .hp {
+  display: none;
+}
+.auth-shell .btn {
+  width: 100%;
+}
+.auth-shell .auth-top .icon-btn,
+.auth-shell .auth-top button {
+  border-radius: 8px;
+}
+.auth-shell .brand {
+  margin-bottom: 16px;
+}
+
+/* ---------- Tableaux en cartes (table-cards) ---------- */
+:is(.dash, .auth-shell) .table-scroll:has(> .table-cards) {
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+:is(.dash, .auth-shell) .table.table-cards {
+  display: block;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+:is(.dash, .auth-shell) .table.table-cards thead {
+  display: none;
+}
+:is(.dash, .auth-shell) .table.table-cards tbody {
+  display: grid;
+  gap: 12px;
+}
+:is(.dash, .auth-shell) .table.table-cards tbody tr {
+  display: block;
+  width: 100%;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--card);
+  box-shadow: var(--sh-card);
+}
+:is(.dash, .auth-shell) .table.table-cards tbody tr:hover td {
+  background: transparent;
+}
+:is(.dash, .auth-shell) .table.table-cards tbody tr:hover {
+  border-color: var(--border-strong);
+}
+:is(.dash, .auth-shell) .table.table-cards td {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 0 4px 136px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 22px;
+  vertical-align: middle;
+}
+:is(.dash, .auth-shell) .table.table-cards td::before {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 124px;
+  transform: translateY(-50%);
+  overflow: hidden;
+  color: var(--muted);
+  content: attr(data-label);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+:is(.dash, .auth-shell) .table.table-cards td:not([data-label]) {
+  padding-left: 0;
+}
+:is(.dash, .auth-shell) .table.table-cards td:not([data-label])::before {
+  content: "";
+}
+:is(.dash, .auth-shell) .table.table-cards td > .badge {
+  width: fit-content;
+}
+:is(.dash, .auth-shell) .table.table-cards td.cell-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--hairline);
+}
+:is(.dash, .auth-shell) .table.table-cards td.cell-actions::before {
+  display: none;
+}
+:is(.dash, .auth-shell) .table.table-cards td[colspan] {
+  display: block;
+  padding: 12px 0;
+}
+:is(.dash, .auth-shell) .table.table-cards td[colspan]::before {
+  display: none;
+}
+
+/* ---------- Sélecteurs hors .field et cellules d'action ---------- */
+:is(.dash, .auth-shell) .limit-profile-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+:is(.dash, .auth-shell) .limit-profile-cell select {
+  height: 36px;
+  min-width: 11rem;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-field);
+  background: var(--surface);
+  color: var(--ink);
+  font: 400 14px / 1.4 var(--font-sans);
+}
+:is(.dash, .auth-shell) .limit-profile-cell select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+:is(.dash, .auth-shell) .limit-profile-cell .btn {
+  height: 36px;
+  min-height: 36px;
+}
+:is(.dash, .auth-shell) .cell-actions .btn {
+  height: 32px;
+  min-height: 32px;
+}
+:is(.dash, .auth-shell) .link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: 600 14px / 1.4 var(--font-sans);
+  cursor: pointer;
+}
+:is(.dash, .auth-shell) .link-button:hover {
+  text-decoration: underline;
+}
+
+/* Tableaux classiques : ne pas appliquer le style tabulaire aux cartes. */
+:is(.dash, .auth-shell) .table:not(.table-cards) th,
+:is(.dash, .auth-shell) .table:not(.table-cards) td {
+  border-bottom-color: var(--hairline);
+}
+:is(.dash, .auth-shell) .table.table-cards th,
+:is(.dash, .auth-shell) .table.table-cards td {
+  border-bottom: 0;
+}
+
+@media (max-width: 700px) {
+  :is(.dash, .auth-shell) .table.table-cards td {
+    padding-left: 120px;
+  }
+  :is(.dash, .auth-shell) .table.table-cards td::before {
+    width: 108px;
+  }
+  :is(.dash, .auth-shell) .table.table-cards td.cell-actions {
+    justify-content: flex-start;
+  }
+  :is(.dash, .auth-shell) .limit-profile-cell {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  :is(.dash, .auth-shell) .limit-profile-cell select,
+  :is(.dash, .auth-shell) .limit-profile-cell .btn {
+    width: 100%;
+  }
+}
+
+/* ---------- Retours, liens et boutons icônes ---------- */
+:is(.dash, .auth-shell) .icon-btn,
+:is(.dash, .auth-shell) .navtoggle {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+:is(.dash, .auth-shell) .icon-btn:hover,
+:is(.dash, .auth-shell) .navtoggle:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+:is(.dash, .auth-shell) .link {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+:is(.dash, .auth-shell) .link:hover {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+:is(.dash, .auth-shell) .chatbot-wizard-footer .btn.ghost {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  box-shadow: none;
+}
+:is(.dash, .auth-shell) .chatbot-wizard-footer .btn.ghost:hover {
+  background: var(--surface-2);
+}
+@media (max-width: 640px) {
+  :is(.dash, .auth-shell) .icon-btn,
+  :is(.dash, .auth-shell) .navtoggle {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* ---------- Sélecteurs (combos) ---------- */
+:is(.dash, .auth-shell) select:not([multiple]) {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 36px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-field);
+  background-color: var(--surface);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235E6F65' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 16px;
+  color: var(--ink);
+  font: 500 14px / 20px var(--font-sans);
+  cursor: pointer;
+  transition:
+    border-color var(--dur-2) var(--ease-std),
+    box-shadow var(--dur-2) var(--ease-std);
+}
+:is(.dash, .auth-shell) select:not([multiple]):hover {
+  border-color: var(--border-strong);
+}
+:is(.dash, .auth-shell) select:not([multiple]):focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+:root[data-theme="dark"] :is(.dash, .auth-shell) select:not([multiple]) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23A1A1AA' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+:is(.dash, .auth-shell) .org-switcher select {
+  width: 14rem;
+  height: 36px;
+  padding: 0 36px 0 12px;
+  border-radius: var(--r-field);
+  font-size: 14px;
+  font-weight: 500;
+}
+:is(.dash, .auth-shell) .org-switcher select:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+@media (max-width: 640px) {
+  :is(.dash, .auth-shell) select:not([multiple]) {
+    height: 44px;
+    min-height: 44px;
+  }
+  :is(.dash, .auth-shell) .org-switcher select {
+    height: 44px;
+    font-size: 13px;
+  }
+}
+
+/* ---------- Onglets : espacement et absence de ligne décorative ---------- */
+:is(.dash, .auth-shell) .page-tabs,
+:is(.dash, .auth-shell) .channel-tabs,
+:is(.dash, .auth-shell) .account-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 0;
+  border-bottom: 0;
+}
+:is(.dash, .auth-shell) .page-tabs .channel-tab,
+:is(.dash, .auth-shell) .channel-tabs .channel-tab,
+:is(.dash, .auth-shell) .account-subtabs .channel-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none;
+}
+:is(.dash, .auth-shell) .page-tabs .channel-tab:hover,
+:is(.dash, .auth-shell) .channel-tabs .channel-tab:hover:not(:disabled),
+:is(.dash, .auth-shell) .account-subtabs .channel-tab:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+  color: var(--ink);
+}
+:is(.dash, .auth-shell) .page-tabs .channel-tab[aria-selected="true"],
+:is(.dash, .auth-shell) .channel-tabs .channel-tab[aria-selected="true"],
+:is(.dash, .auth-shell) .account-subtabs .channel-tab[aria-selected="true"] {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+}
+@media (max-width: 640px) {
+  :is(.dash, .auth-shell) .page-tabs,
+  :is(.dash, .auth-shell) .channel-tabs,
+  :is(.dash, .auth-shell) .account-subtabs {
+    margin: 0 0 16px;
+    padding-bottom: 0;
+  }
+}
+
+/* ---------- Pill « Organisation active » ---------- */
+:is(.dash, .auth-shell) .dash-active-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-pill);
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+:is(.dash, .auth-shell) .dash-active-pill i {
+  width: 6px;
+  height: 6px;
+}
+
+/* ---------- Modales : en-tête sans bordure décorative ---------- */
+:is(.dash, .auth-shell) .modal-head {
+  padding: 0 0 16px;
+  border: 0;
+  border-top: 0;
+  border-bottom: 0;
+  background: transparent;
+}
+:is(.dash, .auth-shell) .modal-close {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+}
+:is(.dash, .auth-shell) .modal-close:hover {
+  background: var(--surface-2);
+}
+
+/* ---------- Suppression des barres décoratives héritées ---------- */
+:is(.dash, .auth-shell) .stat-card,
+:is(.dash, .auth-shell) .modeles-card,
+:is(.dash, .auth-shell) .doc-callout,
+:is(.dash, .auth-shell) .chatbot-form-section.template-ai-toggle-card {
+  border: 1px solid var(--line);
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--card);
+}
+:is(.dash, .auth-shell) .stat-card.warn {
+  border-top-color: var(--line);
+}
+
+/* ---------- Logo sur les écrans d'authentification ---------- */
+.auth-shell .auth-logo {
+  display: flex;
+  align-items: center;
+  margin: 0 0 16px;
+}
+.auth-shell .auth-logo img {
+  height: 32px;
+  width: auto;
+}
+
+/* ============================================================
+   Sélecteur personnalisé de la charte (HTML/CSS du drive)
+   ============================================================ */
+.menu {
+  display: none;
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 280px;
+  max-width: calc(100vw - 32px);
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--sh-lifted);
+  z-index: 60;
+}
+.menu.on {
+  display: block;
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: var(--surface-2);
+  outline: none;
+}
+.menu-item:active {
+  background: var(--active);
+}
+.mi-t {
+  display: block;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.mi-d {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.chev {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  transition: transform var(--dur-1) var(--ease-std);
+}
+button[aria-expanded="true"] .chev {
+  transform: rotate(180deg);
+}
+.sel-wrap {
+  position: relative;
+  display: block;
+}
+.sel-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-field);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.sel-btn:hover {
+  border-color: var(--border-strong);
+}
+.sel-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.sel-btn .chev {
+  margin-left: auto;
+}
+.sel-val {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sel-scrim {
+  display: none;
+}
+.sel-menu {
+  width: 100%;
+}
+.sel-wrap.open .sel-menu {
+  display: block;
+}
+.sel-grip,
+.sel-head {
+  display: none;
+}
+.sel-opt {
+  height: auto;
+  min-height: 36px;
+  padding: 12px 12px;
+  gap: 12px;
+}
+.sel-opt .mi-d {
+  display: none;
+}
+.sel-ic {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  color: var(--accent);
+}
+.sel-ic svg {
+  display: block;
+}
+.sel-tx {
+  min-width: 0;
+}
+.sel-opt .mi-t {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sel-check {
+  margin-left: auto;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  color: var(--primary);
+  opacity: 0;
+}
+.sel-opt[aria-selected="true"] .sel-check {
+  opacity: 1;
+}
+.sel-opt[aria-selected="true"] {
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .sel-btn {
+    height: 44px;
+  }
+  .sel-menu {
+    position: fixed;
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 90;
+    width: 100%;
+    max-width: none;
+    max-height: min(72dvh, 32rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 4px 16px calc(16px + env(safe-area-inset-bottom));
+    border-radius: 16px 16px 0 0;
+  }
+  .sel-head {
+    position: sticky;
+    top: -4px;
+    z-index: 1;
+    background: var(--card);
+  }
+  .sel-wrap.open .sel-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 89;
+    background: rgba(10, 10, 11, 0.48);
+  }
+  .sel-grip {
+    display: block;
+    width: 44px;
+    height: 4px;
+    margin: 8px auto 4px;
+    border-radius: 999px;
+    background: var(--border-strong);
+  }
+  .sel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 0 12px;
+  }
+  .sel-title {
+    color: var(--ink);
+    font-size: 16px;
+    line-height: 24px;
+    font-weight: 600;
+  }
+  .sel-close {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin: -8px -8px -8px 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .sel-close:hover {
+    background: var(--surface-2);
+  }
+  .sel-opt {
+    min-height: 56px;
+    padding: 10px 4px;
+  }
+  .sel-opt .mi-d {
+    display: block;
+  }
+}
+
+/* Le sélecteur d'organisation du header utilise la largeur bornée existante. */
+:is(.dash, .auth-shell) .org-switcher {
+  width: 14rem;
+  max-width: 100%;
+}
+:is(.dash, .auth-shell) .org-switcher .sel-wrap {
+  width: 100%;
+}
+:is(.dash, .auth-shell) .field > .sel-wrap {
+  margin-top: 6px;
+}
+@media (max-width: 640px) {
+  :is(.dash, .auth-shell) .org-switcher {
+    width: 10rem;
+    max-width: 10rem;
+  }
+}
+
+/* Variantes canoniques complémentaires de la charte */
+.btn-orange {
+  background: var(--orange);
+  color: var(--on-orange);
+  border-color: transparent;
+}
+.btn-orange:hover {
+  filter: brightness(1.05);
+}
+.btn-nature {
+  background: var(--nature);
+  color: #fff;
+  border-color: transparent;
+}
+.btn-nature:hover {
+  filter: brightness(1.07);
+}
+.btn.btn-lg,
+.btn-lg {
+  height: 44px;
+  min-height: 44px;
+  padding: 0 22px;
+  font-size: 15px;
+}
+
+/* ============================================================
+   Modales portées dans document.body (hors .dash)
+   ============================================================ */
+.modal-overlay,
+.modal-backdrop {
+  background: rgba(10, 10, 11, 0.48);
+}
+.modal {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: var(--sh-lifted);
+}
+.modal-head {
+  padding: 20px 24px 0;
+  border: 0;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 0;
+  background: var(--card);
+  box-shadow: none;
+}
+.modal-head h3 {
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.modal-body {
+  padding: 16px 24px 24px;
+}
+.modal-body h4 {
+  margin: 0 0 6px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.modal-close {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+  font-size: 18px;
+  line-height: 1;
+}
+.modal-close:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.modal-close:disabled {
+  opacity: 0.45;
+}
+@media (max-width: 640px) {
+  .modal-head {
+    padding: 18px 18px 0;
+  }
+  .modal-body {
+    padding: 14px 18px 20px;
+  }
+  .modal-close {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* Le select natif reste présent pour le formulaire mais est masqué. */
+select.charter-select-native,
+:is(.dash, .auth-shell) select.charter-select-native {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+  opacity: 0 !important;
+  pointer-events: none;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

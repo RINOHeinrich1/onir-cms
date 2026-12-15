@@ -4,6 +4,7 @@ import type { FormEvent } from "react";
 import { useCallback, useEffect, useState } from "react";
 import { confirmDialog } from "@/components/ui/confirm";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import { aiCapabilitiesFor } from "@/domain/ai-capabilities";
 import type { AiProviderModel } from "@/domain/entities/ai-model";
 import type { AiProviderDto } from "./types";
@@ -277,7 +278,7 @@ export function AiModelsPanel({
                 <td>
                   {aiCapabilitiesFor(provider.preset, model.modelId, provider.reasoningProfile)
                     .supportsReasoningToggle ? (
-                    <select
+                    <UiSelect
                       value={model.reasoningMode ?? "auto"}
                       disabled={pending || !model.enabled}
                       onChange={(event) => setReasoning(model, event.target.value)}
@@ -286,7 +287,7 @@ export function AiModelsPanel({
                       <option value="auto">Auto</option>
                       <option value="enabled">Activé</option>
                       <option value="disabled">Désactivé</option>
-                    </select>
+                    </UiSelect>
                   ) : (
                     <span className="hint">Non supporté</span>
                   )}

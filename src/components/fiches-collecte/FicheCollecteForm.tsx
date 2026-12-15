@@ -5,6 +5,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { ChatLinkPicker } from "@/components/links/ChatLinkPicker";
 import { type ChatLinkOption, loadChatLinkOptions } from "@/components/ui/chat-link-options";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import {
   ATTACHMENT_MAX_BYTES,
   ATTACHMENT_MAX_FILES,
@@ -398,7 +399,7 @@ export function FicheCollecteForm({
 
       <label className="field">
         Permission par défaut des nouvelles fiches
-        <select
+        <UiSelect
           value={draft.defaultScopeMode}
           onChange={(event) =>
             setDraft({
@@ -412,7 +413,7 @@ export function FicheCollecteForm({
           <option value="global">Partagée avec tous les chatbots</option>
           <option value="restricted">Restreinte à certains chatbots</option>
           <option value="none">Sans accès chatbot</option>
-        </select>
+        </UiSelect>
       </label>
       {draft.defaultScopeMode === "restricted" ? (
         <div className="field">
@@ -442,7 +443,7 @@ export function FicheCollecteForm({
           </label>
           <label className="field">
             Type
-            <select
+            <UiSelect
               value={field.type}
               onChange={(event) =>
                 updateField(index, { type: event.target.value as TemplateFieldType })
@@ -453,7 +454,7 @@ export function FicheCollecteForm({
                   {option.label}
                 </option>
               ))}
-            </select>
+            </UiSelect>
           </label>
           <label className="field checkbox">
             <input
@@ -466,7 +467,7 @@ export function FicheCollecteForm({
           {isFicheReferenceFieldType(field.type) ? (
             <label className="field">
               Fiche modèle
-              <select
+              <UiSelect
                 value={field.ficheKey}
                 onChange={(event) => updateField(index, { ficheKey: event.target.value })}
                 required
@@ -479,7 +480,7 @@ export function FicheCollecteForm({
                       {entry.label} ({entry.key})
                     </option>
                   ))}
-              </select>
+              </UiSelect>
               {availableFiches.length === 0 ? (
                 <span className="hint">Aucun modèle de fiches disponible.</span>
               ) : null}

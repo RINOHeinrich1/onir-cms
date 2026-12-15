@@ -3,6 +3,7 @@
 import type { FormEvent } from "react";
 import { useRef, useState } from "react";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import { CONTACT_TYPES } from "@/domain/entities/chat";
 import type { ChatMessageDto } from "./types";
 
@@ -132,7 +133,7 @@ export function ContactGate({
               <div className="grid-2" key={extra.id}>
                 <label className="field">
                   Type
-                  <select
+                  <UiSelect
                     value={extra.type}
                     onChange={(event) => setExtra(extra.id, { type: event.target.value })}
                   >
@@ -141,7 +142,7 @@ export function ContactGate({
                         {value}
                       </option>
                     ))}
-                  </select>
+                  </UiSelect>
                 </label>
                 <label className="field">
                   Valeur

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ConnaissanceConflict } from "@/components/links/connaissance-conflict-types";
 import { HelpHint } from "@/components/ui/HelpHint";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import type { AiLinkTarget, AiLinkUsage } from "@/domain/entities/ai-usage";
 import {
   type ChatLinkSources,
@@ -791,7 +792,7 @@ export function ChatbotCreateForm({
                       Aucun utilisateur : assistant IA standard. Un utilisateur : lien dédié à cet
                       utilisateur, sans formulaire de contact.
                     </HelpHint>
-                    <select
+                    <UiSelect
                       value={type === "specifique" ? prospectId : ""}
                       onChange={(event) => {
                         const value = event.target.value;
@@ -810,7 +811,7 @@ export function ChatbotCreateForm({
                           {prospect.nom} {prospect.prenom} ({prospect.email})
                         </option>
                       ))}
-                    </select>
+                    </UiSelect>
                   </label>
                 </div>
               </div>

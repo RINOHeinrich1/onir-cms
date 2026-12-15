@@ -1,4 +1,5 @@
 "use client";
+import { UiSelect } from "@/components/ui/UiSelect";
 
 import type {
   ActiveLinkIdentificationMode,
@@ -161,7 +162,7 @@ export function LinkChannelsFields({
           ) : (
             <label className="field">
               Identification
-              <select
+              <UiSelect
                 value={draft.identificationMode}
                 onChange={(event) => {
                   const mode = event.target.value as ActiveLinkIdentificationMode;
@@ -181,7 +182,7 @@ export function LinkChannelsFields({
                 <option value="anonymous">Anonyme</option>
                 <option value="otp">Code par email (OTP)</option>
                 <option value="internal">Interne ONIR-CMS</option>
-              </select>
+              </UiSelect>
             </label>
           )}
 
@@ -193,7 +194,7 @@ export function LinkChannelsFields({
           ) : (
             <label className="field">
               Confidentialité
-              <select
+              <UiSelect
                 value={draft.confidentialiteId}
                 onChange={(event) => setDraft({ confidentialiteId: event.target.value })}
               >
@@ -203,13 +204,13 @@ export function LinkChannelsFields({
                     {item.titre}
                   </option>
                 ))}
-              </select>
+              </UiSelect>
             </label>
           )}
 
           <label className="field">
             Template visuel
-            <select
+            <UiSelect
               value={draft.visualTemplate}
               disabled={selectableTemplates.length === 0}
               onChange={(event) => {
@@ -271,7 +272,7 @@ export function LinkChannelsFields({
                     );
                   }),
               )}
-            </select>
+            </UiSelect>
             <span className="hint">
               {active === "widget" && selectableTemplates.length === 0
                 ? "Aucun template installé ne supporte le widget."
@@ -282,7 +283,7 @@ export function LinkChannelsFields({
           {active === "widget" && widgetDisplay !== null ? (
             <label className="field">
               Position du widget
-              <select
+              <UiSelect
                 value={draft.widgetPosition}
                 onChange={(event) =>
                   setDraft({ widgetPosition: event.target.value as WidgetPosition })
@@ -301,7 +302,7 @@ export function LinkChannelsFields({
                           : "En haut à gauche"}
                   </option>
                 ))}
-              </select>
+              </UiSelect>
             </label>
           ) : null}
 

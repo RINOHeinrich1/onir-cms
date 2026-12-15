@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/auth/LoginForm";
+import { BrandLogo } from "@/components/layout/BrandLogo";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { LegalFooter } from "@/components/legal/LegalFooter";
 import { NO_ORGANIZATION_PATH } from "@/domain/session";
@@ -35,7 +36,9 @@ export default async function LoginPage() {
         <ThemeToggle />
       </div>
       <section className="auth-card">
-        <span className="eyebrow">ONIR CMS</span>
+        <span className="brand brand-logo auth-logo">
+          <BrandLogo priority />
+        </span>
         <h1>Connexion</h1>
         <p className="hint" style={{ marginBottom: "1.5rem" }}>
           Espace ONIR-CMS

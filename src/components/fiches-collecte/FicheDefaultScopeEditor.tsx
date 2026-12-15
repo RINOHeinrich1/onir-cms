@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { ChatLinkPicker } from "@/components/links/ChatLinkPicker";
 import { type ChatLinkOption, loadChatLinkOptions } from "@/components/ui/chat-link-options";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import type { FicheCollecteDto } from "./types";
 
 export function FicheDefaultScopeEditor({ fiche }: { fiche: FicheCollecteDto }) {
@@ -57,7 +58,7 @@ export function FicheDefaultScopeEditor({ fiche }: { fiche: FicheCollecteDto }) 
       </p>
       <label className="field">
         Permission par défaut
-        <select
+        <UiSelect
           value={scopeMode}
           disabled={pending}
           onChange={(event) => setScopeMode(event.target.value as typeof scopeMode)}
@@ -65,7 +66,7 @@ export function FicheDefaultScopeEditor({ fiche }: { fiche: FicheCollecteDto }) 
           <option value="global">Partagée avec tous les chatbots</option>
           <option value="restricted">Restreinte à certains chatbots</option>
           <option value="none">Sans accès chatbot</option>
-        </select>
+        </UiSelect>
       </label>
       {scopeMode === "restricted" ? (
         <div className="field">

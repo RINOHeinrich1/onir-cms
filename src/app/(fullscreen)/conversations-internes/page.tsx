@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { NewBadge } from "@/components/ui/NewBadge";
+import { UiSelect } from "@/components/ui/UiSelect";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
 import { getPool } from "@/infrastructure/db/pool";
@@ -83,33 +84,33 @@ export default async function InternalConversationsAdminPage({
       <form className="internal-filters" method="get">
         <label className="field">
           Assistant
-          <select name="linkId" defaultValue={filters.linkId ?? ""}>
+          <UiSelect name="linkId" defaultValue={filters.linkId ?? ""}>
             <option value="">Tous les assistants</option>
             {internalLinks.map((link) => (
               <option key={link.id} value={link.id}>
                 {link.label || "Assistant interne"}
               </option>
             ))}
-          </select>
+          </UiSelect>
         </label>
         <label className="field">
           Utilisateur
-          <select name="userId" defaultValue={filters.userId ?? ""}>
+          <UiSelect name="userId" defaultValue={filters.userId ?? ""}>
             <option value="">Tous les utilisateurs</option>
             {[...owners.entries()].map(([userId, label]) => (
               <option key={userId} value={userId}>
                 {label}
               </option>
             ))}
-          </select>
+          </UiSelect>
         </label>
         <label className="field">
           Statut
-          <select name="statut" defaultValue={filters.statut ?? ""}>
+          <UiSelect name="statut" defaultValue={filters.statut ?? ""}>
             <option value="">Tous les statuts</option>
             <option value="en_cours">En cours</option>
             <option value="finalisee">Terminées</option>
-          </select>
+          </UiSelect>
         </label>
         <button type="submit" className="btn small">
           Filtrer

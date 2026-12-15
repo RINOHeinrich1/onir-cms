@@ -12,6 +12,7 @@ import {
 import { LimitProfilesManager } from "@/components/limit-profiles/LimitProfilesManager";
 import { MembersTable } from "@/components/organizations/MembersTable";
 import { OrganizationsAdminTable } from "@/components/organizations/OrganizationsAdminTable";
+import { CharterSelect } from "@/components/ui/CharterSelect";
 import type { ApiKey } from "@/domain/entities/api-key";
 import type { Organization } from "@/domain/entities/organization";
 import { ROLE_LABELS, type Role } from "@/domain/entities/user";
@@ -160,20 +161,19 @@ export function AccountSettings({
       {tab === "utilisateurs" && (canUsers || canInvitations) ? (
         <section>
           {organizations.length > 0 ? (
-            <label className="field" style={{ maxWidth: "28rem" }}>
-              Organisation
-              <select
+            <div className="field" style={{ maxWidth: "28rem" }}>
+              <span>Organisation</span>
+              <CharterSelect
                 value={selectedOrganizationId ?? ""}
-                onChange={(event) => setSelectedOrganizationId(event.target.value || null)}
+                options={organizations.map((organization) => ({
+                  value: organization.id,
+                  label: organization.name,
+                }))}
+                onChange={(value) => setSelectedOrganizationId(value || null)}
+                ariaLabel="Organisation"
                 disabled={!isSuperAdmin}
-              >
-                {organizations.map((organization) => (
-                  <option key={organization.id} value={organization.id}>
-                    {organization.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+              />
+            </div>
           ) : (
             <p className="hint">Aucune organisation accessible.</p>
           )}

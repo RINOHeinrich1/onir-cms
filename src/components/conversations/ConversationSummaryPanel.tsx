@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AiModelSelect } from "@/components/ai/AiModelSelect";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import { OPEN_CONVERSATION_SUMMARY_EVENT } from "./conversation-events";
 
 type SummaryDto = {
@@ -267,7 +268,7 @@ export function ConversationSummaryPanel({
                 <>
                   <label className="field">
                     Fournisseur
-                    <select
+                    <UiSelect
                       value={providerId}
                       disabled={pending || providersLoading}
                       onChange={(event) => {
@@ -282,7 +283,7 @@ export function ConversationSummaryPanel({
                           {provider.label}
                         </option>
                       ))}
-                    </select>
+                    </UiSelect>
                   </label>
                   <div className="field">
                     <span>Modèle</span>

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AiModelSelect } from "@/components/ai/AiModelSelect";
+import { UiSelect } from "@/components/ui/UiSelect";
 import { AI_LINK_USAGES, type AiLinkTarget, type AiLinkUsage } from "@/domain/entities/ai-usage";
 import type { AiProviderOption } from "./types";
 
@@ -100,7 +101,7 @@ export function AiUsageOverridesField({
             return (
               <div className="ai-usage-row" key={usage}>
                 <strong>{LABELS[usage]}</strong>
-                <select
+                <UiSelect
                   value={target.kind}
                   disabled={!canAssign}
                   aria-label={`Cible ${LABELS[usage]}`}
@@ -114,11 +115,11 @@ export function AiUsageOverridesField({
                   <option value="inherit">Hériter du défaut d’usage</option>
                   <option value="model">Modèle</option>
                   <option value="cluster">Cluster</option>
-                </select>
+                </UiSelect>
 
                 {target.kind === "model" ? (
                   <>
-                    <select
+                    <UiSelect
                       value={target.providerId}
                       disabled={!canAssign}
                       aria-label={`Fournisseur ${LABELS[usage]}`}
@@ -132,7 +133,7 @@ export function AiUsageOverridesField({
                           {provider.label}
                         </option>
                       ))}
-                    </select>
+                    </UiSelect>
                     <AiModelSelect
                       providerId={target.providerId === "" ? null : target.providerId}
                       value={target.model}
@@ -149,7 +150,7 @@ export function AiUsageOverridesField({
                 ) : null}
 
                 {target.kind === "cluster" ? (
-                  <select
+                  <UiSelect
                     value={target.clusterId}
                     disabled={!canAssign}
                     aria-label={`Cluster ${LABELS[usage]}`}
@@ -163,7 +164,7 @@ export function AiUsageOverridesField({
                         {cluster.label}
                       </option>
                     ))}
-                  </select>
+                  </UiSelect>
                 ) : null}
               </div>
             );
