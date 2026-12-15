@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { errorResponse } from "@/app/api/_lib/errors";
 import { readJsonObject } from "@/app/api/_lib/http";
 import { requireRole } from "@/app/api/_lib/require-user";
-import { continueTemplateEditSession } from "@/application/use-cases/visual-templates/template-edit-session";
+import {
+  continueTemplateEditSession,
+  previewTemplateEditSessionProposal,
+} from "@/application/use-cases/visual-templates/template-edit-session";
 import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
 import { getPool } from "@/infrastructure/db/pool";
 import { pgTemplateEditAuditRepository } from "@/infrastructure/db/template-edit-audit-repository";
@@ -46,19 +49,29 @@ export async function POST(request: Request, context: RouteContext): Promise<Res
 
         void (async () => {
           try {
+            const deps = {
+              sessions: pgTemplateEditSessionRepository(pool),
+              aiFactory: pgAiClientFactory(pool),
+              audit: pgTemplateEditAuditRepository(pool),
+              skillLoader: templateSkillLoaderFor(pool),
+            };
             const session = await continueTemplateEditSession(
-              {
-                sessions: pgTemplateEditSessionRepository(pool),
-                aiFactory: pgAiClientFactory(pool),
-                audit: pgTemplateEditAuditRepository(pool),
-                skillLoader: templateSkillLoaderFor(pool),
-              },
+              deps,
               actor,
               { ...loaded, workingParams },
               sessionId,
               { message: body.message, selection: body.selection, params: workingParams },
               (event) => send("step", event),
             );
+            if (session.state.pendingProposal !== null) {
+              const preview = await previewTemplateEditSessionProposal(
+                deps,
+                actor,
+                { ...loaded, workingParams },
+                sessionId,
+              );
+              send("preview", { values: preview.values });
+            }
             send("session", session);
           } catch (error) {
             const message = error instanceof Error ? error.message : "Erreur d’édition";

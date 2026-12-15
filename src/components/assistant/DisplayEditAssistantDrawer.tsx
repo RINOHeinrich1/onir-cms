@@ -125,6 +125,7 @@ export function DisplayEditAssistantDrawer({
       const decoder = new TextDecoder();
       let buffer = "";
       let finalSession: TemplateEditSession | null = null;
+      let inlinePreviewValues: TemplateParamValues | null = null;
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -143,6 +144,9 @@ export function DisplayEditAssistantDrawer({
             const parsed = JSON.parse(data) as unknown;
             if (eventName === "step") {
               setEvents((current) => [...current, parsed as TemplateEditExecutionEvent]);
+            } else if (eventName === "preview") {
+              const previewData = parsed as { values?: TemplateParamValues };
+              if (previewData.values !== undefined) inlinePreviewValues = previewData.values;
             } else if (eventName === "session") {
               finalSession = parsed as TemplateEditSession;
             } else if (eventName === "error") {
@@ -161,8 +165,12 @@ export function DisplayEditAssistantDrawer({
       const last = [...finalSession.state.messages]
         .reverse()
         .find((message) => message.role === "assistant");
-      if (finalSession.state.pendingProposal !== null && last?.proposal !== undefined)
-        void preview(finalSession);
+      if (finalSession.state.pendingProposal !== null && last?.proposal !== undefined) {
+        if (inlinePreviewValues !== null) {
+          context.onApply(inlinePreviewValues);
+          setPreviewApplied(true);
+        } else void preview(finalSession);
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Réponse indisponible");
     } finally {
