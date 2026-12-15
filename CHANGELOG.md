@@ -5,6 +5,13 @@ Toutes les évolutions notables de ce projet sont documentées dans ce fichier.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 versionnement suit [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [0.52.0](https://github.com/RINOHeinrich1/onir-cms/compare/v0.51.0...v0.52.0) (2026-12-15)
+
+
+### Features
+
+* **ui:** charte ONIR v2.2 back-office, combos personnalisés et configuration statique/dynamique ([#361](https://github.com/RINOHeinrich1/onir-cms/issues/361)) ([32bfbac](https://github.com/RINOHeinrich1/onir-cms/commit/32bfbacdfeca5e096f0b36c158485d4bc12ba5f3))
+
 ## [0.51.0](https://github.com/RINOHeinrich1/onir-cms/compare/v0.50.0...v0.51.0) (2026-12-15)
 
 
