@@ -215,12 +215,7 @@ const ITEMS: readonly NavItem[] = [
 const PRIMARY_HREFS = new Set(["/dashboard", "/utilisateurs", "/liens", "/conversations"]);
 
 /** Entrées déplacées dans le menu du profil (pas de doublon dans la boîte à outils). */
-const ACCOUNT_HREFS = new Set([
-  "/organisations",
-  "/utilisateurs",
-  "/invitations",
-  "/parametres/api-keys",
-]);
+const ACCOUNT_HREFS = new Set(["/organisations", "/invitations", "/parametres/api-keys"]);
 
 /**
  * En-tête : navigation primaire fixe + boîte à outils responsive (tous les
