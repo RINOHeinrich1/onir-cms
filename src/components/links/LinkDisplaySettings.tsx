@@ -602,45 +602,67 @@ export function LinkDisplaySettings({
     const controller = new AbortController();
     const timer = window.setTimeout(
       async () => {
-        try {
-          const response = await fetch(
-            `/api/links/${encodeURIComponent(link.id)}/preview-session`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                token: previewTokenRef.current,
-                surface,
-                template: draft.visualTemplate === "" ? null : draft.visualTemplate,
-                params: aiPreviewParams ?? draft.params,
-              }),
-              signal: controller.signal,
-            },
-          );
-          const json = (await response.json()) as { token?: string; error?: string };
-          if (!response.ok || typeof json.token !== "string") {
-            setPreviewError(json.error ?? "Aperçu indisponible");
-            return;
-          }
-          previewTokenRef.current = json.token;
-          const activeElement = document.activeElement;
-          if (
-            activeElement instanceof HTMLInputElement ||
-            activeElement instanceof HTMLTextAreaElement
-          ) {
-            if (activeElement.closest(".display-studio-inspector") !== null) {
-              previewFocusRef.current = {
-                element: activeElement,
-                start: activeElement.selectionStart,
-                end: activeElement.selectionEnd,
-              };
+        let lastError: unknown = null;
+        let tokenToUse = previewTokenRef.current;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          try {
+            const response = await fetch(
+              `/api/links/${encodeURIComponent(link.id)}/preview-session`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  token: tokenToUse,
+                  surface,
+                  template: draft.visualTemplate === "" ? null : draft.visualTemplate,
+                  params: aiPreviewParams ?? draft.params,
+                }),
+                signal: controller.signal,
+              },
+            );
+            if (!response.ok) {
+              if (response.status === 400 && attempt < 2) {
+                tokenToUse = null;
+                await new Promise((resolve) => window.setTimeout(resolve, 160 * (attempt + 1)));
+                if (controller.signal.aborted) return;
+                continue;
+              }
+              const json = (await response.json().catch(() => ({}))) as { error?: string };
+              setPreviewError(json.error ?? "Aperçu indisponible");
+              return;
             }
+            const json = (await response.json()) as { token?: string; error?: string };
+            if (typeof json.token !== "string") {
+              setPreviewError(json.error ?? "Aperçu indisponible");
+              return;
+            }
+            previewTokenRef.current = json.token;
+            const activeElement = document.activeElement;
+            if (
+              activeElement instanceof HTMLInputElement ||
+              activeElement instanceof HTMLTextAreaElement
+            ) {
+              if (activeElement.closest(".display-studio-inspector") !== null) {
+                previewFocusRef.current = {
+                  element: activeElement,
+                  start: activeElement.selectionStart,
+                  end: activeElement.selectionEnd,
+                };
+              }
+            }
+            setPreviewToken(json.token);
+            setPreviewRevision((value) => value + 1);
+            setPreviewError(null);
+            return;
+          } catch (cause) {
+            lastError = cause;
+            if (controller.signal.aborted) return;
+            break;
           }
-          setPreviewToken(json.token);
-          setPreviewRevision((value) => value + 1);
-          setPreviewError(null);
-        } catch {
-          if (!controller.signal.aborted) setPreviewError("Aperçu indisponible");
+        }
+        if (!controller.signal.aborted) {
+          void lastError;
+          setPreviewError("Aperçu indisponible");
         }
       },
       previewTokenRef.current === null ? 0 : 240,
