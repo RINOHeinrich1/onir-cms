@@ -40,6 +40,7 @@ export function AppAuthPortal({ token, title, consent }: Props) {
   const [code, setCode] = useState("");
   const [consentement, setConsentement] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
   const refresh = (): void => {
@@ -49,10 +50,16 @@ export function AppAuthPortal({ token, title, consent }: Props) {
   const handleLogin = async (event: React.FormEvent): Promise<void> => {
     event.preventDefault();
     setError(null);
+    setNotice(null);
     setPending(true);
     try {
       const result = await postJson("/api/app-auth/login", { token, email, password });
-      if (result.step === "two_factor" && typeof result.challengeId === "string") {
+      if (result.step === "verify_email" && typeof result.challengeId === "string") {
+        setStep({ kind: "verify_email", challengeId: result.challengeId, email });
+        setCode("");
+        setNotice("Un code de vérification a été envoyé à votre adresse email.");
+        setNotice("Votre compte doit être activé : un nouveau code de vérification a été envoyé.");
+      } else if (result.step === "two_factor" && typeof result.challengeId === "string") {
         setStep({ kind: "two_factor", challengeId: result.challengeId, email });
         setCode("");
       } else if (result.step === "authenticated") {
@@ -68,6 +75,7 @@ export function AppAuthPortal({ token, title, consent }: Props) {
   const handleRegister = async (event: React.FormEvent): Promise<void> => {
     event.preventDefault();
     setError(null);
+    setNotice(null);
     setPending(true);
     try {
       const result = await postJson("/api/app-auth/register", {
@@ -79,6 +87,7 @@ export function AppAuthPortal({ token, title, consent }: Props) {
       if (result.step === "verify_email" && typeof result.challengeId === "string") {
         setStep({ kind: "verify_email", challengeId: result.challengeId, email });
         setCode("");
+        setNotice("Un code de vérification a été envoyé à votre adresse email.");
       } else if (result.step === "pending_approval") {
         setStep({
           kind: "pending",
@@ -115,7 +124,7 @@ export function AppAuthPortal({ token, title, consent }: Props) {
           });
         } else {
           setStep({ kind: "login" });
-          setError("Votre inscription est active. Vous pouvez vous connecter.");
+          setNotice("Votre inscription est active. Vous pouvez vous connecter.");
         }
       } else {
         await postJson("/api/app-auth/two-factor/verify", {
@@ -127,6 +136,36 @@ export function AppAuthPortal({ token, title, consent }: Props) {
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Code invalide");
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const handleResend = async (): Promise<void> => {
+    if (step.kind !== "verify_email") return;
+    setError(null);
+    setNotice(null);
+    setPending(true);
+    try {
+      const result = await postJson("/api/app-auth/verify-email/resend", {
+        token,
+        challengeId: step.challengeId,
+      });
+      if (typeof result.challengeId === "string") {
+        setStep({ kind: "verify_email", challengeId: result.challengeId, email: step.email });
+        setCode("");
+        setNotice("Un nouveau code de vérification a été envoyé.");
+      } else if (result.step === "pending_approval") {
+        setStep({
+          kind: "pending",
+          message:
+            typeof result.message === "string"
+              ? result.message
+              : "Votre inscription est en attente de validation.",
+        });
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Impossible de renvoyer le code");
     } finally {
       setPending(false);
     }
@@ -147,6 +186,7 @@ export function AppAuthPortal({ token, title, consent }: Props) {
                   ? "Vérification en deux étapes"
                   : "Inscription en attente"}
         </h2>
+        {notice === null ? null : <p className="alert success">{notice}</p>}
         {step.kind === "pending" ? (
           <>
             <p className="hint">{step.message}</p>
@@ -174,11 +214,22 @@ export function AppAuthPortal({ token, title, consent }: Props) {
             <button type="submit" className="btn" disabled={pending}>
               {pending ? "Vérification…" : "Valider le code"}
             </button>
+            {step.kind === "verify_email" ? (
+              <button
+                type="button"
+                className="btn ghost small"
+                disabled={pending}
+                onClick={() => void handleResend()}
+              >
+                Renvoyer le code
+              </button>
+            ) : null}
             <button
               type="button"
               className="btn ghost small"
               onClick={() => {
                 setError(null);
+                setNotice(null);
                 setStep({ kind: "login" });
               }}
             >
@@ -237,6 +288,7 @@ export function AppAuthPortal({ token, title, consent }: Props) {
               className="btn ghost small"
               onClick={() => {
                 setError(null);
+                setNotice(null);
                 setStep({ kind: step.kind === "login" ? "register" : "login" });
               }}
             >

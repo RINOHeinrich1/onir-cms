@@ -187,6 +187,45 @@ async function authView(
 // Inscription / vérification / connexion
 // ---------------------------------------------------------------------------
 
+async function sendEmailVerification(
+  deps: AppUserAuthDependencies,
+  input: { link: ChatLink; appUserId: string; email: string; context: AppUserAuthRequestContext },
+): Promise<
+  | { step: "verify_email"; challengeId: string; expiresAt: string }
+  | { step: "pending_approval"; message: string }
+> {
+  const transport = await tryEmailTransport(deps, input.link.organizationId);
+  if (transport === null) {
+    return {
+      step: "pending_approval",
+      message:
+        "Votre compte est créé. Aucun transport email valide n’est configuré : un administrateur doit activer votre inscription.",
+    };
+  }
+  const code = emailCode();
+  const expiresAt = new Date(Date.now() + CODE_TTL_MS).toISOString();
+  const challenge = await deps.auth.createChallenge({
+    organizationId: input.link.organizationId,
+    appUserId: input.appUserId,
+    linkId: input.link.id,
+    purpose: "email_verification",
+    email: input.email,
+    codeHash: codeHash(code),
+    expiresAt,
+    maxAttempts: MAX_ATTEMPTS,
+    ip: input.context.ip,
+    userAgent: input.context.userAgent,
+  });
+  await sendAuthCode(deps, {
+    organizationId: input.link.organizationId,
+    link: input.link,
+    to: input.email,
+    code,
+    purpose: "email_verification",
+  });
+  return { step: "verify_email", challengeId: challenge.id, expiresAt };
+}
+
 export async function registerAppUser(
   deps: AppUserAuthDependencies,
   input: {
@@ -211,7 +250,36 @@ export async function registerAppUser(
     throw new ValidationError("Vous devez accepter la politique de confidentialité");
   }
   const existing = await deps.auth.findCredentialsByEmail(link.organizationId, email);
-  if (existing !== null) throw new ValidationError("Un compte existe déjà pour cet email");
+  if (existing !== null) {
+    if (existing.emailVerifiedAt !== null) {
+      throw new ValidationError("Un compte existe déjà pour cet email");
+    }
+    if (!verifyAppUserPassword(input.password as string, existing.passwordHash)) {
+      throw new ValidationError("Un compte existe déjà pour cet email");
+    }
+    const existingRegistration = await deps.auth.findRegistration(
+      link.organizationId,
+      link.id,
+      existing.appUserId,
+    );
+    if (existingRegistration === null) {
+      await deps.auth.createRegistration({
+        organizationId: link.organizationId,
+        appUserId: existing.appUserId,
+        linkId: link.id,
+        active: false,
+        expiresAt: null,
+        createdBy: null,
+        source: "self_signup",
+      });
+    }
+    return sendEmailVerification(deps, {
+      link,
+      appUserId: existing.appUserId,
+      email,
+      context: input.context,
+    });
+  }
 
   const appUser = await findOrCreateRegisteredAppUser(deps, link, email, input.nom, input.prenom);
   await deps.auth.createCredentials({
@@ -237,36 +305,12 @@ export async function registerAppUser(
     });
   }
 
-  const transport = await tryEmailTransport(deps, link.organizationId);
-  if (transport === null) {
-    return {
-      step: "pending_approval",
-      message:
-        "Votre compte est créé. Aucun transport email valide n’est configuré : un administrateur doit activer votre inscription.",
-    };
-  }
-  const code = emailCode();
-  const expiresAt = new Date(Date.now() + CODE_TTL_MS).toISOString();
-  const challenge = await deps.auth.createChallenge({
-    organizationId: link.organizationId,
-    appUserId: appUser.id,
-    linkId: link.id,
-    purpose: "email_verification",
-    email,
-    codeHash: codeHash(code),
-    expiresAt,
-    maxAttempts: MAX_ATTEMPTS,
-    ip: input.context.ip,
-    userAgent: input.context.userAgent,
-  });
-  await sendAuthCode(deps, {
-    organizationId: link.organizationId,
+  return sendEmailVerification(deps, {
     link,
-    to: email,
-    code,
-    purpose: "email_verification",
+    appUserId: appUser.id,
+    email,
+    context: input.context,
   });
-  return { step: "verify_email", challengeId: challenge.id, expiresAt };
 }
 
 async function findOrCreateRegisteredAppUser(
@@ -340,7 +384,13 @@ export async function verifyAppUserEmail(
   if (link.registrationRequiresApproval === true) {
     return { status: "pending_approval" };
   }
-  if (!isAppUserRegistrationUsable(registration)) {
+  if (!registration.active) {
+    if (
+      registration.deactivatedAt !== null ||
+      (registration.expiresAt !== null && new Date(registration.expiresAt).getTime() <= Date.now())
+    ) {
+      throw new ForbiddenError("Votre inscription est désactivée ou expirée");
+    }
     await deps.auth.updateRegistration(link.organizationId, registration.id, {
       active: true,
       activatedAt: new Date().toISOString(),
@@ -348,6 +398,37 @@ export async function verifyAppUserEmail(
     });
   }
   return { status: "active" };
+}
+
+export async function resendAppUserVerification(
+  deps: AppUserAuthDependencies,
+  input: { token: string; challengeId: string; context: AppUserAuthRequestContext },
+): Promise<
+  | { step: "verify_email"; challengeId: string; expiresAt: string }
+  | { step: "pending_approval"; message: string }
+> {
+  const { link } = await loadRegisteredLink(deps, input.token);
+  const challenge = await deps.auth.findChallengeById(link.organizationId, input.challengeId);
+  if (
+    challenge === null ||
+    challenge.linkId !== link.id ||
+    challenge.purpose !== "email_verification" ||
+    challenge.appUserId === null
+  ) {
+    throw new ValidationError("Demande de code invalide");
+  }
+  const credentials = await deps.auth.findCredentialsByUserId(
+    link.organizationId,
+    challenge.appUserId,
+  );
+  if (credentials === null) throw new ValidationError("Demande de code invalide");
+  if (credentials.emailVerifiedAt !== null) throw new ValidationError("Email déjà vérifié");
+  return sendEmailVerification(deps, {
+    link,
+    appUserId: challenge.appUserId,
+    email: challenge.email,
+    context: input.context,
+  });
 }
 
 export async function loginAppUser(
@@ -359,6 +440,7 @@ export async function loginAppUser(
     context: AppUserAuthRequestContext;
   },
 ): Promise<
+  | { step: "verify_email"; challengeId: string; expiresAt: string; email: string }
   | { step: "two_factor"; challengeId: string; expiresAt: string }
   | {
       step: "authenticated";
@@ -394,14 +476,38 @@ export async function loginAppUser(
     throw new ValidationError("Email ou mot de passe incorrect");
   }
   await deps.auth.recordLoginSuccess(link.organizationId, credentials.appUserId);
-  if (credentials.emailVerifiedAt === null) {
-    throw new ForbiddenError("Veuillez vérifier votre adresse email avant de vous connecter");
-  }
   const registration = await deps.auth.findRegistration(
     link.organizationId,
     link.id,
     credentials.appUserId,
   );
+  if (credentials.emailVerifiedAt === null) {
+    if (registration === null)
+      throw new ForbiddenError("Inscription requise pour cette application");
+    if (
+      !registration.active &&
+      (registration.deactivatedAt !== null ||
+        (registration.expiresAt !== null &&
+          new Date(registration.expiresAt).getTime() <= Date.now()))
+    ) {
+      throw new ForbiddenError("Votre inscription est désactivée ou expirée");
+    }
+    const verification = await sendEmailVerification(deps, {
+      link,
+      appUserId: credentials.appUserId,
+      email,
+      context: input.context,
+    });
+    if (verification.step === "pending_approval") {
+      throw new ForbiddenError(verification.message);
+    }
+    return {
+      step: "verify_email",
+      challengeId: verification.challengeId,
+      expiresAt: verification.expiresAt,
+      email,
+    };
+  }
   requireUsableRegistration(registration);
   const transport = await tryEmailTransport(deps, link.organizationId);
   if (

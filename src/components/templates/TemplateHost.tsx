@@ -741,6 +741,17 @@ export function TemplateHost({
           return { step: "authenticated" };
         }
         const json = await postAuth("/login", { email: data.email, password: data.password });
+        if (json.step === "verify_email") {
+          setAuthState((current) => ({
+            ...current,
+            step: "verify_email",
+            email: data.email,
+            challengeId: typeof json.challengeId === "string" ? json.challengeId : null,
+            message: "Un nouveau code de vérification a été envoyé.",
+            error: null,
+          }));
+          return json as { step: string; challengeId?: string; expiresAt?: string };
+        }
         if (json.step === "two_factor") {
           setAuthState((current) => ({
             ...current,
