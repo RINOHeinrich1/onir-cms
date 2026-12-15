@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { CharterSelect } from "@/components/ui/CharterSelect";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
 
 type OrganizationOption = { id: string; name: string };
@@ -43,22 +44,24 @@ export function OrganizationSwitcher({
     }
   };
 
+  const options = [
+    ...(activeOrganizationId === null ? [{ value: "", label: "Aucune organisation" }] : []),
+    ...organizations.map((organization) => ({
+      value: organization.id,
+      label: organization.name,
+    })),
+  ];
+
   return (
-    <label className="org-switcher" title={error ?? "Changer d'organisation"}>
-      <span className="sr-only">Organisation active</span>
-      <select
+    <span className="org-switcher" title={error ?? "Changer d'organisation"}>
+      <CharterSelect
         value={activeOrganizationId ?? ""}
+        options={options}
+        onChange={(organizationId) => void onChange(organizationId)}
+        ariaLabel="Organisation active"
         disabled={pending}
-        onChange={(event) => void onChange(event.target.value)}
-      >
-        {activeOrganizationId === null ? <option value="">Aucune organisation</option> : null}
-        {organizations.map((organization) => (
-          <option key={organization.id} value={organization.id}>
-            {organization.name}
-          </option>
-        ))}
-      </select>
+      />
       {error !== null ? <span className="badge orange">{error}</span> : null}
-    </label>
+    </span>
   );
 }

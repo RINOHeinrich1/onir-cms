@@ -1335,3 +1335,274 @@
   height: 32px;
   width: auto;
 }
+
+/* ============================================================
+   Sélecteur personnalisé de la charte (HTML/CSS du drive)
+   ============================================================ */
+.menu {
+  display: none;
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 280px;
+  max-width: calc(100vw - 32px);
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--sh-lifted);
+  z-index: 60;
+}
+.menu.on {
+  display: block;
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: var(--surface-2);
+  outline: none;
+}
+.menu-item:active {
+  background: var(--active);
+}
+.mi-t {
+  display: block;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.mi-d {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.chev {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  transition: transform var(--dur-1) var(--ease-std);
+}
+button[aria-expanded="true"] .chev {
+  transform: rotate(180deg);
+}
+.sel-wrap {
+  position: relative;
+  display: block;
+}
+.sel-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-field);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.sel-btn:hover {
+  border-color: var(--border-strong);
+}
+.sel-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.sel-btn .chev {
+  margin-left: auto;
+}
+.sel-val {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sel-scrim {
+  display: none;
+}
+.sel-menu {
+  width: 100%;
+}
+.sel-wrap.open .sel-menu {
+  display: block;
+}
+.sel-grip,
+.sel-head {
+  display: none;
+}
+.sel-opt {
+  height: auto;
+  min-height: 36px;
+  padding: 12px 12px;
+  gap: 12px;
+}
+.sel-opt .mi-d {
+  display: none;
+}
+.sel-ic {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  color: var(--accent);
+}
+.sel-ic svg {
+  display: block;
+}
+.sel-tx {
+  min-width: 0;
+}
+.sel-opt .mi-t {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sel-check {
+  margin-left: auto;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  color: var(--primary);
+  opacity: 0;
+}
+.sel-opt[aria-selected="true"] .sel-check {
+  opacity: 1;
+}
+.sel-opt[aria-selected="true"] {
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .sel-btn {
+    height: 44px;
+  }
+  .sel-menu {
+    position: fixed;
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 90;
+    width: 100%;
+    max-width: none;
+    padding: 4px 16px calc(16px + env(safe-area-inset-bottom));
+    border-radius: 16px 16px 0 0;
+  }
+  .sel-wrap.open .sel-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 89;
+    background: rgba(10, 10, 11, 0.48);
+  }
+  .sel-grip {
+    display: block;
+    width: 44px;
+    height: 4px;
+    margin: 8px auto 4px;
+    border-radius: 999px;
+    background: var(--border-strong);
+  }
+  .sel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 0 12px;
+  }
+  .sel-title {
+    color: var(--ink);
+    font-size: 16px;
+    line-height: 24px;
+    font-weight: 600;
+  }
+  .sel-close {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin: -8px -8px -8px 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .sel-close:hover {
+    background: var(--surface-2);
+  }
+  .sel-opt {
+    min-height: 56px;
+    padding: 10px 4px;
+  }
+  .sel-opt .mi-d {
+    display: block;
+  }
+}
+
+/* Le sélecteur d'organisation du header utilise la largeur bornée existante. */
+:is(.dash, .auth-shell) .org-switcher {
+  width: 14rem;
+  max-width: 100%;
+}
+:is(.dash, .auth-shell) .org-switcher .sel-wrap {
+  width: 100%;
+}
+:is(.dash, .auth-shell) .field > .sel-wrap {
+  margin-top: 6px;
+}
+@media (max-width: 640px) {
+  :is(.dash, .auth-shell) .org-switcher {
+    width: 10rem;
+    max-width: 10rem;
+  }
+}
+
+/* Variantes canoniques complémentaires de la charte */
+.btn-orange {
+  background: var(--orange);
+  color: var(--on-orange);
+  border-color: transparent;
+}
+.btn-orange:hover {
+  filter: brightness(1.05);
+}
+.btn-nature {
+  background: var(--nature);
+  color: #fff;
+  border-color: transparent;
+}
+.btn-nature:hover {
+  filter: brightness(1.07);
+}
+.btn.btn-lg,
+.btn-lg {
+  height: 44px;
+  min-height: 44px;
+  padding: 0 22px;
+  font-size: 15px;
+}
