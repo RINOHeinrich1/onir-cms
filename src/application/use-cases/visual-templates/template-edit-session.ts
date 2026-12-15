@@ -654,6 +654,40 @@ export async function continueTemplateEditSession(
   return saved;
 }
 
+export async function previewTemplateEditSessionProposal(
+  deps: TemplateEditSessionDependencies,
+  actor: Actor,
+  context: TemplateEditSessionContext,
+  sessionId: string,
+): Promise<{ session: TemplateEditSession; values: TemplateParamValues }> {
+  assertCan(actor, "links:update");
+  const session = await deps.sessions.find(organizationOf(actor), context.linkId, sessionId);
+  if (session === null) throw new NotFoundError("Session d’édition introuvable");
+  const proposal = session.state.pendingProposal;
+  if (proposal === null) throw new ValidationError("Aucune proposition en attente");
+  let values = session.state.pendingValues ?? null;
+  if (values !== null) {
+    const referenceErrors = validateTemplateEditReferences(context.editor, values);
+    if (referenceErrors.length > 0)
+      throw new ValidationError(
+        referenceErrors.map((error) => `${error.field} — ${error.message}`).join(" ; "),
+      );
+  } else {
+    const result = applyTemplateEditProposal({
+      editor: context.editor,
+      schema: context.schema,
+      values: context.workingParams,
+      proposal,
+    });
+    if (!result.ok)
+      throw new ValidationError(
+        result.errors.map((error) => `${error.field} — ${error.message}`).join(" ; "),
+      );
+    values = result.values;
+  }
+  return { session, values };
+}
+
 export async function applyTemplateEditSessionProposal(
   deps: TemplateEditSessionDependencies,
   actor: Actor,

@@ -44,8 +44,6 @@ export function DisplayEditAssistantDrawer({
   const [events, setEvents] = useState<TemplateEditExecutionEvent[]>([]);
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [previewApplied, setPreviewApplied] = useState(false);
-  const applyRef = useRef(context.onApply);
-  applyRef.current = context.onApply;
   const paramsRef = useRef(context.params);
   paramsRef.current = context.params;
   const base = `/api/links/${context.linkId}/ai-edit/sessions`;
@@ -70,7 +68,6 @@ export function DisplayEditAssistantDrawer({
       .then((json) => {
         if (!cancelled) {
           setSession(json.session);
-          applyRef.current(json.session.state.workingParams);
         }
       })
       .catch((cause: unknown) => {
@@ -153,7 +150,7 @@ export function DisplayEditAssistantDrawer({
       setInput("");
       setStep(3);
       setPreviewApplied(false);
-      if (finalSession.state.pendingProposal !== null) void apply(finalSession);
+      if (finalSession.state.pendingProposal !== null) void preview(finalSession);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Réponse indisponible");
     } finally {
@@ -165,14 +162,14 @@ export function DisplayEditAssistantDrawer({
     void send(`Je veux modifier « ${candidate.label} »`);
   };
 
-  const apply = async (target?: TemplateEditSession): Promise<void> => {
+  const preview = async (target?: TemplateEditSession): Promise<void> => {
     const active = target ?? session;
     if (active === null || applying) return;
     setApplying(true);
     setError(null);
     try {
       const json = await readJson<ApplyResponse>(
-        await fetch(`${base}/${active.id}/apply`, {
+        await fetch(`${base}/${active.id}/preview`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ params: context.params, surface: context.surface }),
@@ -182,7 +179,7 @@ export function DisplayEditAssistantDrawer({
       setSession(json.session);
       setPreviewApplied(true);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Application impossible");
+      setError(cause instanceof Error ? cause.message : "Aperçu impossible");
     } finally {
       setApplying(false);
     }
@@ -207,10 +204,11 @@ export function DisplayEditAssistantDrawer({
     }
   };
 
-  const cancelProposal = async (): Promise<void> => {
+  const cancelProposal = (): void => {
     context.onCancelPreview();
     setPreviewApplied(false);
-    await restart();
+    setInput("");
+    setStep(2);
   };
 
   const copyAudit = async (): Promise<void> => {
@@ -391,7 +389,7 @@ export function DisplayEditAssistantDrawer({
                 candidate={lastProposalMessage.candidate}
                 applying={applying || !previewApplied}
                 onApply={() => void save()}
-                onCancel={() => void cancelProposal()}
+                onCancel={() => cancelProposal()}
                 applyLabel="Enregistrer"
                 cancelLabel="Annuler"
               />
@@ -412,7 +410,7 @@ export function DisplayEditAssistantDrawer({
             </div>
           )}
           <div className="display-assistant-actions" style={{ marginTop: 12 }}>
-            <button type="button" className="btn ghost small" onClick={() => void cancelProposal()}>
+            <button type="button" className="btn ghost small" onClick={() => cancelProposal()}>
               Reformuler la demande
             </button>
             <button
