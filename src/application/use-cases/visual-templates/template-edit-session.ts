@@ -54,6 +54,42 @@ function candidateId(candidate: TemplateEditCandidate): string {
   return `${candidate.collection}:${candidate.itemId}`;
 }
 
+function selectedRegionBindingParams(
+  editor: TemplateEditorManifest,
+  regionId: string | null,
+): string[] {
+  if (regionId === null) return [];
+  return [
+    ...new Set(
+      editor.bindings
+        .filter(
+          (binding) =>
+            binding.regions.includes(regionId) &&
+            (editor.version === 1 || (binding as { itemId?: string }).itemId === undefined),
+        )
+        .map((binding) => binding.param),
+    ),
+  ];
+}
+
+function proposalRespectsRegion(
+  proposal: { operations: { op: string; target?: { kind?: string; path?: string } }[] },
+  params: string[],
+): boolean {
+  if (params.length === 0) return true;
+  return proposal.operations.every(
+    (operation) =>
+      operation.op === "set" &&
+      operation.target?.kind === "param" &&
+      typeof operation.target.path === "string" &&
+      params.some(
+        (param) =>
+          operation.target?.path === param ||
+          operation.target?.path?.startsWith(`${param}.`) === true,
+      ),
+  );
+}
+
 export async function startTemplateEditSession(
   deps: TemplateEditSessionDependencies,
   actor: Actor,
@@ -209,6 +245,16 @@ export async function continueTemplateEditSession(
     },
     40,
   );
+  const regionParams = selectedRegionBindingParams(context.editor, selection);
+  const selectedRegion =
+    selection === null
+      ? undefined
+      : {
+          id: selection,
+          label:
+            context.editor.regions.find((region) => region.id === selection)?.label ?? selection,
+          params: regionParams,
+        };
 
   emitTemplateEditEvent(events, {
     stage: "targets",
@@ -253,7 +299,10 @@ export async function continueTemplateEditSession(
     },
   });
 
-  if (candidates.length === 0) {
+  if (
+    candidates.length === 0 &&
+    (selectedRegion === undefined || selectedRegion.params.length === 0)
+  ) {
     const reply = createTemplateEditMessage(
       "assistant",
       "Je n’ai trouvé aucune cible éditable correspondant à cette demande. Précisez la page ou l’élément à modifier.",
@@ -383,6 +432,7 @@ export async function continueTemplateEditSession(
       request: message,
       page: pageResolution.page,
       candidates,
+      ...(selectedRegion === undefined ? {} : { selectedRegion }),
       editor: context.editor,
       schema: context.schema,
       values: workingParams,
@@ -416,7 +466,37 @@ export async function continueTemplateEditSession(
       });
     }
 
-    if (planned.status === "noop") {
+    if (
+      planned.status === "proposed" &&
+      !proposalRespectsRegion(planned.proposal, selectedRegion?.params ?? [])
+    ) {
+      const reply = createTemplateEditMessage(
+        "assistant",
+        "La proposition dépasse la partie sélectionnée ou utilise une opération non autorisée. Reformulez la demande pour cette zone.",
+      );
+      state = appendTemplateEditMessage(
+        { ...state, pendingProposal: null, pendingCandidate: null },
+        reply,
+      );
+      await deps.audit.record({
+        organizationId: organizationOf(actor),
+        linkId: context.linkId,
+        sessionId,
+        messageId: reply.id,
+        turnId,
+        actorId: actor.id,
+        event: "proposal_rejected",
+        stage,
+        templateId: context.templateId,
+        templateVersion: context.templateVersion,
+        content: reply.content,
+        beforeHash: hashValues(workingParams),
+        warnings: planned.warnings,
+        rawResponse: planned.rawPlan,
+        validationErrors: ["proposal_outside_selected_region"],
+        metadata: { selection, surface: context.surface, attempts: planned.attempts },
+      });
+    } else if (planned.status === "noop") {
       const reply = createTemplateEditMessage("assistant", planned.message);
       state = appendTemplateEditMessage(
         {

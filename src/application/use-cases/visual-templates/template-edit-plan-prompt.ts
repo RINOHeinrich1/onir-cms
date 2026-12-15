@@ -43,6 +43,7 @@ export function buildTemplateEditPlanPrompt(input: {
   request: string;
   page: TemplateEditPageContext | null;
   candidates: TemplateEditCandidate[];
+  selectedRegion?: { id: string; label?: string; params: string[] };
   editor: TemplateEditorManifest;
   schema: TemplateParamSchema[];
   values: TemplateParamValues;
@@ -57,7 +58,10 @@ export function buildTemplateEditPlanPrompt(input: {
 }): { system: string; user: string } {
   const candidates = input.candidates.slice(0, PLAN_PROMPT_MAX_CANDIDATES);
   const collectionParams = new Set(candidates.map((candidate) => candidate.collection));
-  const schemas = input.schema.filter((node) => collectionParams.has(node.key));
+  const regionParams = new Set(input.selectedRegion?.params ?? []);
+  const schemas = input.schema.filter(
+    (node) => collectionParams.has(node.key) || regionParams.has(node.key),
+  );
   const insertion = input.editor.version === 2 ? (input.editor.insertion ?? []) : [];
   const items = candidates.map((candidate) => ({
     id: candidateKey(candidate),
@@ -104,6 +108,9 @@ export function buildTemplateEditPlanPrompt(input: {
       `Demande : ${input.request}`,
       `Conversation précédente :\n${formatTemplateEditHistory(input.history ?? [])}`,
       `Page courante : ${input.page === null ? "aucune" : `${input.page.label} (${input.page.pageId})`}`,
+      `Zone sélectionnée : ${input.selectedRegion === undefined ? "aucune" : `${input.selectedRegion.label ?? input.selectedRegion.id} (${input.selectedRegion.id})`}`,
+      `Paramètres autorisés de la zone : ${JSON.stringify(input.selectedRegion?.params ?? [])}`,
+      "Lorsqu'une zone est sélectionnée, utilise exclusivement des opérations set sur un target kind=param et un chemin autorisé. N'utilise aucune autre collection, aucun autre champ, aucune structure.",
       `Candidats : ${JSON.stringify(items)}`,
       `Schémas des collections candidates : ${JSON.stringify(schemas)}`,
       `Règles d’insertion : ${JSON.stringify(insertion)}`,
