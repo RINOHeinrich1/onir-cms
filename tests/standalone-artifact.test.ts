@@ -125,6 +125,45 @@ describe("assemblage standalone", () => {
     expect(configJson.template.frameUrl).toBeUndefined();
   });
 
+  it("assemble un template iframe avec son document hôte local", () => {
+    const iframeConfig = {
+      ...config,
+      template: {
+        ...config.template,
+        mode: "iframe",
+        frameUrl: "/api/template-frame/template/1.0.0?surface=page",
+      },
+    } as unknown as StandaloneRuntimeConfig;
+    const artifact = assembleStandaloneArtifact({
+      buildId: input.buildId,
+      chatLinkId: input.chatLinkId,
+      organizationId: input.organizationId,
+      configHash: input.configHash,
+      createdAt: input.createdAt,
+      config: iframeConfig,
+      templateEntryPath: "index.js",
+      templateIntegrity: "sha256-test",
+      runtimeJs: new Uint8Array([1]),
+      runtimeCss: new Uint8Array([2]),
+      templateFiles: [
+        { path: "index.js", contentType: "text/javascript", data: new Uint8Array([6]) },
+        { path: "shared.js", contentType: "text/javascript", data: new Uint8Array([8]) },
+      ],
+    });
+    expect(artifact.manifest.files).toContain("template-frame.html");
+    expect(artifact.manifest.files).toContain("template/index.js");
+    const frame = artifact.files.find((file) => file.path === "template-frame.html");
+    expect(frame).toBeDefined();
+    const html = new TextDecoder().decode(frame?.data);
+    expect(html).toContain('<base href="./template/">');
+    expect(html).toContain('src="index.js"');
+    expect(html).toContain('integrity="sha256-test"');
+    const configFile = artifact.files.find((file) => file.path === "config.json");
+    const configJson = JSON.parse(new TextDecoder().decode(configFile?.data));
+    expect(configJson.template.frameUrl).toBe("./template-frame.html");
+    expect(configJson.template.entryUrl).toBe("./template/index.js");
+  });
+
   it("refuse les chemins d'asset hors artefact", () => {
     expect(() =>
       assembleStandaloneArtifact({

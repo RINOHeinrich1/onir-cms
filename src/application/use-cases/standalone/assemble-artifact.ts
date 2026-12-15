@@ -1,4 +1,5 @@
 import { ValidationError } from "@/application/errors";
+import { renderIframeFrame } from "@/domain/iframe-frame";
 import type { StandaloneRuntimeConfig } from "@/domain/standalone";
 import {
   renderStandaloneConfigJson,
@@ -30,6 +31,8 @@ export type AssembleStandaloneArtifactInput = {
   lang?: string;
   config: StandaloneRuntimeConfig;
   templateEntryPath: string;
+  /** Intégrité SRI de l'entrée pour les templates iframe. */
+  templateIntegrity?: string;
   runtimeJs: Uint8Array;
   runtimeCss: Uint8Array;
   templateFiles: StandaloneTemplateFile[];
@@ -55,12 +58,12 @@ function utf8(value: string): Uint8Array {
   return new TextEncoder().encode(value);
 }
 
-/** Assemble les fichiers d'un build V1 (Web Component uniquement). */
+/** Assemble les fichiers d'un build V1 (Web Component ou iframe). */
 export function assembleStandaloneArtifact(
   input: AssembleStandaloneArtifactInput,
 ): AssembledStandaloneArtifact {
-  if (input.config.template.mode !== "web-component") {
-    throw new ValidationError("Le build standalone iframe n'est pas encore supporté en V1");
+  if (input.config.template.mode !== "web-component" && input.config.template.mode !== "iframe") {
+    throw new ValidationError("Mode de template non supporté pour le build standalone");
   }
 
   const templateFiles = input.templateFiles.map((file) => ({
@@ -72,7 +75,19 @@ export function assembleStandaloneArtifact(
     ...input.config.template,
     entryUrl: `./template/${entryPath}`,
   };
-  delete template.frameUrl;
+  let frameDocument: string | null = null;
+  if (input.config.template.mode === "iframe") {
+    template.frameUrl = "./template-frame.html";
+    frameDocument = renderIframeFrame({
+      title: input.title ?? "Template de discussion",
+      entry: entryPath,
+      integrity: input.templateIntegrity ?? "",
+      element: input.config.template.element ?? "",
+      versionRoot: "./template/",
+    });
+  } else {
+    delete template.frameUrl;
+  }
   const config: StandaloneRuntimeConfig = { ...input.config, template };
   const artifactInput = {
     buildId: input.buildId,
@@ -103,6 +118,15 @@ export function assembleStandaloneArtifact(
       contentType: "application/json; charset=utf-8",
       data: utf8(renderStandaloneManifestJson(artifactInput)),
     },
+    ...(frameDocument === null
+      ? []
+      : [
+          {
+            path: "template-frame.html",
+            contentType: "text/html; charset=utf-8",
+            data: utf8(frameDocument),
+          },
+        ]),
     {
       path: "runtime.js",
       contentType: "text/javascript; charset=utf-8",
