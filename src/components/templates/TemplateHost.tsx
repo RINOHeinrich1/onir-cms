@@ -1340,6 +1340,11 @@ export function TemplateHost({
       surface,
       allowAttachments,
       receiveMessages,
+      authBaseUrl,
+      authState.step,
+      postAuth,
+      startRegisteredConversation,
+      startRegisteredConversationPreview,
     ],
   );
 

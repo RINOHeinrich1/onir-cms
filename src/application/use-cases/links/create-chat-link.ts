@@ -212,6 +212,7 @@ export async function createChatLinkForOrganization(
     expiresAt,
     sources,
     userStateEnabled,
+    ...registrationSettings,
     channels,
     aiProviderId: aiAssignment?.aiProviderId ?? null,
     aiModel: aiAssignment?.aiModel ?? null,
