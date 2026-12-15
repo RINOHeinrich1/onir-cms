@@ -5,6 +5,13 @@ Toutes les évolutions notables de ce projet sont documentées dans ce fichier.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 versionnement suit [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [0.51.0](https://github.com/RINOHeinrich1/onir-cms/compare/v0.50.0...v0.51.0) (2026-12-15)
+
+
+### Features
+
+* **standalone+ui:** utilisateurs, déploiement standalone iframe et CORS ([#359](https://github.com/RINOHeinrich1/onir-cms/issues/359)) ([e61ff34](https://github.com/RINOHeinrich1/onir-cms/commit/e61ff3494b4a79318d52ced0e0b06ad7840c42b4))
+
 ## [0.50.0](https://github.com/RINOHeinrich1/onir-cms/compare/v0.49.0...v0.50.0) (2026-12-15)
 
 
