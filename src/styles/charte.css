@@ -1163,3 +1163,175 @@
     height: 44px;
   }
 }
+
+/* ---------- Sélecteurs (combos) ---------- */
+:is(.dash, .auth-shell) select:not([multiple]) {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 36px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-field);
+  background-color: var(--surface);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235E6F65' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 16px;
+  color: var(--ink);
+  font: 500 14px / 20px var(--font-sans);
+  cursor: pointer;
+  transition:
+    border-color var(--dur-2) var(--ease-std),
+    box-shadow var(--dur-2) var(--ease-std);
+}
+:is(.dash, .auth-shell) select:not([multiple]):hover {
+  border-color: var(--border-strong);
+}
+:is(.dash, .auth-shell) select:not([multiple]):focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+:root[data-theme="dark"] :is(.dash, .auth-shell) select:not([multiple]) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23A1A1AA' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+:is(.dash, .auth-shell) .org-switcher select {
+  width: 14rem;
+  height: 36px;
+  padding: 0 36px 0 12px;
+  border-radius: var(--r-field);
+  font-size: 14px;
+  font-weight: 500;
+}
+:is(.dash, .auth-shell) .org-switcher select:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+@media (max-width: 640px) {
+  :is(.dash, .auth-shell) select:not([multiple]) {
+    height: 44px;
+    min-height: 44px;
+  }
+  :is(.dash, .auth-shell) .org-switcher select {
+    height: 44px;
+    font-size: 13px;
+  }
+}
+
+/* ---------- Onglets : espacement et absence de ligne décorative ---------- */
+:is(.dash, .auth-shell) .page-tabs,
+:is(.dash, .auth-shell) .channel-tabs,
+:is(.dash, .auth-shell) .account-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 0;
+  border-bottom: 0;
+}
+:is(.dash, .auth-shell) .page-tabs .channel-tab,
+:is(.dash, .auth-shell) .channel-tabs .channel-tab,
+:is(.dash, .auth-shell) .account-subtabs .channel-tab {
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+}
+:is(.dash, .auth-shell) .page-tabs .channel-tab:hover,
+:is(.dash, .auth-shell) .channel-tabs .channel-tab:hover:not(:disabled),
+:is(.dash, .auth-shell) .account-subtabs .channel-tab:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+  color: var(--ink);
+}
+:is(.dash, .auth-shell) .page-tabs .channel-tab[aria-selected="true"],
+:is(.dash, .auth-shell) .channel-tabs .channel-tab[aria-selected="true"],
+:is(.dash, .auth-shell) .account-subtabs .channel-tab[aria-selected="true"] {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+}
+@media (max-width: 640px) {
+  :is(.dash, .auth-shell) .page-tabs,
+  :is(.dash, .auth-shell) .channel-tabs,
+  :is(.dash, .auth-shell) .account-subtabs {
+    margin: 0 0 16px;
+    padding-bottom: 0;
+  }
+}
+
+/* ---------- Pill « Organisation active » ---------- */
+:is(.dash, .auth-shell) .dash-active-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-pill);
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+:is(.dash, .auth-shell) .dash-active-pill i {
+  width: 6px;
+  height: 6px;
+}
+
+/* ---------- Modales : en-tête sans bordure décorative ---------- */
+:is(.dash, .auth-shell) .modal-head {
+  padding: 0 0 16px;
+  border: 0;
+  border-top: 0;
+  border-bottom: 0;
+  background: transparent;
+}
+:is(.dash, .auth-shell) .modal-close {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+}
+:is(.dash, .auth-shell) .modal-close:hover {
+  background: var(--surface-2);
+}
+
+/* ---------- Suppression des barres décoratives héritées ---------- */
+:is(.dash, .auth-shell) .stat-card,
+:is(.dash, .auth-shell) .modeles-card,
+:is(.dash, .auth-shell) .doc-callout,
+:is(.dash, .auth-shell) .chatbot-form-section.template-ai-toggle-card {
+  border: 1px solid var(--line);
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--card);
+}
+:is(.dash, .auth-shell) .stat-card.warn {
+  border-top-color: var(--line);
+}
+
+/* ---------- Logo sur les écrans d'authentification ---------- */
+.auth-shell .auth-logo {
+  display: flex;
+  align-items: center;
+  margin: 0 0 16px;
+}
+.auth-shell .auth-logo img {
+  height: 32px;
+  width: auto;
+}
