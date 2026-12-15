@@ -13078,3 +13078,58 @@ a.subtab {
   border-color: var(--accent);
   color: #fff;
 }
+
+.link-config-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 0 0 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.link-config-tab {
+  flex: 1;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.link-config-tab.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.data-binding-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.data-binding-head .hint {
+  margin: 0.35rem 0 0.75rem;
+}
+.data-binding-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.data-binding-toggle {
+  align-items: flex-start;
+  margin: 0 0 0.85rem;
+}
+.data-binding-toggle small {
+  display: block;
+  margin-top: 2px;
+  opacity: 0.8;
+}
+@media (max-width: 640px) {
+  .link-config-tabs {
+    flex-direction: column;
+  }
+}

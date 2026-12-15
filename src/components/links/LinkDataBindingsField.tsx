@@ -111,33 +111,32 @@ export function LinkDataBindingsField({
   }, [templateId, templateVersion, linkId, surface]);
 
   if (templateId === null || templateVersion === null) return null;
-  if (loading) return <p className="hint">Chargement des sources de fiches…</p>;
-  if (loadError) return <p className="alert error">Impossible de charger les sources de fiches.</p>;
+  if (loading) return <p className="hint">Chargement des paramètres dynamiques…</p>;
+  if (loadError)
+    return <p className="alert error">Impossible de charger les paramètres dynamiques.</p>;
   if (contracts.length === 0)
-    return <p className="hint">Ce template ne déclare aucune source de fiches.</p>;
+    return <p className="hint">Ce template ne déclare aucun paramètre dynamique.</p>;
 
   return (
     <div>
       <h3 className="text-title" style={{ fontSize: "0.95rem", margin: "0 0 0.25rem" }}>
-        Sources de fiches
+        Paramètres dynamiques
       </h3>
       {linkId === null || surface === null ? (
-        <p className="hint">Enregistrez le lien pour configurer ses sources de fiches.</p>
+        <p className="hint">Enregistrez le lien pour configurer ses paramètres dynamiques.</p>
       ) : (
         contracts.map((contract) => {
-          const binding =
-            ficheBindings.find(
-              (entry) =>
-                entry.contractKey === contract.key &&
-                entry.linkId === linkId &&
-                entry.surface === surface,
-            ) ??
-            ficheBindings.find(
-              (entry) =>
-                entry.contractKey === contract.key &&
-                entry.linkId === null &&
-                entry.surface === null,
-            );
+          const specificBinding = ficheBindings.find(
+            (entry) =>
+              entry.contractKey === contract.key &&
+              entry.linkId === linkId &&
+              entry.surface === surface,
+          );
+          const defaultBinding = ficheBindings.find(
+            (entry) =>
+              entry.contractKey === contract.key && entry.linkId === null && entry.surface === null,
+          );
+          const binding = specificBinding ?? defaultBinding;
           return (
             <FicheBindingEditor
               key={`${templateId}-${templateVersion}-${linkId}-${surface}-${contract.key}`}
@@ -146,6 +145,7 @@ export function LinkDataBindingsField({
               contract={contract}
               models={models}
               binding={binding}
+              inherited={specificBinding === undefined && defaultBinding !== undefined}
               linkId={linkId}
               surface={surface}
             />
@@ -443,10 +443,10 @@ function FicheConditionBuilder({
   return (
     <div className="data-condition-builder">
       <div className="data-condition-head">
-        <strong>Filtres des fiches</strong>
+        <strong>Filtres des données</strong>
         <span className="hint">
           {conditions.length === 0
-            ? "Toutes les fiches du modèle seront utilisées."
+            ? "Tous les éléments du modèle seront utilisés."
             : "Toutes les conditions doivent être vraies."}
         </span>
       </div>
@@ -564,6 +564,7 @@ function FicheBindingEditor({
   contract,
   models,
   binding,
+  inherited,
   linkId,
   surface,
 }: {
@@ -572,6 +573,7 @@ function FicheBindingEditor({
   contract: TemplateDataContract;
   models: FicheCollecteDto[];
   binding: FicheBinding | undefined;
+  inherited: boolean;
   linkId: string;
   surface: ChatLinkSurface;
 }) {
@@ -588,6 +590,10 @@ function FicheBindingEditor({
       ? binding.revision
       : 0,
   );
+  const [enabled, setEnabled] = useState(
+    binding === undefined ? true : binding.mode !== "disabled",
+  );
+  const [dirty, setDirty] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [advancedText, setAdvancedText] = useState(
     initial.mapping === null ? "" : JSON.stringify(initial.mapping, null, 2),
@@ -608,11 +614,13 @@ function FicheBindingEditor({
   function updateMapping(next: MappingDoc): void {
     setMapping(next);
     setAdvancedText(JSON.stringify(next, null, 2));
+    setDirty(true);
   }
 
   function selectModel(nextId: string): void {
     setModelId(nextId);
     setConditions([]);
+    setDirty(true);
     const nextModel = models.find((entry) => entry.id === nextId);
     if (nextModel !== undefined && collection !== null) {
       updateMapping({
@@ -693,118 +701,193 @@ function FicheBindingEditor({
       const json = (await response.json()) as { error?: string; binding?: FicheBinding };
       if (!response.ok) {
         if (response.status === 409) setConflict(true);
-        throw new Error(json.error ?? "Publication impossible");
+        throw new Error(json.error ?? "Enregistrement impossible");
       }
       if (json.binding !== undefined) setRevision(json.binding.revision);
-      toast.success(mode === "disabled" ? "Source fiches désactivée." : "Source fiches publiée.");
+      setDirty(false);
+      toast.success(
+        mode === "disabled" ? "Paramètre dynamique désactivé." : "Paramètre dynamique enregistré.",
+      );
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : "Publication impossible");
+      toast.error(cause instanceof Error ? cause.message : "Enregistrement impossible");
     } finally {
       setPending(false);
     }
   }
 
   if (collection === null) {
-    return <p className="hint">{contract.label} : contrat sans collection compatible.</p>;
+    return <p className="hint">{contract.label} : aucun paramètre dynamique compatible.</p>;
   }
+
+  const status =
+    binding === undefined
+      ? { label: "Non configuré", className: "badge muted" }
+      : binding.mode === "disabled"
+        ? { label: "Désactivé", className: "badge warn" }
+        : inherited
+          ? { label: "Configuration par défaut", className: "badge" }
+          : { label: "Actif", className: "badge success" };
+  const canSave =
+    !pending && (!enabled || (model !== undefined && mapping !== null && !conditionsIncomplete));
 
   return (
     <section className="card" style={{ marginTop: "0.75rem" }}>
-      <h4 style={{ margin: 0 }}>{contract.label} — source de fiches</h4>
-      <p className="hint">
-        Le contrat attend une collection <code>{collection.name}</code>. Choisissez les champs
-        source.
-      </p>
-      <label className="field">
-        Modèle
-        <select
-          value={modelId}
-          onChange={(event) => selectModel(event.target.value)}
+      <div className="data-binding-head">
+        <div>
+          <h4 style={{ margin: 0 }}>{contract.label}</h4>
+          <p className="hint">
+            Le template attend une liste d’éléments (<code>{collection.name}</code>). Associez un
+            modèle de données et les champs à afficher.
+          </p>
+        </div>
+        <div className="data-binding-status">
+          <span className={status.className}>{status.label}</span>
+          {dirty ? <span className="badge warn">Modifications non enregistrées</span> : null}
+        </div>
+      </div>
+      <label className="check data-binding-toggle">
+        <input
+          type="checkbox"
+          checked={enabled}
+          onChange={(event) => {
+            setEnabled(event.target.checked);
+            setDirty(true);
+          }}
           disabled={pending}
-        >
-          <option value="">— Choisir —</option>
-          {models.map((entry) => (
-            <option key={entry.id} value={entry.id}>
-              {entry.label} (v{entry.version})
-            </option>
-          ))}
-        </select>
+        />
+        <span>
+          <strong>Activer ce paramètre dynamique</strong>
+          <small>
+            {enabled
+              ? inherited
+                ? "Une configuration par défaut existe pour ce template. Enregistrer créera une configuration propre à cet assistant."
+                : "Le template recevra les données de ce modèle lorsqu’il les demandera."
+              : "Le template ne recevra plus ces données. La configuration active sera retirée pour cet assistant."}
+          </small>
+        </span>
       </label>
-      {model !== undefined && mapping !== null ? (
+      {enabled ? (
         <>
           <label className="field">
-            Limite de fiches
-            <input
-              type="number"
-              min={1}
-              max={1000}
-              value={maxRows}
-              onChange={(event) => setMaxRows(Number(event.target.value))}
+            Modèle de données
+            <select
+              value={modelId}
+              onChange={(event) => selectModel(event.target.value)}
               disabled={pending}
-            />
+            >
+              <option value="">— Choisir un modèle —</option>
+              {models.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.label} (v{entry.version})
+                </option>
+              ))}
+            </select>
           </label>
-          {Object.keys(contract.schema.properties ?? {}).length > 1 ? (
-            <div className="data-mapping-constants">
-              {Object.entries(contract.schema.properties ?? {})
-                .filter(
-                  ([key]) => key !== collection.name && contract.schema.required?.includes(key),
-                )
-                .map(([key, node]) => (
-                  <label className="field" key={key}>
-                    {key} (constante)
-                    <input
-                      type={node.type === "number" ? "number" : "text"}
-                      value={String(mapping.constants?.[key] ?? "")}
-                      onChange={(event) => {
-                        const raw = event.target.value;
-                        const value = node.type === "number" ? Number(raw) : raw;
-                        updateMapping({
-                          ...mapping,
-                          constants: { ...mapping.constants, [key]: value },
-                        });
-                      }}
-                      disabled={pending}
-                    />
-                  </label>
-                ))}
-            </div>
-          ) : null}
-          <FicheConditionBuilder
-            model={model}
-            conditions={conditions}
-            disabled={pending}
-            onChange={setConditions}
-          />
-          {conditionsIncomplete ? (
-            <p className="hint">Complétez chaque condition avant de prévisualiser ou publier.</p>
-          ) : null}
-          {advanced ? (
-            <label className="field">
-              Mapping JSON avancé
-              <textarea
-                rows={10}
-                value={advancedText}
-                onChange={(event) => setAdvancedText(event.target.value)}
+          {model !== undefined && mapping !== null ? (
+            <>
+              <label className="field">
+                Nombre maximum d’éléments
+                <input
+                  type="number"
+                  min={1}
+                  max={1000}
+                  value={maxRows}
+                  onChange={(event) => {
+                    setMaxRows(Number(event.target.value));
+                    setDirty(true);
+                  }}
+                  disabled={pending}
+                />
+              </label>
+              {Object.keys(contract.schema.properties ?? {}).length > 1 ? (
+                <div className="data-mapping-constants">
+                  {Object.entries(contract.schema.properties ?? {})
+                    .filter(
+                      ([key]) => key !== collection.name && contract.schema.required?.includes(key),
+                    )
+                    .map(([key, node]) => (
+                      <label className="field" key={key}>
+                        {key} (constante)
+                        <input
+                          type={node.type === "number" ? "number" : "text"}
+                          value={String(mapping.constants?.[key] ?? "")}
+                          onChange={(event) => {
+                            const raw = event.target.value;
+                            const value = node.type === "number" ? Number(raw) : raw;
+                            updateMapping({
+                              ...mapping,
+                              constants: { ...mapping.constants, [key]: value },
+                            });
+                          }}
+                          disabled={pending}
+                        />
+                      </label>
+                    ))}
+                </div>
+              ) : null}
+              <FicheConditionBuilder
+                model={model}
+                conditions={conditions}
                 disabled={pending}
+                onChange={(next) => {
+                  setConditions(next);
+                  setDirty(true);
+                }}
               />
-            </label>
-          ) : (
-            <MappingItemEditor
-              target={collection.item}
-              model={model}
-              models={models}
-              item={mapping.item}
-              onChange={(item) => updateMapping({ ...mapping, item })}
-            />
-          )}
-          <div className="actions">
+              {conditionsIncomplete ? (
+                <p className="hint">
+                  Complétez chaque condition avant de prévisualiser ou d’enregistrer.
+                </p>
+              ) : null}
+              {advanced ? (
+                <label className="field">
+                  Configuration JSON
+                  <textarea
+                    rows={10}
+                    value={advancedText}
+                    onChange={(event) => {
+                      setAdvancedText(event.target.value);
+                      setDirty(true);
+                    }}
+                    disabled={pending}
+                  />
+                </label>
+              ) : (
+                <MappingItemEditor
+                  target={collection.item}
+                  model={model}
+                  models={models}
+                  item={mapping.item}
+                  onChange={(item) => updateMapping({ ...mapping, item })}
+                />
+              )}
+            </>
+          ) : null}
+        </>
+      ) : (
+        <p className="hint">
+          Aucune donnée ne sera transmise au template pour ce paramètre. Pour le réactiver, activez
+          le paramètre puis choisissez à nouveau un modèle de données.
+        </p>
+      )}
+      <div className="actions">
+        <button
+          type="button"
+          className="btn small"
+          onClick={() => void publish(enabled ? "fiche_model" : "disabled")}
+          disabled={!canSave}
+        >
+          {pending ? "Enregistrement…" : "Enregistrer"}
+        </button>
+        {enabled ? (
+          <>
             <button
               type="button"
               className="btn ghost small"
               onClick={() => void previewData()}
-              disabled={model === undefined || pending || conditionsIncomplete}
+              disabled={model === undefined || pending || conditionsIncomplete || mapping === null}
             >
-              Prévisualiser
+              Prévisualiser les données
             </button>
             <button
               type="button"
@@ -812,36 +895,21 @@ function FicheBindingEditor({
               onClick={() => setAdvanced(!advanced)}
               disabled={pending}
             >
-              {advanced ? "Revenir au formulaire" : "Mode avancé JSON"}
+              {advanced ? "Masquer les options avancées" : "Options avancées"}
             </button>
             <button
               type="button"
               className="btn ghost small"
-              onClick={() => setMapping(null)}
-              disabled={pending}
+              onClick={() => {
+                setMapping(null);
+                setDirty(true);
+              }}
+              disabled={pending || model === undefined}
             >
-              Vider
+              Effacer le mappage
             </button>
-          </div>
-        </>
-      ) : null}
-      <div className="actions">
-        <button
-          type="button"
-          className="btn small"
-          onClick={() => void publish("fiche_model")}
-          disabled={model === undefined || pending || conditionsIncomplete}
-        >
-          Publier la source fiches
-        </button>
-        <button
-          type="button"
-          className="btn ghost small"
-          onClick={() => void publish("disabled")}
-          disabled={pending}
-        >
-          Désactiver
-        </button>
+          </>
+        ) : null}
       </div>
       {conflict ? (
         <div className="alert error">
@@ -857,7 +925,7 @@ function FicheBindingEditor({
       ) : null}
       {preview === null ? null : (
         <details>
-          <summary className="hint">Aperçu de la projection</summary>
+          <summary className="hint">Aperçu des données</summary>
           <pre className="data-mapping-preview">{preview}</pre>
         </details>
       )}

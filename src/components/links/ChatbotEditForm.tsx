@@ -103,6 +103,7 @@ export function ChatbotEditForm({
   const [activeChannel, setActiveChannel] = useState<ChatLinkSurface>(
     initialChannels.page.enabled || !initialChannels.widget.enabled ? "page" : "widget",
   );
+  const [configTab, setConfigTab] = useState<"static" | "dynamic">("static");
   const [expiresAt, setExpiresAt] = useState(
     link.expiresAt === null ? "" : link.expiresAt.slice(0, 10),
   );
@@ -525,32 +526,69 @@ export function ChatbotEditForm({
           <section className="chatbot-step-panel" aria-label={CHATBOT_STEPS[3].title}>
             <div className="chatbot-step-head">
               <h4>Publication</h4>
-              <p className="hint">Canaux, template visuel, état visiteur et bindings de données.</p>
+              <p className="hint">Canaux, apparence et données dynamiques du template.</p>
             </div>
-            <LinkChannelsFields
-              value={channels}
-              onChange={setChannels}
-              active={activeChannel}
-              onActiveChange={setActiveChannel}
-              type={link.type}
-              visualTemplates={visualTemplates}
-              confidentialites={confidentialites}
-            />
-            <InternalChatAccessField
-              linkId={link.id}
-              active={
-                channelsForLink(link).page.enabled &&
-                channelsForLink(link).page.identificationMode === "internal"
-              }
-              draftActive={channels.page.enabled && channels.page.identificationMode === "internal"}
-            />
-            <UserStateField value={userStateEnabled} onChange={setUserStateEnabled} />
-            <LinkDataBindingsField
-              templateId={activeTemplate.id}
-              templateVersion={activeTemplate.version}
-              linkId={link.id}
-              surface={activeChannel}
-            />
+            <div className="link-config-tabs" role="tablist" aria-label="Type de configuration">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={configTab === "static"}
+                className={`link-config-tab${configTab === "static" ? " is-active" : ""}`}
+                onClick={() => setConfigTab("static")}
+              >
+                Configuration statique
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={configTab === "dynamic"}
+                className={`link-config-tab${configTab === "dynamic" ? " is-active" : ""}`}
+                onClick={() => setConfigTab("dynamic")}
+              >
+                Configuration dynamique
+              </button>
+            </div>
+            <div hidden={configTab !== "static"}>
+              <LinkChannelsFields
+                value={channels}
+                onChange={setChannels}
+                active={activeChannel}
+                onActiveChange={setActiveChannel}
+                type={link.type}
+                visualTemplates={visualTemplates}
+                confidentialites={confidentialites}
+              />
+              <InternalChatAccessField
+                linkId={link.id}
+                active={
+                  channelsForLink(link).page.enabled &&
+                  channelsForLink(link).page.identificationMode === "internal"
+                }
+                draftActive={
+                  channels.page.enabled && channels.page.identificationMode === "internal"
+                }
+              />
+              <UserStateField value={userStateEnabled} onChange={setUserStateEnabled} />
+            </div>
+            <div hidden={configTab !== "dynamic"}>
+              <p className="hint">
+                Les paramètres dynamiques s’appliquent au canal actif (
+                {activeChannel === "page" ? "page publique" : "widget"}) et au template sélectionné
+                dans la configuration statique.
+              </p>
+              {activeTemplate.id === null || activeTemplate.version === null ? (
+                <p className="hint">
+                  Choisissez d’abord un template visuel dans « Configuration statique ».
+                </p>
+              ) : (
+                <LinkDataBindingsField
+                  templateId={activeTemplate.id}
+                  templateVersion={activeTemplate.version}
+                  linkId={link.id}
+                  surface={activeChannel}
+                />
+              )}
+            </div>
           </section>
         ) : null}
 
