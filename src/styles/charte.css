@@ -1117,3 +1117,49 @@
     width: 100%;
   }
 }
+
+/* ---------- Retours, liens et boutons icônes ---------- */
+:is(.dash, .auth-shell) .icon-btn,
+:is(.dash, .auth-shell) .navtoggle {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+:is(.dash, .auth-shell) .icon-btn:hover,
+:is(.dash, .auth-shell) .navtoggle:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+:is(.dash, .auth-shell) .link {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+:is(.dash, .auth-shell) .link:hover {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+:is(.dash, .auth-shell) .chatbot-wizard-footer .btn.ghost {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  box-shadow: none;
+}
+:is(.dash, .auth-shell) .chatbot-wizard-footer .btn.ghost:hover {
+  background: var(--surface-2);
+}
+@media (max-width: 640px) {
+  :is(.dash, .auth-shell) .icon-btn,
+  :is(.dash, .auth-shell) .navtoggle {
+    width: 44px;
+    height: 44px;
+  }
+}
