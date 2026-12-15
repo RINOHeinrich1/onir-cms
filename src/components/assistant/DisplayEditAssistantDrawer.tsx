@@ -42,7 +42,7 @@ export function DisplayEditAssistantDrawer({
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [events, setEvents] = useState<TemplateEditExecutionEvent[]>([]);
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const applyRef = useRef(context.onApply);
   applyRef.current = context.onApply;
   const paramsRef = useRef(context.params);
@@ -54,6 +54,7 @@ export function DisplayEditAssistantDrawer({
     if (!hasSelection) {
       setSession(null);
       setBusy(false);
+      setStep(1);
       return;
     }
     let cancelled = false;
@@ -82,11 +83,9 @@ export function DisplayEditAssistantDrawer({
     };
   }, [base, context.surface, hasSelection]);
 
-  const messageCount = session?.state.messages.length ?? 0;
   useEffect(() => {
-    if (messageCount === 0) return;
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
-  }, [messageCount]);
+    if (hasSelection && step === 1) setStep(2);
+  }, [hasSelection, step]);
 
   const send = async (message: string): Promise<void> => {
     if (session === null || busy || message.trim() === "") return;
@@ -143,6 +142,7 @@ export function DisplayEditAssistantDrawer({
       if (finalSession === null) throw new Error("Session finale absente");
       setSession(finalSession);
       setInput("");
+      setStep(3);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Réponse indisponible");
     } finally {
@@ -168,6 +168,7 @@ export function DisplayEditAssistantDrawer({
       );
       context.onApply(json.values);
       setSession(json.session);
+      setStep(4);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Application impossible");
     } finally {
@@ -227,6 +228,7 @@ export function DisplayEditAssistantDrawer({
       setSession(json.session);
       setEvents([]);
       setInput("");
+      setStep(2);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Réinitialisation impossible");
     } finally {
@@ -235,9 +237,19 @@ export function DisplayEditAssistantDrawer({
   };
 
   const messages = session?.state.messages ?? [];
+  const lastAssistantMessage = [...messages]
+    .reverse()
+    .find((message) => message.role === "assistant");
   const lastProposalMessage = [...messages]
     .reverse()
     .find((message) => message.role === "assistant" && message.proposal !== undefined);
+
+  const steps = [
+    { id: 1, label: "Partie" },
+    { id: 2, label: "Demande" },
+    { id: 3, label: "Faisabilité" },
+    { id: 4, label: "Application" },
+  ] as const;
 
   return (
     <Modal
@@ -252,103 +264,178 @@ export function DisplayEditAssistantDrawer({
           Désactiver l’édition IA
         </button>
       </div>
-      {!hasSelection ? (
-        <p role="status" className="hint">
-          Sélectionnez la partie à éditer par IA, je ne peux modifier que les parties éditables du
-          template.
-        </p>
-      ) : session === null ? (
-        <p className="hint">
-          {busy ? "Ouverture de la conversation…" : (error ?? "Session indisponible.")}
-        </p>
-      ) : (
-        <div className="display-assistant-chat">
-          <div className="display-assistant-chat-head">
-            <span className="hint">
-              {context.surface === "page" ? "Page" : "Widget"} ·{" "}
-              {context.selectedRegion ?? "zone non sélectionnée"} ·{" "}
-              {session.state.workingParams === undefined ? "" : "brouillon"}
-            </span>
-            <div className="display-assistant-head-actions">
-              <button
-                type="button"
-                className="btn ghost small"
-                disabled={copying}
-                onClick={() => void copyAudit()}
-              >
-                {copied ? "Copié" : copying ? "Copie…" : "Copier l’audit"}
-              </button>
-              <button type="button" className="btn ghost small" onClick={() => void restart()}>
-                Nouvelle conversation
-              </button>
-            </div>
-          </div>
-          <ExecutionTimeline events={events} />
-          <div className="display-assistant-messages" ref={scrollRef}>
-            {messages.map((message) => (
-              <div key={message.id} className={`display-assistant-message ${message.role}`}>
-                {message.role === "assistant" ? (
-                  <span className="display-assistant-avatar">✦</span>
-                ) : null}
-                <div>{message.content}</div>
-              </div>
-            ))}
-            {session.state.pendingProposal === null ||
-            lastProposalMessage?.proposal === undefined ? null : (
-              <PlanProposal
-                proposal={lastProposalMessage.proposal}
-                candidate={lastProposalMessage.candidate}
-                applying={applying}
-                onApply={() => void apply()}
-                onCancel={() => setInput("")}
-              />
-            )}
-            {messages.at(-1)?.candidates === undefined ? null : (
-              <div className="display-assistant-choices">
-                {messages.at(-1)?.candidates?.map((candidate) => (
-                  <button
-                    key={targetKey(candidate)}
-                    type="button"
-                    className="btn ghost small"
-                    onClick={() => chooseCandidate(candidate)}
-                  >
-                    {candidate.label}
-                  </button>
-                ))}
-              </div>
-            )}
-            {busy ? <div className="hint">L’assistante réfléchit…</div> : null}
-          </div>
-          {error === null ? null : <p className="alert error">{error}</p>}
-          <form
-            className="display-assistant-composer"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void send(input);
+
+      <ol
+        aria-label="Étapes de modification"
+        style={{
+          display: "flex",
+          gap: 8,
+          listStyle: "none",
+          padding: 0,
+          margin: "0 0 16px",
+          flexWrap: "wrap",
+        }}
+      >
+        {steps.map((entry) => (
+          <li
+            key={entry.id}
+            aria-current={step === entry.id ? "step" : undefined}
+            style={{
+              padding: "4px 8px",
+              borderRadius: 999,
+              fontSize: 12,
+              fontWeight: step === entry.id ? 700 : 500,
+              background: step === entry.id ? "var(--accent)" : "transparent",
+              color: step === entry.id ? "#fff" : "inherit",
+              border: "1px solid var(--border)",
             }}
           >
-            <textarea
-              rows={2}
-              value={input}
-              placeholder="Décrivez la modification à apporter à la partie sélectionnée"
-              onChange={(event) => setInput(event.target.value)}
+            {entry.id}. {entry.label}
+          </li>
+        ))}
+      </ol>
+
+      {error === null ? null : (
+        <p role="alert" className="alert error">
+          {error}
+        </p>
+      )}
+
+      {step === 1 ? (
+        <section aria-label="Sélection de la partie">
+          <p role="status" className="hint">
+            Sélectionnez la partie à éditer par IA, je ne peux modifier que les parties éditables du
+            template.
+          </p>
+          {hasSelection ? (
+            <>
+              <p>
+                Partie sélectionnée : <strong>{context.selectedRegion}</strong>
+              </p>
+              <button type="button" className="btn primary" onClick={() => setStep(2)}>
+                Continuer vers la demande
+              </button>
+            </>
+          ) : null}
+        </section>
+      ) : null}
+
+      {step === 2 ? (
+        <section aria-label="Demande de modification">
+          <p className="hint">
+            Partie sélectionnée : <strong>{context.selectedRegion}</strong>
+          </p>
+          {session === null ? (
+            <p className="hint">
+              {busy
+                ? "Préparation de la session…"
+                : "Sélectionnez une partie éditable du template."}
+            </p>
+          ) : (
+            <form
+              className="display-assistant-composer"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void send(input);
+              }}
+            >
+              <label className="field">
+                Demande de modification
+                <textarea
+                  rows={4}
+                  value={input}
+                  placeholder="Décrivez la modification à apporter à la partie sélectionnée"
+                  onChange={(event) => setInput(event.target.value)}
+                />
+              </label>
+              <button
+                type="submit"
+                className="btn primary"
+                disabled={busy || input.trim() === "" || !hasSelection}
+              >
+                {busy ? "Étude de faisabilité…" : "Étudier la faisabilité"}
+              </button>
+            </form>
+          )}
+        </section>
+      ) : null}
+
+      {step === 3 && session !== null ? (
+        <section aria-label="Étude de faisabilité">
+          {busy ? <p className="hint">L’assistant étudie la faisabilité de la demande…</p> : null}
+          {lastAssistantMessage === undefined ? (
+            <p className="hint">Aucune réponse d’analyse pour le moment.</p>
+          ) : (
+            <div>
+              <h3>Réponse de l’assistant</h3>
+              <p>{lastAssistantMessage.content}</p>
+            </div>
+          )}
+          {session.state.pendingProposal === null || lastProposalMessage?.proposal === undefined ? (
+            <p className="hint">
+              Aucune modification applicable n’est proposée pour cette demande.
+            </p>
+          ) : (
+            <PlanProposal
+              proposal={lastProposalMessage.proposal}
+              candidate={lastProposalMessage.candidate}
+              applying={applying}
+              onApply={() => void apply()}
+              onCancel={() => setStep(2)}
             />
-            <button type="submit" className="btn small" disabled={busy || input.trim() === ""}>
-              Envoyer
+          )}
+          {lastAssistantMessage?.candidates === undefined ? null : (
+            <div className="display-assistant-choices">
+              {lastAssistantMessage.candidates.map((candidate) => (
+                <button
+                  key={targetKey(candidate)}
+                  type="button"
+                  className="btn ghost small"
+                  onClick={() => chooseCandidate(candidate)}
+                >
+                  {candidate.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="display-assistant-actions" style={{ marginTop: 12 }}>
+            <button type="button" className="btn ghost small" onClick={() => setStep(2)}>
+              Reformuler la demande
             </button>
-          </form>
+            <button
+              type="button"
+              className="btn ghost small"
+              disabled={copying}
+              onClick={() => void copyAudit()}
+            >
+              {copied ? "Copié" : copying ? "Copie…" : "Copier l’audit"}
+            </button>
+          </div>
+          <ExecutionTimeline events={events} />
+        </section>
+      ) : null}
+
+      {step === 4 && session !== null ? (
+        <section aria-label="Application des modifications">
+          <p role="status">
+            Les modifications ont été appliquées au brouillon pour la partie{" "}
+            <strong>{context.selectedRegion}</strong>.
+          </p>
           <div className="display-assistant-save">
             <button
               type="button"
-              className="btn small"
+              className="btn primary"
               disabled={saving}
               onClick={() => void save()}
             >
-              {saving ? "Enregistrement…" : "Enregistrer"}
+              {saving ? "Enregistrement…" : "Enregistrer les modifications"}
+            </button>{" "}
+            <button type="button" className="btn ghost small" onClick={() => void restart()}>
+              Nouvelle demande
             </button>
           </div>
-        </div>
-      )}
+        </section>
+      ) : null}
     </Modal>
   );
 }
