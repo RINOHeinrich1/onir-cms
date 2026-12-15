@@ -4,12 +4,12 @@ import {
   archiveConversation,
   getConversation,
 } from "@/application/use-cases/conversations/list-conversations";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatOperatorScopeRepository } from "@/infrastructure/db/chat-operator-scope-repository";
 import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { errorResponse } from "../../_lib/errors";
 import { readJsonObject } from "../../_lib/http";
 import { requireRole } from "../../_lib/require-user";
@@ -50,7 +50,7 @@ export async function GET(request: Request, context: RouteContext): Promise<Next
         conversations: pgConversationRepository(pool),
         operatorScopes: pgChatOperatorScopeRepository(pool),
         links: pgChatLinkRepository(pool),
-        prospects: pgProspectRepository(pool),
+        appUsers: pgAppUserRepository(pool),
         fiches: pgFicheRepository(pool),
       },
       actor,

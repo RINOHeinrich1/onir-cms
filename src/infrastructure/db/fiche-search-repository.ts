@@ -11,7 +11,7 @@ type FicheRow = {
   id: string;
   organization_id: string;
   conversation_id: string | null;
-  prospect_id: string | null;
+  app_user_id: string | null;
   created_by: string | null;
   definition: unknown;
   data: unknown;
@@ -23,7 +23,7 @@ type FicheRow = {
   created_at: Date;
 };
 
-const COLUMNS = `f.id, f.organization_id, f.conversation_id, f.prospect_id, f.created_by,
+const COLUMNS = `f.id, f.organization_id, f.conversation_id, f.app_user_id, f.created_by,
   f.definition, f.data, f.archivee,
   f.qualification_status_key, f.qualification_status_updated_at,
   f.qualification_status_updated_by, f.created_at,
@@ -39,7 +39,7 @@ function toFiche(row: FicheRow): Fiche {
     id: row.id,
     organizationId: row.organization_id,
     conversationId: row.conversation_id,
-    prospectId: row.prospect_id,
+    appUserId: row.app_user_id,
     createdBy: row.created_by,
     definition:
       row.definition !== null &&
@@ -88,8 +88,8 @@ export function pgFicheSearchRepository(pool: Pool): FicheSearchRepository {
       if (criteria.createdTo !== null) {
         where.push(`f.created_at <= ${add(criteria.createdTo)}`);
       }
-      if (criteria.prospectId !== null) {
-        where.push(`f.prospect_id = ${add(criteria.prospectId)}`);
+      if (criteria.appUserId !== null) {
+        where.push(`f.app_user_id = ${add(criteria.appUserId)}`);
       }
       if (criteria.conversationId !== null) {
         where.push(`f.conversation_id = ${add(criteria.conversationId)}`);

@@ -2,13 +2,13 @@ import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { NotFoundError, UnprocessableError } from "@/application/errors";
 import type { AiTokenUsage } from "@/application/ports/ai-client";
 import type { AiClientFactory } from "@/application/ports/ai-client-factory";
+import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ChatOperatorScopeRepository } from "@/application/ports/chat-operator-scope-repository";
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
 import type { ChatbotHotSet } from "@/application/ports/chatbot-hot-set";
 import type { ConversationFicheInstanceRepository } from "@/application/ports/conversation-fiche-instance-repository";
 import type { ConversationRepository } from "@/application/ports/conversation-repository";
-import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import { withAiUsage } from "@/application/use-cases/ai/with-ai-usage";
 import { fallbackAiClient } from "@/application/use-cases/ai/with-fallback";
 import { assertTokenBudgetAvailable } from "@/application/use-cases/chat/chat-link-quota";
@@ -27,12 +27,12 @@ import {
   sanitizeAssistantContent,
   sanitizeAssistantHistory,
 } from "@/domain/assistant-content";
+import type { AppUser } from "@/domain/entities/app-user";
 import type { ChatLink, ChatMessage, Conversation } from "@/domain/entities/chat";
 import {
   type ChatbotConfig,
   DEFAULT_CHATBOT_REPLY_MAX_TOKENS,
 } from "@/domain/entities/chatbot-config";
-import type { Prospect } from "@/domain/entities/prospect";
 import { languageReminder } from "@/domain/template-settings";
 import { buildServerVariables } from "@/domain/template-variables";
 import { buildSystemPromptFromTemplate } from "@/infrastructure/ai/system-prompt";
@@ -44,7 +44,7 @@ export type SuggestOperatorReplyDependencies = {
   ai: AiClientFactory;
   configs?: ChatbotConfigRepository;
   hotSet?: ChatbotHotSet | undefined;
-  prospects?: ProspectRepository;
+  appUsers?: AppUserRepository;
   ficheInstances?: ConversationFicheInstanceRepository;
 };
 
@@ -84,29 +84,29 @@ function messageHistory(
     .filter((message) => message.content !== "");
 }
 
-async function resolveProspect(
+async function resolveAppUser(
   deps: SuggestOperatorReplyDependencies,
   organizationId: string,
   link: ChatLink,
-): Promise<Prospect | null> {
-  if (deps.prospects === undefined || link.type !== "specifique" || link.prospectId === null) {
+): Promise<AppUser | null> {
+  if (deps.appUsers === undefined || link.type !== "specifique" || link.appUserId === null) {
     return null;
   }
-  return deps.prospects.findById(organizationId, link.prospectId);
+  return deps.appUsers.findById(organizationId, link.appUserId);
 }
 
 async function buildSuggestionPrompt(input: {
   config: ChatbotConfig | null;
   conversation: Conversation;
   link: ChatLink;
-  prospect: Prospect | null;
+  appUser: AppUser | null;
   deps: SuggestOperatorReplyDependencies;
 }): Promise<{
   system: string;
   labels: ReturnType<typeof fieldLabelsFromFields>;
   maxTokens: number;
 }> {
-  const { config, conversation, link, prospect, deps } = input;
+  const { config, conversation, link, appUser, deps } = input;
   if (config === null) {
     return {
       system: [DEFAULT_SUGGESTION_SYSTEM, "", OPERATOR_REPLY_INSTRUCTION].join("\n"),
@@ -134,7 +134,7 @@ async function buildSuggestionPrompt(input: {
     definition,
     serverVars: buildServerVariables({
       mode: link.type,
-      prospect,
+      appUser,
       conversation,
     }),
   });
@@ -195,12 +195,12 @@ export async function suggestOperatorReply(
 
   const config = await resolveCurrentConfig(deps.configs, organizationId, link);
   if (config !== null) await deps.hotSet?.touch(organizationId, link.id, config.id);
-  const prospect = await resolveProspect(deps, organizationId, link);
+  const appUser = await resolveAppUser(deps, organizationId, link);
   const prompt = await buildSuggestionPrompt({
     config,
     conversation,
     link,
-    prospect,
+    appUser,
     deps,
   });
 

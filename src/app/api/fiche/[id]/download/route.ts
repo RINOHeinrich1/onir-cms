@@ -1,8 +1,8 @@
 import { renderFiche } from "@/application/use-cases/fiche/render-fiche";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgAttachmentRepository } from "@/infrastructure/db/attachment-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { renderMarkdownPdf } from "@/infrastructure/pdf/markdown-pdf";
 import { errorResponse } from "../../../_lib/errors";
 import { requireRole } from "../../../_lib/require-user";
@@ -26,7 +26,7 @@ export async function GET(request: Request, context: RouteContext): Promise<Resp
     const { fiche, markdown } = await renderFiche(
       {
         fiches: pgFicheRepository(pool),
-        prospects: pgProspectRepository(pool),
+        appUsers: pgAppUserRepository(pool),
         attachments: pgAttachmentRepository(pool),
       },
       actor,

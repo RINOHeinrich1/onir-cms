@@ -31,8 +31,8 @@ export type ActivityLeadSource = {
   /** Clé du modèle de fiche, si résolue. */
   modelKey?: string | null;
   data: Record<string, unknown>;
-  prospectNom: string | null;
-  prospectPrenom: string | null;
+  appUserNom: string | null;
+  appUserPrenom: string | null;
 };
 
 const DETAIL_MAX_LENGTH = 140;
@@ -55,19 +55,19 @@ function visitorLabel(source: ActivityConversationSource): string {
   return email === "" ? "Visiteur anonyme" : email;
 }
 
-/** Libellé lisible d'un lead : prospect, puis premier champ métier pertinent. */
+/** Libellé lisible d'un lead : appUser, puis premier champ métier pertinent. */
 function leadLabel(source: ActivityLeadSource): string {
-  const prospect = `${source.prospectNom ?? ""} ${source.prospectPrenom ?? ""}`.trim();
+  const appUser = `${source.appUserNom ?? ""} ${source.appUserPrenom ?? ""}`.trim();
   const dataLabels = ["entreprise", "societe", "nom", "titre", "projet", "description"];
   let dataLabel = "";
   for (const key of dataLabels) {
     dataLabel = text(source.data[key]);
     if (dataLabel !== "") break;
   }
-  if (prospect !== "" && dataLabel !== "" && prospect.toLowerCase() !== dataLabel.toLowerCase()) {
-    return `${prospect} · ${dataLabel}`;
+  if (appUser !== "" && dataLabel !== "" && appUser.toLowerCase() !== dataLabel.toLowerCase()) {
+    return `${appUser} · ${dataLabel}`;
   }
-  if (prospect !== "") return prospect;
+  if (appUser !== "") return appUser;
   if (dataLabel !== "") return dataLabel;
   return source.ficheLabel;
 }

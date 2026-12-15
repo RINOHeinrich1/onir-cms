@@ -19,7 +19,7 @@ function linkInput() {
     type: "standard" as const,
     surface: "page" as const,
     identificationMode: "contact" as const,
-    prospectId: null,
+    appUserId: null,
     createdBy: null,
     expiresAt: null,
     sources: { connaissances: true, phototheque: true, lien: true },
@@ -45,7 +45,7 @@ beforeAll(async () => {
     visitorNom: "Jean",
     visitorEmail: "jean@example.com",
     visitorContacts: [],
-    prospectId: null,
+    appUserId: null,
     consentementAt: null,
     confidentialiteId: null,
   });

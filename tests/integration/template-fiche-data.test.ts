@@ -92,7 +92,7 @@ describe("ADR 0161 : stockage et lecture bornée", () => {
     ) {
       return repo.create(organizationId, {
         conversationId: null,
-        prospectId: null,
+        appUserId: null,
         createdBy: null,
         ficheCollecteId: modelId,
         definition,

@@ -205,9 +205,9 @@ export async function exportChatbot(
     });
   if (link.type === "specifique")
     warnings.push({
-      code: "prospect_binding_required",
-      path: "/chatbot/prospectBinding",
-      message: "Association au prospect à résoudre dans l'organisation cible.",
+      code: "app_user_binding_required",
+      path: "/chatbot/appUserBinding",
+      message: "Association à l’utilisateur à résoudre dans l'organisation cible.",
     });
   if (projection.templates.length > 0 && !options.includeTemplatePackages)
     warnings.push({

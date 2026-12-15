@@ -5,6 +5,7 @@ import {
 import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
 import { pgAiProviderModelRepository } from "@/infrastructure/db/ai-model-repository";
 import { pgAiProviderRepository } from "@/infrastructure/db/ai-provider-repository";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgAttachmentRepository } from "@/infrastructure/db/attachment-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
@@ -16,14 +17,13 @@ import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { pgFicheSearchRepository } from "@/infrastructure/db/fiche-search-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { pgPublicStatisticsRepository } from "@/infrastructure/db/public-statistics-repository";
 import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
 import { pgWebhookDeliveryRepository } from "@/infrastructure/db/webhook-delivery-repository";
 import { pgWebhookEndpointRepository } from "@/infrastructure/db/webhook-endpoint-repository";
 
-export function prospectDeps() {
-  return { prospects: pgProspectRepository(getPool()) };
+export function appUserDeps() {
+  return { appUsers: pgAppUserRepository(getPool()) };
 }
 
 export function ficheDeps() {
@@ -39,7 +39,7 @@ export function conversationDeps() {
   return {
     conversations: pgConversationRepository(pool),
     links: pgChatLinkRepository(pool),
-    prospects: pgProspectRepository(pool),
+    appUsers: pgAppUserRepository(pool),
     fiches: pgFicheRepository(pool),
   };
 }
@@ -50,7 +50,7 @@ export function conversationChatDeps() {
     organizations: pgOrganizationRepository(pool),
     links: pgChatLinkRepository(pool),
     conversations: pgConversationRepository(pool),
-    prospects: pgProspectRepository(pool),
+    appUsers: pgAppUserRepository(pool),
     attachments: pgAttachmentRepository(pool),
     ai: pgAiClientFactory(pool),
     configs: pgChatbotConfigRepository(pool),
@@ -68,7 +68,7 @@ export function chatbotWriteDeps() {
   const pool = getPool();
   return {
     links: pgChatLinkRepository(pool),
-    prospects: pgProspectRepository(pool),
+    appUsers: pgAppUserRepository(pool),
     confidentialites: pgConfidentialiteRepository(pool),
     visualTemplates: pgVisualTemplateRepository(pool),
     aiProviders: pgAiProviderRepository(pool),

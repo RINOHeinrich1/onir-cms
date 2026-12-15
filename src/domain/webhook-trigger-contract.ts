@@ -7,7 +7,7 @@ export type WebhookPayloadContext = {
   data: Record<string, unknown>;
   attachmentCounts: Readonly<Record<string, number>>;
   conversationId: string | null;
-  prospectId: string | null;
+  appUserId: string | null;
 };
 
 const ALWAYS_META = new Set(["id", "createdAt", "conversationId", "archivee"]);
@@ -78,7 +78,7 @@ function fieldEmpty(field: TemplateField, context: WebhookPayloadContext): boole
 
 function metaMissing(field: string, context: WebhookPayloadContext): boolean {
   if (field === "conversationId") return context.conversationId === null;
-  if (field === "prospectId") return context.prospectId === null;
+  if (field === "appUserId") return context.appUserId === null;
   if (field === "id" || field === "createdAt" || field === "archivee") return false;
   return true;
 }
@@ -97,8 +97,8 @@ export function missingRequiredPayloadMappings(
       if (field === undefined || fieldEmpty(field, context)) missing.push(mapping.field);
     } else if (mapping.source === "meta") {
       if (metaMissing(mapping.field, context)) missing.push(mapping.field);
-    } else if (mapping.source === "prospect") {
-      if (context.prospectId === null) missing.push(mapping.field);
+    } else if (mapping.source === "appUser") {
+      if (context.appUserId === null) missing.push(mapping.field);
     }
   }
   return [...new Set(missing)];

@@ -1,12 +1,12 @@
 import { dispatchFicheEvents } from "@/application/use-cases/webhooks/dispatch-fiche-events";
 import { processWebhookDelivery } from "@/application/use-cases/webhooks/process-webhook-delivery";
 import type { WebhookExecutionDependencies } from "@/application/use-cases/webhooks/trigger-webhook";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgAttachmentRepository } from "@/infrastructure/db/attachment-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgFicheEventRepository } from "@/infrastructure/db/fiche-event-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { pgWebhookDeliveryRepository } from "@/infrastructure/db/webhook-delivery-repository";
 import { pgWebhookEndpointRepository } from "@/infrastructure/db/webhook-endpoint-repository";
 import { attachmentStorage } from "@/infrastructure/storage/attachments";
@@ -28,7 +28,7 @@ function dependencies(): WebhookExecutionDependencies {
     events: pgFicheEventRepository(pool),
     configs: pgChatbotConfigRepository(pool),
     fiches: pgFicheRepository(pool),
-    prospects: pgProspectRepository(pool),
+    appUsers: pgAppUserRepository(pool),
     attachments: pgAttachmentRepository(pool),
     storage: attachmentStorage(),
     sender: httpWebhookSender(),

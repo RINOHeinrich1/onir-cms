@@ -127,7 +127,7 @@ describe("parseWebhookConfig", () => {
       input({
         fieldMappings: [
           { source: "field", field: "contact", target: "contact" },
-          { source: "prospect", field: "email", target: "prospect.email" },
+          { source: "appUser", field: "email", target: "appUser.email" },
         ],
       }),
     );

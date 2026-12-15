@@ -1,13 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { UnprocessableError, ValidationError } from "@/application/errors";
+import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { AttachmentRepository } from "@/application/ports/attachment-repository";
 import type { AttachmentStorage } from "@/application/ports/attachment-storage";
-import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import type { WebhookHttpRequest } from "@/application/ports/webhook-sender";
+import type { AppUser } from "@/domain/entities/app-user";
 import type { FicheAttachment } from "@/domain/entities/attachment";
 import type { TemplateDefinition, TemplateField } from "@/domain/entities/chat-template";
 import type { Fiche } from "@/domain/entities/fiche";
-import type { Prospect } from "@/domain/entities/prospect";
 import {
   WEBHOOK_LIMITS,
   WEBHOOK_SENSITIVE_HEADERS,
@@ -19,7 +19,7 @@ import { signedAttachmentUrl } from "@/lib/attachment-token";
 import { appUrl } from "@/lib/env";
 
 export type BuildWebhookRequestDependencies = {
-  prospects: ProspectRepository;
+  appUsers: AppUserRepository;
   attachments: AttachmentRepository;
   storage: AttachmentStorage;
 };
@@ -131,8 +131,8 @@ function metaValue(fiche: Fiche, field: string): unknown {
       return fiche.createdAt;
     case "conversationId":
       return fiche.conversationId;
-    case "prospectId":
-      return fiche.prospectId;
+    case "appUserId":
+      return fiche.appUserId;
     case "archivee":
       return fiche.archivee;
     default:
@@ -140,21 +140,21 @@ function metaValue(fiche: Fiche, field: string): unknown {
   }
 }
 
-function prospectValue(prospect: Prospect | null, field: string): unknown {
-  if (prospect === null) return undefined;
-  if (field === "id") return prospect.id;
-  if (field === "nom") return prospect.nom;
-  if (field === "prenom") return prospect.prenom;
-  if (field === "nature") return prospect.nature;
-  if (field === "email") return prospect.email;
-  if (field === "activite") return prospect.activite;
-  if (field === "fonction") return prospect.fonction;
-  if (field === "detail") return prospect.detail;
-  if (field === "origine") return prospect.origine;
-  if (field === "lienId") return prospect.lienId;
-  if (field === "lienLabel") return prospect.lienLabel;
-  if (field === "createdAt") return prospect.createdAt;
-  if (field === "updatedAt") return prospect.updatedAt;
+function appUserValue(appUser: AppUser | null, field: string): unknown {
+  if (appUser === null) return undefined;
+  if (field === "id") return appUser.id;
+  if (field === "nom") return appUser.nom;
+  if (field === "prenom") return appUser.prenom;
+  if (field === "nature") return appUser.nature;
+  if (field === "email") return appUser.email;
+  if (field === "activite") return appUser.activite;
+  if (field === "fonction") return appUser.fonction;
+  if (field === "detail") return appUser.detail;
+  if (field === "origine") return appUser.origine;
+  if (field === "lienId") return appUser.lienId;
+  if (field === "lienLabel") return appUser.lienLabel;
+  if (field === "createdAt") return appUser.createdAt;
+  if (field === "updatedAt") return appUser.updatedAt;
   return undefined;
 }
 
@@ -171,7 +171,7 @@ function fieldGroups(attachments: readonly FicheAttachment[]): Map<string, Fiche
 function baseValues(
   definition: TemplateDefinition,
   fiche: Fiche,
-  prospect: Prospect | null,
+  appUser: AppUser | null,
   attachments: readonly FicheAttachment[],
 ): Record<string, unknown> {
   const values: Record<string, unknown> = {};
@@ -183,7 +183,7 @@ function baseValues(
       values[field.name] = fiche.data[field.name];
     }
   }
-  for (const field of ["id", "createdAt", "conversationId", "prospectId", "archivee"]) {
+  for (const field of ["id", "createdAt", "conversationId", "appUserId", "archivee"]) {
     values[field] = metaValue(fiche, field);
   }
   for (const field of [
@@ -198,7 +198,10 @@ function baseValues(
     "lienId",
     "lienLabel",
   ]) {
-    values[`prospect.${field}`] = prospectValue(prospect, field);
+    const value = appUserValue(appUser, field);
+    values[`appUser.${field}`] = value;
+    // Alias historique conservé pour les webhooks déjà configurés.
+    values[`prospect.${field}`] = value;
   }
   return values;
 }
@@ -357,14 +360,14 @@ export async function buildWebhookRequest(
 ): Promise<BuiltWebhookRequest> {
   const definition = resolveDefinition(fiche);
 
-  const prospect =
-    fiche.prospectId === null
+  const appUser =
+    fiche.appUserId === null
       ? null
-      : await deps.prospects.findById(endpoint.organizationId, fiche.prospectId);
+      : await deps.appUsers.findById(endpoint.organizationId, fiche.appUserId);
   const attachments =
     attachmentsOverride ?? (await deps.attachments.listByFiche(endpoint.organizationId, fiche.id));
   const groups = fieldGroups(attachments);
-  const values = baseValues(definition, fiche, prospect, attachments);
+  const values = baseValues(definition, fiche, appUser, attachments);
   const fields: Record<string, unknown> = {};
   const multipartParts: MultipartPart[] = [];
   let attachmentCount = 0;
@@ -384,8 +387,8 @@ export async function buildWebhookRequest(
       }
     } else if (mapping.source === "meta") {
       value = metaValue(fiche, mapping.field);
-    } else if (mapping.source === "prospect") {
-      value = prospectValue(prospect, mapping.field);
+    } else if (mapping.source === "appUser") {
+      value = appUserValue(appUser, mapping.field);
     } else {
       value = fiche.data[mapping.field];
     }

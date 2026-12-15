@@ -3,6 +3,7 @@ import { ChatbotBlockedError } from "@/application/errors";
 import { recordConversationIncident } from "@/application/use-cases/conversations/conversation-incidents";
 import { generateFicheFromConversation } from "@/application/use-cases/conversations/generate-fiche";
 import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgAttachmentRepository } from "@/infrastructure/db/attachment-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatOperatorScopeRepository } from "@/infrastructure/db/chat-operator-scope-repository";
@@ -15,7 +16,6 @@ import { pgFicheEventRepository } from "@/infrastructure/db/fiche-event-reposito
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { pgWebhookEndpointRepository } from "@/infrastructure/db/webhook-endpoint-repository";
 import { errorResponse } from "../../../_lib/errors";
 import { requireRole } from "../../../_lib/require-user";
@@ -41,7 +41,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
         links: pgChatLinkRepository(pool),
         conversations: pgConversationRepository(pool),
         operatorScopes: pgChatOperatorScopeRepository(pool),
-        prospects: pgProspectRepository(pool),
+        appUsers: pgAppUserRepository(pool),
         fiches: pgFicheRepository(pool),
         attachments: pgAttachmentRepository(pool),
         ai: pgAiClientFactory(pool),

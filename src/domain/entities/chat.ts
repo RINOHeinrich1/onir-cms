@@ -1,6 +1,6 @@
 /**
  * Entités métier du chat (B015) — isolées du framework et de la persistance.
- * RM-LIEN-SPEC : lien `specifique` rattaché à un prospect (contexte IA).
+ * RM-LIEN-SPEC : lien `specifique` rattaché à un utilisateur (contexte IA).
  * RM-LIEN-STD : lien `standard`, visiteur identifié avant discussion.
  */
 
@@ -278,7 +278,7 @@ export type ChatLink = {
   surface: ChatLinkSurface;
   /** Mode d'identification du visiteur (ADR-0033). */
   identificationMode: ActiveLinkIdentificationMode;
-  prospectId: string | null;
+  appUserId: string | null;
   createdBy: string | null;
   actif: boolean;
   expiresAt: string | null;
@@ -377,8 +377,8 @@ export type Conversation = {
   visitorNom: string;
   visitorEmail: string;
   visitorContacts: VisitorContact[];
-  /** Prospect rattaché (renseigné dès l'identification). */
-  prospectId: string | null;
+  /** Utilisateur rattaché (renseigné dès l'identification). */
+  appUserId: string | null;
   /** Statut de suivi (`en_cours` / `finalisee`). */
   statut: StatutConversation;
   /** Horodatage du dernier message (null si aucun message). */

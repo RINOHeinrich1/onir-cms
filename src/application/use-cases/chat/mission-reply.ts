@@ -1,9 +1,9 @@
 import { BadGatewayError, UnprocessableError } from "@/application/errors";
 import type { AiClient, AiMessage } from "@/application/ports/ai-client";
+import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { AttachmentRepository } from "@/application/ports/attachment-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { OrganizationRepository } from "@/application/ports/organization-repository";
-import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import { type RecordAiUsage, withAiUsage } from "@/application/use-cases/ai/with-ai-usage";
 import { buildAttachmentPromptContext } from "@/application/use-cases/attachments/attachment-prompt";
 import {
@@ -54,7 +54,7 @@ export type MissionReplyDependencies = MissionSourceDependencies & {
   organizations: OrganizationRepository;
   links: ChatLinkRepository;
   attachments: AttachmentRepository;
-  prospects: ProspectRepository;
+  appUsers: AppUserRepository;
 };
 
 export type MissionReplyInput = {
@@ -132,21 +132,21 @@ function sourceContext(results: MissionSourceResult[]): string {
 function buildBaseSystem(
   input: MissionReplyInput,
   definition: TemplateDefinition,
-  prospect: Awaited<ReturnType<ProspectRepository["findById"]>>,
+  appUser: Awaited<ReturnType<AppUserRepository["findById"]>>,
 ): string {
   return buildSystemPromptFromTemplate({
     definition,
     serverVars: buildServerVariables({
       mode: input.link.type,
-      prospect,
+      appUser,
       conversation: input.conversation,
     }),
   });
 }
 
-async function loadProspect(input: MissionReplyInput) {
-  if (input.link.type !== "specifique" || input.link.prospectId === null) return null;
-  return input.deps.prospects.findById(input.organizationId, input.link.prospectId);
+async function loadAppUser(input: MissionReplyInput) {
+  if (input.link.type !== "specifique" || input.link.appUserId === null) return null;
+  return input.deps.appUsers.findById(input.organizationId, input.link.appUserId);
 }
 
 async function activeAttachments(input: MissionReplyInput): Promise<Attachment[]> {
@@ -165,10 +165,10 @@ async function runCollect(
     throw new UnprocessableError("Ce chatbot doit être configuré avec une fiche de collecte");
   }
   const collectDefinition = definition ?? ficheToDefinition(input.config, fiche);
-  const prospect = await loadProspect(input);
+  const appUser = await loadAppUser(input);
   const attachments = await activeAttachments(input);
   const attachmentContext = buildAttachmentPromptContext(collectDefinition.fields, attachments);
-  let system = buildBaseSystem(input, collectDefinition, prospect);
+  let system = buildBaseSystem(input, collectDefinition, appUser);
   if (attachmentContext !== "") system = `${system}\n\n${attachmentContext}`;
   if (input.activeInstance !== null && input.config.collectionMode !== "semi_heuristic") {
     const state = buildCollecteState(fiche.fields, input.activeInstance.data);
@@ -211,9 +211,9 @@ async function runInform(
   needsSources: boolean,
 ): Promise<MissionReplyResult> {
   const definition = baseDefinition(input.config);
-  const prospect = await loadProspect(input);
+  const appUser = await loadAppUser(input);
   const sources = requireUnifiedMissionSources(input.config);
-  let system = buildBaseSystem(input, definition, prospect);
+  let system = buildBaseSystem(input, definition, appUser);
   if (input.runtimeContext !== undefined && input.runtimeContext !== "") {
     system = `${system}\n\n${input.runtimeContext}`;
   }

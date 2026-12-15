@@ -267,7 +267,7 @@ export async function materializeChatbot(
   await writer.createLink({
     label: parseLabel(chatbot.label),
     type: chatbot.type,
-    prospectId: null,
+    appUserId: null,
     createdBy: actor.id,
     expiresAt,
     sources: parseLinkSources(undefined),
@@ -368,7 +368,7 @@ export async function materializeChatbot(
     }
     const id = await writer.createRecord({
       conversationId: null,
-      prospectId: null,
+      appUserId: null,
       createdBy: actor.id,
       ficheCollecteId: model.id,
       ficheKey: model.key,

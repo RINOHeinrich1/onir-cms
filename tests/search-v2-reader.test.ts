@@ -66,7 +66,7 @@ function fixture() {
             legacy_kind: null,
             created_at: new Date(),
             conversation_id: null,
-            prospect_id: null,
+            app_user_id: null,
             created_by: null,
             oversized: false,
             data: { nom: "basket", prix: 100 },

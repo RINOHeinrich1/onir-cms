@@ -2,13 +2,13 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { actorCan } from "@/application/actor";
 import {
-  listProspectLinkLabels,
-  listProspects,
-} from "@/application/use-cases/prospects/list-prospects";
-import { ProspectsTable } from "@/components/prospects/ProspectsTable";
-import { parseProspectOriginFilters, prospectOriginFiltersValue } from "@/domain/entities/prospect";
+  listAppUserLinkLabels,
+  listAppUsers,
+} from "@/application/use-cases/app-users/list-app-users";
+import { AppUsersTable } from "@/components/app-users/AppUsersTable";
+import { appUserOriginFiltersValue, parseAppUserOriginFilters } from "@/domain/entities/app-user";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { getSessionContext } from "@/infrastructure/session/current-user";
 
 export const dynamic = "force-dynamic";
@@ -20,33 +20,34 @@ export const metadata: Metadata = {
 type PageProps = {
   searchParams: Promise<{
     utilisateur?: string;
+    appUser?: string;
     prospect?: string;
     origine?: string | string[];
   }>;
 };
 
 /**
- * US-PROSPECT-001 — liste des utilisateurs (Server Component, lecture tous rôles).
+ * US-APP_USER-001 — liste des utilisateurs (Server Component, lecture tous rôles).
  * `?utilisateur=<id>` filtre la liste sur un utilisateur (lien depuis une fiche).
- * `?prospect=<id>` reste accepté pour les anciens liens.
+ * `?prospect=<id>` et `?appUser=<id>` restent acceptés pour les anciens liens.
  * `?origine=manuel|lien:<libellé>` filtre par origine (absent = toutes).
  */
-export default async function ProspectsPage({ searchParams }: PageProps) {
+export default async function AppUsersPage({ searchParams }: PageProps) {
   const context = await getSessionContext();
   if (context === null) {
     redirect("/login");
   }
-  if (!actorCan(context.actor, "prospects:list")) {
+  if (!actorCan(context.actor, "app_users:list")) {
     redirect("/dashboard");
   }
 
-  const { utilisateur, prospect, origine: origineParam } = await searchParams;
-  const filterId = utilisateur ?? prospect;
-  const origine = parseProspectOriginFilters(origineParam);
+  const { utilisateur, appUser, prospect, origine: origineParam } = await searchParams;
+  const filterId = utilisateur ?? appUser ?? prospect;
+  const origine = parseAppUserOriginFilters(origineParam);
   const pool = getPool();
-  const [prospects, linkLabels] = await Promise.all([
-    listProspects({ prospects: pgProspectRepository(pool) }, context.actor, origine),
-    listProspectLinkLabels({ prospects: pgProspectRepository(pool) }, context.actor),
+  const [appUsers, linkLabels] = await Promise.all([
+    listAppUsers({ appUsers: pgAppUserRepository(pool) }, context.actor, origine),
+    listAppUserLinkLabels({ appUsers: pgAppUserRepository(pool) }, context.actor),
   ]);
 
   return (
@@ -57,12 +58,12 @@ export default async function ProspectsPage({ searchParams }: PageProps) {
           <h1 className="text-title">Utilisateurs</h1>
         </div>
       </div>
-      <ProspectsTable
-        initialProspects={prospects}
-        filterProspectId={filterId ?? null}
-        origine={prospectOriginFiltersValue(origine)}
+      <AppUsersTable
+        initialAppUsers={appUsers}
+        filterAppUserId={filterId ?? null}
+        origine={appUserOriginFiltersValue(origine)}
         linkLabels={linkLabels}
-        canWrite={actorCan(context.actor, "prospects:create")}
+        canWrite={actorCan(context.actor, "app_users:create")}
       />
     </section>
   );

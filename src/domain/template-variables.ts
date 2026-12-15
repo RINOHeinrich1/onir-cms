@@ -1,59 +1,65 @@
 /**
  * Variables du moteur de rendu (B004) — documentées, calculées côté serveur.
- * - `buildServerVariables` : contexte de la conversation (prospect/visiteur).
+ * - `buildServerVariables` : contexte de la conversation (utilisateur/visiteur).
  * - `buildRenderVariables` : valeurs + dérivés (`multi` → puces, `select` →
  *   booléens `<nom>_<valeur>`, `champs_guide` enrichi pour les prompts).
  */
 
+import { appUserContext } from "@/domain/app-user-rules";
+import type { AppUser } from "@/domain/entities/app-user";
 import type { Conversation } from "@/domain/entities/chat";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
-import type { Prospect } from "@/domain/entities/prospect";
 import { buildFieldsGuide } from "@/domain/field-guide";
-import { prospectContext } from "@/domain/prospect-rules";
 
 export type ServerVariableContext = {
   mode: "specifique" | "standard";
-  prospect: Prospect | null;
+  appUser: AppUser | null;
   conversation: Conversation | null;
 };
 
 /**
  * Variables serveur documentées : `date`, `visitor_nom`, `visitor_email`,
- * `visitor_identifie`, `prospect_nom`, `prospect_prenom`, `prospect_nature`,
- * `prospect_nature_label`, `prospect_email`, `prospect_activite`,
- * `prospect_fonction`, `prospect_contexte`, `prospect_connu`, `visiteur_connu`,
- * `prospect_present` (rendu : un prospect est rattaché).
+ * `visitor_identifie`, `app_user_nom`, `app_user_prenom`, `app_user_nature`,
+ * `app_user_nature_label`, `app_user_email`, `app_user_activite`,
+ * `app_user_fonction`, `app_user_contexte`, `app_user_connu`, `visiteur_connu`,
+ * `app_user_present` (rendu : un utilisateur est rattaché).
  */
 export function buildServerVariables(context: ServerVariableContext): Record<string, string> {
-  const { mode, prospect, conversation } = context;
-  const hasProspect = mode === "specifique" && prospect !== null;
-  return {
+  const { mode, appUser, conversation } = context;
+  const hasAppUser = mode === "specifique" && appUser !== null;
+  const values: Record<string, string> = {
     date: new Date().toISOString().slice(0, 10),
     visitor_nom: conversation?.visitorNom ?? "",
     visitor_email: conversation?.visitorEmail ?? "",
     visitor_identifie: mode === "standard" ? "1" : "",
-    prospect_nom: prospect?.nom ?? "",
-    prospect_prenom: prospect?.prenom ?? "",
-    prospect_nature: prospect?.nature ?? "",
-    prospect_nature_label:
-      prospect?.nature === "physique"
+    app_user_nom: appUser?.nom ?? "",
+    app_user_prenom: appUser?.prenom ?? "",
+    app_user_nature: appUser?.nature ?? "",
+    app_user_nature_label:
+      appUser?.nature === "physique"
         ? "personne physique"
-        : prospect?.nature === "morale"
+        : appUser?.nature === "morale"
           ? "personne morale"
           : "",
-    prospect_email: prospect?.email ?? "",
-    prospect_activite: prospect?.activite ?? "",
-    prospect_fonction: prospect?.fonction ?? "",
-    prospect_contexte: prospect ? prospectContext(prospect) : "",
-    prospect_connu: hasProspect ? "1" : "",
-    visiteur_connu: hasProspect ? "" : "1",
-    prospect_present: prospect ? "1" : "",
+    app_user_email: appUser?.email ?? "",
+    app_user_activite: appUser?.activite ?? "",
+    app_user_fonction: appUser?.fonction ?? "",
+    app_user_contexte: appUser ? appUserContext(appUser) : "",
+    app_user_connu: hasAppUser ? "1" : "",
+    visiteur_connu: hasAppUser ? "" : "1",
+    app_user_present: appUser ? "1" : "",
   };
+  // Compatibilité des templates déjà enregistrés : les variables historiques
+  // restent résolues en parallèle des nouvelles variables app_user_*.
+  for (const [key, value] of Object.entries(values)) {
+    if (key.startsWith("app_user_")) values[key.replace("app_user_", "prospect_")] = value;
+  }
+  return values;
 }
 
 /**
  * Variables de rendu : valeurs brutes + dérivés.
- * `extra` porte les variables libres (`date` de la fiche, `prospect_*`…).
+ * `extra` porte les variables libres (`date` de la fiche, `app_user_*`…).
  */
 function cellText(value: unknown): string {
   if (value === null || value === undefined) return "";

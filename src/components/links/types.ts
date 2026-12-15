@@ -1,8 +1,8 @@
 import type { ChatbotDraft } from "@/application/ports/chatbot-draft-repository";
 import type { ChatLinkListItem } from "@/application/use-cases/links/link-urls";
 import type { WithCreatorLabel } from "@/application/use-cases/shared/creator-labels";
+import type { AppUser } from "@/domain/entities/app-user";
 import type { ChatLink } from "@/domain/entities/chat";
-import type { Prospect } from "@/domain/entities/prospect";
 import type { TemplateEditorManifest } from "@/domain/template-editor";
 import type { TemplateParamSchema } from "@/domain/template-params";
 import type { WidgetDisplay } from "@/domain/widget";
@@ -11,7 +11,7 @@ import type { WidgetDisplay } from "@/domain/widget";
 export type ChatLinkDto = ChatLink;
 /** Ligne de la table : lien + URL partageable (null si legacy à migrer). */
 export type ChatLinkRow = ChatLinkListItem;
-export type ProspectOption = Pick<Prospect, "id" | "nom" | "prenom" | "email">;
+export type AppUserOption = Pick<AppUser, "id" | "nom" | "prenom" | "email">;
 /** Modèle proposé dans le sélecteur de création de lien. */
 /** Politique de confidentialité proposée au rattachement d'un lien. */
 export type ConfidentialiteOption = { id: string; titre: string };
@@ -55,7 +55,7 @@ export type CreatedLink = {
 export type ChatbotDraftRow = WithCreatorLabel<ChatbotDraft>;
 
 export type ChatbotFormOptions = {
-  prospects: ProspectOption[];
+  appUsers: AppUserOption[];
   confidentialites: ConfidentialiteOption[];
   visualTemplates: VisualTemplateOption[];
   aiProviders: AiProviderOption[];

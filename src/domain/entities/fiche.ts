@@ -27,7 +27,7 @@ export const MANUAL_FICHE_DEFINITION: TemplateDefinition = {
     { name: "description", label: "Description du projet", type: "textarea", required: true },
     { name: "budget", label: "Budget", type: "text", required: true },
     { name: "duree", label: "Durée prévue", type: "text", required: true },
-    { name: "contact", label: "Contact du prospect", type: "text", required: true },
+    { name: "contact", label: "Contact de l’utilisateur", type: "text", required: true },
     {
       name: "contraintesTechno",
       label: "Contraintes technologiques",
@@ -75,7 +75,7 @@ export type Fiche = {
   id: string;
   organizationId: string;
   conversationId: string | null;
-  prospectId: string | null;
+  appUserId: string | null;
   createdBy: string | null;
   /** Snapshot de la définition utilisée (ADR-0055). */
   definition?: TemplateDefinition | null;

@@ -58,7 +58,7 @@ export async function provisionBundleInTransaction(
       if (
         link !== undefined ||
         input.createdBy !== actor.id ||
-        input.prospectId !== null ||
+        input.appUserId !== null ||
         input.type !== "standard"
       )
         throw new ConflictError("Création de chatbot hors périmètre");
@@ -72,7 +72,7 @@ export async function provisionBundleInTransaction(
         configured ||
         input.createdBy !== actor.id ||
         input.conversationId !== null ||
-        input.prospectId !== null ||
+        input.appUserId !== null ||
         input.ficheCollecteId == null ||
         !modelIds.has(input.ficheCollecteId) ||
         (input.scopeMode !== "restricted" && input.scopeMode !== "none") ||

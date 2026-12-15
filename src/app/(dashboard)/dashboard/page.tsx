@@ -2,15 +2,16 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { actorCan } from "@/application/actor";
 import { getDashboardAiUsage } from "@/application/use-cases/ai/get-dashboard-ai-usage";
+import { listAppUsers } from "@/application/use-cases/app-users/list-app-users";
 import { resolveConversationLinkScope } from "@/application/use-cases/chat-operators/resolve-chat-scope";
 import { countConversations } from "@/application/use-cases/conversations/list-conversations";
 import { listFiches } from "@/application/use-cases/fiche/manage-fiches";
 import { listChatLinks } from "@/application/use-cases/links/manage-chat-links";
 import { getExpirationAlertDays } from "@/application/use-cases/organizations/manage-organization-settings";
-import { listProspects } from "@/application/use-cases/prospects/list-prospects";
 import { DashboardAiUsageCard } from "@/components/dashboard/DashboardAiUsageCard";
 import { CompactNumber } from "@/components/ui/CompactNumber";
 import { ROLE_LABELS } from "@/domain/entities/user";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatOperatorScopeRepository } from "@/infrastructure/db/chat-operator-scope-repository";
 import { pgConversationIncidentRepository } from "@/infrastructure/db/conversation-incident-repository";
@@ -19,7 +20,6 @@ import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { pgOrganizationAiQuotaRepository } from "@/infrastructure/db/organization-ai-quota-repository";
 import { pgOrganizationSettingsRepository } from "@/infrastructure/db/organization-settings-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { getSessionContext } from "@/infrastructure/session/current-user";
 
 export const dynamic = "force-dynamic";
@@ -71,7 +71,7 @@ export default async function DashboardHomePage() {
     : [];
   const incidents = pgConversationIncidentRepository(pool);
   const [
-    prospects,
+    appUsers,
     fiches,
     links,
     conversations,
@@ -80,7 +80,7 @@ export default async function DashboardHomePage() {
     expirationAlertDays,
     aiUsage,
   ] = await Promise.all([
-    listProspects({ prospects: pgProspectRepository(pool) }, context.actor),
+    listAppUsers({ appUsers: pgAppUserRepository(pool) }, context.actor),
     listFiches({ fiches: pgFicheRepository(pool) }, context.actor),
     listChatLinks({ links: pgChatLinkRepository(pool) }, context.actor),
     countConversations({ conversations: pgConversationRepository(pool) }, context.actor),
@@ -160,7 +160,7 @@ export default async function DashboardHomePage() {
           <div className="dash-panel-body">
             <span className="dash-metric-label">Utilisateurs enregistrés</span>
             <Link className="dash-big-metric" href="/utilisateurs">
-              <CompactNumber value={prospects.length} />
+              <CompactNumber value={appUsers.length} />
               <small>utilisateurs</small>
             </Link>
             <Link className="dash-spotlight" href="/donnees">

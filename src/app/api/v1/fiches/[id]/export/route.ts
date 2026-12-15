@@ -1,9 +1,9 @@
 import { readActor } from "@/application/public-api/principal";
 import { renderFiche } from "@/application/use-cases/fiche/render-fiche";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgAttachmentRepository } from "@/infrastructure/db/attachment-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { renderMarkdownPdf } from "@/infrastructure/pdf/markdown-pdf";
 import { withApiKey } from "../../../_lib/handler";
 import { requireUuid } from "../../../_lib/query";
@@ -17,7 +17,7 @@ export const GET = withApiKey("fiches:read", async ({ request, requestId, princi
   const { fiche, markdown } = await renderFiche(
     {
       fiches: pgFicheRepository(pool),
-      prospects: pgProspectRepository(pool),
+      appUsers: pgAppUserRepository(pool),
       attachments: pgAttachmentRepository(pool),
     },
     readActor(principal),

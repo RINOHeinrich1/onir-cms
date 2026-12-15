@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Actor } from "@/application/actor";
+import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ConversationRepository } from "@/application/ports/conversation-repository";
 import type { OrganizationRepository } from "@/application/ports/organization-repository";
-import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import { startConversation } from "@/application/use-cases/chat/start-conversation";
 import { countConversations } from "@/application/use-cases/conversations/list-conversations";
+import type { AppUser } from "@/domain/entities/app-user";
 import { type ChatLink, type Conversation, parseConversationFilter } from "@/domain/entities/chat";
-import type { Prospect } from "@/domain/entities/prospect";
 
 const SOURCES = { connaissances: true, phototheque: true, lien: true };
 
@@ -19,7 +19,7 @@ function link(overrides: Partial<ChatLink> = {}): ChatLink {
     type: "standard",
     surface: "page",
     identificationMode: "contact",
-    prospectId: null,
+    appUserId: null,
     createdBy: null,
     actif: true,
     expiresAt: null,
@@ -40,7 +40,7 @@ function link(overrides: Partial<ChatLink> = {}): ChatLink {
   };
 }
 
-function prospect(overrides: Partial<Prospect> = {}): Prospect {
+function appUser(overrides: Partial<AppUser> = {}): AppUser {
   return {
     id: "p1",
     organizationId: "org-1",
@@ -70,7 +70,7 @@ function conversation(): Conversation {
     visitorNom: "Jean",
     visitorEmail: "jean@exemple.mg",
     visitorContacts: [],
-    prospectId: "p1",
+    appUserId: "p1",
     statut: "en_cours",
     lastMessageAt: null,
     consentementAt: null,
@@ -88,7 +88,7 @@ function conversation(): Conversation {
 }
 
 function deps(options: {
-  existingProspect?: Prospect | null;
+  existingAppUser?: AppUser | null;
   openConversation?: Conversation | null;
 }) {
   const create = vi.fn(async () => conversation());
@@ -96,14 +96,14 @@ function deps(options: {
     findByTokenHash: async () => link(),
   } as unknown as ChatLinkRepository;
   const conversations = {
-    findOpenByLinkAndProspect: async () => options.openConversation ?? null,
+    findOpenByLinkAndAppUser: async () => options.openConversation ?? null,
     create,
   } as unknown as ConversationRepository;
-  const createProspect = vi.fn(async () => prospect());
-  const prospects = {
-    findByEmail: async () => options.existingProspect ?? null,
-    create: createProspect,
-  } as unknown as ProspectRepository;
+  const createAppUser = vi.fn(async () => appUser());
+  const appUsers = {
+    findByEmail: async () => options.existingAppUser ?? null,
+    create: createAppUser,
+  } as unknown as AppUserRepository;
   const organizations = {
     findById: async () => ({
       id: "org-1",
@@ -114,7 +114,7 @@ function deps(options: {
       updatedAt: new Date(0).toISOString(),
     }),
   } as unknown as OrganizationRepository;
-  return { deps: { organizations, links, conversations, prospects }, create, createProspect };
+  return { deps: { organizations, links, conversations, appUsers }, create, createAppUser };
 }
 
 describe("parseConversationFilter", () => {
@@ -128,14 +128,14 @@ describe("parseConversationFilter", () => {
 });
 
 describe("startConversation — identification et reprise", () => {
-  it("crée le prospect (par email) et la conversation si aucun échange en cours", async () => {
-    const base = deps({ existingProspect: null, openConversation: null });
+  it("crée l’utilisateur (par email) et la conversation si aucun échange en cours", async () => {
+    const base = deps({ existingAppUser: null, openConversation: null });
     const result = await startConversation(base.deps, {
       token: "jeton",
       visitor: { nom: "Jean", email: "Jean@Exemple.mg" },
     });
-    expect(base.createProspect).toHaveBeenCalledTimes(1);
-    expect(base.createProspect).toHaveBeenCalledWith(
+    expect(base.createAppUser).toHaveBeenCalledTimes(1);
+    expect(base.createAppUser).toHaveBeenCalledWith(
       "org-1",
       expect.objectContaining({ email: "jean@exemple.mg", origine: "libre", lienId: "l1" }),
     );
@@ -143,17 +143,17 @@ describe("startConversation — identification et reprise", () => {
     expect(result.resumed).toBe(false);
   });
 
-  it("réutilise un prospect existant (même email) au lieu d'en créer un", async () => {
-    const base = deps({ existingProspect: prospect(), openConversation: null });
+  it("réutilise un utilisateur existant (même email) au lieu d'en créer un", async () => {
+    const base = deps({ existingAppUser: appUser(), openConversation: null });
     await startConversation(base.deps, {
       token: "jeton",
       visitor: { nom: "Jean", email: "jean@exemple.mg" },
     });
-    expect(base.createProspect).not.toHaveBeenCalled();
+    expect(base.createAppUser).not.toHaveBeenCalled();
   });
 
   it("exige le consentement quand une politique est rattachée", async () => {
-    const base = deps({ existingProspect: prospect(), openConversation: null });
+    const base = deps({ existingAppUser: appUser(), openConversation: null });
     base.deps.links = {
       findByTokenHash: async () => link({ confidentialiteId: "conf-1" }),
     } as unknown as ChatLinkRepository;
@@ -167,7 +167,7 @@ describe("startConversation — identification et reprise", () => {
   });
 
   it("enregistre le consentement (date + politique) sur la conversation", async () => {
-    const base = deps({ existingProspect: prospect(), openConversation: null });
+    const base = deps({ existingAppUser: appUser(), openConversation: null });
     base.deps.links = {
       findByTokenHash: async () => link({ confidentialiteId: "conf-1" }),
     } as unknown as ChatLinkRepository;
@@ -185,8 +185,8 @@ describe("startConversation — identification et reprise", () => {
     );
   });
 
-  it("reprend la conversation en cours du même lien et prospect", async () => {
-    const base = deps({ existingProspect: prospect(), openConversation: conversation() });
+  it("reprend la conversation en cours du même lien et appUser", async () => {
+    const base = deps({ existingAppUser: appUser(), openConversation: conversation() });
     const result = await startConversation(base.deps, {
       token: "jeton",
       visitor: { nom: "Jean", email: "jean@exemple.mg" },
@@ -230,23 +230,23 @@ describe("countConversations — vue globale", () => {
 });
 
 describe("startConversation — mode anonyme", () => {
-  it("crée une conversation sans prospect et sans identité", async () => {
+  it("crée une conversation sans appUser et sans identité", async () => {
     const base = deps({});
     base.deps.links = {
       findByTokenHash: async () => link({ identificationMode: "anonymous" }),
     } as unknown as ChatLinkRepository;
     const result = await startConversation(base.deps, { token: "jeton" });
-    expect(base.createProspect).not.toHaveBeenCalled();
+    expect(base.createAppUser).not.toHaveBeenCalled();
     expect(base.create).toHaveBeenCalledWith(
       "org-1",
       expect.objectContaining({
         visitorNom: "",
         visitorEmail: "",
-        prospectId: null,
+        appUserId: null,
         confidentialiteId: null,
       }),
     );
-    expect(result.prospect).toBeNull();
+    expect(result.appUser).toBeNull();
     expect(result.resumed).toBe(false);
   });
 

@@ -1,17 +1,17 @@
 import type { Pool } from "pg";
 import type {
-  CreateProspectInput,
-  ProspectRepository,
-  UpdateProspectInput,
-} from "@/application/ports/prospect-repository";
+  AppUserRepository,
+  CreateAppUserInput,
+  UpdateAppUserInput,
+} from "@/application/ports/app-user-repository";
 import {
-  type Prospect,
-  type ProspectOriginFilter,
-  parseNatureProspect,
-  parseOrigineProspect,
-} from "@/domain/entities/prospect";
+  type AppUser,
+  type AppUserOriginFilter,
+  parseNatureAppUser,
+  parseOrigineAppUser,
+} from "@/domain/entities/app-user";
 
-type ProspectRow = {
+type AppUserRow = {
   id: string;
   organization_id: string;
   nom: string;
@@ -35,18 +35,18 @@ const COLUMNS =
 const RETURNING_COLUMNS =
   "id, organization_id, nom, prenom, nature, email, activite, fonction, detail, origine, link_id, created_by, created_at, updated_at";
 
-function toEntity(row: ProspectRow): Prospect {
+function toEntity(row: AppUserRow): AppUser {
   return {
     id: row.id,
     organizationId: row.organization_id,
     nom: row.nom,
     prenom: row.prenom,
-    nature: parseNatureProspect(row.nature),
+    nature: parseNatureAppUser(row.nature),
     email: row.email,
     activite: row.activite,
     fonction: row.fonction,
     detail: row.detail,
-    origine: parseOrigineProspect(row.origine),
+    origine: parseOrigineAppUser(row.origine),
     lienId: row.link_id,
     lienLabel: row.lien_label ?? null,
     contactMissing: row.email.trim() === "",
@@ -56,13 +56,13 @@ function toEntity(row: ProspectRow): Prospect {
   };
 }
 
-/** Adapter PostgreSQL du port `ProspectRepository` (B005, scopé ADR-0025). */
-export function pgProspectRepository(pool: Pool): ProspectRepository {
+/** Adapter PostgreSQL du port `AppUserRepository` (B005, scopé ADR-0025). */
+export function pgAppUserRepository(pool: Pool): AppUserRepository {
   return {
-    async findByEmail(organizationId, email): Promise<Prospect | null> {
-      const { rows } = await pool.query<ProspectRow>(
+    async findByEmail(organizationId, email): Promise<AppUser | null> {
+      const { rows } = await pool.query<AppUserRow>(
         `SELECT ${COLUMNS}, l.label AS lien_label
-           FROM prospects p
+           FROM app_users p
            LEFT JOIN chat_links l ON l.id = p.link_id AND l.organization_id = p.organization_id
           WHERE p.organization_id = $1 AND lower(p.email) = lower($2)
           ORDER BY p.created_at ASC
@@ -73,10 +73,10 @@ export function pgProspectRepository(pool: Pool): ProspectRepository {
       return row ? toEntity(row) : null;
     },
 
-    async findById(organizationId, id): Promise<Prospect | null> {
-      const { rows } = await pool.query<ProspectRow>(
+    async findById(organizationId, id): Promise<AppUser | null> {
+      const { rows } = await pool.query<AppUserRow>(
         `SELECT ${COLUMNS}, l.label AS lien_label
-           FROM prospects p
+           FROM app_users p
            LEFT JOIN chat_links l ON l.id = p.link_id AND l.organization_id = p.organization_id
           WHERE p.organization_id = $1 AND p.id = $2`,
         [organizationId, id],
@@ -87,8 +87,8 @@ export function pgProspectRepository(pool: Pool): ProspectRepository {
 
     async list(
       organizationId: string,
-      filter: ProspectOriginFilter | ProspectOriginFilter[] | null = null,
-    ): Promise<Prospect[]> {
+      filter: AppUserOriginFilter | AppUserOriginFilter[] | null = null,
+    ): Promise<AppUser[]> {
       const filters = filter === null ? [] : Array.isArray(filter) ? filter : [filter];
       const manual = filters.some((entry) => entry.kind === "manuel");
       const labels = filters
@@ -99,9 +99,9 @@ export function pgProspectRepository(pool: Pool): ProspectRepository {
       if (labels.length > 0) clauses.push("p.origine = 'libre' AND l.label = ANY($2::text[])");
       const clause = clauses.length === 0 ? "" : `AND (${clauses.join(" OR ")})`;
       const params = labels.length > 0 ? [organizationId, labels] : [organizationId];
-      const { rows } = await pool.query<ProspectRow>(
+      const { rows } = await pool.query<AppUserRow>(
         `SELECT ${COLUMNS}, l.label AS lien_label
-           FROM prospects p
+           FROM app_users p
            LEFT JOIN chat_links l ON l.id = p.link_id AND l.organization_id = p.organization_id
           WHERE p.organization_id = $1 ${clause}
           ORDER BY p.created_at DESC`,
@@ -113,7 +113,7 @@ export function pgProspectRepository(pool: Pool): ProspectRepository {
     async listLinkLabels(organizationId): Promise<string[]> {
       const { rows } = await pool.query<{ label: string }>(
         `SELECT l.label
-           FROM prospects p
+           FROM app_users p
            JOIN chat_links l ON l.id = p.link_id AND l.organization_id = p.organization_id
           WHERE p.organization_id = $1 AND p.origine = 'libre'
           GROUP BY l.label
@@ -123,9 +123,9 @@ export function pgProspectRepository(pool: Pool): ProspectRepository {
       return rows.map((row) => row.label);
     },
 
-    async create(organizationId, input: CreateProspectInput): Promise<Prospect> {
-      const { rows } = await pool.query<ProspectRow>(
-        `INSERT INTO prospects (organization_id, nom, prenom, nature, email, activite, fonction, detail, created_by, origine, link_id)
+    async create(organizationId, input: CreateAppUserInput): Promise<AppUser> {
+      const { rows } = await pool.query<AppUserRow>(
+        `INSERT INTO app_users (organization_id, nom, prenom, nature, email, activite, fonction, detail, created_by, origine, link_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
          RETURNING ${RETURNING_COLUMNS}`,
         [
@@ -143,11 +143,11 @@ export function pgProspectRepository(pool: Pool): ProspectRepository {
         ],
       );
       const row = rows[0];
-      if (!row) throw new Error("Échec de création du prospect");
+      if (!row) throw new Error("Échec de création de l’utilisateur");
       return toEntity(row);
     },
 
-    async update(organizationId, id, patch: UpdateProspectInput): Promise<Prospect | null> {
+    async update(organizationId, id, patch: UpdateAppUserInput): Promise<AppUser | null> {
       const sets: string[] = [];
       const values: unknown[] = [];
       const push = (column: string, value: unknown): void => {
@@ -169,8 +169,8 @@ export function pgProspectRepository(pool: Pool): ProspectRepository {
 
       push("updated_at", new Date());
       values.push(organizationId, id);
-      const { rows } = await pool.query<ProspectRow>(
-        `UPDATE prospects SET ${sets.join(", ")}
+      const { rows } = await pool.query<AppUserRow>(
+        `UPDATE app_users SET ${sets.join(", ")}
           WHERE organization_id = $${values.length - 1} AND id = $${values.length}
           RETURNING ${RETURNING_COLUMNS}`,
         values,
@@ -181,7 +181,7 @@ export function pgProspectRepository(pool: Pool): ProspectRepository {
 
     async delete(organizationId, id): Promise<boolean> {
       const result = await pool.query(
-        "DELETE FROM prospects WHERE organization_id = $1 AND id = $2",
+        "DELETE FROM app_users WHERE organization_id = $1 AND id = $2",
         [organizationId, id],
       );
       return (result.rowCount ?? 0) > 0;

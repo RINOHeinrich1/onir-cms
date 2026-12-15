@@ -4,14 +4,14 @@ export type StatisticsRange = {
 };
 
 export type StatisticsSummary = {
-  prospects: number;
+  appUsers: number;
   conversations: number;
   activeConversations: number;
   finalisedConversations: number;
   fiches: number;
 };
 
-export type StatisticsMetric = "prospects" | "conversations" | "fiches";
+export type StatisticsMetric = "appUsers" | "conversations" | "fiches";
 export type StatisticsInterval = "day" | "week" | "month";
 
 export type StatisticsPoint = {

@@ -17,8 +17,8 @@ export type CreateConversationInput = {
   visitorNom: string;
   visitorEmail: string;
   visitorContacts: VisitorContact[];
-  /** Prospect rattaché (null si inconnu). */
-  prospectId: string | null;
+  /** Utilisateur rattaché (null si inconnu). */
+  appUserId: string | null;
   /** Date du consentement à la confidentialité (null si non requis). */
   consentementAt: string | null;
   /** Politique de confidentialité acceptée. */
@@ -45,7 +45,7 @@ export type ConversationSummary = {
   linkId: string;
   linkLabel: string;
   linkType: string;
-  prospectId: string | null;
+  appUserId: string | null;
   statut: StatutConversation;
   messageCount: number;
   lastMessageAt: string | null;
@@ -79,11 +79,11 @@ export interface ConversationRepository {
    * dérivée de la ligne et toutes les opérations suivantes sont scopées.
    */
   findByIdPublic(id: string): Promise<Conversation | null>;
-  /** Conversation `en_cours` la plus récente pour (lien, prospect) — reprise. */
-  findOpenByLinkAndProspect(
+  /** Conversation `en_cours` la plus récente pour (lien, appUser) — reprise. */
+  findOpenByLinkAndAppUser(
     organizationId: string,
     linkId: string,
-    prospectId: string,
+    appUserId: string,
     channel?: "page" | "widget",
   ): Promise<Conversation | null>;
   /**

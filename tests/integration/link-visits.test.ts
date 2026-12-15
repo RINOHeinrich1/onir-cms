@@ -30,7 +30,7 @@ function linkInput(overrides: Partial<CreateChatLinkInput> = {}): CreateChatLink
     type: "standard",
     surface: "page" as const,
     identificationMode: "contact",
-    prospectId: null,
+    appUserId: null,
     createdBy: null,
     expiresAt: null,
     sources: { connaissances: true, phototheque: true, lien: true },

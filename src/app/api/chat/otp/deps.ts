@@ -1,4 +1,5 @@
 import type { EmailOtpDependencies } from "@/application/use-cases/otp/email-otp";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgConversationFicheInstanceRepository } from "@/infrastructure/db/conversation-fiche-instance-repository";
@@ -7,7 +8,6 @@ import { pgEmailSettingsRepository } from "@/infrastructure/db/email-settings-re
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { pgOtpChallengeRepository } from "@/infrastructure/db/otp-challenge-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 
 export function emailOtpDependencies(): EmailOtpDependencies {
   const pool = getPool();
@@ -25,7 +25,7 @@ export function startConversationDependencies() {
     organizations: pgOrganizationRepository(pool),
     links: pgChatLinkRepository(pool),
     conversations: pgConversationRepository(pool),
-    prospects: pgProspectRepository(pool),
+    appUsers: pgAppUserRepository(pool),
     configs: pgChatbotConfigRepository(pool),
     ficheInstances: pgConversationFicheInstanceRepository(pool),
   };

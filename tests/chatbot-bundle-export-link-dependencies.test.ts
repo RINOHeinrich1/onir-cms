@@ -118,7 +118,7 @@ function fixture() {
     type: "standard",
     surface: "page",
     identificationMode: "anonymous",
-    prospectId: null,
+    appUserId: null,
     createdBy: "creator-internal",
     actif: true,
     expiresAt: null,
@@ -410,13 +410,13 @@ describe("B02.B1 — link dependencies", () => {
     f.page.visualTemplateParams.title = "/api/template-param-assets/asset-internal";
     await refuses(() => exportLinkDependencies(f.readers, admin, f.link, options));
   });
-  it("does not export a prospect ID", async () => {
+  it("does not export a appUser ID", async () => {
     const f = fixture();
     f.link.type = "specifique";
-    f.link.prospectId = "prospect-internal";
+    f.link.appUserId = "app-user-internal";
     const out = await exportLinkDependencies(f.readers, admin, f.link, options);
-    expect(out.chatbot.prospectBinding).toBe("required");
-    expect(JSON.stringify(out).includes("prospect-internal")).toBe(false);
+    expect(out.chatbot.appUserBinding).toBe("required");
+    expect(JSON.stringify(out).includes("app-user-internal")).toBe(false);
   });
   it("rejects suspended or unscoped actors", async () => {
     const f = fixture();
@@ -811,7 +811,7 @@ describe("B02.C1 — binding and explicit record composition", () => {
       id: "record-composition-internal",
       organizationId: org,
       conversationId: null,
-      prospectId: null,
+      appUserId: null,
       createdBy: null,
       definition: {
         key: f.root.key,
@@ -1005,7 +1005,7 @@ describe("B02.D1 — final JSON composition", () => {
       id: recordId,
       organizationId: org,
       conversationId: null,
-      prospectId: null,
+      appUserId: null,
       createdBy: null,
       definition: {
         key: f.root.key,

@@ -11,7 +11,7 @@ import type { Pool } from "pg";
 import { getPool } from "./pool";
 
 const TENANT_TABLES = [
-  "prospects",
+  "app_users",
   "chat_links",
   "conversations",
   "fiches",

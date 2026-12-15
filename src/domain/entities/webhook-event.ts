@@ -28,7 +28,7 @@ export type FicheEventPayload = {
   attachmentCounts?: Readonly<Record<string, number>>;
   status: string;
   conversationId: string;
-  prospectId: string | null;
+  appUserId: string | null;
   chatLinkId: string;
   configId: string | null;
   occurredAt: string;

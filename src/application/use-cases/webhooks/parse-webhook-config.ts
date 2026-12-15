@@ -2,19 +2,19 @@ import { ValidationError } from "@/application/errors";
 import type { WebhookEndpointWriteInput } from "@/application/ports/webhook-endpoint-repository";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
 import {
+  isWebhookAppUserField,
   isWebhookAuthType,
   isWebhookBodyMode,
   isWebhookFieldSource,
   isWebhookFileMode,
   isWebhookHttpMethod,
   isWebhookMetaField,
-  isWebhookProspectField,
+  WEBHOOK_APP_USER_FIELDS,
   WEBHOOK_BODY_MODES,
   WEBHOOK_FILE_MODES,
   WEBHOOK_HTTP_METHODS,
   WEBHOOK_LIMITS,
   WEBHOOK_META_FIELDS,
-  WEBHOOK_PROSPECT_FIELDS,
   WEBHOOK_RESERVED_HEADERS,
   type WebhookAuth,
   type WebhookBodyMode,
@@ -222,9 +222,11 @@ function parseMappings(value: unknown): WebhookFieldMapping[] {
   const targets = new Set<string>();
   return value.map((entry) => {
     if (!isRecord(entry)) throw new ValidationError("Mapping invalide");
-    const source = typeof entry.source === "string" ? entry.source : "";
+    const rawSource = typeof entry.source === "string" ? entry.source : "";
+    const source = rawSource === "prospect" ? "appUser" : rawSource;
     if (!isWebhookFieldSource(source)) throw new ValidationError("Source de champ invalide");
-    const field = text(entry.field, "Champ source", 120, true);
+    const rawField = text(entry.field, "Champ source", 120, true);
+    const field = source === "meta" && rawField === "prospectId" ? "appUserId" : rawField;
     const target = text(entry.target, "Clé cible", 120, true);
     if (!TARGET_PATH.test(target) || target === "__proto__" || target === "constructor") {
       throw new ValidationError(`Clé cible invalide : ${target}`);
@@ -255,9 +257,9 @@ export function assertMappingsForDefinition(
       }
       continue;
     }
-    if (mapping.source === "prospect") {
-      if (!isWebhookProspectField(mapping.field)) {
-        throw new ValidationError(`Champ prospect inconnu : ${mapping.field}`);
+    if (mapping.source === "appUser") {
+      if (!isWebhookAppUserField(mapping.field)) {
+        throw new ValidationError(`Champ utilisateur inconnu : ${mapping.field}`);
       }
       continue;
     }
@@ -452,6 +454,6 @@ export function webhookMetaFields(): readonly string[] {
   return WEBHOOK_META_FIELDS;
 }
 
-export function webhookProspectFields(): readonly string[] {
-  return WEBHOOK_PROSPECT_FIELDS;
+export function webhookAppUserFields(): readonly string[] {
+  return WEBHOOK_APP_USER_FIELDS;
 }

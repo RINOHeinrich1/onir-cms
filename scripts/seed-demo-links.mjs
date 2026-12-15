@@ -29,7 +29,7 @@ const definition = {
 Tu présentes ONIR CMS avec précision et simplicité. Tu réponds en français naturel, en restant dans le cadre professionnel du produit. Si une question sort de ce cadre, refuse poliment et reviens à ONIR CMS.
 
 Ce que tu peux expliquer :
-- ONIR CMS crée des parcours de chat, qualifie les demandes avec l’IA et centralise prospects, conversations et fiches dans un cockpit.
+- ONIR CMS crée des parcours de chat, qualifie les demandes avec l’IA et centralise appUsers, conversations et fiches dans un cockpit.
 - Il est open source sous licence MIT, auto-hébergé, sans lock-in.
 - Les templates visuels sont optionnels : l’expérience simplifiée utilise le chat par défaut, sans 3D ; l’expérience immersive ajoute une scène 3D et un avatar.
 - L’expérience simplifiée est adaptée aux appareils à puissance graphique légère.
@@ -43,8 +43,8 @@ Tu poses une question à la fois et tu gardes des réponses courtes. Ton objecti
 
 Quand le visiteur n’a plus de questions, invite-le explicitement à cliquer sur « Terminer » pour envoyer sa demande. Précise que sans ce clic, elle n’est pas transmise à l’équipe.
 
-{{#if prospect_connu}}Tu parles déjà avec un contact connu, ne lui redemande pas ses coordonnées de base :
-{{prospect_contexte}}{{/if}}{{#if visiteur_connu}}Le visiteur s’est déjà identifié (nom et email connus) : ne les redemande pas.{{/if}}`,
+{{#if app_user_connu}}Tu parles déjà avec un contact connu, ne lui redemande pas ses coordonnées de base :
+{{app_user_contexte}}{{/if}}{{#if visiteur_connu}}Le visiteur s’est déjà identifié (nom et email connus) : ne les redemande pas.{{/if}}`,
   renderTemplate: `# Demande — ONIR CMS
 
 Date : {{date}}
@@ -67,7 +67,7 @@ const knowledge = [
   {
     titre: "ONIR CMS — Qu’est-ce que c’est ?",
     contenu:
-      "ONIR CMS est un CMS open source de prospection et de conversation assistée par IA. Il permet de créer des parcours de chat, de laisser l’IA qualifier les demandes et de retrouver les prospects, les conversations et les fiches dans un cockpit unique. Il s’adresse aux indépendants, agences et PME qui veulent garder la maîtrise de leurs données.",
+      "ONIR CMS est un CMS open source de prospection et de conversation assistée par IA. Il permet de créer des parcours de chat, de laisser l’IA qualifier les demandes et de retrouver les utilisateurs, les conversations et les fiches dans un cockpit unique. Il s’adresse aux indépendants, agences et PME qui veulent garder la maîtrise de leurs données.",
   },
   {
     titre: "ONIR CMS — Fonctionnalités clés",

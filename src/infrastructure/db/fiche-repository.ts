@@ -14,7 +14,7 @@ type FicheRow = {
   id: string;
   organization_id: string;
   conversation_id: string | null;
-  prospect_id: string | null;
+  app_user_id: string | null;
   created_by: string | null;
   definition: unknown;
   data: unknown;
@@ -35,7 +35,7 @@ type FicheRow = {
 };
 
 const FICHE_COLUMNS =
-  "id, organization_id, conversation_id, prospect_id, created_by, definition, data, archivee, config_id, fiche_key, fiche_collecte_id, legacy_id, legacy_kind, scope_mode, fiche_instance_key, conversation_fiche_instance_id, qualification_status_key, qualification_status_updated_at, qualification_status_updated_by, created_at";
+  "id, organization_id, conversation_id, app_user_id, created_by, definition, data, archivee, config_id, fiche_key, fiche_collecte_id, legacy_id, legacy_kind, scope_mode, fiche_instance_key, conversation_fiche_instance_id, qualification_status_key, qualification_status_updated_at, qualification_status_updated_by, created_at";
 const RELATION_COLUMNS =
   "(SELECT COALESCE(array_agg(fcl.chat_link_id ORDER BY fcl.created_at), '{}'::uuid[]) FROM fiche_chat_links fcl WHERE fcl.fiche_id = fiches.id) AS chat_link_ids";
 const COLUMNS = `${FICHE_COLUMNS}, ${RELATION_COLUMNS}`;
@@ -61,7 +61,7 @@ function toEntity(row: FicheRow): Fiche {
     id: row.id,
     organizationId: row.organization_id,
     conversationId: row.conversation_id,
-    prospectId: row.prospect_id,
+    appUserId: row.app_user_id,
     createdBy: row.created_by,
     definition: toDefinition(row.definition),
     data,
@@ -98,7 +98,7 @@ export async function insertFicheInTransaction(
   }
   const inserted = await client.query<{ id: string }>(
     `INSERT INTO fiches
-       (organization_id, conversation_id, prospect_id, created_by, definition, data, config_id, fiche_key, fiche_collecte_id, fiche_instance_key, conversation_fiche_instance_id, qualification_status_key, qualification_status_updated_at, qualification_status_updated_by, scope_mode, archivee, draft_temporary)
+       (organization_id, conversation_id, app_user_id, created_by, definition, data, config_id, fiche_key, fiche_collecte_id, fiche_instance_key, conversation_fiche_instance_id, qualification_status_key, qualification_status_updated_at, qualification_status_updated_by, scope_mode, archivee, draft_temporary)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
              COALESCE($9::uuid, (
                SELECT m.id FROM fiche_collectes m
@@ -109,7 +109,7 @@ export async function insertFicheInTransaction(
     [
       organizationId,
       input.conversationId,
-      input.prospectId,
+      input.appUserId,
       input.createdBy,
       input.definition === undefined || input.definition === null
         ? null
@@ -415,7 +415,7 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
           `DELETE FROM fiches f
             WHERE f.organization_id = $1 AND f.id::text = $2 AND f.created_by = $3
               AND f.draft_temporary AND f.archivee AND f.scope_mode = 'none'
-              AND f.conversation_id IS NULL AND f.prospect_id IS NULL AND f.config_id IS NULL
+              AND f.conversation_id IS NULL AND f.app_user_id IS NULL AND f.config_id IS NULL
               AND NOT EXISTS (SELECT 1 FROM fiche_chat_links l WHERE l.fiche_id = f.id)`,
           [organizationId, id, createdBy],
         );
@@ -469,7 +469,7 @@ export function bundleRecordReader(db: Pick<Pool, "query">): RecordExportReader 
          WHERE fiches.organization_id = $1 AND m.organization_id = $1
            AND m.id = $3 AND fiches.id = $4
            AND NOT fiches.archivee AND NOT fiches.draft_temporary
-           AND fiches.conversation_id IS NULL AND fiches.prospect_id IS NULL
+           AND fiches.conversation_id IS NULL AND fiches.app_user_id IS NULL
            AND fiches.config_id IS NULL AND fiches.conversation_fiche_instance_id IS NULL
            AND fiches.fiche_instance_key IS NULL AND fiches.legacy_id IS NULL AND fiches.legacy_kind IS NULL
            AND jsonb_typeof(fiches.data) = 'object'

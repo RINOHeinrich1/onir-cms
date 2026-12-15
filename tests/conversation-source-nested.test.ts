@@ -80,7 +80,7 @@ const fiche: Fiche = {
   id: "produit",
   organizationId: org,
   conversationId: null,
-  prospectId: null,
+  appUserId: null,
   createdBy: null,
   archivee: false,
   createdAt: at,

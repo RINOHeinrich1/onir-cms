@@ -135,7 +135,7 @@ describe("formats opaques et liberté de rendu", () => {
       id,
       organizationId: org,
       conversationId: null,
-      prospectId: null,
+      appUserId: null,
       createdBy: null,
       archivee: false,
       createdAt: new Date(0).toISOString(),

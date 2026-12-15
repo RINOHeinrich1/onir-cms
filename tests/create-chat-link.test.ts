@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AiProviderModelRepository } from "@/application/ports/ai-model-repository";
 import type { AiProviderRepository } from "@/application/ports/ai-provider-repository";
+import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
-import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import type { VisualTemplateRepository } from "@/application/ports/visual-template-repository";
 import { createChatLink } from "@/application/use-cases/links/create-chat-link";
 import type { ChatbotConfig } from "@/domain/entities/chatbot-config";
@@ -71,7 +71,7 @@ function deps(ai?: { aiProviders?: AiProviderRepository; aiModels?: AiProviderMo
       type: input.type,
       surface: input.surface as "page" | "widget",
       identificationMode: input.identificationMode,
-      prospectId: input.prospectId,
+      appUserId: input.appUserId,
       createdBy: input.createdBy,
       actif: true,
       expiresAt: input.expiresAt,
@@ -95,7 +95,7 @@ function deps(ai?: { aiProviders?: AiProviderRepository; aiModels?: AiProviderMo
     updateDetails: async () => null,
     delete: async () => false,
   };
-  const prospects: ProspectRepository = {
+  const appUsers: AppUserRepository = {
     findById: async () => null,
     findByEmail: async () => null,
     list: async () => [],
@@ -180,7 +180,7 @@ function deps(ai?: { aiProviders?: AiProviderRepository; aiModels?: AiProviderMo
   } as unknown as ChatbotConfigRepository;
   return {
     links,
-    prospects,
+    appUsers,
     configs,
     confidentialites,
     visualTemplates,
@@ -207,7 +207,7 @@ describe("createChatLink — expiration", () => {
       identificationMode: "anonymous",
     });
     expect(link.identificationMode).toBe("anonymous");
-    expect(link.prospectId).toBeNull();
+    expect(link.appUserId).toBeNull();
   });
 
   it("refuse le mode anonyme sur un lien spécifique", async () => {
@@ -215,8 +215,8 @@ describe("createChatLink — expiration", () => {
       create(
         {
           ...deps(),
-          prospects: {
-            ...deps().prospects,
+          appUsers: {
+            ...deps().appUsers,
             findById: async () => ({
               id: "p1",
               organizationId: "org-1",
@@ -240,7 +240,7 @@ describe("createChatLink — expiration", () => {
         ACTOR,
         {
           type: "specifique",
-          prospectId: "p1",
+          appUserId: "p1",
           surface: "page",
           identificationMode: "anonymous",
         },

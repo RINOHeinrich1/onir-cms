@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Actor } from "@/application/actor";
+import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { AttachmentRepository } from "@/application/ports/attachment-repository";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
 import type { FicheRepository } from "@/application/ports/fiche-repository";
-import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import { createFiche } from "@/application/use-cases/fiche/manage-fiches";
 import { renderFicheDocument } from "@/application/use-cases/fiche/render-fiche";
 import { type Fiche, MANUAL_FICHE_DEFINITION, MANUAL_FICHE_KEY } from "@/domain/entities/fiche";
@@ -30,7 +30,7 @@ function fiche(overrides: Partial<Fiche> = {}): Fiche {
     id: "fiche-1",
     organizationId: "org-1",
     conversationId: null,
-    prospectId: null,
+    appUserId: null,
     createdBy: "user-1",
     definition: MANUAL_FICHE_DEFINITION,
     data: DATA,
@@ -124,7 +124,7 @@ describe("fiche manuelle sans modèle de raisonnement", () => {
     const rendered = await renderFicheDocument(
       {
         fiches: {} as FicheRepository,
-        prospects: { findById: async () => null } as unknown as ProspectRepository,
+        appUsers: { findById: async () => null } as unknown as AppUserRepository,
         attachments: { listByFiche: async () => [] } as unknown as AttachmentRepository,
       },
       "org-1",

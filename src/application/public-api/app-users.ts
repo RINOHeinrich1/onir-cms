@@ -1,32 +1,32 @@
 import { NotFoundError, ValidationError } from "@/application/errors";
-import type { ProspectRepository } from "@/application/ports/prospect-repository";
-import { prospectDto } from "@/application/public-api/dto";
+import type { AppUserRepository } from "@/application/ports/app-user-repository";
+import { appUserDto } from "@/application/public-api/dto";
 import type { ApiCursor, ApiSort } from "@/application/public-api/pagination";
 import { paginateByCreatedAt } from "@/application/public-api/pagination";
-import type { Prospect } from "@/domain/entities/prospect";
-import { validateProspect } from "@/domain/prospect-rules";
+import { validateAppUser } from "@/domain/app-user-rules";
+import type { AppUser } from "@/domain/entities/app-user";
 
-export type ProspectListCriteria = {
+export type AppUserListCriteria = {
   q: string | null;
-  origine: Prospect["origine"] | null;
+  origine: AppUser["origine"] | null;
   chatbotId: string | null;
   limit: number;
   cursor: ApiCursor | null;
   sort: ApiSort;
 };
 
-function matches(prospect: Prospect, criteria: ProspectListCriteria): boolean {
-  if (criteria.origine !== null && prospect.origine !== criteria.origine) return false;
-  if (criteria.chatbotId !== null && prospect.lienId !== criteria.chatbotId) return false;
+function matches(appUser: AppUser, criteria: AppUserListCriteria): boolean {
+  if (criteria.origine !== null && appUser.origine !== criteria.origine) return false;
+  if (criteria.chatbotId !== null && appUser.lienId !== criteria.chatbotId) return false;
   if (criteria.q !== null) {
     const needle = criteria.q.toLowerCase();
     const haystack = [
-      prospect.nom,
-      prospect.prenom,
-      prospect.email,
-      prospect.activite,
-      prospect.fonction,
-      prospect.detail,
+      appUser.nom,
+      appUser.prenom,
+      appUser.email,
+      appUser.activite,
+      appUser.fonction,
+      appUser.detail,
     ]
       .join(" ")
       .toLowerCase();
@@ -35,51 +35,51 @@ function matches(prospect: Prospect, criteria: ProspectListCriteria): boolean {
   return true;
 }
 
-export async function listProspectsForApi(
-  deps: { prospects: ProspectRepository },
+export async function listAppUsersForApi(
+  deps: { appUsers: AppUserRepository },
   organizationId: string,
-  criteria: ProspectListCriteria,
+  criteria: AppUserListCriteria,
 ) {
-  const prospects = await deps.prospects.list(organizationId, null);
-  const filtered = prospects.filter((prospect) => matches(prospect, criteria));
+  const appUsers = await deps.appUsers.list(organizationId, null);
+  const filtered = appUsers.filter((appUser) => matches(appUser, criteria));
   const page = paginateByCreatedAt(filtered, criteria.limit, criteria.cursor, criteria.sort);
   return {
-    data: page.data.map(prospectDto),
+    data: page.data.map(appUserDto),
     pagination: page.pagination,
   };
 }
 
-export async function getProspectForApi(
-  deps: { prospects: ProspectRepository },
+export async function getAppUserForApi(
+  deps: { appUsers: AppUserRepository },
   organizationId: string,
   id: string,
 ) {
-  const prospect = await deps.prospects.findById(organizationId, id);
-  if (prospect === null) throw new NotFoundError("Prospect introuvable");
-  return prospectDto(prospect);
+  const appUser = await deps.appUsers.findById(organizationId, id);
+  if (appUser === null) throw new NotFoundError("Utilisateur introuvable");
+  return appUserDto(appUser);
 }
 
-export async function createProspectForApi(
-  deps: { prospects: ProspectRepository },
+export async function createAppUserForApi(
+  deps: { appUsers: AppUserRepository },
   organizationId: string,
   createdBy: string | null,
   input: unknown,
 ) {
-  const validated = validateProspect(input);
+  const validated = validateAppUser(input);
   if (!validated.ok) {
     throw new ValidationError(validated.errors.map((error) => error.message).join(" ; "));
   }
-  const prospect = await deps.prospects.create(organizationId, {
+  const appUser = await deps.appUsers.create(organizationId, {
     ...validated.value,
     createdBy,
     origine: "saisie",
     lienId: null,
   });
-  return prospectDto(prospect);
+  return appUserDto(appUser);
 }
 
-export async function updateProspectForApi(
-  deps: { prospects: ProspectRepository },
+export async function updateAppUserForApi(
+  deps: { appUsers: AppUserRepository },
   organizationId: string,
   id: string,
   input: unknown,
@@ -88,7 +88,7 @@ export async function updateProspectForApi(
     input !== null && typeof input === "object" && !Array.isArray(input)
       ? (input as Record<string, unknown>)
       : {};
-  const patch: Parameters<ProspectRepository["update"]>[2] = {};
+  const patch: Parameters<AppUserRepository["update"]>[2] = {};
 
   if ("nom" in source) {
     const nom = typeof source.nom === "string" ? source.nom.trim() : "";
@@ -122,27 +122,27 @@ export async function updateProspectForApi(
   }
   if (Object.keys(patch).length === 0) throw new ValidationError("Aucun champ à modifier");
 
-  const updated = await deps.prospects.update(organizationId, id, patch);
-  if (updated === null) throw new NotFoundError("Prospect introuvable");
-  return prospectDto(updated);
+  const updated = await deps.appUsers.update(organizationId, id, patch);
+  if (updated === null) throw new NotFoundError("Utilisateur introuvable");
+  return appUserDto(updated);
 }
 
-export async function listProspectConversationsForApi(
+export async function listAppUserConversationsForApi(
   deps: {
     conversations: import("@/application/ports/conversation-repository").ConversationRepository;
   },
   organizationId: string,
-  prospectId: string,
+  appUserId: string,
 ) {
   const conversations = await deps.conversations.listWithDetails(organizationId, "toutes");
-  return conversations.filter((conversation) => conversation.prospectId === prospectId);
+  return conversations.filter((conversation) => conversation.appUserId === appUserId);
 }
 
-export async function listProspectFichesForApi(
+export async function listAppUserFichesForApi(
   deps: { fiches: import("@/application/ports/fiche-repository").FicheRepository },
   organizationId: string,
-  prospectId: string,
+  appUserId: string,
 ) {
   const fiches = await deps.fiches.list(organizationId, "toutes");
-  return fiches.filter((fiche) => fiche.prospectId === prospectId);
+  return fiches.filter((fiche) => fiche.appUserId === appUserId);
 }

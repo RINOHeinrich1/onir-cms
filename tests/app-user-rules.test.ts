@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
-import type { Prospect } from "@/domain/entities/prospect";
+import { appUserContext, validateAppUser } from "@/domain/app-user-rules";
+import type { AppUser } from "@/domain/entities/app-user";
 import {
-  parseProspectOriginFilter,
-  parseProspectOriginFilters,
-  prospectOriginFiltersValue,
-  prospectOriginFilterValue,
-} from "@/domain/entities/prospect";
-import { prospectContext, validateProspect } from "@/domain/prospect-rules";
+  appUserOriginFiltersValue,
+  appUserOriginFilterValue,
+  parseAppUserOriginFilter,
+  parseAppUserOriginFilters,
+} from "@/domain/entities/app-user";
 
-describe("validateProspect — RM-PROSPECT-001", () => {
-  it("accepte un prospect complet et normalise", () => {
-    const result = validateProspect({
+describe("validateAppUser — RM-APP_USER-001", () => {
+  it("accepte un utilisateur complet et normalise", () => {
+    const result = validateAppUser({
       nom: "  Rakoto  ",
       prenom: "Jean",
       nature: "physique",
@@ -34,7 +34,7 @@ describe("validateProspect — RM-PROSPECT-001", () => {
   });
 
   it("refuse sans nom, email invalide ou nature inconnue", () => {
-    const result = validateProspect({ nom: "", email: "pas-un-email", nature: "robot" });
+    const result = validateAppUser({ nom: "", email: "pas-un-email", nature: "robot" });
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.errors.map((error) => error.field).sort()).toEqual(["email", "nature", "nom"]);
@@ -42,14 +42,14 @@ describe("validateProspect — RM-PROSPECT-001", () => {
   });
 
   it("refuse une entrée non-objet", () => {
-    expect(validateProspect(null).ok).toBe(false);
-    expect(validateProspect("texte").ok).toBe(false);
+    expect(validateAppUser(null).ok).toBe(false);
+    expect(validateAppUser("texte").ok).toBe(false);
   });
 });
 
-describe("prospectContext", () => {
+describe("appUserContext", () => {
   it("compose le contexte sans les champs vides", () => {
-    const prospect: Prospect = {
+    const appUser: AppUser = {
       id: "1",
       organizationId: "org-1",
       nom: "Rakoto",
@@ -67,35 +67,35 @@ describe("prospectContext", () => {
       createdAt: new Date(0).toISOString(),
       updatedAt: new Date(0).toISOString(),
     };
-    expect(prospectContext(prospect)).toBe(
+    expect(appUserContext(appUser)).toBe(
       "Nom : Rakoto\nNature : personne morale\nEmail : contact@societe.mg\nFonction : Direction",
     );
   });
 });
 
-describe("filtre d'origine des prospects", () => {
+describe("filtre d'origine des utilisateurs", () => {
   it("parse les valeurs manuelles et les libellés de liens", () => {
-    expect(parseProspectOriginFilter(undefined)).toBeNull();
-    expect(parseProspectOriginFilter("inconnu")).toBeNull();
-    expect(parseProspectOriginFilter("manuel")).toEqual({ kind: "manuel" });
-    expect(parseProspectOriginFilter("lien:Campagne été")).toEqual({
+    expect(parseAppUserOriginFilter(undefined)).toBeNull();
+    expect(parseAppUserOriginFilter("inconnu")).toBeNull();
+    expect(parseAppUserOriginFilter("manuel")).toEqual({ kind: "manuel" });
+    expect(parseAppUserOriginFilter("lien:Campagne été")).toEqual({
       kind: "lien",
       label: "Campagne été",
     });
-    expect(parseProspectOriginFilter("lien:")).toEqual({ kind: "lien", label: "" });
+    expect(parseAppUserOriginFilter("lien:")).toEqual({ kind: "lien", label: "" });
   });
 
   it("sérialise le filtre pour l'URL", () => {
-    expect(prospectOriginFilterValue(null)).toBeNull();
-    expect(prospectOriginFilterValue({ kind: "manuel" })).toBe("manuel");
-    expect(parseProspectOriginFilters(["manuel", "lien:Campagne été"])).toEqual([
+    expect(appUserOriginFilterValue(null)).toBeNull();
+    expect(appUserOriginFilterValue({ kind: "manuel" })).toBe("manuel");
+    expect(parseAppUserOriginFilters(["manuel", "lien:Campagne été"])).toEqual([
       { kind: "manuel" },
       { kind: "lien", label: "Campagne été" },
     ]);
     expect(
-      prospectOriginFiltersValue([{ kind: "manuel" }, { kind: "lien", label: "Campagne été" }]),
+      appUserOriginFiltersValue([{ kind: "manuel" }, { kind: "lien", label: "Campagne été" }]),
     ).toEqual(["manuel", "lien:Campagne été"]);
-    expect(prospectOriginFilterValue({ kind: "lien", label: "Campagne été" })).toBe(
+    expect(appUserOriginFilterValue({ kind: "lien", label: "Campagne été" })).toBe(
       "lien:Campagne été",
     );
   });

@@ -3,6 +3,7 @@ import type { Actor } from "@/application/actor";
 import { ForbiddenError, NotFoundError, UnprocessableError } from "@/application/errors";
 import type { AiClient } from "@/application/ports/ai-client";
 import type { AiClientFactory } from "@/application/ports/ai-client-factory";
+import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { AttachmentRepository } from "@/application/ports/attachment-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ChatOperatorScopeRepository } from "@/application/ports/chat-operator-scope-repository";
@@ -10,7 +11,6 @@ import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config
 import type { ConversationFicheInstanceRepository } from "@/application/ports/conversation-fiche-instance-repository";
 import type { ConversationRepository } from "@/application/ports/conversation-repository";
 import type { OrganizationRepository } from "@/application/ports/organization-repository";
-import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import { sendMessage } from "@/application/use-cases/chat/send-message";
 import {
   releaseConversation,
@@ -39,7 +39,7 @@ function conversation(overrides: Partial<Conversation> = {}): Conversation {
     visitorNom: "Jean",
     visitorEmail: "jean@example.com",
     visitorContacts: [],
-    prospectId: null,
+    appUserId: null,
     statut: "en_cours",
     lastMessageAt: null,
     consentementAt: null,
@@ -89,7 +89,7 @@ function link(): ChatLink {
     type: "standard",
     surface: "page",
     identificationMode: "contact",
-    prospectId: null,
+    appUserId: null,
     createdBy: null,
     actif: true,
     expiresAt: null,
@@ -304,7 +304,7 @@ function sendDeps(
       } as unknown as OrganizationRepository,
       links: { findById: async () => link() } as unknown as ChatLinkRepository,
       conversations,
-      prospects: { findById: async () => null } as unknown as ProspectRepository,
+      appUsers: { findById: async () => null } as unknown as AppUserRepository,
       configs: {
         findById: async () => config,
         currentForLink: async () => config,

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AiClient } from "@/application/ports/ai-client";
 import { fixedAiClientFactory } from "@/application/ports/ai-client-factory";
+import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { AttachmentRepository } from "@/application/ports/attachment-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ChatOperatorScopeRepository } from "@/application/ports/chat-operator-scope-repository";
@@ -9,11 +10,10 @@ import type { ConversationFicheInstanceRepository } from "@/application/ports/co
 import type { ConversationRepository } from "@/application/ports/conversation-repository";
 import type { FicheRepository } from "@/application/ports/fiche-repository";
 import type { OrganizationRepository } from "@/application/ports/organization-repository";
-import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import { generateFicheFromConversation } from "@/application/use-cases/conversations/generate-fiche";
+import type { AppUser } from "@/domain/entities/app-user";
 import type { ChatLink, Conversation } from "@/domain/entities/chat";
 import type { Fiche } from "@/domain/entities/fiche";
-import type { Prospect } from "@/domain/entities/prospect";
 
 const ADMIN = {
   id: "admin-1",
@@ -35,7 +35,7 @@ const CONVERSATION: Conversation = {
   visitorNom: "Jean",
   visitorEmail: "jean@exemple.mg",
   visitorContacts: [],
-  prospectId: "p1",
+  appUserId: "p1",
   statut: "en_cours",
   lastMessageAt: null,
   consentementAt: null,
@@ -58,7 +58,7 @@ const LINK: ChatLink = {
   type: "standard",
   surface: "page",
   identificationMode: "contact",
-  prospectId: null,
+  appUserId: null,
   createdBy: null,
   actif: true,
   expiresAt: null,
@@ -78,7 +78,7 @@ const LINK: ChatLink = {
   createdAt: new Date(0).toISOString(),
 };
 
-const PROSPECT: Prospect = {
+const APP_USER: AppUser = {
   id: "p1",
   organizationId: "org-1",
   nom: "Jean",
@@ -101,7 +101,7 @@ const FICHE: Fiche = {
   id: "f1",
   organizationId: "org-1",
   conversationId: "c1",
-  prospectId: "p1",
+  appUserId: "p1",
   createdBy: "admin-1",
   data: { sujet: "Site" },
   archivee: false,
@@ -195,7 +195,7 @@ function deps() {
         ],
         markFinalisee,
       } as unknown as ConversationRepository,
-      prospects: { findById: async () => PROSPECT } as unknown as ProspectRepository,
+      appUsers: { findById: async () => APP_USER } as unknown as AppUserRepository,
       fiches: { create } as unknown as FicheRepository,
       configs: {
         findById: async () => CONFIG,

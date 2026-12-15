@@ -20,7 +20,7 @@ export type CreateChatLinkInput = {
   type: ChatLinkType;
   surface: ChatLinkSurface;
   identificationMode: ActiveLinkIdentificationMode;
-  prospectId: string | null;
+  appUserId: string | null;
   createdBy: string | null;
   expiresAt: string | null;
   /** Sources recherchées à la génération (connaissances / photothèque / liens). */

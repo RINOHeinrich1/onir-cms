@@ -29,9 +29,9 @@ describe("API key scopes", () => {
   });
 
   it("deduplicates and validates known scopes", () => {
-    expect(parseApiKeyScopes(["prospects:read", "prospects:read", "chatbots:write"])).toEqual({
+    expect(parseApiKeyScopes(["app_users:read", "app_users:read", "chatbots:write"])).toEqual({
       ok: true,
-      scopes: ["prospects:read", "chatbots:write"],
+      scopes: ["app_users:read", "chatbots:write"],
     });
     expect(parseApiKeyScopes(["medias:read", "connaissances:write"])).toEqual({
       ok: true,
@@ -59,7 +59,7 @@ describe("OpenAPI v1 contract", () => {
       expect.arrayContaining([
         "/me",
         "/fiches",
-        "/prospects",
+        "/app-users",
         "/conversations",
         "/conversations/{id}/messages",
         "/chatbots",

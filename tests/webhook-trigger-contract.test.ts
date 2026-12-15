@@ -93,7 +93,7 @@ describe("webhook trigger contract", () => {
         data: { nom: "" },
         attachmentCounts: {},
         conversationId: "conversation",
-        prospectId: null,
+        appUserId: null,
       }),
     ).toEqual(["nom"]);
   });

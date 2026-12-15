@@ -7,7 +7,7 @@ import type {
 } from "@/application/ports/public-statistics-repository";
 
 const TABLE_BY_METRIC: Record<StatisticsMetric, string> = {
-  prospects: "prospects",
+  appUsers: "app_users",
   conversations: "conversations",
   fiches: "fiches",
 };
@@ -44,9 +44,9 @@ export function pgPublicStatisticsRepository(pool: Pool): PublicStatisticsReposi
     async summary(organizationId, range) {
       const params: unknown[] = [organizationId];
       const clause = rangeClause(range, params, 2);
-      const [prospects, conversations, fiches] = await Promise.all([
+      const [appUsers, conversations, fiches] = await Promise.all([
         pool.query<{ count: string }>(
-          `SELECT count(*)::text AS count FROM prospects WHERE organization_id = $1 ${clause}`,
+          `SELECT count(*)::text AS count FROM app_users WHERE organization_id = $1 ${clause}`,
           params,
         ),
         pool.query<{ total: string; active: string; finalised: string }>(
@@ -63,7 +63,7 @@ export function pgPublicStatisticsRepository(pool: Pool): PublicStatisticsReposi
         ),
       ]);
       return {
-        prospects: Number(prospects.rows[0]?.count ?? 0),
+        appUsers: Number(appUsers.rows[0]?.count ?? 0),
         conversations: Number(conversations.rows[0]?.total ?? 0),
         activeConversations: Number(conversations.rows[0]?.active ?? 0),
         finalisedConversations: Number(conversations.rows[0]?.finalised ?? 0),

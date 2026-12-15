@@ -18,7 +18,7 @@ export function bundleRecordTargetReader(
            AND m.id = $2 AND f.id = $3 AND m.scope_mode = 'global'
            AND f.scope_mode IN ('global', 'inherit')
            AND NOT f.archivee AND NOT f.draft_temporary
-           AND f.conversation_id IS NULL AND f.prospect_id IS NULL
+           AND f.conversation_id IS NULL AND f.app_user_id IS NULL
            AND f.config_id IS NULL AND f.conversation_fiche_instance_id IS NULL
            AND f.fiche_instance_key IS NULL AND f.legacy_id IS NULL AND f.legacy_kind IS NULL
            AND jsonb_typeof(f.data) = 'object' AND jsonb_typeof(f.definition) = 'object'

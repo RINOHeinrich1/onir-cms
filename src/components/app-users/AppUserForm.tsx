@@ -4,17 +4,17 @@ import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
 import { UiSelect } from "@/components/ui/UiSelect";
-import { NATURES_PROSPECT } from "@/domain/entities/prospect";
-import type { ProspectDto } from "./types";
+import { NATURES_APP_USER } from "@/domain/entities/app-user";
+import type { AppUserDto } from "./types";
 
-type ProspectFormProps = {
-  editing: ProspectDto | null;
+type AppUserFormProps = {
+  editing: AppUserDto | null;
   onSaved: () => void;
   onCancel: () => void;
 };
 
 /** Formulaire de création / modification d'un utilisateur. */
-export function ProspectForm({ editing, onSaved, onCancel }: ProspectFormProps) {
+export function AppUserForm({ editing, onSaved, onCancel }: AppUserFormProps) {
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
   useToastOnMessage(error);
@@ -44,12 +44,12 @@ export function ProspectForm({ editing, onSaved, onCancel }: ProspectFormProps) 
     try {
       const response =
         editing === null
-          ? await fetch("/api/prospects", {
+          ? await fetch("/api/app-users", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(payload),
             })
-          : await fetch(`/api/prospects/${editing.id}`, {
+          : await fetch(`/api/app-users/${editing.id}`, {
               method: "PATCH",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(payload),
@@ -88,7 +88,7 @@ export function ProspectForm({ editing, onSaved, onCancel }: ProspectFormProps) 
         <label className="field">
           Nature *
           <UiSelect value={nature} onChange={(event) => setNature(event.target.value)}>
-            {NATURES_PROSPECT.map((value) => (
+            {NATURES_APP_USER.map((value) => (
               <option key={value} value={value}>
                 {value === "physique" ? "Personne physique" : "Personne morale"}
               </option>

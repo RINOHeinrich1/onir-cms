@@ -6,7 +6,7 @@ export function DataGroupToggle({ grouped }: { grouped: boolean }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   return (
-    <label className="inbox-group-toggle prospects-group-toggle">
+    <label className="inbox-group-toggle app-users-group-toggle">
       <input
         type="checkbox"
         checked={grouped}

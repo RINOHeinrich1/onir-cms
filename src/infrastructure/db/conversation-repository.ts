@@ -32,7 +32,7 @@ type ConversationRow = {
   visitor_nom: string;
   visitor_email: string;
   visitor_contacts: unknown;
-  prospect_id: string | null;
+  app_user_id: string | null;
   statut: string;
   last_message_at: Date | null;
   consentement_at: Date | null;
@@ -54,7 +54,7 @@ type ConversationRow = {
 };
 
 const CONVERSATION_COLUMNS =
-  "id, organization_id, link_id, visitor_nom, visitor_email, visitor_contacts, prospect_id, statut, last_message_at, consentement_at, confidentialite_id, channel, intervention_mode, assigned_user_id, last_operator_user_id, human_takeover_at, last_visitor_message_at, last_operator_message_at, archivee, config_id, active_fiche_instance_id, outcome, access_mode, internal_user_id, created_at";
+  "id, organization_id, link_id, visitor_nom, visitor_email, visitor_contacts, app_user_id, statut, last_message_at, consentement_at, confidentialite_id, channel, intervention_mode, assigned_user_id, last_operator_user_id, human_takeover_at, last_visitor_message_at, last_operator_message_at, archivee, config_id, active_fiche_instance_id, outcome, access_mode, internal_user_id, created_at";
 
 type MessageRow = {
   id: string;
@@ -103,7 +103,7 @@ function toConversation(
     visitorNom: row.visitor_nom,
     visitorEmail: row.visitor_email,
     visitorContacts: parseContacts(row.visitor_contacts),
-    prospectId: row.prospect_id,
+    appUserId: row.app_user_id,
     statut: isStatutConversation(row.statut) ? row.statut : "en_cours",
     lastMessageAt: row.last_message_at ? row.last_message_at.toISOString() : null,
     consentementAt: row.consentement_at ? row.consentement_at.toISOString() : null,
@@ -304,18 +304,18 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
       return row ? toConversation(row) : null;
     },
 
-    async findOpenByLinkAndProspect(
+    async findOpenByLinkAndAppUser(
       organizationId,
       linkId,
-      prospectId,
+      appUserId,
       channel = "page",
     ): Promise<Conversation | null> {
       const { rows } = await pool.query<ConversationRow>(
         `SELECT ${CONVERSATION_COLUMNS} FROM conversations
-         WHERE organization_id = $1 AND link_id = $2 AND prospect_id = $3
+         WHERE organization_id = $1 AND link_id = $2 AND app_user_id = $3
            AND channel = $4 AND statut = 'en_cours'
          ORDER BY created_at DESC LIMIT 1`,
-        [organizationId, linkId, prospectId, channel],
+        [organizationId, linkId, appUserId, channel],
       );
       const row = rows[0];
       return row ? toConversation(row) : null;
@@ -485,7 +485,7 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
         link_id: string;
         link_label: string;
         link_type: string;
-        prospect_id: string | null;
+        app_user_id: string | null;
         statut: string;
         message_count: number;
         last_message_at: Date | null;
@@ -499,7 +499,7 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
         incident_kinds: string[] | null;
         created_at: Date;
       }>(
-        `SELECT cv.id, cv.visitor_nom, cv.visitor_email, cv.link_id, cv.prospect_id, cv.statut,
+        `SELECT cv.id, cv.visitor_nom, cv.visitor_email, cv.link_id, cv.app_user_id, cv.statut,
                 cv.last_message_at, cv.archivee, cv.created_at,
                 cv.intervention_mode, cv.assigned_user_id, cv.last_operator_user_id,
                 cv.last_visitor_message_at, cv.last_operator_message_at, cv.human_takeover_at,
@@ -539,7 +539,7 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
           linkId: row.link_id,
           linkLabel: row.link_label,
           linkType: row.link_type,
-          prospectId: row.prospect_id,
+          appUserId: row.app_user_id,
           statut: isStatutConversation(row.statut) ? row.statut : "en_cours",
           messageCount: row.message_count,
           lastMessageAt: row.last_message_at ? row.last_message_at.toISOString() : null,
@@ -581,7 +581,7 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
 
     async create(organizationId, input: CreateConversationInput): Promise<Conversation> {
       const { rows } = await pool.query<ConversationRow>(
-        `INSERT INTO conversations (organization_id, link_id, visitor_nom, visitor_email, visitor_contacts, prospect_id, consentement_at, confidentialite_id, channel, config_id, access_mode, internal_user_id)
+        `INSERT INTO conversations (organization_id, link_id, visitor_nom, visitor_email, visitor_contacts, app_user_id, consentement_at, confidentialite_id, channel, config_id, access_mode, internal_user_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          RETURNING ${CONVERSATION_COLUMNS}`,
         [
@@ -590,7 +590,7 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
           input.visitorNom,
           input.visitorEmail,
           JSON.stringify(input.visitorContacts),
-          input.prospectId,
+          input.appUserId,
           input.consentementAt,
           input.confidentialiteId,
           input.channel ?? "page",

@@ -88,9 +88,9 @@ export type FicheAttachment = Attachment & {
 
 /** Pièce jointe enrichie pour l'onglet Fichiers des leads. */
 export type OrganizationAttachment = Attachment & {
-  prospectId: string | null;
-  prospectNom: string;
-  prospectPrenom: string;
+  appUserId: string | null;
+  appUserNom: string;
+  appUserPrenom: string;
   visitorNom: string;
   visitorEmail: string;
   linkLabel: string;

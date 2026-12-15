@@ -1,5 +1,6 @@
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { NotFoundError } from "@/application/errors";
+import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ChatOperatorScopeRepository } from "@/application/ports/chat-operator-scope-repository";
 import type {
@@ -8,8 +9,8 @@ import type {
   ConversationSummary,
 } from "@/application/ports/conversation-repository";
 import type { FicheRepository } from "@/application/ports/fiche-repository";
-import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import { resolveConversationLinkScope } from "@/application/use-cases/chat-operators/resolve-chat-scope";
+import type { AppUser } from "@/domain/entities/app-user";
 import type {
   ChatLink,
   ChatMessage,
@@ -17,7 +18,6 @@ import type {
   ConversationFilter,
 } from "@/domain/entities/chat";
 import type { Fiche } from "@/domain/entities/fiche";
-import type { Prospect } from "@/domain/entities/prospect";
 
 export type ConversationsDependency = {
   conversations: ConversationRepository;
@@ -71,7 +71,7 @@ export type ConversationDetail = {
   conversation: Conversation;
   messages: ChatMessage[];
   link: ChatLink | null;
-  prospect: Prospect | null;
+  appUser: AppUser | null;
   /** Fiches rattachées (0..N). */
   fiches: Fiche[];
 };
@@ -80,7 +80,7 @@ export type GetConversationDependencies = {
   conversations: ConversationRepository;
   operatorScopes: ChatOperatorScopeRepository;
   links: ChatLinkRepository;
-  prospects: ProspectRepository;
+  appUsers: AppUserRepository;
   fiches: FicheRepository;
 };
 
@@ -130,13 +130,13 @@ export async function getConversation(
   if (conversation === null) {
     throw new NotFoundError("Conversation introuvable");
   }
-  const [messages, link, prospect, fiches] = await Promise.all([
+  const [messages, link, appUser, fiches] = await Promise.all([
     deps.conversations.listMessages(organizationId, id),
     deps.links.findById(organizationId, conversation.linkId),
-    conversation.prospectId === null
+    conversation.appUserId === null
       ? Promise.resolve(null)
-      : deps.prospects.findById(organizationId, conversation.prospectId),
+      : deps.appUsers.findById(organizationId, conversation.appUserId),
     deps.fiches.listByConversation(organizationId, id),
   ]);
-  return { conversation, messages, link, prospect, fiches };
+  return { conversation, messages, link, appUser, fiches };
 }

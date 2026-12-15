@@ -72,7 +72,7 @@ export async function processWebhookDelivery(
       id: event.ficheId ?? event.ficheInstanceId ?? event.id,
       organizationId: event.organizationId,
       conversationId: event.conversationId,
-      prospectId: payload.prospectId,
+      appUserId: payload.appUserId,
       createdBy: null,
       definition: payload.definition,
       data: payload.data,

@@ -351,7 +351,7 @@ async function persistFicheData(
       organizationId,
       config: context.config,
       conversationId: context.conversation.id,
-      prospectId: context.conversation.prospectId,
+      appUserId: context.conversation.appUserId,
       instance: saved,
       before: {
         data: before?.data ?? {},

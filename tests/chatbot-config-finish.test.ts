@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AiClient } from "@/application/ports/ai-client";
 import { fixedAiClientFactory } from "@/application/ports/ai-client-factory";
+import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { AttachmentRepository } from "@/application/ports/attachment-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
@@ -8,7 +9,6 @@ import type { ConversationFicheInstanceRepository } from "@/application/ports/co
 import type { ConversationRepository } from "@/application/ports/conversation-repository";
 import type { FicheRepository } from "@/application/ports/fiche-repository";
 import type { OrganizationRepository } from "@/application/ports/organization-repository";
-import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import {
   applyFicheDetection,
   detectFicheInstances,
@@ -80,7 +80,7 @@ const LINK: ChatLink = {
   type: "standard",
   surface: "page",
   identificationMode: "contact",
-  prospectId: null,
+  appUserId: null,
   createdBy: null,
   actif: true,
   expiresAt: null,
@@ -107,7 +107,7 @@ const CONVERSATION: Conversation = {
   visitorNom: "Jean",
   visitorEmail: "jean@exemple.mg",
   visitorContacts: [],
-  prospectId: "prospect-1",
+  appUserId: "app-user-1",
   statut: "en_cours",
   lastMessageAt: null,
   consentementAt: null,
@@ -125,8 +125,8 @@ const CONVERSATION: Conversation = {
   createdAt: new Date(0).toISOString(),
 };
 
-const PROSPECT = {
-  id: "prospect-1",
+const APP_USER = {
+  id: "app-user-1",
   organizationId: "org-1",
   nom: "Jean",
   prenom: "Rakoto",
@@ -247,12 +247,12 @@ function makeDeps(input: {
   let fichesGenerated = 0;
   let outcome: string | null = null;
   let finalisee = false;
-  const prospects: ProspectRepository = {
-    findById: async () => ({ ...PROSPECT }),
-    findByEmail: async () => ({ ...PROSPECT }),
+  const appUsers: AppUserRepository = {
+    findById: async () => ({ ...APP_USER }),
+    findByEmail: async () => ({ ...APP_USER }),
     list: async () => [],
     listLinkLabels: async () => [],
-    create: vi.fn(async () => ({ ...PROSPECT })),
+    create: vi.fn(async () => ({ ...APP_USER })),
     update: async () => null,
     delete: async () => false,
   };
@@ -300,7 +300,7 @@ function makeDeps(input: {
     }),
     findMessage: async () => null,
     setMessageMedias: async () => null,
-    findOpenByLinkAndProspect: async () => null,
+    findOpenByLinkAndAppUser: async () => null,
     listHistoryForVerifiedVisitor: async () => ({ conversations: [], nextCursor: null }),
     findByIdForVerifiedVisitor: async () => null,
     findOpenByLinkAndInternalUser: async () => null,
@@ -347,7 +347,7 @@ function makeDeps(input: {
         id: `fiche-${createdFiches.length + 1}`,
         organizationId,
         conversationId: entry.conversationId,
-        prospectId: entry.prospectId,
+        appUserId: entry.appUserId,
         createdBy: entry.createdBy,
         definition: entry.definition ?? null,
         data: entry.data,
@@ -377,7 +377,7 @@ function makeDeps(input: {
       } as unknown as OrganizationRepository,
       links,
       conversations,
-      prospects,
+      appUsers,
       fiches,
       attachments: {
         listByConversation: async () => [],

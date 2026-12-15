@@ -18,7 +18,7 @@ function linkRow(overrides: Partial<ChatLink> = {}): ChatLink {
     type: "standard",
     surface: "page",
     identificationMode: "contact",
-    prospectId: null,
+    appUserId: null,
     createdBy: "admin-1",
     actif: true,
     expiresAt: null,

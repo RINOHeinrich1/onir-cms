@@ -143,7 +143,7 @@ describe("création et édition d'un lien public", () => {
       type: "standard",
       surface: "page",
       identificationMode: "contact",
-      prospectId: null,
+      appUserId: null,
       createdBy: null,
       actif: true,
       expiresAt: null,

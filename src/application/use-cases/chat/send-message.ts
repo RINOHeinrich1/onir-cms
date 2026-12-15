@@ -8,6 +8,7 @@ import {
 } from "@/application/errors";
 import type { AiTokenUsage } from "@/application/ports/ai-client";
 import type { AiClientFactory } from "@/application/ports/ai-client-factory";
+import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { AttachmentRepository } from "@/application/ports/attachment-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
@@ -18,7 +19,6 @@ import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte
 import type { FicheRepository } from "@/application/ports/fiche-repository";
 import type { OrganizationAiQuotaRepository } from "@/application/ports/organization-ai-quota-repository";
 import type { OrganizationRepository } from "@/application/ports/organization-repository";
-import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import type { SearchV2Reader } from "@/application/ports/search-v2-reader";
 import { withAiUsage } from "@/application/use-cases/ai/with-ai-usage";
 import { fallbackAiClient } from "@/application/use-cases/ai/with-fallback";
@@ -80,7 +80,7 @@ export type SendMessageDependencies = {
   quotas?: Pick<OrganizationAiQuotaRepository, "consumeMessage">;
   links: ChatLinkRepository;
   conversations: ConversationRepository;
-  prospects: ProspectRepository;
+  appUsers: AppUserRepository;
   attachments: AttachmentRepository;
   ai: AiClientFactory;
   /** Configuration chatbot autonome (ADR-0049). */
@@ -391,7 +391,7 @@ export async function sendMessage(
         conversationId: conversation.id,
         organizationId,
         events: deps.ficheEvents,
-        prospectId: conversation.prospectId,
+        appUserId: conversation.appUserId,
       });
     }
     const activeFiche = activeInstance === null ? null : findFiche(config, activeInstance.ficheKey);
@@ -482,15 +482,15 @@ export async function sendMessage(
     }
   }
 
-  let prospect = null;
-  if (link.type === "specifique" && link.prospectId !== null) {
-    prospect = await deps.prospects.findById(organizationId, link.prospectId);
+  let appUser = null;
+  if (link.type === "specifique" && link.appUserId !== null) {
+    appUser = await deps.appUsers.findById(organizationId, link.appUserId);
   }
 
   const replyMaxTokens = config?.replyMaxTokens ?? DEFAULT_CHATBOT_REPLY_MAX_TOKENS;
   const system = buildSystemPromptFromTemplate({
     definition,
-    serverVars: buildServerVariables({ mode: link.type, prospect, conversation }),
+    serverVars: buildServerVariables({ mode: link.type, appUser, conversation }),
   });
 
   // Métadonnées des pièces (jamais leur contenu) pour que l'IA demande les

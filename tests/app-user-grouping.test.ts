@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { groupProspects } from "@/components/prospects/prospect-grouping";
+import { groupAppUsers } from "@/components/app-users/app-user-grouping";
 
-function prospect(
+function appUser(
   origine: "saisie" | "libre",
   lienLabel: string | null,
   email = "contact@example.com",
@@ -10,12 +10,12 @@ function prospect(
   return { origine, lienLabel, email, createdAt };
 }
 
-describe("groupement des prospects", () => {
+describe("groupement des utilisateurs", () => {
   it("regroupe les ajouts manuels dans un groupe dédié en premier", () => {
-    const groups = groupProspects([
-      prospect("libre", "Assistant A"),
-      prospect("saisie", null),
-      prospect("saisie", null, ""),
+    const groups = groupAppUsers([
+      appUser("libre", "Assistant A"),
+      appUser("saisie", null),
+      appUser("saisie", null, ""),
     ]);
 
     expect(groups[0]).toMatchObject({
@@ -29,10 +29,10 @@ describe("groupement des prospects", () => {
   });
 
   it("regroupe par libellé de chatbot et conserve les contacts manquants", () => {
-    const groups = groupProspects([
-      prospect("libre", "Assistant A"),
-      prospect("libre", "Assistant A", ""),
-      prospect("libre", "", ""),
+    const groups = groupAppUsers([
+      appUser("libre", "Assistant A"),
+      appUser("libre", "Assistant A", ""),
+      appUser("libre", "", ""),
     ]);
 
     expect(groups.find((group) => group.id === "chatbot:Assistant A")).toMatchObject({
@@ -46,11 +46,11 @@ describe("groupement des prospects", () => {
     });
   });
 
-  it("trie les chatbots par nombre de prospects puis par libellé", () => {
-    const groups = groupProspects([
-      prospect("libre", "B"),
-      prospect("libre", "B"),
-      prospect("libre", "A"),
+  it("trie les chatbots par nombre de appUsers puis par libellé", () => {
+    const groups = groupAppUsers([
+      appUser("libre", "B"),
+      appUser("libre", "B"),
+      appUser("libre", "A"),
     ]);
 
     expect(groups.map((group) => group.label)).toEqual(["B", "A"]);

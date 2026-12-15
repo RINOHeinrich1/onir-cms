@@ -46,6 +46,6 @@ export function buildAttachmentPromptContext(
     "Ces informations sont des métadonnées : le contenu des fichiers n'est pas analysé.",
     ...lines,
     "",
-    "Quand un champ fichier obligatoire manque, demande-le explicitement au prospect et indique-lui le bouton de pièce jointe correspondant. Ne prétends jamais avoir lu ou analysé un fichier.",
+    "Quand un champ fichier obligatoire manque, demande-le explicitement à l’utilisateur et indique-lui le bouton de pièce jointe correspondant. Ne prétends jamais avoir lu ou analysé un fichier.",
   ].join("\n");
 }

@@ -1,30 +1,30 @@
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { NotFoundError, ValidationError } from "@/application/errors";
 import type {
-  ProspectRepository,
-  UpdateProspectInput,
-} from "@/application/ports/prospect-repository";
-import { isNatureProspect, type NatureProspect, type Prospect } from "@/domain/entities/prospect";
-import { EMAIL_PATTERN } from "@/domain/prospect-rules";
+  AppUserRepository,
+  UpdateAppUserInput,
+} from "@/application/ports/app-user-repository";
+import { EMAIL_PATTERN } from "@/domain/app-user-rules";
+import { type AppUser, isNatureAppUser, type NatureAppUser } from "@/domain/entities/app-user";
 
-export type UpdateProspectDependencies = {
-  prospects: ProspectRepository;
+export type UpdateAppUserDependencies = {
+  appUsers: AppUserRepository;
 };
 
-/** US-PROSPECT-001 — modification partielle d'un prospect (admin/marketeur). */
-export async function updateProspect(
-  deps: UpdateProspectDependencies,
+/** US-APP_USER-001 — modification partielle d’un utilisateur (admin/marketeur). */
+export async function updateAppUser(
+  deps: UpdateAppUserDependencies,
   actor: Actor,
   id: string,
   input: unknown,
-): Promise<Prospect> {
-  assertCan(actor, "prospects:update");
+): Promise<AppUser> {
+  assertCan(actor, "app_users:update");
 
   const source =
     input !== null && typeof input === "object" && !Array.isArray(input)
       ? (input as Record<string, unknown>)
       : {};
-  const patch: UpdateProspectInput = {};
+  const patch: UpdateAppUserInput = {};
 
   if ("nom" in source) {
     const nom = typeof source.nom === "string" ? source.nom.trim() : "";
@@ -36,10 +36,10 @@ export async function updateProspect(
   }
   if ("nature" in source) {
     const nature: string = typeof source.nature === "string" ? source.nature.trim() : "";
-    if (!isNatureProspect(nature)) {
+    if (!isNatureAppUser(nature)) {
       throw new ValidationError("Nature invalide (physique ou morale)");
     }
-    const value: NatureProspect = nature;
+    const value: NatureAppUser = nature;
     patch.nature = value;
   }
   if ("email" in source) {
@@ -57,9 +57,9 @@ export async function updateProspect(
     patch.detail = typeof source.detail === "string" ? source.detail.trim() : "";
   }
 
-  const updated = await deps.prospects.update(organizationOf(actor), id, patch);
+  const updated = await deps.appUsers.update(organizationOf(actor), id, patch);
   if (updated === null) {
-    throw new NotFoundError("Prospect introuvable");
+    throw new NotFoundError("Utilisateur introuvable");
   }
   return updated;
 }

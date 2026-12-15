@@ -419,7 +419,7 @@ export async function exportLinkDependencies(
     chatbot: {
       label: link.label,
       type: link.type,
-      ...(link.type === "specifique" ? { prospectBinding: "required" as const } : {}),
+      ...(link.type === "specifique" ? { appUserBinding: "required" as const } : {}),
       expiresAt: link.expiresAt,
       activationRequested: link.actif,
       userStateEnabled: link.userStateEnabled,

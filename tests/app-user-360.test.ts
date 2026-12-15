@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
+import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ConversationRepository } from "@/application/ports/conversation-repository";
 import type { FicheRepository } from "@/application/ports/fiche-repository";
-import type { ProspectRepository } from "@/application/ports/prospect-repository";
-import { getProspect360 } from "@/application/use-cases/prospects/get-prospect-360";
+import { getAppUser360 } from "@/application/use-cases/app-users/get-app-user-360";
+import type { AppUser } from "@/domain/entities/app-user";
 import type { ChatLink, Conversation } from "@/domain/entities/chat";
 import type { Fiche } from "@/domain/entities/fiche";
-import type { Prospect } from "@/domain/entities/prospect";
 
 const ACTOR = {
   id: "u1",
@@ -15,7 +15,7 @@ const ACTOR = {
   isSuperAdmin: false,
 } as const;
 
-const PROSPECT: Prospect = {
+const APP_USER: AppUser = {
   id: "p1",
   organizationId: "org-1",
   nom: "Rakoto",
@@ -42,7 +42,7 @@ function conversation(id: string, contacts: { type: string; valeur: string }[]):
     visitorNom: "Jean Rakoto",
     visitorEmail: "jean@exemple.mg",
     visitorContacts: contacts,
-    prospectId: null,
+    appUserId: null,
     statut: "en_cours",
     lastMessageAt: null,
     consentementAt: null,
@@ -60,13 +60,13 @@ function conversation(id: string, contacts: { type: string; valeur: string }[]):
 }
 
 function deps() {
-  const prospects: ProspectRepository = {
-    findById: async (_organizationId, id) => (id === "p1" ? PROSPECT : null),
-    findByEmail: async () => PROSPECT,
-    list: async () => [PROSPECT],
+  const appUsers: AppUserRepository = {
+    findById: async (_organizationId, id) => (id === "p1" ? APP_USER : null),
+    findByEmail: async () => APP_USER,
+    list: async () => [APP_USER],
     listLinkLabels: async () => [],
-    create: async () => PROSPECT,
-    update: async () => PROSPECT,
+    create: async () => APP_USER,
+    update: async () => APP_USER,
     delete: async () => true,
   };
   const fiches: FicheRepository = {
@@ -81,7 +81,7 @@ function deps() {
         id: "f1",
         organizationId: "org-1",
         conversationId: "c-from-fiche",
-        prospectId: "p1",
+        appUserId: "p1",
         createdBy: null,
         definition: {
           key: "maison",
@@ -99,7 +99,7 @@ function deps() {
         id: "f2",
         organizationId: "org-1",
         conversationId: null,
-        prospectId: "autre",
+        appUserId: "autre",
         createdBy: null,
         definition: null,
         data: {},
@@ -113,8 +113,8 @@ function deps() {
     findByTokenHash: async () => null,
     list: async () =>
       [
-        { id: "l1", type: "specifique", prospectId: "p1" },
-        { id: "l2", type: "specifique", prospectId: "autre" },
+        { id: "l1", type: "specifique", appUserId: "p1" },
+        { id: "l2", type: "specifique", appUserId: "autre" },
       ] as ChatLink[],
     create: async () => ({}) as ChatLink,
     recordVisit: async () => undefined,
@@ -139,7 +139,7 @@ function deps() {
     listMessagesAfter: async () => [],
     findMessage: async () => null,
     setMessageMedias: async () => null,
-    findOpenByLinkAndProspect: async () => null,
+    findOpenByLinkAndAppUser: async () => null,
     listHistoryForVerifiedVisitor: async () => ({ conversations: [], nextCursor: null }),
     findByIdForVerifiedVisitor: async () => null,
     findOpenByLinkAndInternalUser: async () => null,
@@ -155,19 +155,19 @@ function deps() {
         ? [conversation("c-link", [{ type: "téléphone", valeur: "+261340000001" }])]
         : [],
   };
-  return { prospects, fiches, links, conversations };
+  return { appUsers, fiches, links, conversations };
 }
 
-describe("getProspect360", () => {
-  it("consolide identité, contacts, conversations et fiches du prospect", async () => {
-    const result = await getProspect360(deps(), ACTOR, "p1");
-    expect(result.prospect.id).toBe("p1");
+describe("getAppUser360", () => {
+  it("consolide identité, contacts, conversations et fiches de l’utilisateur", async () => {
+    const result = await getAppUser360(deps(), ACTOR, "p1");
+    expect(result.appUser.id).toBe("p1");
     expect(result.fiches).toEqual([
       { id: "f1", label: "Maison", createdAt: new Date(0).toISOString() },
     ]);
     expect(result.conversations.map((c) => c.id).sort()).toEqual(["c-from-fiche", "c-link"]);
     expect(result.contacts).toEqual([
-      { type: "email", valeur: "jean@exemple.mg", source: "prospect" },
+      { type: "email", valeur: "jean@exemple.mg", source: "appUser" },
       { type: "téléphone", valeur: "+261340000001", source: "conversation" },
       { type: "whatsapp", valeur: "wa-1", source: "conversation" },
     ]);
@@ -182,11 +182,11 @@ describe("getProspect360", () => {
         conversation("c-link", [{ type: "email", valeur: "JEAN@exemple.mg" }]),
       ],
     };
-    const result = await getProspect360({ ...base, conversations: withDuplicate }, ACTOR, "p1");
+    const result = await getAppUser360({ ...base, conversations: withDuplicate }, ACTOR, "p1");
     expect(result.contacts).toHaveLength(1);
   });
 
-  it("échoue sur prospect introuvable", async () => {
-    await expect(getProspect360(deps(), ACTOR, "inconnu")).rejects.toThrow(/introuvable/);
+  it("échoue sur appUser introuvable", async () => {
+    await expect(getAppUser360(deps(), ACTOR, "inconnu")).rejects.toThrow(/introuvable/);
   });
 });

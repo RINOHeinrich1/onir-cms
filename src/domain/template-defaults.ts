@@ -52,7 +52,7 @@ export const PROMPT_GUARDRAILS: ReadonlyArray<{
     id: "known_contacts",
     label: "Ne pas redemander les coordonnées déjà connues",
     instruction:
-      "{{#if prospect_connu}}Tu parles déjà avec un prospect connu : ne lui redemande pas ses coordonnées de base.\n{{prospect_contexte}}{{/if}}{{#if visiteur_connu}}Le visiteur s'est déjà identifié : ne lui redemande pas son nom ni son email.{{/if}}",
+      "{{#if app_user_connu}}Tu parles déjà avec un utilisateur connu : ne lui redemande pas ses coordonnées de base.\n{{app_user_contexte}}{{/if}}{{#if visiteur_connu}}Le visiteur s'est déjà identifié : ne lui redemande pas son nom ni son email.{{/if}}",
   },
   {
     id: "finish",

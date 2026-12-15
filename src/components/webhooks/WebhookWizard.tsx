@@ -9,13 +9,13 @@ import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
 import { UiSelect } from "@/components/ui/UiSelect";
 import type { WebhookAuth, WebhookTrigger } from "@/domain/entities/webhook";
 import {
+  WEBHOOK_APP_USER_FIELD_LABELS,
+  WEBHOOK_APP_USER_FIELDS,
   WEBHOOK_AUTH_TYPES,
   WEBHOOK_BODY_MODES,
   WEBHOOK_HTTP_METHODS,
   WEBHOOK_META_FIELD_LABELS,
   WEBHOOK_META_FIELDS,
-  WEBHOOK_PROSPECT_FIELD_LABELS,
-  WEBHOOK_PROSPECT_FIELDS,
 } from "@/domain/entities/webhook";
 import { ScopePicker } from "./ScopePicker";
 import type { WebhookChatbotOption, WebhookEndpointAdminDto, WebhookFieldOption } from "./types";
@@ -43,7 +43,7 @@ type AuthDraft = {
   scope: string;
 };
 type ScopeDraft = { chatLinkId: string; ficheKey: string };
-type Tab = "model" | "meta" | "prospect";
+type Tab = "model" | "meta" | "appUser";
 
 const STEPS = [
   { label: "Général", description: "Identité et périmètre" },
@@ -123,15 +123,15 @@ function fieldOptions(
     kind: "meta",
     file: false,
   }));
-  const prospect: WebhookFieldOption[] = WEBHOOK_PROSPECT_FIELDS.map((field) => ({
-    key: `prospect:${field}`,
-    source: "prospect",
+  const appUser: WebhookFieldOption[] = WEBHOOK_APP_USER_FIELDS.map((field) => ({
+    key: `appUser:${field}`,
+    source: "appUser",
     field,
-    label: WEBHOOK_PROSPECT_FIELD_LABELS[field],
-    kind: "prospect",
+    label: WEBHOOK_APP_USER_FIELD_LABELS[field],
+    kind: "appUser",
     file: false,
   }));
-  return [...model, ...meta, ...prospect];
+  return [...model, ...meta, ...appUser];
 }
 
 function initialScope(
@@ -157,7 +157,7 @@ function scopeFields(
 function sampleValue(option: WebhookFieldOption): unknown {
   if (option.file) return "https://files.example.com/fichier.pdf";
   if (option.kind === "meta") return option.field === "ficheId" ? "fch_8d2f9e" : "valeur";
-  if (option.kind === "prospect")
+  if (option.kind === "appUser")
     return option.field.toLowerCase().includes("email") ? "exemple@entreprise.mg" : "valeur";
   return option.label;
 }
@@ -1137,7 +1137,7 @@ export function WebhookWizard({
               ) : null}
               <div className="wh-data-toolbar">
                 <div className="wh-tabs" role="tablist" aria-label="Catégories de champs">
-                  {(["model", "meta", "prospect"] as const).map((kind) => (
+                  {(["model", "meta", "appUser"] as const).map((kind) => (
                     <button
                       key={kind}
                       type="button"
@@ -1257,7 +1257,7 @@ export function WebhookWizard({
                     />
                     <small className="wh-hint">
                       Placeholders disponibles : champs de la fiche, utilisateur.* (alias historique
-                      prospect.*) et métadonnées. En JSON, ne placez pas de guillemets autour des
+                      appUser.*) et métadonnées. En JSON, ne placez pas de guillemets autour des
                       placeholders.
                     </small>
                   </label>

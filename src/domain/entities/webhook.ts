@@ -27,7 +27,7 @@ export const WEBHOOK_AUTH_TYPES = [
 
 export type WebhookAuthType = (typeof WEBHOOK_AUTH_TYPES)[number];
 
-export const WEBHOOK_FIELD_SOURCES = ["field", "meta", "prospect", "attachment"] as const;
+export const WEBHOOK_FIELD_SOURCES = ["field", "meta", "appUser", "attachment"] as const;
 
 export type WebhookFieldSource = (typeof WEBHOOK_FIELD_SOURCES)[number];
 
@@ -39,17 +39,11 @@ export const WEBHOOK_DELIVERY_STATUSES = ["queued", "running", "succeeded", "fai
 
 export type WebhookDeliveryStatus = (typeof WEBHOOK_DELIVERY_STATUSES)[number];
 
-const WEBHOOK_META_FIELDS = [
-  "id",
-  "createdAt",
-  "conversationId",
-  "prospectId",
-  "archivee",
-] as const;
+const WEBHOOK_META_FIELDS = ["id", "createdAt", "conversationId", "appUserId", "archivee"] as const;
 
 export type WebhookMetaField = (typeof WEBHOOK_META_FIELDS)[number];
 
-const WEBHOOK_PROSPECT_FIELDS = [
+const WEBHOOK_APP_USER_FIELDS = [
   "id",
   "nom",
   "prenom",
@@ -65,7 +59,7 @@ const WEBHOOK_PROSPECT_FIELDS = [
   "updatedAt",
 ] as const;
 
-export type WebhookProspectField = (typeof WEBHOOK_PROSPECT_FIELDS)[number];
+export type WebhookAppUserField = (typeof WEBHOOK_APP_USER_FIELDS)[number];
 
 export type WebhookHeader = {
   name: string;
@@ -225,22 +219,22 @@ export function isWebhookMetaField(value: string): value is WebhookMetaField {
   return (WEBHOOK_META_FIELDS as readonly string[]).includes(value);
 }
 
-export function isWebhookProspectField(value: string): value is WebhookProspectField {
-  return (WEBHOOK_PROSPECT_FIELDS as readonly string[]).includes(value);
+export function isWebhookAppUserField(value: string): value is WebhookAppUserField {
+  return (WEBHOOK_APP_USER_FIELDS as readonly string[]).includes(value);
 }
 
-export { WEBHOOK_META_FIELDS, WEBHOOK_PROSPECT_FIELDS };
+export { WEBHOOK_APP_USER_FIELDS, WEBHOOK_META_FIELDS };
 
 /** Champs de métadonnées proposés à la configuration. */
 export const WEBHOOK_META_FIELD_LABELS: Record<WebhookMetaField, string> = {
   id: "Identifiant de la fiche",
   createdAt: "Date de création",
   conversationId: "Identifiant de conversation",
-  prospectId: "Identifiant du prospect",
+  appUserId: "Identifiant de l’utilisateur",
   archivee: "Fiche archivée",
 };
 
-export const WEBHOOK_PROSPECT_FIELD_LABELS: Record<WebhookProspectField, string> = {
+export const WEBHOOK_APP_USER_FIELD_LABELS: Record<WebhookAppUserField, string> = {
   id: "Identifiant",
   nom: "Nom",
   prenom: "Prénom",

@@ -8,13 +8,13 @@ import {
 import { listWebhookDeliveries } from "@/application/use-cases/webhooks/trigger-webhook";
 import { WebhooksPanel } from "@/components/webhooks/WebhooksPanel";
 import { ensureAppSecretsLoaded, getAppSecret } from "@/infrastructure/config/app-secrets";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgAttachmentRepository } from "@/infrastructure/db/attachment-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgFicheEventRepository } from "@/infrastructure/db/fiche-event-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { pgWebhookDeliveryRepository } from "@/infrastructure/db/webhook-delivery-repository";
 import { pgWebhookEndpointRepository } from "@/infrastructure/db/webhook-endpoint-repository";
 import { getSessionContext } from "@/infrastructure/session/current-user";
@@ -57,7 +57,7 @@ export default async function WebhooksPage() {
         events: pgFicheEventRepository(pool),
         configs: management.configs,
         fiches: pgFicheRepository(pool),
-        prospects: pgProspectRepository(pool),
+        appUsers: pgAppUserRepository(pool),
         attachments: pgAttachmentRepository(pool),
         storage: attachmentStorage(),
         sender: httpWebhookSender(),

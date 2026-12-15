@@ -25,11 +25,11 @@ describe("buildSystemPromptFromTemplate", () => {
         key: "demo",
         label: "Démo",
         description: "",
-        systemPrompt: "Contexte : {{prospect_nom}}\n{{champs_guide}}",
+        systemPrompt: "Contexte : {{app_user_nom}}\n{{champs_guide}}",
         fields: [{ name: "budget", label: "Budget", type: "text", required: true }],
         renderTemplate: "# x",
       },
-      serverVars: { prospect_nom: "Rakoto" },
+      serverVars: { app_user_nom: "Rakoto" },
     });
     expect(prompt).toContain("Rakoto");
     expect(prompt).toContain("- Budget — obligatoire — text");

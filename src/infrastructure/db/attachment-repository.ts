@@ -148,9 +148,9 @@ export function pgAttachmentRepository(pool: Pool): AttachmentRepository {
     async listForOrganization(organizationId, limit = 500): Promise<OrganizationAttachment[]> {
       const { rows } = await pool.query<
         AttachmentRow & {
-          prospect_id: string | null;
-          prospect_nom: string | null;
-          prospect_prenom: string | null;
+          app_user_id: string | null;
+          app_user_nom: string | null;
+          app_user_prenom: string | null;
           visitor_nom: string;
           visitor_email: string;
           link_label: string | null;
@@ -160,13 +160,13 @@ export function pgAttachmentRepository(pool: Pool): AttachmentRepository {
         `SELECT ${COLUMNS.split(", ")
           .map((column) => `a.${column}`)
           .join(", ")},
-                c.prospect_id, p.nom AS prospect_nom, p.prenom AS prospect_prenom,
+                c.app_user_id, p.nom AS app_user_nom, p.prenom AS app_user_prenom,
                 c.visitor_nom, c.visitor_email, l.label AS link_label, fa.fiche_id
            FROM conversation_attachments a
            JOIN conversations c
              ON c.id = a.conversation_id AND c.organization_id = a.organization_id
-           LEFT JOIN prospects p
-             ON p.id = c.prospect_id AND p.organization_id = a.organization_id
+           LEFT JOIN app_users p
+             ON p.id = c.app_user_id AND p.organization_id = a.organization_id
            LEFT JOIN chat_links l
              ON l.id = c.link_id AND l.organization_id = a.organization_id
            LEFT JOIN LATERAL (
@@ -183,9 +183,9 @@ export function pgAttachmentRepository(pool: Pool): AttachmentRepository {
       );
       return rows.map((row) => ({
         ...toEntity(row),
-        prospectId: row.prospect_id,
-        prospectNom: row.prospect_nom ?? "",
-        prospectPrenom: row.prospect_prenom ?? "",
+        appUserId: row.app_user_id,
+        appUserNom: row.app_user_nom ?? "",
+        appUserPrenom: row.app_user_prenom ?? "",
         visitorNom: row.visitor_nom,
         visitorEmail: row.visitor_email,
         linkLabel: row.link_label ?? "",

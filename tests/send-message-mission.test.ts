@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AiClientFactory } from "@/application/ports/ai-client-factory";
+import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { AttachmentRepository } from "@/application/ports/attachment-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
@@ -8,7 +9,6 @@ import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte
 import type { FicheRepository } from "@/application/ports/fiche-repository";
 import type { OrganizationAiQuotaRepository } from "@/application/ports/organization-ai-quota-repository";
 import type { OrganizationRepository } from "@/application/ports/organization-repository";
-import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import { sendMessage } from "@/application/use-cases/chat/send-message";
 import type { ChatMessage } from "@/domain/entities/chat";
 import type { ChatbotConfig } from "@/domain/entities/chatbot-config";
@@ -225,13 +225,13 @@ describe("sendMessage — mission inform", () => {
             linkId: "link-1",
             statut: "en_cours",
             interventionMode: "ai",
-            prospectId: null,
+            appUserId: null,
           }),
           listMessages: async () => [message("user", "Contact MandamPro ?")],
           setConfig,
           appendMessage,
         } as unknown as ConversationRepository,
-        prospects: {} as ProspectRepository,
+        appUsers: {} as AppUserRepository,
         ...{ connaissances: { listActivesForChatLink: legacyList } },
         ...(unified
           ? {

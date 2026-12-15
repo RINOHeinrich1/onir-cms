@@ -81,7 +81,7 @@ export async function createFiche(
   return deps.fiches.create(organizationId, {
     ...(draftTemporary ? { draftTemporary: true } : {}),
     conversationId: null,
-    prospectId: typeof source.prospectId === "string" ? source.prospectId : null,
+    appUserId: typeof source.appUserId === "string" ? source.appUserId : null,
     createdBy: actor.id,
     definition,
     ficheCollecteId,

@@ -2,13 +2,13 @@ import { NextResponse } from "next/server";
 import { toPublicChatMessage } from "@/application/use-cases/attachments/attachment-dto";
 import { startConversation } from "@/application/use-cases/chat/start-conversation";
 import { isChatLinkSurface } from "@/domain/entities/chat";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgConversationFicheInstanceRepository } from "@/infrastructure/db/conversation-fiche-instance-repository";
 import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { isPlausibleTiming } from "@/lib/antispam";
 import { chatSessionLimiter } from "@/lib/chat-limiters";
 import { errorResponse } from "../../_lib/errors";
@@ -55,7 +55,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         organizations: pgOrganizationRepository(pool),
         links: pgChatLinkRepository(pool),
         conversations,
-        prospects: pgProspectRepository(pool),
+        appUsers: pgAppUserRepository(pool),
         configs: pgChatbotConfigRepository(pool),
         ficheInstances: pgConversationFicheInstanceRepository(pool),
       },

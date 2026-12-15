@@ -22,13 +22,13 @@ import { TemplateLoader } from "@/components/templates/TemplateLoader";
 import { channelsForLink, chatLinkBlockReason } from "@/domain/entities/chat";
 import { hashLinkToken } from "@/domain/link-token";
 import type { TemplateFormField } from "@/domain/template-contract";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgConfidentialiteRepository } from "@/infrastructure/db/confidentialite-repository";
 import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { tryTemplateDataDependencies } from "@/infrastructure/db/template-data-runtime";
 import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
 import { isBotUserAgent } from "@/lib/visit-tracking";
@@ -62,7 +62,7 @@ function ChatHeader({ title }: { title: string }) {
 
 /**
  * Portail public de chat partagé (B034) — US-LIENS-001.
- * Lien `specifique` : conversation créée d'emblée (contexte prospect).
+ * Lien `specifique` : conversation créée d'emblée (contexte utilisateur).
  * Lien `standard` : identification du visiteur d'abord (`ContactGate`).
  * Si un **template visuel** est rattaché, l'interface est rendue par le shell hôte
  * (ADR-0019) ; sinon l'UI par défaut (dite « default »).
@@ -283,7 +283,7 @@ export default async function ChatPortalPage({ params }: PageProps) {
       organizations: pgOrganizationRepository(pool),
       links,
       conversations,
-      prospects: pgProspectRepository(pool),
+      appUsers: pgAppUserRepository(pool),
     },
     { token, channel: "page" },
   );
@@ -291,8 +291,8 @@ export default async function ChatPortalPage({ params }: PageProps) {
     started.conversation.organizationId,
     started.conversation.id,
   );
-  const titre = started.prospect
-    ? `Discussion avec ${started.prospect.nom} ${started.prospect.prenom}`.trim()
+  const titre = started.appUser
+    ? `Discussion avec ${started.appUser.nom} ${started.appUser.prenom}`.trim()
     : "Discussion";
 
   if (spec !== null) {

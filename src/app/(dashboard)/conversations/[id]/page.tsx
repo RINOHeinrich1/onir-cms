@@ -10,13 +10,13 @@ import { ConversationInfoPanel } from "@/components/conversations/ConversationIn
 import { ConversationLive } from "@/components/conversations/ConversationLive";
 import { ConversationSummaryPanel } from "@/components/conversations/ConversationSummaryPanel";
 import { fieldLabelsFromFields } from "@/domain/assistant-content";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatOperatorScopeRepository } from "@/infrastructure/db/chat-operator-scope-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { getSessionContext } from "@/infrastructure/session/current-user";
 
 export const dynamic = "force-dynamic";
@@ -37,7 +37,7 @@ type PageProps = {
 
 /**
  * US-CONVERS-001/002 — détail d'une conversation : transcript en lecture,
- * contexte (visiteur, lien, prospect) et génération de la fiche (admin/marketeur).
+ * contexte (visiteur, lien, appUser) et génération de la fiche (admin/marketeur).
  */
 export default async function ConversationDetailPage({ params, searchParams }: PageProps) {
   const context = await getSessionContext();
@@ -68,7 +68,7 @@ export default async function ConversationDetailPage({ params, searchParams }: P
         conversations: pgConversationRepository(pool),
         operatorScopes: pgChatOperatorScopeRepository(pool),
         links: pgChatLinkRepository(pool),
-        prospects: pgProspectRepository(pool),
+        appUsers: pgAppUserRepository(pool),
         fiches: pgFicheRepository(pool),
       },
       context.actor,
@@ -81,7 +81,7 @@ export default async function ConversationDetailPage({ params, searchParams }: P
     throw error;
   }
 
-  const { conversation, messages, link, prospect, fiches } = detail;
+  const { conversation, messages, link, appUser, fiches } = detail;
   const organizationId = context.actor.organizationId;
   const chatbotConfigs =
     link !== null && organizationId !== null
@@ -129,9 +129,9 @@ export default async function ConversationDetailPage({ params, searchParams }: P
         </div>
         <ConversationActionsMenu
           conversationId={conversation.id}
-          prospectHref={
-            prospect !== null && actorCan(context.actor, "prospects:read")
-              ? `/utilisateurs?utilisateur=${prospect.id}`
+          appUserHref={
+            appUser !== null && actorCan(context.actor, "app_users:read")
+              ? `/utilisateurs?utilisateur=${appUser.id}`
               : null
           }
           archivee={conversation.archivee === true}

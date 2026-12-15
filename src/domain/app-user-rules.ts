@@ -1,23 +1,23 @@
 /**
- * Règles de validation des prospects (B003) — RM-PROSPECT-001.
+ * Règles de validation des utilisateurs (B003) — RM-APP_USER-001.
  * Fonctions pures et testables : aucun accès base ni framework.
  */
 
-import { isNatureProspect, type NatureProspect, type Prospect } from "@/domain/entities/prospect";
+import { type AppUser, isNatureAppUser, type NatureAppUser } from "@/domain/entities/app-user";
 
 export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export type ProspectInput = {
+export type AppUserInput = {
   nom: string;
   prenom: string;
-  nature: NatureProspect;
+  nature: NatureAppUser;
   email: string;
   activite: string;
   fonction: string;
   detail: string;
 };
 
-export type ProspectValidationError = {
+export type AppUserValidationError = {
   field: "nom" | "prenom" | "nature" | "email" | "activite" | "fonction" | "detail";
   message: string;
 };
@@ -30,15 +30,15 @@ function text(value: unknown): string {
  * Valide un objet brut (corps JSON) et renvoie les champs normalisés,
  * ou la liste des erreurs de validation.
  */
-export function validateProspect(
+export function validateAppUser(
   input: unknown,
-): { ok: true; value: ProspectInput } | { ok: false; errors: ProspectValidationError[] } {
+): { ok: true; value: AppUserInput } | { ok: false; errors: AppUserValidationError[] } {
   const source =
     input !== null && typeof input === "object" && !Array.isArray(input)
       ? (input as Record<string, unknown>)
       : {};
 
-  const errors: ProspectValidationError[] = [];
+  const errors: AppUserValidationError[] = [];
   const nom = text(source.nom);
   const email = text(source.email).toLowerCase();
   const natureRaw = text(source.nature);
@@ -49,7 +49,7 @@ export function validateProspect(
   if (email === "" || !EMAIL_PATTERN.test(email)) {
     errors.push({ field: "email", message: "Adresse email invalide" });
   }
-  if (!isNatureProspect(natureRaw)) {
+  if (!isNatureAppUser(natureRaw)) {
     errors.push({ field: "nature", message: "Nature invalide (physique ou morale)" });
   }
 
@@ -62,7 +62,7 @@ export function validateProspect(
     value: {
       nom,
       prenom: text(source.prenom),
-      nature: natureRaw as NatureProspect,
+      nature: natureRaw as NatureAppUser,
       email,
       activite: text(source.activite),
       fonction: text(source.fonction),
@@ -71,15 +71,15 @@ export function validateProspect(
   };
 }
 
-/** Contexte textuel d'un prospect, injecté au prompt système (lien spécifique). */
-export function prospectContext(prospect: Prospect): string {
+/** Contexte textuel d’un utilisateur, injecté au prompt système (lien spécifique). */
+export function appUserContext(appUser: AppUser): string {
   const lines = [
-    `Nom : ${prospect.nom} ${prospect.prenom}`.trim(),
-    `Nature : ${prospect.nature === "physique" ? "personne physique" : "personne morale"}`,
-    `Email : ${prospect.email}`,
+    `Nom : ${appUser.nom} ${appUser.prenom}`.trim(),
+    `Nature : ${appUser.nature === "physique" ? "personne physique" : "personne morale"}`,
+    `Email : ${appUser.email}`,
   ];
-  if (prospect.activite !== "") lines.push(`Activité : ${prospect.activite}`);
-  if (prospect.fonction !== "") lines.push(`Fonction : ${prospect.fonction}`);
-  if (prospect.detail !== "") lines.push(`Détail : ${prospect.detail}`);
+  if (appUser.activite !== "") lines.push(`Activité : ${appUser.activite}`);
+  if (appUser.fonction !== "") lines.push(`Fonction : ${appUser.fonction}`);
+  if (appUser.detail !== "") lines.push(`Détail : ${appUser.detail}`);
   return lines.join("\n");
 }

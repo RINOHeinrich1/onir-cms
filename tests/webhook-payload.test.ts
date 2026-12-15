@@ -1,12 +1,12 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { AttachmentRepository } from "@/application/ports/attachment-repository";
 import type { AttachmentStorage } from "@/application/ports/attachment-storage";
-import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import { buildWebhookRequest } from "@/application/use-cases/webhooks/build-webhook-request";
+import type { AppUser } from "@/domain/entities/app-user";
 import type { FicheAttachment } from "@/domain/entities/attachment";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
 import type { Fiche } from "@/domain/entities/fiche";
-import type { Prospect } from "@/domain/entities/prospect";
 import type { WebhookEndpoint } from "@/domain/entities/webhook";
 
 const DEFINITION: TemplateDefinition = {
@@ -26,7 +26,7 @@ const FICHE: Fiche = {
   id: "11111111-1111-4111-8111-111111111111",
   organizationId: "22222222-2222-4222-8222-222222222222",
   conversationId: null,
-  prospectId: "33333333-3333-4333-8333-333333333333",
+  appUserId: "33333333-3333-4333-8333-333333333333",
   createdBy: null,
   definition: DEFINITION,
   data: { contact: "Rino", budget: "10k" },
@@ -34,7 +34,7 @@ const FICHE: Fiche = {
   createdAt: "2026-10-26T10:00:00.000Z",
 };
 
-const PROSPECT = {
+const APP_USER = {
   id: "33333333-3333-4333-8333-333333333333",
   organizationId: FICHE.organizationId,
   nom: "Heinrich",
@@ -51,7 +51,7 @@ const PROSPECT = {
   createdBy: null,
   createdAt: "2026-10-26T10:00:00.000Z",
   updatedAt: "2026-10-26T10:00:00.000Z",
-} satisfies Prospect;
+} satisfies AppUser;
 
 function endpoint(overrides: Partial<WebhookEndpoint> = {}): WebhookEndpoint {
   return {
@@ -85,9 +85,9 @@ function endpoint(overrides: Partial<WebhookEndpoint> = {}): WebhookEndpoint {
         fileMode: "signed_url",
       },
       {
-        source: "prospect",
+        source: "appUser",
         field: "email",
-        target: "prospect.email",
+        target: "appUser.email",
         required: true,
         fileMode: "signed_url",
       },
@@ -111,9 +111,9 @@ function endpoint(overrides: Partial<WebhookEndpoint> = {}): WebhookEndpoint {
 
 function dependencies(attachments: FicheAttachment[] = []) {
   return {
-    prospects: {
-      findById: async () => PROSPECT,
-    } as unknown as ProspectRepository,
+    appUsers: {
+      findById: async () => APP_USER,
+    } as unknown as AppUserRepository,
     attachments: {
       listByFiche: async () => attachments,
     } as unknown as AttachmentRepository,
@@ -129,12 +129,12 @@ describe("buildWebhookRequest", () => {
   beforeAll(() => {
     process.env.SESSION_SECRET = "test-session-secret-webhook";
   });
-  it("construit un JSON avec mapping, prospect, métadonnées et query", async () => {
+  it("construit un JSON avec mapping, appUser, métadonnées et query", async () => {
     const built = await buildWebhookRequest(dependencies(), endpoint(), FICHE);
     const body = JSON.parse(built.request.body.toString("utf8")) as Record<string, unknown>;
     expect(body.contact).toBe("Rino");
     expect(body.budget).toBe("10k");
-    expect(body.prospect).toEqual({ email: "rino@example.com" });
+    expect(body.appUser).toEqual({ email: "rino@example.com" });
     expect(body.fiche_id).toBe(FICHE.id);
     expect(built.request.url).toContain("source=onir");
     expect(built.request.headers["X-Client"]).toBe("onir-cms");

@@ -59,7 +59,7 @@ export default function ApiFichesPage() {
           <code>createdFrom</code>, <code>createdTo</code> : dates ISO 8601 ;
         </li>
         <li>
-          <code>prospectId</code>, <code>conversationId</code>, <code>linkId</code> : UUID ;
+          <code>appUserId</code>, <code>conversationId</code>, <code>linkId</code> : UUID ;
         </li>
         <li>
           <code>includeArchived</code> : <code>true</code> pour inclure les fiches archivées ;

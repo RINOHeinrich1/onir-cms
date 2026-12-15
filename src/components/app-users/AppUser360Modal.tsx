@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
 
-type Contact = { type: string; valeur: string; source: "prospect" | "conversation" };
+type Contact = { type: string; valeur: string; source: "appUser" | "conversation" };
 
 type ConversationSummary = {
   id: string;
@@ -19,8 +19,8 @@ type FicheSummary = {
   createdAt: string;
 };
 
-type ProspectFiche360 = {
-  prospect: {
+type AppUserFiche360 = {
+  appUser: {
     nom: string;
     prenom: string;
     nature: "physique" | "morale";
@@ -45,23 +45,23 @@ function formatDate(iso: string): string {
  * Modale « fiche 360 » d'un utilisateur : identité, coordonnées,
  * ses conversations et ses fiches. Chargée à l'ouverture.
  */
-export function Prospect360Modal({
-  prospectId,
+export function AppUser360Modal({
+  appUserId,
   onClose,
 }: {
-  prospectId: string;
+  appUserId: string;
   onClose: () => void;
 }) {
-  const [data, setData] = useState<ProspectFiche360 | null>(null);
+  const [data, setData] = useState<AppUserFiche360 | null>(null);
   const [error, setError] = useState<string | null>(null);
   useToastOnMessage(error);
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`/api/prospects/${prospectId}/360`, { signal: controller.signal })
+    fetch(`/api/app-users/${appUserId}/360`, { signal: controller.signal })
       .then(async (response) => {
-        const json = (await response.json()) as ProspectFiche360 & { error?: string };
+        const json = (await response.json()) as AppUserFiche360 & { error?: string };
         if (!response.ok) throw new Error(json.error ?? "Chargement impossible");
         setData(json);
       })
@@ -70,7 +70,7 @@ export function Prospect360Modal({
         setError(cause instanceof Error ? cause.message : "Chargement impossible");
       });
     return () => controller.abort();
-  }, [prospectId]);
+  }, [appUserId]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -81,7 +81,7 @@ export function Prospect360Modal({
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const prospect = data?.prospect;
+  const appUser = data?.appUser;
 
   return (
     <div className="modal-overlay">
@@ -97,9 +97,9 @@ export function Prospect360Modal({
       >
         <div className="modal-head">
           <h3>
-            {prospect === undefined
+            {appUser === undefined
               ? "Fiche 360"
-              : `${prospect.nom} ${prospect.prenom}`.trim() || prospect.email}
+              : `${appUser.nom} ${appUser.prenom}`.trim() || appUser.email}
           </h3>
           <button type="button" className="modal-close" onClick={onClose} aria-label="Fermer">
             ×
@@ -110,43 +110,41 @@ export function Prospect360Modal({
           {error !== null ? <p className="alert error">{error}</p> : null}
           {error === null && data === null ? <p className="hint">Chargement…</p> : null}
 
-          {data !== null && prospect !== undefined ? (
+          {data !== null && appUser !== undefined ? (
             <>
               <section>
                 <h4>Identité</h4>
                 <dl className="kv">
                   <dt>Nom</dt>
-                  <dd>{`${prospect.nom} ${prospect.prenom}`.trim() || "—"}</dd>
+                  <dd>{`${appUser.nom} ${appUser.prenom}`.trim() || "—"}</dd>
                   <dt>Nature</dt>
-                  <dd>
-                    {prospect.nature === "physique" ? "Personne physique" : "Personne morale"}
-                  </dd>
+                  <dd>{appUser.nature === "physique" ? "Personne physique" : "Personne morale"}</dd>
                   <dt>Email</dt>
-                  <dd>{prospect.email}</dd>
+                  <dd>{appUser.email}</dd>
                   <dt>Origine</dt>
                   <dd>
-                    {prospect.origine === "libre"
-                      ? prospect.lienLabel === null || prospect.lienLabel === ""
+                    {appUser.origine === "libre"
+                      ? appUser.lienLabel === null || appUser.lienLabel === ""
                         ? "Libre (lien de chat)"
-                        : `Libre — via « ${prospect.lienLabel} »`
+                        : `Libre — via « ${appUser.lienLabel} »`
                       : "Saisie manuelle"}
                   </dd>
-                  {prospect.activite !== "" ? (
+                  {appUser.activite !== "" ? (
                     <>
                       <dt>Activité</dt>
-                      <dd>{prospect.activite}</dd>
+                      <dd>{appUser.activite}</dd>
                     </>
                   ) : null}
-                  {prospect.fonction !== "" ? (
+                  {appUser.fonction !== "" ? (
                     <>
                       <dt>Fonction</dt>
-                      <dd>{prospect.fonction}</dd>
+                      <dd>{appUser.fonction}</dd>
                     </>
                   ) : null}
-                  {prospect.detail !== "" ? (
+                  {appUser.detail !== "" ? (
                     <>
                       <dt>Autre détail</dt>
-                      <dd>{prospect.detail}</dd>
+                      <dd>{appUser.detail}</dd>
                     </>
                   ) : null}
                 </dl>

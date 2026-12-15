@@ -418,8 +418,8 @@ export async function composeChatbotImport(
       code: d.code,
       path: publicDiagnosticPath(d.path),
     });
-  // V1 does not yet offer an authorized local prospect chooser. Never turn a
-  // specific link into a standard link or implicitly link to a prospect.
+  // V1 does not yet offer an authorized local appUser chooser. Never turn a
+  // specific link into a standard link or implicitly link to a appUser.
   for (const rename of renamed.renames) {
     const created = structural.decisions.some(
       (d) => d.kind === "model" && d.ref === rename.ref && d.action === "create",
@@ -445,11 +445,11 @@ export async function composeChatbotImport(
   if (document.chatbot.type === "specifique")
     decisions.push({
       stage: "functional",
-      kind: "prospect",
+      kind: "appUser",
       path: "/chatbot/type",
       ref: "chatbot",
       action: "blocked",
-      code: "specific_prospect_binding_not_supported",
+      code: "specific_app_user_binding_not_supported",
     });
   // Only explicitly supported materializations may pass: fiche resources and
   // one verified private template package. Presentation assets still block.

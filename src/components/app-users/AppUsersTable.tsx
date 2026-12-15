@@ -10,51 +10,51 @@ import { SearchInput } from "@/components/ui/SearchInput";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
 import { usePagination } from "@/components/ui/use-pagination";
 
-import { Prospect360Modal } from "./Prospect360Modal";
-import { ProspectForm } from "./ProspectForm";
-import { groupProspects } from "./prospect-grouping";
-import type { ProspectDto } from "./types";
+import { AppUser360Modal } from "./AppUser360Modal";
+import { AppUserForm } from "./AppUserForm";
+import { groupAppUsers } from "./app-user-grouping";
+import type { AppUserDto } from "./types";
 
 /** Table des utilisateurs + opérations CRUD (écriture admin/marketeur). */
-export function ProspectsTable({
-  initialProspects,
-  filterProspectId,
+export function AppUsersTable({
+  initialAppUsers,
+  filterAppUserId,
   origine,
   linkLabels,
   canWrite,
 }: {
-  initialProspects: ProspectDto[];
-  filterProspectId?: string | null;
+  initialAppUsers: AppUserDto[];
+  filterAppUserId?: string | null;
   origine: readonly string[];
   linkLabels: string[];
   canWrite: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [editing, setEditing] = useState<ProspectDto | null>(null);
+  const [editing, setEditing] = useState<AppUserDto | null>(null);
   const [creating, setCreating] = useState(false);
   const [fiche360Id, setFiche360Id] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [groupSearch, setGroupSearch] = useState("");
-  const grouped = searchParams.get("grouper") !== "0" && filterProspectId == null;
+  const grouped = searchParams.get("grouper") !== "0" && filterAppUserId == null;
   const groupQuery = groupSearch.trim().toLocaleLowerCase("fr");
   const query = search.trim().toLocaleLowerCase("fr");
   useToastOnMessage(error);
 
   // Filtre « ?utilisateur=<id> » : n'affiche que l’utilisateur ciblé.
   const focused =
-    filterProspectId === undefined || filterProspectId === null
+    filterAppUserId === undefined || filterAppUserId === null
       ? null
-      : (initialProspects.find((prospect) => prospect.id === filterProspectId) ?? null);
-  const visible = (focused === null ? initialProspects : [focused]).filter((prospect) => {
+      : (initialAppUsers.find((appUser) => appUser.id === filterAppUserId) ?? null);
+  const visible = (focused === null ? initialAppUsers : [focused]).filter((appUser) => {
     if (query === "") return true;
-    return [prospect.nom, prospect.prenom, prospect.email]
+    return [appUser.nom, appUser.prenom, appUser.email]
       .join(" ")
       .toLocaleLowerCase("fr")
       .includes(query);
   });
-  const groups = groupProspects(initialProspects);
+  const groups = groupAppUsers(initialAppUsers);
   const visibleGroups =
     groupQuery === ""
       ? groups
@@ -71,11 +71,11 @@ export function ProspectsTable({
     refresh();
   };
 
-  const remove = async (prospect: ProspectDto): Promise<void> => {
+  const remove = async (appUser: AppUserDto): Promise<void> => {
     setError(null);
-    if (!(await confirmDialog(`Supprimer ${prospect.nom} ${prospect.prenom} ?`))) return;
+    if (!(await confirmDialog(`Supprimer ${appUser.nom} ${appUser.prenom} ?`))) return;
     try {
-      const response = await fetch(`/api/prospects/${prospect.id}`, { method: "DELETE" });
+      const response = await fetch(`/api/app-users/${appUser.id}`, { method: "DELETE" });
       if (!response.ok) {
         const json = (await response.json()) as { error?: string };
         setError(json.error ?? "Suppression impossible");
@@ -88,10 +88,10 @@ export function ProspectsTable({
   };
 
   return (
-    <div className="prospects-admin">
+    <div className="app-users-admin">
       {error !== null ? <p className="alert error">{error}</p> : null}
 
-      {filterProspectId != null ? (
+      {filterAppUserId != null ? (
         <p className="alert" style={{ marginBottom: "1.5rem" }}>
           {focused === null ? (
             "Utilisateur introuvable."
@@ -150,8 +150,8 @@ export function ProspectsTable({
         </div>
       ) : null}
 
-      {filterProspectId == null ? (
-        <label className="inbox-group-toggle prospects-group-toggle">
+      {filterAppUserId == null ? (
+        <label className="inbox-group-toggle app-users-group-toggle">
           <input
             type="checkbox"
             checked={grouped}
@@ -172,7 +172,7 @@ export function ProspectsTable({
       ) : null}
 
       {grouped ? (
-        <div className="inbox-chatbot-cards conversations-overview-cards prospects-chatbot-cards">
+        <div className="inbox-chatbot-cards conversations-overview-cards app-users-chatbot-cards">
           {visibleGroups.length === 0 ? (
             <div className="empty-state">
               <strong>
@@ -216,8 +216,9 @@ export function ProspectsTable({
                     className="btn ghost small"
                     onClick={() => {
                       const params = new URLSearchParams(searchParams.toString());
-                      params.delete("prospect");
+                      params.delete("appUser");
                       params.delete("utilisateur");
+                      params.delete("prospect");
                       params.set("grouper", "0");
                       params.set(
                         "origine",
@@ -249,22 +250,22 @@ export function ProspectsTable({
                 </tr>
               </thead>
               <tbody>
-                {pagination.pageItems.map((prospect) => (
-                  <tr key={prospect.id}>
+                {pagination.pageItems.map((appUser) => (
+                  <tr key={appUser.id}>
                     <td data-label="Nom">
-                      {prospect.nom} {prospect.prenom}
+                      {appUser.nom} {appUser.prenom}
                     </td>
                     <td data-label="Nature">
-                      <span className="badge">{prospect.nature}</span>
+                      <span className="badge">{appUser.nature}</span>
                     </td>
                     <td data-label="Origine">
-                      {prospect.origine === "libre" ? (
+                      {appUser.origine === "libre" ? (
                         <>
                           <span className="badge orange">Libre</span>
                           <div className="muted-text">
-                            {prospect.lienLabel === null || prospect.lienLabel === ""
+                            {appUser.lienLabel === null || appUser.lienLabel === ""
                               ? "via un lien sans nom"
-                              : `via « ${prospect.lienLabel} »`}
+                              : `via « ${appUser.lienLabel} »`}
                           </div>
                         </>
                       ) : (
@@ -272,10 +273,10 @@ export function ProspectsTable({
                       )}
                     </td>
                     <td data-label="Email">
-                      {prospect.email === "" ? (
+                      {appUser.email === "" ? (
                         <span className="badge warn">Email non fourni</span>
                       ) : (
-                        prospect.email
+                        appUser.email
                       )}
                     </td>
                     <td data-label="Actions" className="cell-actions">
@@ -283,7 +284,7 @@ export function ProspectsTable({
                         <button
                           type="button"
                           className="btn small"
-                          onClick={() => setFiche360Id(prospect.id)}
+                          onClick={() => setFiche360Id(appUser.id)}
                         >
                           Fiche 360
                         </button>
@@ -292,14 +293,14 @@ export function ProspectsTable({
                             <button
                               type="button"
                               className="btn ghost small"
-                              onClick={() => setEditing(prospect)}
+                              onClick={() => setEditing(appUser)}
                             >
                               Modifier
                             </button>
                             <button
                               type="button"
                               className="btn danger ghost small"
-                              onClick={() => void remove(prospect)}
+                              onClick={() => void remove(appUser)}
                             >
                               Supprimer
                             </button>
@@ -312,7 +313,7 @@ export function ProspectsTable({
                 {visible.length === 0 ? (
                   <tr>
                     <td colSpan={5}>
-                      {initialProspects.length === 0 ? "Aucun utilisateur." : "Aucun résultat."}
+                      {initialAppUsers.length === 0 ? "Aucun utilisateur." : "Aucun résultat."}
                     </td>
                   </tr>
                 ) : null}
@@ -337,7 +338,7 @@ export function ProspectsTable({
             setCreating(false);
           }}
         >
-          <ProspectForm
+          <AppUserForm
             editing={editing}
             onSaved={onSaved}
             onCancel={() => {
@@ -349,7 +350,7 @@ export function ProspectsTable({
       ) : null}
 
       {fiche360Id !== null ? (
-        <Prospect360Modal prospectId={fiche360Id} onClose={() => setFiche360Id(null)} />
+        <AppUser360Modal appUserId={fiche360Id} onClose={() => setFiche360Id(null)} />
       ) : null}
     </div>
   );

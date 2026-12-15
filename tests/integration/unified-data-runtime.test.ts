@@ -57,7 +57,7 @@ describe("PostgreSQL — projection runtime et portée", () => {
     ) =>
       repo.create(organizationId, {
         conversationId: null,
-        prospectId: null,
+        appUserId: null,
         createdBy: null,
         ficheCollecteId,
         ficheKey: "runtime-test",
@@ -104,7 +104,7 @@ describe("PostgreSQL — modèles par défaut et portée générique", () => {
         key === "connaissances" ? { titre: "Partagé", contenu: "A" } : { libelle: "Partagé" };
       const input = {
         conversationId: null,
-        prospectId: null,
+        appUserId: null,
         createdBy: null,
         ficheKey: key,
         scopeMode: "global" as const,

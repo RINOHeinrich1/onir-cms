@@ -3,6 +3,7 @@ import { ChatbotBlockedError } from "@/application/errors";
 import { finishConversation } from "@/application/use-cases/chat/finish-conversation";
 import { recordConversationIncident } from "@/application/use-cases/conversations/conversation-incidents";
 import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgAttachmentRepository } from "@/infrastructure/db/attachment-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
@@ -14,7 +15,6 @@ import { pgFicheEventRepository } from "@/infrastructure/db/fiche-event-reposito
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { pgWebhookEndpointRepository } from "@/infrastructure/db/webhook-endpoint-repository";
 import { renderMarkdownPdf } from "@/infrastructure/pdf/markdown-pdf";
 import { publishChatEvent } from "@/lib/chat-events";
@@ -47,7 +47,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         organizations: pgOrganizationRepository(pool),
         links: pgChatLinkRepository(pool),
         conversations: pgConversationRepository(pool),
-        prospects: pgProspectRepository(pool),
+        appUsers: pgAppUserRepository(pool),
         fiches: pgFicheRepository(pool),
         attachments: pgAttachmentRepository(pool),
         ai: pgAiClientFactory(pool),

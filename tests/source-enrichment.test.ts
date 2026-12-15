@@ -51,7 +51,7 @@ const fiche: Fiche = {
   id: "fiche",
   organizationId: org,
   conversationId: null,
-  prospectId: null,
+  appUserId: null,
   createdBy: null,
   archivee: false,
   createdAt: at,

@@ -120,7 +120,7 @@ export function ConversationsWorkspace({
   canWrite,
   canGenerateFiche,
   canViewLeads,
-  canViewProspects,
+  canViewAppUsers,
 }: {
   children: ReactNode;
   linkLabels: string[];
@@ -128,7 +128,7 @@ export function ConversationsWorkspace({
   canWrite: boolean;
   canGenerateFiche: boolean;
   canViewLeads: boolean;
-  canViewProspects: boolean;
+  canViewAppUsers: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -513,9 +513,9 @@ export function ConversationsWorkspace({
               const displayName =
                 conversation.visitorNom ||
                 (conversation.visitorEmail === "" ? "Anonyme" : "Visiteur");
-              const prospectHref =
-                canViewProspects && conversation.prospectId !== null
-                  ? `/utilisateurs?utilisateur=${conversation.prospectId}`
+              const appUserHref =
+                canViewAppUsers && conversation.appUserId !== null
+                  ? `/utilisateurs?utilisateur=${conversation.appUserId}`
                   : null;
               return (
                 <div className="inbox-row-wrap" key={conversation.id}>
@@ -559,7 +559,7 @@ export function ConversationsWorkspace({
                   </Link>
                   <ConversationActionsMenu
                     conversationId={conversation.id}
-                    prospectHref={prospectHref}
+                    appUserHref={appUserHref}
                     archivee={conversation.archivee}
                     canWrite={canWrite}
                     canGenerateFiche={canGenerateFiche}

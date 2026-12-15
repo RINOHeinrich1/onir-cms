@@ -46,7 +46,7 @@ describe("template-defaults", () => {
     expect(prompt).toContain("Qualifier le besoin.");
     expect(prompt).toContain("{{champs_guide}}");
     expect(prompt).toContain("Terminer");
-    expect(prompt).toContain("{{#if prospect_connu}}");
+    expect(prompt).toContain("{{#if app_user_connu}}");
     expect(prompt).toContain("langue du visiteur");
     expect(prompt).not.toContain("français naturel");
   });

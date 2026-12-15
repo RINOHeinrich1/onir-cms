@@ -1,27 +1,27 @@
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { NotFoundError } from "@/application/errors";
+import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ConversationRepository } from "@/application/ports/conversation-repository";
 import type { FicheRepository } from "@/application/ports/fiche-repository";
-import type { ProspectRepository } from "@/application/ports/prospect-repository";
+import type { AppUser } from "@/domain/entities/app-user";
 import type { Conversation } from "@/domain/entities/chat";
-import type { Prospect } from "@/domain/entities/prospect";
 
-export type Prospect360Dependencies = {
-  prospects: ProspectRepository;
+export type AppUser360Dependencies = {
+  appUsers: AppUserRepository;
   fiches: FicheRepository;
   links: ChatLinkRepository;
   conversations: ConversationRepository;
 };
 
 /** Contact consolidé du client, avec sa provenance. */
-export type Prospect360Contact = {
+export type AppUser360Contact = {
   type: string;
   valeur: string;
-  source: "prospect" | "conversation";
+  source: "appUser" | "conversation";
 };
 
-export type Prospect360Conversation = {
+export type AppUser360Conversation = {
   id: string;
   createdAt: string;
   nom: string;
@@ -30,48 +30,48 @@ export type Prospect360Conversation = {
 };
 
 /** Résumé de fiche exposé dans la vue 360 (label de définition + date). */
-export type Prospect360Fiche = {
+export type AppUser360Fiche = {
   id: string;
   label: string;
   createdAt: string;
 };
 
 /** Vue « 360 » d'un client : identité, contacts, conversations, fiches. */
-export type Prospect360 = {
-  prospect: Prospect;
-  contacts: Prospect360Contact[];
-  conversations: Prospect360Conversation[];
-  fiches: Prospect360Fiche[];
+export type AppUser360 = {
+  appUser: AppUser;
+  contacts: AppUser360Contact[];
+  conversations: AppUser360Conversation[];
+  fiches: AppUser360Fiche[];
 };
 
 /**
- * Fiche 360 d'un prospect : rassemble son identité, **tous ses contacts**
+ * Fiche 360 d’un utilisateur : rassemble son identité, **tous ses contacts**
  * (identité + moyens collectés en conversation), ses conversations et ses
  * fiches de prospection. Les conversations sont retrouvées par deux chemins : les
- * liens spécifiques du prospect, et les fiches qui portent une conversation.
+ * liens spécifiques de l’utilisateur, et les fiches qui portent une conversation.
  */
-export async function getProspect360(
-  deps: Prospect360Dependencies,
+export async function getAppUser360(
+  deps: AppUser360Dependencies,
   actor: Actor,
-  prospectId: string,
-): Promise<Prospect360> {
-  assertCan(actor, "prospects:read");
+  appUserId: string,
+): Promise<AppUser360> {
+  assertCan(actor, "app_users:read");
 
   const organizationId = organizationOf(actor);
-  const prospect = await deps.prospects.findById(organizationId, prospectId);
-  if (prospect === null) {
-    throw new NotFoundError("Prospect introuvable");
+  const appUser = await deps.appUsers.findById(organizationId, appUserId);
+  if (appUser === null) {
+    throw new NotFoundError("Utilisateur introuvable");
   }
 
   const fiches = (await deps.fiches.list(organizationId, "toutes")).filter(
-    (fiche) => fiche.prospectId === prospect.id,
+    (fiche) => fiche.appUserId === appUser.id,
   );
 
-  const prospectLinks = (await deps.links.list(organizationId)).filter(
-    (link) => link.prospectId === prospect.id,
+  const appUserLinks = (await deps.links.list(organizationId)).filter(
+    (link) => link.appUserId === appUser.id,
   );
   const byLink = await Promise.all(
-    prospectLinks.map((link) => deps.conversations.listByLink(organizationId, link.id)),
+    appUserLinks.map((link) => deps.conversations.listByLink(organizationId, link.id)),
   );
   const byFiche = await Promise.all(
     fiches
@@ -89,11 +89,11 @@ export async function getProspect360(
   }
   conversations.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
-  // Contacts consolidés : email du prospect + moyens collectés en conversation.
-  const contacts: Prospect360Contact[] = [
-    { type: "email", valeur: prospect.email, source: "prospect" },
+  // Contacts consolidés : email de l’utilisateur + moyens collectés en conversation.
+  const contacts: AppUser360Contact[] = [
+    { type: "email", valeur: appUser.email, source: "appUser" },
   ];
-  const seenContacts = new Set([`email:${prospect.email.trim().toLowerCase()}`]);
+  const seenContacts = new Set([`email:${appUser.email.trim().toLowerCase()}`]);
   for (const conversation of conversations) {
     for (const entry of conversation.visitorContacts) {
       const key = `${entry.type}:${entry.valeur.trim().toLowerCase()}`;
@@ -104,7 +104,7 @@ export async function getProspect360(
   }
 
   return {
-    prospect,
+    appUser,
     contacts,
     conversations: conversations.map((conversation) => ({
       id: conversation.id,

@@ -20,7 +20,7 @@ function linkInput(tokenHash: string) {
     type: "standard" as const,
     surface: "page" as const,
     identificationMode: "contact" as const,
-    prospectId: null,
+    appUserId: null,
     createdBy: null,
     expiresAt: null,
     sources: { connaissances: true, phototheque: true, lien: true },
@@ -61,7 +61,7 @@ describe("pgActivityRepository", () => {
       visitorNom: "Jean",
       visitorEmail: "jean@example.com",
       visitorContacts: [],
-      prospectId: null,
+      appUserId: null,
       consentementAt: null,
       confidentialiteId: null,
     });
@@ -70,7 +70,7 @@ describe("pgActivityRepository", () => {
       visitorNom: "Alice",
       visitorEmail: "alice@example.com",
       visitorContacts: [],
-      prospectId: null,
+      appUserId: null,
       consentementAt: null,
       confidentialiteId: null,
     });
@@ -79,7 +79,7 @@ describe("pgActivityRepository", () => {
       visitorNom: "Autre",
       visitorEmail: "autre@example.com",
       visitorContacts: [],
-      prospectId: null,
+      appUserId: null,
       consentementAt: null,
       confidentialiteId: null,
     });
@@ -99,19 +99,19 @@ describe("pgActivityRepository", () => {
     const fiches = pgFicheRepository(pool);
     const own = await fiches.create(orgA, {
       conversationId: null,
-      prospectId: null,
+      appUserId: null,
       createdBy: userA,
       data: { entreprise: "Auto" },
     });
     const other = await fiches.create(orgA, {
       conversationId: null,
-      prospectId: null,
+      appUserId: null,
       createdBy: userB,
       data: { entreprise: "ACME" },
     });
     await fiches.create(orgB, {
       conversationId: null,
-      prospectId: null,
+      appUserId: null,
       createdBy: userB,
       data: { entreprise: "Hors org" },
     });
@@ -140,13 +140,13 @@ describe("pgActivityRepository", () => {
       visitorNom: "Nouveau",
       visitorEmail: "nouveau@example.com",
       visitorContacts: [],
-      prospectId: null,
+      appUserId: null,
       consentementAt: null,
       confidentialiteId: null,
     });
     await fiches.create(orgA, {
       conversationId: null,
-      prospectId: null,
+      appUserId: null,
       createdBy: userA,
       data: { entreprise: "Nouveau lead" },
     });

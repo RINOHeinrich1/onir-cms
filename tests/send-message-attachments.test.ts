@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AiClientFactory } from "@/application/ports/ai-client-factory";
+import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { AttachmentRepository } from "@/application/ports/attachment-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
 import type { ConversationFicheInstanceRepository } from "@/application/ports/conversation-fiche-instance-repository";
 import type { ConversationRepository } from "@/application/ports/conversation-repository";
 import type { OrganizationRepository } from "@/application/ports/organization-repository";
-import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import { sendMessage } from "@/application/use-cases/chat/send-message";
 import type { Attachment } from "@/domain/entities/attachment";
 import type { ChatMessage } from "@/domain/entities/chat";
@@ -164,11 +164,11 @@ function deps(legacy = false) {
           organizationId: "org-1",
           linkId: "link-1",
           statut: "en_cours",
-          prospectId: null,
+          appUserId: null,
         }),
         appendMessage,
       } as unknown as ConversationRepository,
-      prospects: {} as ProspectRepository,
+      appUsers: {} as AppUserRepository,
       configs: {
         findById: async () => config,
         currentForLink: async () => config,
