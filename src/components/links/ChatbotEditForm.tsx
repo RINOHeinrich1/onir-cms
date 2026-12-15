@@ -438,11 +438,11 @@ export function ChatbotEditForm({
             </div>
             <div className="chatbot-card">
               <p className="hint">
-                Prospect cible :{" "}
+                Utilisateur cible :{" "}
                 <span className="badge">
                   {link.type === "specifique"
-                    ? "Prospect spécifique (lecture seule)"
-                    : "Aucun prospect (standard)"}
+                    ? "Utilisateur spécifique (lecture seule)"
+                    : "Aucun utilisateur (standard)"}
                 </span>
               </p>
               <label className="field">

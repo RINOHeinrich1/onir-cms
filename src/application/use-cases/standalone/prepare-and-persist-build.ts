@@ -85,8 +85,8 @@ export async function prepareAndPersistBuild(
 
     const version = await deps.templates.findVersion(spec.id, spec.version);
     if (version === null) throw new Error("Version de template introuvable");
-    if (version.mode !== "web-component") {
-      throw new Error("Le build standalone iframe n'est pas supporté en V1");
+    if (version.mode !== "web-component" && version.mode !== "iframe") {
+      throw new Error(`Mode de template non supporté pour le build standalone : ${version.mode}`);
     }
 
     let consent: { texte: string; lien: string } | null = null;
@@ -151,6 +151,7 @@ export async function prepareAndPersistBuild(
         title: link.label,
         config,
         templateEntryPath: version.entry,
+        templateIntegrity: version.integrity,
         runtimeJs: deps.runtimeJs,
         runtimeCss: deps.runtimeCss,
         templateFiles,

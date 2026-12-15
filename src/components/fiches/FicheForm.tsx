@@ -90,7 +90,7 @@ export function FicheForm({ links, onSaved, onCancel }: FicheFormProps) {
         setError(json.error ?? "Échec de l'enregistrement");
         return;
       }
-      toast.success("Fiche de prospection enregistrée.");
+      toast.success("Fiche enregistrée.");
       onSaved();
     } catch {
       setError("Erreur réseau, veuillez réessayer");

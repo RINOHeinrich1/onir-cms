@@ -97,6 +97,7 @@ export function renderStandaloneManifest(
       "index.html",
       "config.json",
       "build.json",
+      ...(input.config.template.mode === "iframe" ? ["template-frame.html"] : []),
       "runtime.js",
       "runtime.css",
       ...(input.templateFiles ?? []).map((file) => `template/${file}`),

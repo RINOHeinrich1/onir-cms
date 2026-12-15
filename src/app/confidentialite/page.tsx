@@ -4,7 +4,7 @@ import Link from "next/link";
 export const metadata: Metadata = {
   title: "Politique de confidentialité — ONIR CMS",
   description:
-    "Comment cette instance ONIR CMS collecte, utilise et conserve les données transmises lors d'une discussion via le chat de prospection.",
+    "Comment cette instance ONIR CMS collecte, utilise et conserve les données transmises lors d'une discussion via nos assistants IA.",
 };
 
 /**
@@ -19,8 +19,8 @@ export default function ConfidentialitePage() {
           <h1>Politique de confidentialité</h1>
           <p>
             La présente politique explique quelles données sont collectées lorsque vous utilisez le
-            chat de prospection de cette instance ONIR CMS, pourquoi elles le sont et combien de
-            temps elles sont conservées.
+            assistant IA de cette instance ONIR CMS, pourquoi elles le sont et combien de temps
+            elles sont conservées.
           </p>
 
           <h2>Données collectées</h2>
@@ -35,7 +35,7 @@ export default function ConfidentialitePage() {
             </li>
             <li>
               le <strong>contenu de vos échanges</strong> avec l&apos;assistant et les pièces
-              produites (fiches de prospection) ;
+              produites (fiches générées) ;
             </li>
             <li>
               l&apos;horodatage de votre <strong>consentement</strong>, lorsque celui-ci est requis,

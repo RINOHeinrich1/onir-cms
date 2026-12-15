@@ -15,7 +15,7 @@ import { ProspectForm } from "./ProspectForm";
 import { groupProspects } from "./prospect-grouping";
 import type { ProspectDto } from "./types";
 
-/** Table des prospects + opérations CRUD (US-PROSPECT-001, écriture admin/marketeur). */
+/** Table des utilisateurs + opérations CRUD (écriture admin/marketeur). */
 export function ProspectsTable({
   initialProspects,
   filterProspectId,
@@ -42,7 +42,7 @@ export function ProspectsTable({
   const query = search.trim().toLocaleLowerCase("fr");
   useToastOnMessage(error);
 
-  // Filtre « ?prospect=<id> » : n'affiche que le prospect ciblé.
+  // Filtre « ?utilisateur=<id> » : n'affiche que l’utilisateur ciblé.
   const focused =
     filterProspectId === undefined || filterProspectId === null
       ? null
@@ -94,14 +94,14 @@ export function ProspectsTable({
       {filterProspectId != null ? (
         <p className="alert" style={{ marginBottom: "1.5rem" }}>
           {focused === null ? (
-            "Prospect introuvable."
+            "Utilisateur introuvable."
           ) : (
             <>
               Filtré sur <strong>{`${focused.nom} ${focused.prenom}`.trim()}</strong>.{" "}
             </>
           )}
-          <a className="link" href="/prospects">
-            Voir tous les prospects
+          <a className="link" href="/utilisateurs">
+            Voir tous les utilisateurs
           </a>
         </p>
       ) : null}
@@ -110,8 +110,8 @@ export function ProspectsTable({
         <SearchInput
           value={grouped ? groupSearch : search}
           onChange={grouped ? setGroupSearch : setSearch}
-          placeholder={grouped ? "Rechercher un chatbot…" : "Rechercher un nom, un email…"}
-          label={grouped ? "Rechercher un chatbot" : "Rechercher un prospect"}
+          placeholder={grouped ? "Rechercher un assistant IA…" : "Rechercher un nom, un email…"}
+          label={grouped ? "Rechercher un assistant IA" : "Rechercher un utilisateur"}
         />
         <FilterMenu
           sections={
@@ -137,7 +137,7 @@ export function ProspectsTable({
             if (!grouped) params.set("grouper", "0");
             for (const value of values.origine ?? []) params.append("origine", value);
             const query = params.toString();
-            router.push(query === "" ? "/prospects" : `/prospects?${query}`);
+            router.push(query === "" ? "/utilisateurs" : `/utilisateurs?${query}`);
           }}
         />
       </div>
@@ -145,7 +145,7 @@ export function ProspectsTable({
       {canWrite ? (
         <div className="tools" style={{ marginBottom: "1.5rem" }}>
           <button type="button" className="btn small" onClick={() => setCreating(true)}>
-            Nouveau prospect
+            Nouvel utilisateur
           </button>
         </div>
       ) : null}
@@ -161,11 +161,13 @@ export function ProspectsTable({
               if (event.target.checked) params.delete("grouper");
               else params.set("grouper", "0");
               const suffix = params.toString();
-              router.replace(`/prospects${suffix === "" ? "" : `?${suffix}`}`, { scroll: false });
+              router.replace(`/utilisateurs${suffix === "" ? "" : `?${suffix}`}`, {
+                scroll: false,
+              });
             }}
           />
           <span className="inbox-group-toggle-track" aria-hidden="true" />
-          <span>Grouper par chatbot</span>
+          <span>Grouper par assistant IA</span>
         </label>
       ) : null}
 
@@ -173,10 +175,12 @@ export function ProspectsTable({
         <div className="inbox-chatbot-cards conversations-overview-cards prospects-chatbot-cards">
           {visibleGroups.length === 0 ? (
             <div className="empty-state">
-              <strong>{groups.length === 0 ? "Aucun prospect." : "Aucun chatbot trouvé."}</strong>
+              <strong>
+                {groups.length === 0 ? "Aucun utilisateur." : "Aucun assistant IA trouvé."}
+              </strong>
               <span>
                 {groups.length === 0
-                  ? "Les prospects issus d’un chatbot ou ajoutés manuellement apparaîtront ici."
+                  ? "Les utilisateurs issus d’un assistant IA ou ajoutés manuellement apparaîtront ici."
                   : "Modifiez votre recherche."}
               </span>
             </div>
@@ -185,7 +189,7 @@ export function ProspectsTable({
               <article className="inbox-chatbot-card" key={group.id}>
                 <div className="inbox-chatbot-card-head">
                   <strong title={group.label}>{group.label}</strong>
-                  <span className="badge">{group.total} prospect(s)</span>
+                  <span className="badge">{group.total} utilisateur(s)</span>
                 </div>
                 <div className="inbox-chatbot-stats">
                   <span>
@@ -194,7 +198,7 @@ export function ProspectsTable({
                   </span>
                   <span>
                     <b>{group.withoutEmail}</b>
-                    <small>sans contact</small>
+                    <small>sans email</small>
                   </span>
                   <span>
                     <b>{group.total}</b>
@@ -204,7 +208,7 @@ export function ProspectsTable({
                 <div className="inbox-chatbot-card-foot">
                   <span className="hint">
                     {group.lastCreatedAt === null
-                      ? "Aucun prospect"
+                      ? "Aucun utilisateur"
                       : `Dernier ajout le ${new Date(group.lastCreatedAt).toLocaleDateString("fr-FR")}`}
                   </span>
                   <button
@@ -213,6 +217,7 @@ export function ProspectsTable({
                     onClick={() => {
                       const params = new URLSearchParams(searchParams.toString());
                       params.delete("prospect");
+                      params.delete("utilisateur");
                       params.set("grouper", "0");
                       params.set(
                         "origine",
@@ -220,7 +225,7 @@ export function ProspectsTable({
                           ? "manuel"
                           : `lien:${group.label === "Chatbot sans nom" ? "" : group.label}`,
                       );
-                      router.push(`/prospects?${params.toString()}`, { scroll: false });
+                      router.push(`/utilisateurs?${params.toString()}`, { scroll: false });
                     }}
                   >
                     Ouvrir
@@ -268,7 +273,7 @@ export function ProspectsTable({
                     </td>
                     <td data-label="Email">
                       {prospect.email === "" ? (
-                        <span className="badge warn">Contact non fourni</span>
+                        <span className="badge warn">Email non fourni</span>
                       ) : (
                         prospect.email
                       )}
@@ -307,7 +312,7 @@ export function ProspectsTable({
                 {visible.length === 0 ? (
                   <tr>
                     <td colSpan={5}>
-                      {initialProspects.length === 0 ? "Aucun prospect." : "Aucun résultat."}
+                      {initialProspects.length === 0 ? "Aucun utilisateur." : "Aucun résultat."}
                     </td>
                   </tr>
                 ) : null}
@@ -319,14 +324,14 @@ export function ProspectsTable({
             totalPages={pagination.totalPages}
             total={pagination.total}
             onPageChange={pagination.setPage}
-            label="Pagination des prospects"
+            label="Pagination des utilisateurs"
           />
         </>
       )}
 
       {creating || editing !== null ? (
         <Modal
-          title={editing === null ? "Nouveau prospect" : `Modifier ${editing.nom}`}
+          title={editing === null ? "Nouvel utilisateur" : `Modifier ${editing.nom}`}
           onClose={() => {
             setEditing(null);
             setCreating(false);

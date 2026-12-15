@@ -152,7 +152,7 @@ export function LinkChannelsFields({
         <div className="channel-config">
           {type === "specifique" ? (
             <p className="hint">
-              Identification : prospect lié au lien. Aucun formulaire de contact.
+              Identification : utilisateur lié à l’assistant IA. Aucun formulaire de contact.
             </p>
           ) : active === "widget" ? (
             <p className="hint">

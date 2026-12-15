@@ -131,7 +131,7 @@ export default async function ConversationDetailPage({ params, searchParams }: P
           conversationId={conversation.id}
           prospectHref={
             prospect !== null && actorCan(context.actor, "prospects:read")
-              ? `/prospects?prospect=${prospect.id}`
+              ? `/utilisateurs?utilisateur=${prospect.id}`
               : null
           }
           archivee={conversation.archivee === true}

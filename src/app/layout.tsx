@@ -25,7 +25,8 @@ export const metadata: Metadata = {
     default: "ONIR CMS",
     template: "%s · ONIR CMS",
   },
-  description: "ONIR CMS — prospection et conversations assistées par IA, open source.",
+  description:
+    "ONIR CMS — applications IA, assistants et conversations intelligentes, open source.",
 };
 
 /**
