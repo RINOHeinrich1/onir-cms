@@ -49,6 +49,7 @@ export function DisplayEditAssistantDrawer({
   const base = `/api/links/${context.linkId}/ai-edit/sessions`;
   const hasSelection = context.selectedRegion !== null;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: callbacks are stable through refs/state; adding context object would refetch sessions on every render
   useEffect(() => {
     if (!hasSelection) {
       setSession(null);
