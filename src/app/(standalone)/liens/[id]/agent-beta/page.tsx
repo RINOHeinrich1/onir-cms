@@ -25,6 +25,7 @@ function requestedSurface(value: string | string[] | undefined): ChatLinkSurface
 }
 
 export default async function AgentPocPage({ params, searchParams }: PageProps) {
+  if (process.env.AGENT_BETA_ENABLED !== "1") notFound();
   const sessionContext = await getSessionContext();
   if (sessionContext === null) redirect("/login");
   if (!actorCan(sessionContext.actor, "links:update")) redirect("/dashboard");

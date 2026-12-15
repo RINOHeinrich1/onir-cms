@@ -23,7 +23,6 @@ import {
   clampAssistantPosition,
 } from "./assistant-avoidance";
 import { useDisplayAssistantContext } from "./DisplayAssistantProvider";
-import { DisplayEditAssistantDrawer } from "./DisplayEditAssistantDrawer";
 import { KnowledgeImportDialog } from "./KnowledgeImportDialog";
 
 type AssistantPanel = "home" | "create" | "knowledge";
@@ -378,6 +377,11 @@ export function AssistantWidget() {
       close();
       return;
     }
+    if (displayContext !== null) {
+      setTipVisible(false);
+      displayContext.setAiEditActive(true);
+      return;
+    }
     setTipVisible(false);
     setOpen(true);
   };
@@ -394,6 +398,11 @@ export function AssistantWidget() {
     event.preventDefault();
     if (open) {
       close();
+      return;
+    }
+    if (displayContext !== null) {
+      setTipVisible(false);
+      displayContext.setAiEditActive(true);
       return;
     }
     setTipVisible(false);
@@ -484,9 +493,7 @@ export function AssistantWidget() {
         </>
       )}
 
-      {open && displayContext !== null ? (
-        <DisplayEditAssistantDrawer context={displayContext} onClose={close} />
-      ) : open ? (
+      {open ? (
         <Modal
           title="Assistance IA"
           onClose={close}

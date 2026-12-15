@@ -9,7 +9,10 @@ export type DisplayAssistantContext = {
   selectedRegion: string | null;
   params: TemplateParamValues;
   canEdit: boolean;
+  aiEditActive: boolean;
+  setAiEditActive: (active: boolean) => void;
   onApply: (values: TemplateParamValues) => void;
+  onCancelPreview: () => void;
   onSave: () => Promise<void>;
 };
 

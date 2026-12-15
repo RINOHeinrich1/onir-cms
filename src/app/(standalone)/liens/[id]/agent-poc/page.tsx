@@ -1,4 +1,4 @@
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -6,6 +6,7 @@ type PageProps = {
 };
 
 export default async function LegacyAgentPage({ params, searchParams }: PageProps) {
+  if (process.env.AGENT_BETA_ENABLED !== "1") notFound();
   const { id } = await params;
   const query = await searchParams;
   const surface = query.surface === "widget" ? "widget" : "page";

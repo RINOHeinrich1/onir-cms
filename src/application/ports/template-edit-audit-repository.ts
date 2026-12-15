@@ -11,6 +11,7 @@ export type TemplateEditAuditEvent =
   | "proposal_created"
   | "proposal_rejected"
   | "proposal_applied"
+  | "proposal_discarded"
   | "link_saved"
   | "ambiguous"
   | "not_found"

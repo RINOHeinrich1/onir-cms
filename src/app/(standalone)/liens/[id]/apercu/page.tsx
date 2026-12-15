@@ -7,7 +7,7 @@ import {
   type LinkTemplateDependencies,
   loadTemplateSpec,
 } from "@/application/use-cases/visual-templates/link-template";
-import { AssistantFairy } from "@/components/assistant/AssistantFairy";
+import { AssistantWidget } from "@/components/assistant/AssistantWidget";
 import { DisplayAssistantProvider } from "@/components/assistant/DisplayAssistantProvider";
 import { ChatbotBuilderProvider } from "@/components/chatbot-builder/ChatbotBuilderProvider";
 import { LinkDisplaySettings } from "@/components/links/LinkDisplaySettings";
@@ -134,16 +134,7 @@ export default async function ApercuLinkPage({ params, searchParams }: PageProps
               initialSurface={launcherSurface}
             />
           </main>
-          {canEdit ? (
-            <a
-              className="assistant-launcher agent-beta-launcher"
-              href={`/liens/${link.id}/agent-beta?surface=${launcherSurface}`}
-              aria-label="Ouvrir l’Agent Beta"
-              title="Ouvrir l’Agent Beta"
-            >
-              <AssistantFairy />
-            </a>
-          ) : null}
+          {canEdit ? <AssistantWidget /> : null}
         </ChatbotBuilderProvider>
       </DisplayAssistantProvider>
     );

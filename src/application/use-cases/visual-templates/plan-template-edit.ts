@@ -22,6 +22,7 @@ export type PlanTemplateEditInput = {
   request: string;
   page: TemplateEditPageContext | null;
   candidates: TemplateEditCandidate[];
+  selectedRegion?: { id: string; label?: string; params: string[] };
   editor: TemplateEditorManifest;
   schema: TemplateParamSchema[];
   values: TemplateParamValues;
@@ -165,6 +166,7 @@ export async function planTemplateEdit(
       request: input.request,
       page: input.page,
       candidates: input.candidates,
+      ...(input.selectedRegion === undefined ? {} : { selectedRegion: input.selectedRegion }),
       editor: input.editor,
       schema: input.schema,
       values: input.values,

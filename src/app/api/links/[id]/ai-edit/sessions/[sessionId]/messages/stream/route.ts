@@ -46,13 +46,14 @@ export async function POST(request: Request, context: RouteContext): Promise<Res
 
         void (async () => {
           try {
+            const deps = {
+              sessions: pgTemplateEditSessionRepository(pool),
+              aiFactory: pgAiClientFactory(pool),
+              audit: pgTemplateEditAuditRepository(pool),
+              skillLoader: templateSkillLoaderFor(pool),
+            };
             const session = await continueTemplateEditSession(
-              {
-                sessions: pgTemplateEditSessionRepository(pool),
-                aiFactory: pgAiClientFactory(pool),
-                audit: pgTemplateEditAuditRepository(pool),
-                skillLoader: templateSkillLoaderFor(pool),
-              },
+              deps,
               actor,
               { ...loaded, workingParams },
               sessionId,
