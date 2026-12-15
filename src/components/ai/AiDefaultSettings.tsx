@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import { AiModelSelect } from "./AiModelSelect";
 import type { AiProviderDto, AiSettingsDto } from "./types";
 
@@ -85,7 +86,7 @@ export function AiDefaultSettings({
       <div className="grid-2">
         <label className="field">
           Fournisseur
-          <select
+          <UiSelect
             value={providerId}
             disabled={!canManage || pending}
             onChange={(event) => {
@@ -99,7 +100,7 @@ export function AiDefaultSettings({
                 {provider.label}
               </option>
             ))}
-          </select>
+          </UiSelect>
         </label>
         <div className="field">
           <span>Modèle</span>

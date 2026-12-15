@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { confirmDialog } from "@/components/ui/confirm";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import type { AiCluster, AiClusterMember } from "@/domain/entities/ai-usage";
 import { AiModelSelect } from "./AiModelSelect";
 import type { AiProviderDto } from "./types";
@@ -193,7 +194,7 @@ export function AiClustersPanel({
             {draft.members.map((member, index) => (
               <div className="ai-cluster-member" key={member.id}>
                 <span className="badge">#{index + 1}</span>
-                <select
+                <UiSelect
                   value={member.providerId}
                   aria-label={`Fournisseur du membre ${index + 1}`}
                   onChange={(event) =>
@@ -206,7 +207,7 @@ export function AiClustersPanel({
                       {provider.label}
                     </option>
                   ))}
-                </select>
+                </UiSelect>
                 <AiModelSelect
                   providerId={member.providerId === "" ? null : member.providerId}
                   value={member.model}

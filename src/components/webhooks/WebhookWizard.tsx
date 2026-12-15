@@ -6,6 +6,7 @@ import { type ReactNode, useMemo, useRef, useState } from "react";
 import { confirmDialog } from "@/components/ui/confirm";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import type { WebhookAuth, WebhookTrigger } from "@/domain/entities/webhook";
 import {
   WEBHOOK_AUTH_TYPES,
@@ -949,7 +950,7 @@ export function WebhookWizard({
                   {triggerEnabled("fiche.draft.field_filled") ? (
                     <label className="wh-field wh-trigger-field">
                       Champ surveillé
-                      <select
+                      <UiSelect
                         value={partialFieldKey()}
                         onChange={(event) => setPartialField(event.target.value)}
                       >
@@ -960,7 +961,7 @@ export function WebhookWizard({
                               {option.label}
                             </option>
                           ))}
-                      </select>
+                      </UiSelect>
                     </label>
                   ) : null}
                   <label className="wh-toggle-line">
@@ -1076,7 +1077,7 @@ export function WebhookWizard({
                 </label>
                 <label className="wh-field">
                   Méthode HTTP
-                  <select
+                  <UiSelect
                     value={httpMethod}
                     onChange={(event) => setHttpMethod(event.target.value as typeof httpMethod)}
                   >
@@ -1085,11 +1086,11 @@ export function WebhookWizard({
                         {METHOD_LABELS[method] ?? method}
                       </option>
                     ))}
-                  </select>
+                  </UiSelect>
                 </label>
                 <label className="wh-field">
                   Format du corps
-                  <select
+                  <UiSelect
                     value={bodyMode}
                     onChange={(event) => changeBodyMode(event.target.value)}
                     disabled={noBody}
@@ -1099,7 +1100,7 @@ export function WebhookWizard({
                         {BODY_LABELS[mode] ?? mode}
                       </option>
                     ))}
-                  </select>
+                  </UiSelect>
                 </label>
               </div>
 
@@ -1185,7 +1186,7 @@ export function WebhookWizard({
                         <div className="wh-data-name">
                           <span>{option.label}</span>
                           {option.file && mapping !== undefined ? (
-                            <select
+                            <UiSelect
                               className="wh-file-mode"
                               value={mapping.fileMode}
                               aria-label={`Mode fichier pour ${option.label}`}
@@ -1196,7 +1197,7 @@ export function WebhookWizard({
                               <option value="signed_url">URL signée</option>
                               <option value="base64">Base64</option>
                               <option value="multipart">Multipart</option>
-                            </select>
+                            </UiSelect>
                           ) : null}
                         </div>
                         <label className="wh-check">
@@ -1277,7 +1278,7 @@ export function WebhookWizard({
               <div className="wh-grid-2">
                 <label className="wh-field wh-span2">
                   Méthode d’authentification
-                  <select
+                  <UiSelect
                     value={auth.type}
                     onChange={(event) => setAuth({ ...auth, type: event.target.value })}
                   >
@@ -1286,7 +1287,7 @@ export function WebhookWizard({
                         {AUTH_LABELS[type] ?? type}
                       </option>
                     ))}
-                  </select>
+                  </UiSelect>
                   <small className="wh-hint">
                     Les champs nécessaires apparaissent uniquement selon la méthode choisie.
                   </small>

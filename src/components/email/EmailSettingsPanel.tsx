@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 
 type PublicEmailSettings = {
   source: "organization" | "platform";
@@ -249,7 +250,7 @@ export function EmailSettingsPanel({
         </label>
         <label className="field">
           Statut
-          <select
+          <UiSelect
             className="input"
             value={form.status}
             onChange={(e) =>
@@ -259,7 +260,7 @@ export function EmailSettingsPanel({
           >
             <option value="active">Actif</option>
             <option value="disabled">Désactivé</option>
-          </select>
+          </UiSelect>
         </label>
       </div>
       <label className="check mt-3">

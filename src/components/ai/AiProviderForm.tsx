@@ -4,6 +4,7 @@ import type { FormEvent } from "react";
 import { useState } from "react";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import {
   REASONING_PROFILE_LABELS,
   REASONING_PROFILES,
@@ -110,7 +111,7 @@ export function AiProviderForm({
 
         <label className="field">
           Type de fournisseur
-          <select
+          <UiSelect
             value={preset}
             onChange={(event) => changePreset(event.target.value as AiProviderPreset)}
           >
@@ -119,12 +120,12 @@ export function AiProviderForm({
                 {AI_PROVIDER_PRESET_LABELS[value]}
               </option>
             ))}
-          </select>
+          </UiSelect>
         </label>
 
         <label className="field">
           Profil de raisonnement
-          <select
+          <UiSelect
             value={reasoningProfile}
             onChange={(event) => setReasoningProfile(event.target.value as ReasoningProfile)}
           >
@@ -133,7 +134,7 @@ export function AiProviderForm({
                 {REASONING_PROFILE_LABELS[value]}
               </option>
             ))}
-          </select>
+          </UiSelect>
           <span className="hint">
             Pour un backend inconnu, choisissez le profil qui accepte le paramètre de désactivation.
             Laissez Auto pour les fournisseurs reconnus.

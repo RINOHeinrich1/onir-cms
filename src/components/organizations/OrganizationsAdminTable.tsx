@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { confirmDialog } from "@/components/ui/confirm";
 import { Modal } from "@/components/ui/Modal";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import type { Organization } from "@/domain/entities/organization";
 import { OrganizationForm } from "./OrganizationForm";
 
@@ -64,7 +65,7 @@ function LimitProfileCell({
 
   return (
     <div className="limit-profile-cell">
-      <select
+      <UiSelect
         value={profileId}
         onChange={(event) => setProfileId(event.target.value)}
         disabled={pending || profiles.length === 0}
@@ -77,7 +78,7 @@ function LimitProfileCell({
             {profile.active ? "" : " (inactif)"}
           </option>
         ))}
-      </select>
+      </UiSelect>
       <button
         type="button"
         className="btn small"

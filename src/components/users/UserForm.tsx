@@ -4,6 +4,7 @@ import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import { ROLE_LABELS, ROLES, type Role } from "@/domain/entities/user";
 import type { UserDto } from "./types";
 
@@ -93,13 +94,13 @@ export function UserForm({ editing, canSetActif, onSaved, onCancel }: UserFormPr
 
       <label className="field">
         Rôle
-        <select value={role} onChange={(event) => setRole(event.target.value as Role)}>
+        <UiSelect value={role} onChange={(event) => setRole(event.target.value as Role)}>
           {ROLES.map((value) => (
             <option key={value} value={value}>
               {ROLE_LABELS[value]}
             </option>
           ))}
-        </select>
+        </UiSelect>
       </label>
 
       {canSetActif ? (

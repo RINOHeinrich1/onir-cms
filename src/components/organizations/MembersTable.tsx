@@ -6,6 +6,7 @@ import { confirmDialog } from "@/components/ui/confirm";
 import { Modal } from "@/components/ui/Modal";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import { ROLE_LABELS, ROLES, type Role } from "@/domain/entities/user";
 
 /** Membres d'une organisation : ajout, changement de rôle, retrait. */
@@ -122,7 +123,7 @@ export function MembersTable({
               <tr key={member.userId}>
                 <td>{member.email}</td>
                 <td>
-                  <select
+                  <UiSelect
                     value={member.role}
                     onChange={(event) => void changeRole(member.userId, event.target.value as Role)}
                   >
@@ -131,7 +132,7 @@ export function MembersTable({
                         {ROLE_LABELS[value]}
                       </option>
                     ))}
-                  </select>
+                  </UiSelect>
                 </td>
                 <td>
                   <span className={`badge ${member.actif ? "" : "muted"}`}>
@@ -181,13 +182,13 @@ export function MembersTable({
           </div>
           <label className="field">
             Rôle
-            <select value={role} onChange={(event) => setRole(event.target.value as Role)}>
+            <UiSelect value={role} onChange={(event) => setRole(event.target.value as Role)}>
               {ROLES.map((value) => (
                 <option key={value} value={value}>
                   {ROLE_LABELS[value]}
                 </option>
               ))}
-            </select>
+            </UiSelect>
           </label>
           <button type="button" className="btn small" disabled={pending} onClick={() => void add()}>
             {pending ? "Enregistrement…" : "Rattacher"}

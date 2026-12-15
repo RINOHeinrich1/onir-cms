@@ -1,6 +1,7 @@
 "use client";
 
 import { HelpHint } from "@/components/ui/HelpHint";
+import { UiSelect } from "@/components/ui/UiSelect";
 
 import type { TokenResetMode } from "@/domain/entities/chat";
 
@@ -65,7 +66,7 @@ export function LinkQuotaFields({
       </label>
       <label className="field">
         Réinitialisation du budget tokens
-        <select
+        <UiSelect
           value={value.tokenResetMode}
           onChange={(event) =>
             onChange({
@@ -76,7 +77,7 @@ export function LinkQuotaFields({
         >
           <option value="manual">Manuelle par un administrateur</option>
           <option value="duration">Automatique après une durée</option>
-        </select>
+        </UiSelect>
       </label>
       {value.tokenResetMode === "duration" ? (
         <label className="field">

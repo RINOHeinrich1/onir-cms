@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import {
   AI_USAGE_LABELS,
   AI_USAGES,
@@ -145,7 +146,7 @@ export function AiUsageDefaults({
                   <p className="hint">Configuration préparée ; fonctionnalité à venir.</p>
                 ) : null}
               </div>
-              <select
+              <UiSelect
                 value={draft.kind}
                 disabled={!canManage || pending}
                 aria-label={`Type de cible pour ${AI_USAGE_LABELS[usage]}`}
@@ -158,11 +159,11 @@ export function AiUsageDefaults({
                 </option>
                 <option value="model">Modèle</option>
                 <option value="cluster">Cluster</option>
-              </select>
+              </UiSelect>
 
               {draft.kind === "model" ? (
                 <>
-                  <select
+                  <UiSelect
                     value={draft.providerId}
                     disabled={!canManage || pending}
                     aria-label={`Fournisseur pour ${AI_USAGE_LABELS[usage]}`}
@@ -176,7 +177,7 @@ export function AiUsageDefaults({
                         {provider.label}
                       </option>
                     ))}
-                  </select>
+                  </UiSelect>
                   <AiModelSelect
                     providerId={draft.providerId === "" ? null : draft.providerId}
                     value={draft.model}
@@ -187,7 +188,7 @@ export function AiUsageDefaults({
               ) : null}
 
               {draft.kind === "cluster" ? (
-                <select
+                <UiSelect
                   value={draft.clusterId}
                   disabled={!canManage || pending}
                   aria-label={`Cluster pour ${AI_USAGE_LABELS[usage]}`}
@@ -199,7 +200,7 @@ export function AiUsageDefaults({
                       {cluster.label}
                     </option>
                   ))}
-                </select>
+                </UiSelect>
               ) : null}
             </div>
           );

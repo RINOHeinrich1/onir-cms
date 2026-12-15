@@ -1234,6 +1234,9 @@
 :is(.dash, .auth-shell) .page-tabs .channel-tab,
 :is(.dash, .auth-shell) .channel-tabs .channel-tab,
 :is(.dash, .auth-shell) .account-subtabs .channel-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 34px;
   padding: 0 14px;
   border: 1px solid var(--line);
@@ -1243,6 +1246,7 @@
   font-size: 13px;
   font-weight: 600;
   line-height: 1;
+  text-decoration: none;
 }
 :is(.dash, .auth-shell) .page-tabs .channel-tab:hover,
 :is(.dash, .auth-shell) .channel-tabs .channel-tab:hover:not(:disabled),
@@ -1510,8 +1514,17 @@ button[aria-expanded="true"] .chev {
     z-index: 90;
     width: 100%;
     max-width: none;
+    max-height: min(72dvh, 32rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 4px 16px calc(16px + env(safe-area-inset-bottom));
     border-radius: 16px 16px 0 0;
+  }
+  .sel-head {
+    position: sticky;
+    top: -4px;
+    z-index: 1;
+    background: var(--card);
   }
   .sel-wrap.open .sel-scrim {
     display: block;
@@ -1605,4 +1618,98 @@ button[aria-expanded="true"] .chev {
   min-height: 44px;
   padding: 0 22px;
   font-size: 15px;
+}
+
+/* ============================================================
+   Modales portées dans document.body (hors .dash)
+   ============================================================ */
+.modal-overlay,
+.modal-backdrop {
+  background: rgba(10, 10, 11, 0.48);
+}
+.modal {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: var(--sh-lifted);
+}
+.modal-head {
+  padding: 20px 24px 0;
+  border: 0;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 0;
+  background: var(--card);
+  box-shadow: none;
+}
+.modal-head h3 {
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.modal-body {
+  padding: 16px 24px 24px;
+}
+.modal-body h4 {
+  margin: 0 0 6px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.modal-close {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+  font-size: 18px;
+  line-height: 1;
+}
+.modal-close:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.modal-close:disabled {
+  opacity: 0.45;
+}
+@media (max-width: 640px) {
+  .modal-head {
+    padding: 18px 18px 0;
+  }
+  .modal-body {
+    padding: 14px 18px 20px;
+  }
+  .modal-close {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* Le select natif reste présent pour le formulaire mais est masqué. */
+select.charter-select-native,
+:is(.dash, .auth-shell) select.charter-select-native {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+  opacity: 0 !important;
+  pointer-events: none;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }

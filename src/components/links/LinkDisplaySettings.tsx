@@ -11,6 +11,7 @@ import { DisplayEditAssistantDrawer } from "@/components/assistant/DisplayEditAs
 import { TemplateCover } from "@/components/templates/TemplateCover";
 import { confirmDialog } from "@/components/ui/confirm";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import type { ChatLinkSurface } from "@/domain/entities/chat";
 import { channelsForLink } from "@/domain/entities/chat";
 import {
@@ -868,7 +869,7 @@ export function LinkDisplaySettings({
       {renderEditTools()}
       <label className="display-studio-zoom">
         <span>Zoom</span>
-        <select
+        <UiSelect
           value={zoomMode === "fit" ? "fit" : String(customZoom)}
           onChange={(event) => {
             if (event.target.value === "fit") {
@@ -885,7 +886,7 @@ export function LinkDisplaySettings({
               {value}%
             </option>
           ))}
-        </select>
+        </UiSelect>
       </label>
       <button
         type="button"
@@ -1072,13 +1073,16 @@ export function LinkDisplaySettings({
           </div>
           <label className="display-studio-chatbot">
             <span>Chatbot</span>
-            <select value={chatbotId} onChange={(event) => void changeChatbot(event.target.value)}>
+            <UiSelect
+              value={chatbotId}
+              onChange={(event) => void changeChatbot(event.target.value)}
+            >
               {linkOptions.map((entry) => (
                 <option key={entry.id} value={entry.id}>
                   {entry.label} · {entry.type === "standard" ? "standard" : "spécifique"}
                 </option>
               ))}
-            </select>
+            </UiSelect>
           </label>
         </div>
         <div className="display-mode-switch" role="tablist" aria-label="Mode d’affichage">
@@ -1208,7 +1212,7 @@ export function LinkDisplaySettings({
                   </button>
                   <label className="display-studio-version">
                     <span>Version</span>
-                    <select
+                    <UiSelect
                       value={
                         isSelected && selected.version !== null
                           ? draft.visualTemplate
@@ -1237,7 +1241,7 @@ export function LinkDisplaySettings({
                           </option>
                         );
                       })}
-                    </select>
+                    </UiSelect>
                   </label>
                 </article>
               );
@@ -1277,7 +1281,7 @@ export function LinkDisplaySettings({
               >
                 <strong>{dynamicRegionItem?.collectionLabel}</strong>
                 {insertionKinds.length === 0 ? null : (
-                  <select
+                  <UiSelect
                     className="display-preview-editbar-select"
                     value={selectedInsertionKind}
                     aria-label="Type d’élément à ajouter"
@@ -1288,7 +1292,7 @@ export function LinkDisplaySettings({
                         {kind}
                       </option>
                     ))}
-                  </select>
+                  </UiSelect>
                 )}
                 <button type="button" className="btn small" onClick={addCentralItem}>
                   Ajouter
@@ -1427,7 +1431,7 @@ export function LinkDisplaySettings({
                     {selectedTemplate !== null ? (
                       <label className="display-studio-version display-studio-version--inspector">
                         <span>Version active</span>
-                        <select
+                        <UiSelect
                           value={draft.visualTemplate}
                           onChange={(event) => changeTemplate(event.target.value)}
                         >
@@ -1449,7 +1453,7 @@ export function LinkDisplaySettings({
                               </option>
                             );
                           })}
-                        </select>
+                        </UiSelect>
                       </label>
                     ) : null}
                     {surface === "widget" && widgetDisplay !== null ? (

@@ -9,6 +9,7 @@ import { ChatLinkPicker } from "@/components/links/ChatLinkPicker";
 import { type ChatLinkOption, loadChatLinkOptions } from "@/components/ui/chat-link-options";
 import { Modal } from "@/components/ui/Modal";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import {
   dataFileAcceptAttribute,
   dataFileConstraints,
@@ -87,7 +88,7 @@ function FieldInput({
       <label className="field">
         {field.label}
         {field.required ? " *" : ""}
-        <select
+        <UiSelect
           value={typeof value === "string" ? value : ""}
           disabled={disabled}
           required={field.required}
@@ -99,7 +100,7 @@ function FieldInput({
               {option}
             </option>
           ))}
-        </select>
+        </UiSelect>
       </label>
     );
   }
@@ -526,7 +527,7 @@ export function DataRecordForm({
         <>
           <label className="field">
             Portée
-            <select
+            <UiSelect
               value={scopeMode}
               disabled={pending}
               onChange={(event) => setScopeMode(event.target.value as ScopeMode)}
@@ -534,7 +535,7 @@ export function DataRecordForm({
               <option value="global">Partagée avec tous les chatbots</option>
               <option value="restricted">Restreinte à certains chatbots</option>
               <option value="none">Sans accès chatbot</option>
-            </select>
+            </UiSelect>
           </label>
           {scopeMode === "restricted" ? (
             <div className="field">

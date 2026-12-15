@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import {
   defaultModelRetrieval,
   type FicheRetrievalConfig,
@@ -95,7 +96,7 @@ export function FicheRetrievalEditor({
       <div className="field-row">
         <label className="field">
           Mode
-          <select
+          <UiSelect
             value={value.mode}
             onChange={(event) =>
               setValue({ ...value, mode: event.target.value as FicheRetrievalMode })
@@ -105,7 +106,7 @@ export function FicheRetrievalEditor({
             <option value="search">Recherche V1</option>
             <option value="hybrid">Hybride</option>
             <option value="search_v2">Recherche V2 — pilote serveur</option>
-          </select>
+          </UiSelect>
           <span className="hint">{RETRIEVAL_HELP[value.mode]}</span>
           {value.mode === "search_v2" ? (
             <span className="hint">

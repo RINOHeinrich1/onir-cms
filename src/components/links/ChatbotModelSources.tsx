@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { FicheDto } from "@/components/fiches/types";
 import type { FicheCollecteDto } from "@/components/fiches-collecte/types";
+import { UiSelect } from "@/components/ui/UiSelect";
 import type {
   ChatbotModelSource,
   ChatbotModelSources as ChatbotModelSourcesValue,
@@ -109,7 +110,7 @@ export function ChatbotModelSources({
                     <span className="chatbot-tool-toggle-track" aria-hidden="true" />
                     <span className="chatbot-tool-toggle-text">{model?.label ?? label}</span>
                   </label>
-                  <select
+                  <UiSelect
                     value={source.mode}
                     disabled={!source.enabled}
                     onChange={(event) =>
@@ -120,7 +121,7 @@ export function ChatbotModelSources({
                   >
                     <option value="all">Toutes les fiches</option>
                     <option value="selected">Fiches sélectionnées</option>
-                  </select>
+                  </UiSelect>
                 </div>
                 {source.enabled && source.mode === "selected" ? (
                   <div className="chatbot-model-fiches">

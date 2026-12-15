@@ -3,6 +3,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { confirmDialog } from "@/components/ui/confirm";
 import { HelpHint } from "@/components/ui/HelpHint";
+import { UiSelect } from "@/components/ui/UiSelect";
 import {
   MAX_CHATBOT_REPLY_MAX_TOKENS,
   MIN_CHATBOT_REPLY_MAX_TOKENS,
@@ -204,7 +205,7 @@ export function ChatbotBehaviorFields({ value, onChange }: Props) {
       </label>
       <label className="field">
         Langue
-        <select
+        <UiSelect
           value={simple.languageMode}
           onChange={(event) =>
             setSimple({ languageMode: event.target.value === "fixed" ? "fixed" : "auto" })
@@ -212,7 +213,7 @@ export function ChatbotBehaviorFields({ value, onChange }: Props) {
         >
           <option value="auto">Automatique (langue du visiteur)</option>
           <option value="fixed">Langue fixe</option>
-        </select>
+        </UiSelect>
       </label>
       {simple.languageMode === "fixed" ? (
         <label className="field">

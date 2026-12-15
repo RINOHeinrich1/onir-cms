@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { UiSelect } from "@/components/ui/UiSelect";
 import { FICHE_REFERENCE_FIELD_TYPES, TEMPLATE_FIELD_TYPES } from "@/domain/entities/chat-template";
 import { MAX_FICHES_PER_CHATBOT } from "@/domain/entities/chatbot-config";
 import { ficheKeyFromLabel } from "@/domain/entities/fiche-collecte";
@@ -101,7 +102,7 @@ export function ChatbotConfigFields({ value, onChange }: Props) {
         <div className="field-row">
           <label className="field">
             Modèle de fiches réutilisable
-            <select
+            <UiSelect
               value={selectedFiche}
               onChange={(event) => setSelectedFiche(event.target.value)}
             >
@@ -111,7 +112,7 @@ export function ChatbotConfigFields({ value, onChange }: Props) {
                   {fiche.label} ({fiche.key}) · v{fiche.version}
                 </option>
               ))}
-            </select>
+            </UiSelect>
           </label>
           <button
             type="button"
@@ -247,7 +248,7 @@ export function ChatbotConfigFields({ value, onChange }: Props) {
               </label>
               <label className="field">
                 Type
-                <select
+                <UiSelect
                   value={field.type}
                   onChange={(event) =>
                     onChange(
@@ -264,7 +265,7 @@ export function ChatbotConfigFields({ value, onChange }: Props) {
                       {type}
                     </option>
                   ))}
-                </select>
+                </UiSelect>
               </label>
               <label className="field checkbox">
                 <input

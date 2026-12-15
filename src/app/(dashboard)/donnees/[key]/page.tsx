@@ -8,6 +8,7 @@ import { DataBulkToolbar } from "@/components/fiches/DataBulkToolbar";
 import { DataRecordDialog } from "@/components/fiches/DataRecordDialog";
 import { FicheArchiveButton } from "@/components/fiches/FicheArchiveButton";
 import { NewBadge } from "@/components/ui/NewBadge";
+import { UiSelect } from "@/components/ui/UiSelect";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { ficheInLinkScope, loadChatLinkDataScope } from "@/infrastructure/db/link-data-scope";
@@ -157,11 +158,11 @@ export default async function DataModelPage({ params, searchParams }: PageProps)
       <form className="data-search-form" method="get">
         <input type="hidden" name="archive" value={archiveFilter} />
         {scope === null ? null : <input type="hidden" name="lien" value={scope.linkId} />}
-        <select name="archive" defaultValue={archiveFilter} aria-label="Filtre d’archivage">
+        <UiSelect name="archive" defaultValue={archiveFilter} aria-label="Filtre d’archivage">
           <option value="actives">Actives</option>
           <option value="archivees">Archivées</option>
           <option value="toutes">Toutes</option>
-        </select>
+        </UiSelect>
         <input
           type="search"
           name="q"

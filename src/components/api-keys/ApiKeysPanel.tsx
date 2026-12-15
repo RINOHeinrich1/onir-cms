@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { confirmDialog } from "@/components/ui/confirm";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import {
   API_KEY_SCOPE_LABELS,
   API_KEY_SCOPES,
@@ -232,7 +233,7 @@ export function ApiKeysPanel({ initialKeys }: { initialKeys: ApiKey[] }) {
                 </label>
                 <label className="field">
                   Expiration
-                  <select
+                  <UiSelect
                     value={expiresInDays}
                     onChange={(event) => setExpiresInDays(event.target.value)}
                   >
@@ -240,7 +241,7 @@ export function ApiKeysPanel({ initialKeys }: { initialKeys: ApiKey[] }) {
                     <option value="90">90 jours</option>
                     <option value="365">1 an</option>
                     <option value="never">Jamais</option>
-                  </select>
+                  </UiSelect>
                 </label>
                 <fieldset className="field api-scope-field">
                   <legend>Scopes</legend>

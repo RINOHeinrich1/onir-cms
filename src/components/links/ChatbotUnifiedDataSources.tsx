@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { FicheDto } from "@/components/fiches/types";
 import type { FicheCollecteDto } from "@/components/fiches-collecte/types";
+import { UiSelect } from "@/components/ui/UiSelect";
 import { listSourceFieldPaths, resolveSourcePathUsage } from "@/domain/conversation-source-fields";
 import {
   type ChatbotDataSource,
@@ -308,7 +309,7 @@ export function ChatbotUnifiedDataSources({
                               ? " — usage limité par le parent ou la configuration historique"
                               : ""}
                           </span>
-                          <select
+                          <UiSelect
                             aria-label={`Exploitation : ${label}`}
                             value={
                               depth > 0 && source.fieldUsage === undefined
@@ -328,7 +329,7 @@ export function ChatbotUnifiedDataSources({
                             <option value="excluded">Exclu</option>
                             <option value="context">Information</option>
                             <option value="context_and_source">Information et restitution</option>
-                          </select>
+                          </UiSelect>
                         </label>
                       ))}
                       {source.fieldUsage !== undefined &&

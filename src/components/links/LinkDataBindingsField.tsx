@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { FicheCollecteDto } from "@/components/fiches-collecte/types";
 import { useToast } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import type {
   JsonSchemaNode,
   JsonSchemaValue,
@@ -276,7 +277,7 @@ function MappingFieldSelect({
 }) {
   const options = model.fields.filter((entry) => compatibleField(entry, target));
   return (
-    <select
+    <UiSelect
       value={
         field?.kind === "field"
           ? field.field
@@ -336,7 +337,7 @@ function MappingFieldSelect({
           {entry.label} ({entry.name})
         </option>
       ))}
-    </select>
+    </UiSelect>
   );
 }
 
@@ -456,7 +457,7 @@ function FicheConditionBuilder({
         const needsValue = condition.operator !== "empty" && condition.operator !== "notEmpty";
         return (
           <div className="data-condition-row" key={condition.key}>
-            <select
+            <UiSelect
               aria-label="Champ du filtre"
               value={condition.field}
               disabled={disabled}
@@ -468,8 +469,8 @@ function FicheConditionBuilder({
                   {entry.label} ({entry.name})
                 </option>
               ))}
-            </select>
-            <select
+            </UiSelect>
+            <UiSelect
               aria-label="Opérateur du filtre"
               value={condition.operator}
               disabled={disabled}
@@ -485,10 +486,10 @@ function FicheConditionBuilder({
                   {CONDITION_LABELS[operator]}
                 </option>
               ))}
-            </select>
+            </UiSelect>
             {needsValue ? (
               field?.options?.length ? (
-                <select
+                <UiSelect
                   aria-label="Valeur du filtre"
                   value={String(condition.value ?? "")}
                   disabled={disabled}
@@ -500,7 +501,7 @@ function FicheConditionBuilder({
                       {option}
                     </option>
                   ))}
-                </select>
+                </UiSelect>
               ) : (
                 <input
                   aria-label="Valeur du filtre"
@@ -770,7 +771,7 @@ function FicheBindingEditor({
         <>
           <label className="field">
             Modèle de données
-            <select
+            <UiSelect
               value={modelId}
               onChange={(event) => selectModel(event.target.value)}
               disabled={pending}
@@ -781,7 +782,7 @@ function FicheBindingEditor({
                   {entry.label} (v{entry.version})
                 </option>
               ))}
-            </select>
+            </UiSelect>
           </label>
           {model !== undefined && mapping !== null ? (
             <>

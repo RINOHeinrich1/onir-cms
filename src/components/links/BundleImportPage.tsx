@@ -5,6 +5,7 @@ import type {
   PreviewDecision,
   PreviewInput,
 } from "@/application/use-cases/chatbot-bundle/preview-import";
+import { UiSelect } from "@/components/ui/UiSelect";
 import {
   type ArchiveMode,
   archiveCommitMetadata,
@@ -437,7 +438,7 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
               <div>
                 <label className="field">
                   Fiche locale autorisée
-                  <select
+                  <UiSelect
                     value={choiceText[key] ?? ""}
                     onChange={(event) => setText(key, event.target.value)}
                     disabled={recordOptions.length === 0}
@@ -448,7 +449,7 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
                         {record.label}
                       </option>
                     ))}
-                  </select>
+                  </UiSelect>
                 </label>
                 {recordOptionsError ? <p role="alert">{recordOptionsError}</p> : null}
                 <button
@@ -773,7 +774,7 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
               <legend>1. Document et choix de données</legend>
               <label className="field">
                 Format source
-                <select
+                <UiSelect
                   value={sourceMode}
                   onChange={(event) => {
                     setSourceMode(event.target.value as ArchiveMode);
@@ -784,7 +785,7 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
                 >
                   <option value="json">JSON portable</option>
                   <option value="archive">Archive .onir-chatbot</option>
-                </select>
+                </UiSelect>
               </label>
               {sourceMode === "archive" && (
                 <label className="field">
