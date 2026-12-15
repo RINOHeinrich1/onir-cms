@@ -203,7 +203,7 @@ export function DisplayEditAssistantDrawer({
     setError(null);
     try {
       await context.onSave();
-      await discardPending();
+      await discardPending(currentProposalMessage?.id);
       await fetch(`${base}/${session.id}/saved`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -217,12 +217,16 @@ export function DisplayEditAssistantDrawer({
     }
   };
 
-  const discardPending = async (): Promise<void> => {
+  const discardPending = async (proposalMessageId?: string): Promise<void> => {
     if (session === null) return;
     await fetch(`${base}/${session.id}/discard`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ params: context.params, surface: context.surface }),
+      body: JSON.stringify({
+        params: context.params,
+        surface: context.surface,
+        ...(proposalMessageId === undefined ? {} : { proposalMessageId }),
+      }),
     }).catch(() => undefined);
   };
 
@@ -231,7 +235,7 @@ export function DisplayEditAssistantDrawer({
     setPreviewApplied(false);
     setInput("");
     setStep(2);
-    void discardPending();
+    void discardPending(currentProposalMessage?.id);
   };
 
   const copyAudit = async (): Promise<void> => {

@@ -27,6 +27,8 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     const body = await readJsonObject(request);
     const pool = getPool();
     const loaded = await loadTemplateEditContext(pool, actor, id, surfaceFrom(body?.surface));
+    const expectedProposalMessageId =
+      typeof body?.proposalMessageId === "string" ? body.proposalMessageId : undefined;
     const workingParams = paramsFrom(body?.params, loaded.workingParams, loaded);
     const result = await discardTemplateEditSessionProposal(
       {
@@ -38,6 +40,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       actor,
       { ...loaded, workingParams },
       sessionId,
+      expectedProposalMessageId,
     );
     return NextResponse.json({ session: result });
   } catch (error) {

@@ -775,12 +775,19 @@ export async function discardTemplateEditSessionProposal(
   actor: Actor,
   context: TemplateEditSessionContext,
   sessionId: string,
+  expectedProposalMessageId?: string,
 ): Promise<TemplateEditSession> {
   assertCan(actor, "links:update");
   const organizationId = organizationOf(actor);
   const session = await deps.sessions.find(organizationId, context.linkId, sessionId);
   if (session === null) throw new NotFoundError("Session d’édition introuvable");
   if (session.state.pendingProposal === null) return session;
+  if (expectedProposalMessageId !== undefined) {
+    const latestProposal = [...session.state.messages]
+      .reverse()
+      .find((message) => message.role === "assistant" && message.proposal !== undefined);
+    if (latestProposal?.id !== expectedProposalMessageId) return session;
+  }
   const state = {
     ...session.state,
     pendingProposal: null,
