@@ -377,18 +377,25 @@ export function DisplayEditAssistantDrawer({
               <p>{lastAssistantMessage.content}</p>
             </div>
           )}
-          {session.state.pendingProposal === null || lastProposalMessage?.proposal === undefined ? (
+          {lastProposalMessage?.proposal === undefined ? (
             <p className="hint">
               Aucune modification applicable n’est proposée pour cette demande.
             </p>
           ) : (
-            <PlanProposal
-              proposal={lastProposalMessage.proposal}
-              candidate={lastProposalMessage.candidate}
-              applying={applying}
-              onApply={() => void apply()}
-              onCancel={() => setStep(2)}
-            />
+            <>
+              {applying || !previewApplied ? (
+                <p className="hint">Préparation de l’aperçu de la proposition…</p>
+              ) : null}
+              <PlanProposal
+                proposal={lastProposalMessage.proposal}
+                candidate={lastProposalMessage.candidate}
+                applying={applying || !previewApplied}
+                onApply={() => void save()}
+                onCancel={() => void cancelProposal()}
+                applyLabel="Enregistrer"
+                cancelLabel="Annuler"
+              />
+            </>
           )}
           {lastAssistantMessage?.candidates === undefined ? null : (
             <div className="display-assistant-choices">
