@@ -27,12 +27,10 @@ function targetKey(candidate: TemplateEditCandidate): string {
 export function DisplayEditAssistantDrawer({
   context,
   onClose,
-  onDisable,
   inline = false,
 }: {
   context: DisplayAssistantContext;
   onClose: () => void;
-  onDisable: () => void;
   inline?: boolean;
 }) {
   const [session, setSession] = useState<TemplateEditSession | null>(null);
@@ -273,12 +271,6 @@ export function DisplayEditAssistantDrawer({
 
   const content = (
     <>
-      <div className="display-assistant-head-actions" style={{ marginBottom: 12 }}>
-        <button type="button" className="btn danger small" onClick={onDisable}>
-          Désactiver l’édition IA
-        </button>
-      </div>
-
       <ol
         aria-label="Étapes de modification"
         style={{

@@ -1219,10 +1219,17 @@ export function LinkDisplaySettings({
         </aside>
 
         <section className="display-studio-preview">
-          {aiEditActive && selectedRegion === null ? (
-            <p role="status" className="hint" style={{ margin: "0 0 8px" }}>
-              Édition par IA activée, cliquez sur les éléments à éditer.
-            </p>
+          {aiEditActive ? (
+            <div className="ai-edit-banner" role="status">
+              <span>Édition par IA activée, cliquez sur les éléments à éditer.</span>
+              <button
+                type="button"
+                className="btn ghost small"
+                onClick={() => setAiEditActive(false)}
+              >
+                Désactiver l’édition IA
+              </button>
+            </div>
           ) : null}
           {aiPreviewParams !== null ? (
             <p role="status" className="hint" style={{ margin: "0 0 8px" }}>
@@ -1318,7 +1325,6 @@ export function LinkDisplaySettings({
               context={aiPanelContext}
               inline
               onClose={() => setAiEditActive(false)}
-              onDisable={() => setAiEditActive(false)}
             />
           ) : (
             <>

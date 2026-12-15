@@ -13027,3 +13027,29 @@ a.subtab {
 .data-model-selection .links-selection-toolbar {
   margin-bottom: 0.75rem;
 }
+
+.ai-edit-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  margin: 0 0 8px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+.ai-edit-banner button {
+  flex: 0 0 auto;
+}
+@media (max-width: 640px) {
+  .ai-edit-banner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .ai-edit-banner button {
+    width: 100%;
+  }
+}
