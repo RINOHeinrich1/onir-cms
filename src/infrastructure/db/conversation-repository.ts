@@ -50,6 +50,7 @@ type ConversationRow = {
   outcome: string | null;
   access_mode: string;
   internal_user_id: string | null;
+  identification_mode: string | null;
   created_at: Date;
 };
 
@@ -128,6 +129,10 @@ function toConversation(
     activeFicheInstanceId: row.active_fiche_instance_id,
     outcome: row.outcome,
     accessMode: row.access_mode === "internal" ? "internal" : "public",
+    identificationMode:
+      row.identification_mode === null
+        ? null
+        : (row.identification_mode as NonNullable<Conversation["identificationMode"]>),
     internalUserId: row.internal_user_id,
     createdAt: row.created_at.toISOString(),
   };
@@ -309,13 +314,18 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
       linkId,
       appUserId,
       channel = "page",
+      identificationMode = null,
     ): Promise<Conversation | null> {
       const { rows } = await pool.query<ConversationRow>(
         `SELECT ${CONVERSATION_COLUMNS} FROM conversations
          WHERE organization_id = $1 AND link_id = $2 AND app_user_id = $3
            AND channel = $4 AND statut = 'en_cours'
+           AND (
+             ($5::text IS NOT NULL AND identification_mode = $5)
+             OR ($5::text IS NULL AND identification_mode IS DISTINCT FROM 'registered')
+           )
          ORDER BY created_at DESC LIMIT 1`,
-        [organizationId, linkId, appUserId, channel],
+        [organizationId, linkId, appUserId, channel, identificationMode],
       );
       const row = rows[0];
       return row ? toConversation(row) : null;
@@ -375,6 +385,83 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
         })),
         nextCursor: rows.length > pageSize && last !== undefined ? encodeHistoryCursor(last) : null,
       };
+    },
+
+    async listHistoryForAppUser(
+      organizationId,
+      linkId,
+      appUserId,
+      cursor,
+      limit,
+    ): Promise<ConversationHistoryPage> {
+      const decoded = decodeHistoryCursor(cursor);
+      const pageSize = Math.max(1, Math.min(50, limit));
+      const { rows } = await pool.query<{
+        id: string;
+        link_id: string;
+        link_label: string;
+        statut: string;
+        last_message_at: Date | null;
+        created_at: Date;
+      }>(
+        `SELECT c.id, c.link_id, l.label AS link_label, c.statut,
+                c.last_message_at, c.created_at
+           FROM conversations c
+           JOIN chat_links l
+             ON l.id = c.link_id AND l.organization_id = c.organization_id
+          WHERE c.organization_id = $1
+            AND c.link_id = $2
+            AND c.app_user_id = $3
+            AND c.identification_mode = 'registered'
+            AND c.archivee = false
+            AND c.channel = 'page'
+            AND l.actif = true
+            AND (
+              $4::timestamptz IS NULL
+              OR (COALESCE(c.last_message_at, c.created_at), c.id) < ($4::timestamptz, $5::uuid)
+            )
+          ORDER BY COALESCE(c.last_message_at, c.created_at) DESC, c.id DESC
+          LIMIT $6`,
+        [organizationId, linkId, appUserId, decoded?.at ?? null, decoded?.id ?? null, pageSize + 1],
+      );
+      const pageRows = rows.slice(0, pageSize);
+      const last = pageRows.at(-1);
+      return {
+        conversations: pageRows.map((row) => ({
+          id: row.id,
+          linkId: row.link_id,
+          assistantName: row.link_label,
+          title: row.link_label,
+          statut: isStatutConversation(row.statut) ? row.statut : "en_cours",
+          lastMessageAt: row.last_message_at ? row.last_message_at.toISOString() : null,
+          createdAt: row.created_at.toISOString(),
+        })),
+        nextCursor: rows.length > pageSize && last !== undefined ? encodeHistoryCursor(last) : null,
+      };
+    },
+
+    async findByIdForAppUser(organizationId, linkId, appUserId, id) {
+      const { rows } = await pool.query<ConversationRow>(
+        `SELECT ${CONVERSATION_COLUMNS}
+           FROM conversations
+          WHERE organization_id = $1
+            AND link_id = $2
+            AND id = $3
+            AND app_user_id = $4
+            AND identification_mode = 'registered'
+            AND archivee = false
+            AND channel = 'page'`,
+        [organizationId, linkId, id, appUserId],
+      );
+      const row = rows[0];
+      if (!row) return null;
+      const names = await loadUserNames(
+        pool,
+        [row.assigned_user_id, row.last_operator_user_id].filter(
+          (value): value is string => value !== null,
+        ),
+      );
+      return toConversation(row, names);
     },
 
     async findByIdForVerifiedVisitor(
@@ -581,8 +668,8 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
 
     async create(organizationId, input: CreateConversationInput): Promise<Conversation> {
       const { rows } = await pool.query<ConversationRow>(
-        `INSERT INTO conversations (organization_id, link_id, visitor_nom, visitor_email, visitor_contacts, app_user_id, consentement_at, confidentialite_id, channel, config_id, access_mode, internal_user_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        `INSERT INTO conversations (organization_id, link_id, visitor_nom, visitor_email, visitor_contacts, app_user_id, consentement_at, confidentialite_id, channel, config_id, access_mode, internal_user_id, identification_mode)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          RETURNING ${CONVERSATION_COLUMNS}`,
         [
           organizationId,
@@ -597,6 +684,7 @@ export function pgConversationRepository(pool: Pool): ConversationRepository {
           input.configId ?? null,
           input.accessMode ?? "public",
           input.internalUserId ?? null,
+          input.identificationMode ?? null,
         ],
       );
       const row = rows[0];

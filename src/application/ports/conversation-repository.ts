@@ -29,6 +29,8 @@ export type CreateConversationInput = {
   /** Contexte d'accès (ADR-0138). */
   accessMode?: "public" | "internal";
   internalUserId?: string | null;
+  /** Mode d'identification à l'origine de la conversation (ADR-0178). */
+  identificationMode?: string | null;
 };
 
 /** Compteurs de conversations actives (non archivées), par statut. */
@@ -85,6 +87,7 @@ export interface ConversationRepository {
     linkId: string,
     appUserId: string,
     channel?: "page" | "widget",
+    identificationMode?: string | null,
   ): Promise<Conversation | null>;
   /**
    * Historique d'un visiteur OTP vérifié : uniquement les conversations du
@@ -97,6 +100,23 @@ export interface ConversationRepository {
     cursor: string | null,
     limit: number,
   ): Promise<ConversationHistoryPage>;
+
+  /** Historique d'un app_user inscrit (mode `registered` uniquement, ADR-0178). */
+  listHistoryForAppUser?(
+    organizationId: string,
+    linkId: string,
+    appUserId: string,
+    cursor: string | null,
+    limit: number,
+  ): Promise<ConversationHistoryPage>;
+
+  /** Ouvre une conversation inscrite uniquement pour son app_user. */
+  findByIdForAppUser?(
+    organizationId: string,
+    linkId: string,
+    appUserId: string,
+    id: string,
+  ): Promise<Conversation | null>;
 
   /** Ouvre une conversation uniquement si elle appartient au visiteur vérifié. */
   findByIdForVerifiedVisitor(

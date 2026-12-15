@@ -30,7 +30,16 @@ export type VerifiedVisitorHistoryPrincipal = {
   email: string;
 };
 
-export type ConversationHistoryPrincipal = VerifiedVisitorHistoryPrincipal;
+export type AppUserHistoryPrincipal = {
+  kind: "app_user";
+  organizationId: string;
+  linkId: string;
+  appUserId: string;
+};
+
+export type ConversationHistoryPrincipal =
+  | VerifiedVisitorHistoryPrincipal
+  | AppUserHistoryPrincipal;
 
 /** Conversation ouverte depuis l'historique, avec ses messages. */
 export type OpenedConversationHistory = {

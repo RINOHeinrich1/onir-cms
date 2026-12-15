@@ -163,7 +163,8 @@ rendre :
 - actions hôte `registerAppUser`, `loginAppUser`, `verifyAuthOtp`, `logoutAppUser` et état `ctx.state.auth` (`step`, `email`, `challengeId`, `message`, `error`) ;
 - le template ne stocke jamais mot de passe, cookie ou jeton de session ;
 - sans rendu `registered` dans le template, l’hôte affiche son écran d’authentification de secours ;
-- le fallback host ne change jamais le mode effectif du lien.
+- le fallback host ne change jamais le mode effectif du lien ;
+- capacité `history` en mode `registered` : `loadConversations`, `openConversation` et `startConversation` retournent uniquement les conversations créées en mode `registered` pour l’`app_user` connecté sur ce lien (ADR-0178).
 
 ## Données d’affichage dynamiques : galerie, album, bibliothèque, catalogue
 

@@ -169,3 +169,4 @@ ADR qui remplace la précédente.
 | [0174](./0174-cache-modeles-generations-persistees.md) | Caches des modèles et de la configuration courante — révisions transactionnelles et clés versionnées | Accepté — implémenté |
 | [0175](./0175-portabilite-chatbots-import-export.md) | Import/export portable des chatbots et de leurs dépendances | Proposé — révision 2 |
 | [0177](./0177-mode-identification-utilisateur-inscrit.md) | Mode d’identification « utilisateur inscrit » : compte app_user, 2FA email et inscription par application | Accepté — à implémenter |
+| [0178](./0178-historique-conversations-template-utilisateur-inscrit.md) | Historique des conversations dans les templates pour l’utilisateur inscrit | Accepté — à implémenter |

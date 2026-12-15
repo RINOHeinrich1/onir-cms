@@ -425,6 +425,8 @@ export type Conversation = {
   outcome?: string | null;
   /** Contexte d'accès (ADR-0138) ; absent = public pour compatibilité. */
   accessMode?: "public" | "internal";
+  /** Mode d'identification ayant créé la conversation (ADR-0178). */
+  identificationMode?: ChatLinkIdentificationMode | null;
   /** Utilisateur propriétaire d'une conversation interne. */
   internalUserId?: string | null;
   createdAt: string;

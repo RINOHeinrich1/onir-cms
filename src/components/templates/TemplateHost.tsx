@@ -1200,6 +1200,7 @@ export function TemplateHost({
         if (options?.status !== undefined) params.set("status", options.status);
         const response = await fetch(`${platform}/history?${params.toString()}`, {
           cache: "no-store",
+          credentials: "include",
         });
         const json = (await response.json().catch(() => null)) as
           | (TemplateConversationPage & { error?: string })
@@ -1236,6 +1237,7 @@ export function TemplateHost({
         const response = await fetch(`${platform}/history/open`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          credentials: "include",
           body: JSON.stringify({ token, conversationId: requestedConversationId }),
         });
         const json = (await response.json().catch(() => null)) as {
@@ -1282,6 +1284,7 @@ export function TemplateHost({
         const response = await fetch(`${platform}/history/start`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          credentials: "include",
           body: JSON.stringify({ token }),
         });
         const json = (await response.json().catch(() => null)) as {

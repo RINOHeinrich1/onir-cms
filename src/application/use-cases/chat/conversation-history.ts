@@ -24,6 +24,18 @@ export async function listConversationHistory(
   const limit = Number.isFinite(requestedLimit)
     ? Math.max(1, Math.min(50, Math.trunc(requestedLimit)))
     : 20;
+  if (principal.kind === "app_user") {
+    if (deps.conversations.listHistoryForAppUser === undefined) {
+      return { conversations: [], nextCursor: null };
+    }
+    return deps.conversations.listHistoryForAppUser(
+      principal.organizationId,
+      principal.linkId,
+      principal.appUserId,
+      input.cursor ?? null,
+      limit,
+    );
+  }
   return deps.conversations.listHistoryForVerifiedVisitor(
     principal.organizationId,
     principal.linkId,
@@ -39,12 +51,20 @@ export async function openConversationHistory(
   principal: ConversationHistoryPrincipal,
   conversationId: string,
 ): Promise<OpenedConversationHistory> {
-  const conversation = await deps.conversations.findByIdForVerifiedVisitor(
-    principal.organizationId,
-    principal.linkId,
-    principal.email,
-    conversationId,
-  );
+  const conversation =
+    principal.kind === "app_user"
+      ? await (deps.conversations.findByIdForAppUser?.(
+          principal.organizationId,
+          principal.linkId,
+          principal.appUserId,
+          conversationId,
+        ) ?? Promise.resolve(null))
+      : await deps.conversations.findByIdForVerifiedVisitor(
+          principal.organizationId,
+          principal.linkId,
+          principal.email,
+          conversationId,
+        );
   if (conversation === null) throw new NotFoundError("Conversation introuvable");
   const messages = await deps.conversations.listMessages(
     conversation.organizationId,

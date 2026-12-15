@@ -233,6 +233,7 @@ export async function startConversation(
       link.id,
       appUser.id,
       channelKind,
+      "registered",
     );
     if (existing !== null) {
       await deps.conversations.markEmailVerified?.(
@@ -291,6 +292,7 @@ export async function startConversation(
       link.id,
       appUser.id,
       channelKind,
+      "registered",
     );
     if (existing !== null) {
       await prepareChatbotConfig(deps, link, existing);
@@ -312,6 +314,7 @@ export async function startConversation(
       consentementAt: consentementRequis && consentement ? new Date().toISOString() : null,
       confidentialiteId: consentementRequis ? channel.confidentialiteId : null,
       channel: channelKind,
+      identificationMode: "registered",
     });
     await prepareChatbotConfig(deps, link, conversation);
     return { conversation, appUser, resumed: false };
