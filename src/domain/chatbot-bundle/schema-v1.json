@@ -880,7 +880,7 @@
           "type": "boolean"
         },
         "identificationMode": {
-          "enum": ["contact", "anonymous", "otp", "internal"]
+          "enum": ["contact", "anonymous", "otp", "internal", "registered"]
         },
         "templateRef": {
           "oneOf": [

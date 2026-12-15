@@ -19,7 +19,7 @@ export async function DELETE(request: Request, context: RouteContext): Promise<N
     if (conversationId === null || conversationId.trim() === "") {
       return NextResponse.json({ error: "Conversation manquante" }, { status: 400 });
     }
-    await requireConversationAccess(conversationId.trim());
+    await requireConversationAccess(conversationId.trim(), request);
     const pool = getPool();
     await deletePendingAttachment(
       {

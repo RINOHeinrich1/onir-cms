@@ -84,7 +84,7 @@ type FallbackMenu = {
 };
 
 type StoredPreviewState = {
-  phase: "identity" | "otp" | "chat";
+  phase: "identity" | "otp" | "auth" | "chat";
   status: "en_cours" | "finalisee";
   messages: TemplateMessage[];
 };
@@ -288,7 +288,7 @@ export function TemplateHost({
   const [status, setStatus] = useState<"en_cours" | "finalisee">(
     previewInitialState?.status ?? baseContext.state.status,
   );
-  const [phase, setPhase] = useState<"identity" | "otp" | "chat">(
+  const [phase, setPhase] = useState<"identity" | "otp" | "auth" | "chat">(
     previewInitialState?.phase ?? baseContext.state.phase,
   );
   const [typing, setTyping] = useState(false);

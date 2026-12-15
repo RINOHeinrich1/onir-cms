@@ -40,8 +40,9 @@ export type PrepareBuildResult = {
 function initialPhase(
   type: string,
   identificationMode: ChatLinkIdentificationMode,
-): "identity" | "otp" | "chat" {
+): "identity" | "otp" | "auth" | "chat" {
   if (type === "standard" && identificationMode === "otp") return "otp";
+  if (type === "standard" && identificationMode === "registered") return "auth";
   if (type === "standard" && identificationMode === "anonymous") return "chat";
   if (type === "standard") return "identity";
   return "chat";

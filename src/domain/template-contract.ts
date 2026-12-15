@@ -199,7 +199,7 @@ export type TemplateContextPayload = {
   /** Politique de confidentialité rattachée au lien (null si aucune). */
   consent: { texte: string; lien: string } | null;
   state: {
-    phase: "identity" | "otp" | "chat";
+    phase: "identity" | "otp" | "auth" | "chat";
     status: "en_cours" | "finalisee";
     /** Conversation active connue de l'hôte (additif, ADR-0139). */
     activeConversationId?: string | null;
@@ -213,6 +213,8 @@ export type TemplateContextPayload = {
     collectionForm?: TemplateCollectionFormState;
     /** Fiches générées après « Terminer » (0..N). */
     generatedFiches?: TemplateGeneratedFiche[];
+    /** État public du mode `registered` (ADR-0177). */
+    auth?: TemplateAuthState;
   };
   resources: {
     /** @deprecated Galerie historique non alimentée par l’hôte. Utiliser les contrats de données. */
@@ -221,6 +223,15 @@ export type TemplateContextPayload = {
     /** Instantanés des contrats `eager` (ADR-0026) ; absent si aucun. */
     data?: Record<string, unknown>;
   };
+};
+
+export type TemplateAuthState = {
+  step: "login" | "register" | "verify_email" | "two_factor" | "pending_approval" | "suspended";
+  email?: string | null;
+  message?: string | null;
+  error?: string | null;
+  twoFactorRequired?: boolean;
+  registrationRequiresApproval?: boolean;
 };
 
 export type TemplateIdentity = {
@@ -242,6 +253,19 @@ export type TemplateAction =
   | { action: "submitIdentity"; payload: TemplateIdentity }
   | { action: "requestOtp"; payload: { email: string; consentement?: boolean } }
   | { action: "verifyOtp"; payload: { challengeId: string; code: string } }
+  | {
+      action: "registerAppUser";
+      payload: {
+        email: string;
+        password: string;
+        consentement?: boolean;
+        nom?: string;
+        prenom?: string;
+      };
+    }
+  | { action: "loginAppUser"; payload: { email: string; password: string } }
+  | { action: "verifyAuthOtp"; payload: { challengeId: string; code: string } }
+  | { action: "logoutAppUser" }
   | { action: "finish" }
   | { action: "selectFallback"; payload: { questionId: string } }
   | { action: "openCollectionForm"; payload?: { ficheKey?: string } }
@@ -398,6 +422,40 @@ export function parseTemplateAction(
       if (!/^\d{6}$/.test(code)) return { ok: false, error: "code invalide" };
       return { ok: true, value: { action, payload: { challengeId, code } } };
     }
+    case "registerAppUser":
+    case "loginAppUser": {
+      const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
+      const password = typeof payload.password === "string" ? payload.password : "";
+      if (!EMAIL_PATTERN.test(email)) return { ok: false, error: "email invalide" };
+      if (password.length < 8) return { ok: false, error: "mot de passe trop court" };
+      if (action === "loginAppUser") {
+        return { ok: true, value: { action, payload: { email, password } } };
+      }
+      const nom = typeof payload.nom === "string" ? payload.nom.trim() : undefined;
+      const prenom = typeof payload.prenom === "string" ? payload.prenom.trim() : undefined;
+      return {
+        ok: true,
+        value: {
+          action,
+          payload: {
+            email,
+            password,
+            consentement: payload.consentement === true,
+            ...(nom === undefined || nom === "" ? {} : { nom }),
+            ...(prenom === undefined || prenom === "" ? {} : { prenom }),
+          },
+        },
+      };
+    }
+    case "verifyAuthOtp": {
+      const challengeId = typeof payload.challengeId === "string" ? payload.challengeId.trim() : "";
+      const code = typeof payload.code === "string" ? payload.code.trim() : "";
+      if (challengeId === "") return { ok: false, error: "challengeId requis" };
+      if (!/^\d{6}$/.test(code)) return { ok: false, error: "code invalide" };
+      return { ok: true, value: { action, payload: { challengeId, code } } };
+    }
+    case "logoutAppUser":
+      return { ok: true, value: { action } };
     case "submitIdentity": {
       const nom = typeof payload.nom === "string" ? payload.nom.trim() : "";
       const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
@@ -522,7 +580,7 @@ export type BuildTemplateContextInput = {
   /** Valeurs brutes du lien ; résolues contre le schéma par le constructeur. */
   params?: TemplateParamValues;
   consent: { texte: string; lien: string } | null;
-  phase: "identity" | "otp" | "chat";
+  phase: "identity" | "otp" | "auth" | "chat";
   status: "en_cours" | "finalisee";
   messages: TemplateMessage[];
   typing: boolean;

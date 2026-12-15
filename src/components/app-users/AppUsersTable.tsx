@@ -12,6 +12,7 @@ import { usePagination } from "@/components/ui/use-pagination";
 
 import { AppUser360Modal } from "./AppUser360Modal";
 import { AppUserForm } from "./AppUserForm";
+import { AppUserRegistrationsModal } from "./AppUserRegistrationsModal";
 import { groupAppUsers } from "./app-user-grouping";
 import type { AppUserDto } from "./types";
 
@@ -34,6 +35,7 @@ export function AppUsersTable({
   const [editing, setEditing] = useState<AppUserDto | null>(null);
   const [creating, setCreating] = useState(false);
   const [fiche360Id, setFiche360Id] = useState<string | null>(null);
+  const [registrationsUser, setRegistrationsUser] = useState<AppUserDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [groupSearch, setGroupSearch] = useState("");
@@ -293,6 +295,13 @@ export function AppUsersTable({
                             <button
                               type="button"
                               className="btn ghost small"
+                              onClick={() => setRegistrationsUser(appUser)}
+                            >
+                              Inscriptions
+                            </button>
+                            <button
+                              type="button"
+                              className="btn ghost small"
                               onClick={() => setEditing(appUser)}
                             >
                               Modifier
@@ -351,6 +360,13 @@ export function AppUsersTable({
 
       {fiche360Id !== null ? (
         <AppUser360Modal appUserId={fiche360Id} onClose={() => setFiche360Id(null)} />
+      ) : null}
+
+      {registrationsUser !== null ? (
+        <AppUserRegistrationsModal
+          appUser={registrationsUser}
+          onClose={() => setRegistrationsUser(null)}
+        />
       ) : null}
     </div>
   );

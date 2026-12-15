@@ -148,7 +148,13 @@ export function legacyChannelFields(
 }
 
 /** Modes d'identification stockés (ADR-0033). OTP/interne réservés. */
-export const CHAT_LINK_IDENTIFICATION_MODES = ["contact", "anonymous", "otp", "internal"] as const;
+export const CHAT_LINK_IDENTIFICATION_MODES = [
+  "contact",
+  "anonymous",
+  "otp",
+  "internal",
+  "registered",
+] as const;
 
 /** Modes réellement ouverts à la configuration. */
 export const ACTIVE_LINK_IDENTIFICATION_MODES = [
@@ -156,6 +162,7 @@ export const ACTIVE_LINK_IDENTIFICATION_MODES = [
   "anonymous",
   "otp",
   "internal",
+  "registered",
 ] as const;
 
 export type ChatLinkIdentificationMode = (typeof CHAT_LINK_IDENTIFICATION_MODES)[number];
@@ -310,6 +317,9 @@ export type ChatLink = {
   lastVisitAt: string | null;
   /** Quotas et consommation IA ; optionnel pour les fixtures/legacy. */
   quotas?: ChatLinkQuota;
+  /** Réglages du mode d’identification `registered` (ADR-0177). */
+  registrationRequiresApproval?: boolean;
+  registrationTwoFactorRequired?: boolean;
   createdAt: string;
 };
 

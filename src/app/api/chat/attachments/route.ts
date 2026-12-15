@@ -37,7 +37,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     if (typeof conversationId !== "string" || conversationId.trim() === "") {
       return NextResponse.json({ error: "Conversation manquante" }, { status: 400 });
     }
-    await requireConversationAccess(conversationId.trim());
+    await requireConversationAccess(conversationId.trim(), request);
     if (typeof fieldName !== "string" || fieldName.trim() === "") {
       return NextResponse.json({ error: "Champ manquant" }, { status: 400 });
     }

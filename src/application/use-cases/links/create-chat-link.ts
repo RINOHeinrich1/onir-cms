@@ -20,6 +20,7 @@ import {
   parseLabel,
   parseLinkQuotas,
 } from "@/application/use-cases/links/link-fields";
+import { parseRegistrationSettings } from "@/domain/entities/app-user-auth";
 import {
   type ChatLink,
   type ChatLinkChannels,
@@ -155,6 +156,7 @@ export async function createChatLinkForOrganization(
 
   const sources = parseLinkSources(source.sources);
   const userStateEnabled = parseUserStateEnabled(source.userStateEnabled);
+  const registrationSettings = parseRegistrationSettings(source);
   const quotas = parseLinkQuotas(source);
   const activeConfidentialites = await deps.confidentialites.listActives(organizationId);
   const channels = await resolveLinkChannels({

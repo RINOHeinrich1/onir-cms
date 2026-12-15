@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { notFound } from "next/navigation";
+import {
+  APP_USER_SESSION_COOKIE,
+  getRegisteredSessionForLink,
+} from "@/application/use-cases/app-users/app-user-auth";
 import { toPublicChatMessage } from "@/application/use-cases/attachments/attachment-dto";
 import { resolveCurrentConfig } from "@/application/use-cases/chat/chatbot-config-runtime";
 import { startConversation } from "@/application/use-cases/chat/start-conversation";
@@ -10,6 +14,7 @@ import {
   loadTemplateSpec,
   toContractMessages,
 } from "@/application/use-cases/visual-templates/link-template";
+import { AppAuthPortal } from "@/components/chat/AppAuthPortal";
 import { ChatbotUnavailable } from "@/components/chat/ChatbotUnavailable";
 import { ChatPortal } from "@/components/chat/ChatPortal";
 import { ChatWindow } from "@/components/chat/ChatWindow";
@@ -22,11 +27,14 @@ import { TemplateLoader } from "@/components/templates/TemplateLoader";
 import { channelsForLink, chatLinkBlockReason } from "@/domain/entities/chat";
 import { hashLinkToken } from "@/domain/link-token";
 import type { TemplateFormField } from "@/domain/template-contract";
+import { pgAppUserAuthRepository } from "@/infrastructure/db/app-user-auth-repository";
 import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgConfidentialiteRepository } from "@/infrastructure/db/confidentialite-repository";
+import { pgConversationFicheInstanceRepository } from "@/infrastructure/db/conversation-fiche-instance-repository";
 import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
+import { pgEmailSettingsRepository } from "@/infrastructure/db/email-settings-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { tryTemplateDataDependencies } from "@/infrastructure/db/template-data-runtime";
@@ -149,6 +157,93 @@ export default async function ChatPortalPage({ params }: PageProps) {
       channel.confidentialiteId,
     );
     if (policy?.actif === true) consent = { texte: policy.texte, lien: policy.lien };
+  }
+
+  if (link.type === "standard" && channel.identificationMode === "registered") {
+    const cookieStore = await cookies();
+    const sessionToken = cookieStore.get(APP_USER_SESSION_COOKIE)?.value ?? null;
+    const authDeps = {
+      links,
+      organizations: pgOrganizationRepository(pool),
+      appUsers: pgAppUserRepository(pool),
+      auth: pgAppUserAuthRepository(pool),
+      emailSettings: pgEmailSettingsRepository(pool),
+    };
+    const sessionState =
+      sessionToken === null
+        ? null
+        : await getRegisteredSessionForLink(authDeps, token, sessionToken);
+    if (sessionState === null) {
+      return (
+        <main className="chat-page">
+          <ChatHeader title={link.label.trim() === "" ? "Discussion" : link.label.trim()} />
+          <AppAuthPortal
+            token={token}
+            title={link.label.trim() === "" ? "Espace utilisateur" : link.label.trim()}
+            consent={consent}
+          />
+        </main>
+      );
+    }
+    const conversations = pgConversationRepository(pool);
+    const started = await startConversation(
+      {
+        organizations: pgOrganizationRepository(pool),
+        links,
+        conversations,
+        appUsers: pgAppUserRepository(pool),
+        configs: pgChatbotConfigRepository(pool),
+        ficheInstances: pgConversationFicheInstanceRepository(pool),
+        appUserAuth: pgAppUserAuthRepository(pool),
+        emailSettings: pgEmailSettingsRepository(pool),
+      },
+      {
+        token,
+        channel: "page",
+        appUserSessionToken: sessionToken,
+        consentement: true,
+      },
+    );
+    const messages = await conversations.listMessages(
+      started.conversation.organizationId,
+      started.conversation.id,
+    );
+    const titre = link.label.trim() === "" ? "Discussion" : link.label.trim();
+    if (spec !== null) {
+      const contract = toContractMessages(messages, started.conversation.organizationId);
+      const context = await buildLinkContext(deps, link, spec, {
+        phase: "chat",
+        messages: contract,
+        consent,
+        surface: "page",
+        channel,
+      });
+      return (
+        <main className="chat-page template-page">
+          <TemplateLoader />
+          <TemplateHost
+            token={token}
+            template={spec}
+            baseContext={context}
+            conversationId={started.conversation.id}
+            initialMessages={contract}
+          />
+        </main>
+      );
+    }
+    return (
+      <main className="chat-page">
+        <ChatHeader title={titre} />
+        <ChatWindow
+          conversationId={started.conversation.id}
+          initialMessages={messages.map((message) =>
+            toPublicChatMessage(message, started.conversation.organizationId),
+          )}
+          attachmentFields={attachmentFields}
+          canFinish={canFinish}
+        />
+      </main>
+    );
   }
 
   if (link.type === "standard" && channel.identificationMode === "anonymous") {

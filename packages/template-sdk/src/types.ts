@@ -404,8 +404,17 @@ export type TemplateGeneratedFiche = {
   pdfBase64: string;
 };
 
+export type TemplateAuthState = {
+  step: "login" | "register" | "verify_email" | "two_factor" | "pending_approval" | "suspended";
+  email?: string | null;
+  message?: string | null;
+  error?: string | null;
+  twoFactorRequired?: boolean;
+  registrationRequiresApproval?: boolean;
+};
+
 export type TemplateState = {
-  phase: "identity" | "otp" | "chat";
+  phase: "identity" | "otp" | "auth" | "chat";
   status: "en_cours" | "finalisee";
   /** Conversation active connue de l'hôte (additif, ADR-0139). */
   activeConversationId?: string | null;
@@ -417,6 +426,8 @@ export type TemplateState = {
   fallback?: TemplateFallbackState;
   /** Fiches téléchargeables après « Terminer ». */
   generatedFiches?: TemplateGeneratedFiche[];
+  /** État public du mode `registered` (ADR-0177). */
+  auth?: TemplateAuthState;
 };
 
 /** Identité soumise par le visiteur. */
@@ -439,6 +450,19 @@ export type TemplateAction =
   | { action: "submitIdentity"; payload: TemplateIdentity }
   | { action: "requestOtp"; payload: { email: string; consentement?: boolean } }
   | { action: "verifyOtp"; payload: { challengeId: string; code: string } }
+  | {
+      action: "registerAppUser";
+      payload: {
+        email: string;
+        password: string;
+        consentement?: boolean;
+        nom?: string;
+        prenom?: string;
+      };
+    }
+  | { action: "loginAppUser"; payload: { email: string; password: string } }
+  | { action: "verifyAuthOtp"; payload: { challengeId: string; code: string } }
+  | { action: "logoutAppUser" }
   | { action: "finish" }
   | { action: "selectFallback"; payload: { questionId: string } }
   | { action: "openCollectionForm"; payload?: { ficheKey?: string } }
@@ -507,6 +531,19 @@ export type TemplateOtpChallenge = {
 
 export type TemplateActions = {
   submitIdentity(data: TemplateIdentity): void;
+  registerAppUser(data: {
+    email: string;
+    password: string;
+    consentement?: boolean;
+    nom?: string;
+    prenom?: string;
+  }): Promise<{ step: string; challengeId?: string; expiresAt?: string; message?: string }>;
+  loginAppUser(data: {
+    email: string;
+    password: string;
+  }): Promise<{ step: string; challengeId?: string; expiresAt?: string }>;
+  verifyAuthOtp(data: { challengeId: string; code: string }): Promise<void>;
+  logoutAppUser(): Promise<void>;
   requestOtp(data: { email: string; consentement?: boolean }): Promise<TemplateOtpChallenge>;
   verifyOtp(data: { challengeId: string; code: string }): Promise<void>;
   sendMessage(content: string, attachmentIds?: string[]): void;

@@ -1,4 +1,5 @@
 import type { EmailOtpDependencies } from "@/application/use-cases/otp/email-otp";
+import { pgAppUserAuthRepository } from "@/infrastructure/db/app-user-auth-repository";
 import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
@@ -28,6 +29,8 @@ export function startConversationDependencies() {
     appUsers: pgAppUserRepository(pool),
     configs: pgChatbotConfigRepository(pool),
     ficheInstances: pgConversationFicheInstanceRepository(pool),
+    appUserAuth: pgAppUserAuthRepository(pool),
+    emailSettings: pgEmailSettingsRepository(pool),
   };
 }
 

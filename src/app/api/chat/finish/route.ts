@@ -39,7 +39,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       return NextResponse.json({ error: "Conversation manquante" }, { status: 400 });
     }
     conversationId = parsedConversationId;
-    await requireConversationAccess(conversationId);
+    await requireConversationAccess(conversationId, request);
     const abandonPending = body?.abandonPending === true;
     const pool = getPool();
     const finished = await finishConversation(

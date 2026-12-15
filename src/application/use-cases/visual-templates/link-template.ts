@@ -122,7 +122,7 @@ export async function buildLinkContext(
   link: ChatLink,
   spec: TemplateSpec,
   input: {
-    phase: "identity" | "otp" | "chat";
+    phase: "identity" | "otp" | "auth" | "chat";
     messages: TemplateMessage[];
     consent: { texte: string; lien: string } | null;
     theme?: Record<string, string>;

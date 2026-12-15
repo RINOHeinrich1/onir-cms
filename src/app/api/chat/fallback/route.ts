@@ -45,7 +45,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
     const pool = getPool();
     const conversations = pgConversationRepository(pool);
-    const conversation = await requireConversationAccess(conversationId);
+    const conversation = await requireConversationAccess(conversationId, request);
     if (conversation === null) throw new NotFoundError("Conversation introuvable");
 
     const link = await pgChatLinkRepository(pool).findById(

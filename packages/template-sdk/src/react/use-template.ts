@@ -18,7 +18,7 @@ import { useLiveContext } from "./context.js";
 export type UseTemplateResult = {
   /** Contexte live complet (payload + actions + abonnement). */
   ctx: OnirtechContext;
-  phase: "identity" | "otp" | "chat";
+  phase: "identity" | "otp" | "auth" | "chat";
   messages: TemplateMessage[];
   params: TemplateParamValues;
   capabilities: readonly TemplateCapability[];

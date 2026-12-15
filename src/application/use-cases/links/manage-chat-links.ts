@@ -17,6 +17,7 @@ import {
   parseLabel,
   parseLinkQuotas,
 } from "@/application/use-cases/links/link-fields";
+import { parseRegistrationSettings } from "@/domain/entities/app-user-auth";
 import {
   type ChatLink,
   type ChatLinkChannels,
@@ -169,6 +170,8 @@ export async function updateChatLinkForOrganization(
     !("visualTemplateParams" in source) &&
     !("widgetConfig" in source) &&
     !("channels" in source) &&
+    !("registrationRequiresApproval" in source) &&
+    !("registrationTwoFactorRequired" in source) &&
     !("aiProviderId" in source) &&
     !("aiModel" in source) &&
     !("maxFiches" in source) &&
@@ -195,6 +198,16 @@ export async function updateChatLinkForOrganization(
     await assertAssignableProvider(deps, organizationId, aiAssignment);
   }
 
+  const registrationSettings = parseRegistrationSettings({
+    registrationRequiresApproval:
+      "registrationRequiresApproval" in source
+        ? source.registrationRequiresApproval
+        : existing.registrationRequiresApproval,
+    registrationTwoFactorRequired:
+      "registrationTwoFactorRequired" in source
+        ? source.registrationTwoFactorRequired
+        : existing.registrationTwoFactorRequired,
+  });
   const channels = await resolveLinkChannels({
     type: existing.type,
     source,
@@ -243,6 +256,7 @@ export async function updateChatLinkForOrganization(
         ? parseUserStateEnabled(source.userStateEnabled)
         : existing.userStateEnabled,
     channels,
+    ...registrationSettings,
     aiProviderId: aiAssignment === null ? existing.aiProviderId : aiAssignment.aiProviderId,
     aiModel: aiAssignment === null ? existing.aiModel : aiAssignment.aiModel,
     ...quotas,

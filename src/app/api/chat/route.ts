@@ -53,7 +53,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       return NextResponse.json({ error: "Conversation manquante" }, { status: 400 });
     }
     conversationId = parsedConversationId;
-    const authorizedConversation = await requireConversationAccess(conversationId);
+    const authorizedConversation = await requireConversationAccess(conversationId, request);
 
     const limit = chatMessageLimiter(`${clientIp(request)}:${conversationId}`);
     if (limit.limited) {
@@ -138,7 +138,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     const response = errorResponse(error);
     if (conversationId !== null) {
       try {
-        const conversation = await requireConversationAccess(conversationId);
+        const conversation = await requireConversationAccess(conversationId, request);
         const pool = getPool();
         const config = await pgChatbotConfigRepository(pool).currentForLink(
           conversation.organizationId,

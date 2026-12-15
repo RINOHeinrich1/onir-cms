@@ -1,13 +1,16 @@
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/application/errors";
+import type { AppUserAuthRepository } from "@/application/ports/app-user-auth-repository";
 import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
 import type { ConversationFicheInstanceRepository } from "@/application/ports/conversation-fiche-instance-repository";
 import type { ConversationRepository } from "@/application/ports/conversation-repository";
+import type { EmailSettingsRepository } from "@/application/ports/email-settings-repository";
 import type { InternalChatAccessRepository } from "@/application/ports/internal-chat-access-repository";
 import type { OrganizationRepository } from "@/application/ports/organization-repository";
 import { toPublicUser, type UserRepository } from "@/application/ports/user-repository";
+import { getAppUserSessionState } from "@/application/use-cases/app-users/app-user-auth";
 import { assertChatLinkAvailable } from "@/application/use-cases/chat/chat-link-quota";
 import { resolveCurrentConfig } from "@/application/use-cases/chat/chatbot-config-runtime";
 import { ensureMonoFicheInstance } from "@/application/use-cases/chat/fiche-instances";
@@ -32,6 +35,8 @@ export type StartConversationDependencies = {
   /** Configuration chatbot autonome (ADR-0049) ; absent = legacy. */
   configs?: ChatbotConfigRepository;
   ficheInstances?: ConversationFicheInstanceRepository;
+  appUserAuth?: AppUserAuthRepository;
+  emailSettings?: EmailSettingsRepository;
 };
 
 export type VisitorIdentity = {
@@ -144,6 +149,8 @@ export async function startConversation(
     channel?: ChatLinkSurface;
     /** Identité déjà vérifiée par OTP email (ADR-0099), jamais fournie par le client public. */
     verifiedEmail?: { email: string; verifiedAt: string };
+    /** Jeton de session app_user (cookie ou Bearer), pour le mode `registered`. */
+    appUserSessionToken?: string | null;
   },
 ): Promise<StartedConversation> {
   if (typeof input.token !== "string" || input.token.trim() === "") {
@@ -251,6 +258,61 @@ export async function startConversation(
       conversation.id,
       verified.verifiedAt,
     );
+    await prepareChatbotConfig(deps, link, conversation);
+    return { conversation, appUser, resumed: false };
+  }
+
+  if (link.type === "standard" && channel.identificationMode === "registered") {
+    if (
+      deps.appUserAuth === undefined ||
+      deps.emailSettings === undefined ||
+      input.appUserSessionToken === undefined ||
+      input.appUserSessionToken === null
+    ) {
+      throw new ForbiddenError("Authentification requise pour cette application");
+    }
+    const session = await getAppUserSessionState(
+      {
+        links: deps.links,
+        organizations: deps.organizations,
+        appUsers: deps.appUsers,
+        auth: deps.appUserAuth,
+        emailSettings: deps.emailSettings,
+      },
+      input.appUserSessionToken,
+      { organizationId, linkId: link.id },
+    );
+    if (session === null) {
+      throw new ForbiddenError("Session utilisateur requise ou inscription inactive");
+    }
+    const appUser = session.appUser;
+    const existing = await deps.conversations.findOpenByLinkAndAppUser(
+      organizationId,
+      link.id,
+      appUser.id,
+      channelKind,
+    );
+    if (existing !== null) {
+      await prepareChatbotConfig(deps, link, existing);
+      return { conversation: existing, appUser, resumed: true };
+    }
+    const consentementRequis = channel.confidentialiteId !== null;
+    const consentement = input.consentement === true;
+    if (consentementRequis && !consentement) {
+      throw new ValidationError(
+        "Vous devez accepter la politique de confidentialité avant de discuter",
+      );
+    }
+    const conversation = await deps.conversations.create(organizationId, {
+      linkId: link.id,
+      visitorNom: `${appUser.nom} ${appUser.prenom}`.trim() || appUser.email,
+      visitorEmail: appUser.email,
+      visitorContacts: [],
+      appUserId: appUser.id,
+      consentementAt: consentementRequis && consentement ? new Date().toISOString() : null,
+      confidentialiteId: consentementRequis ? channel.confidentialiteId : null,
+      channel: channelKind,
+    });
     await prepareChatbotConfig(deps, link, conversation);
     return { conversation, appUser, resumed: false };
   }

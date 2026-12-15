@@ -143,6 +143,8 @@ export function ChatbotCreateForm({
   const [expiresAt, setExpiresAt] = useState(initial.expiresAt);
   const [sources] = useState<ChatLinkSources>(initial.sources);
   const [userStateEnabled, setUserStateEnabled] = useState(initial.userStateEnabled);
+  const [registrationRequiresApproval, setRegistrationRequiresApproval] = useState(false);
+  const [registrationTwoFactorRequired, setRegistrationTwoFactorRequired] = useState(false);
   const [quota, setQuota] = useState<LinkQuotaDraft>(initial.quota);
   const [dataDraft, setDataDraft] = useState<ChatbotDataDraft>(initial.dataDraft);
   const [ai] = useState<LinkAiValue>(initial.ai);
@@ -545,6 +547,8 @@ export function ChatbotCreateForm({
           ...(expiresAt === "" ? {} : { expiresAt }),
           sources,
           userStateEnabled,
+          registrationRequiresApproval,
+          registrationTwoFactorRequired,
           maxFiches: quota.maxFiches === "" ? null : Number(quota.maxFiches),
           maxTokens: quota.maxTokens === "" ? null : Number(quota.maxTokens),
           tokenResetMode: quota.tokenResetMode,
@@ -880,6 +884,12 @@ export function ChatbotCreateForm({
                 type={type}
                 visualTemplates={visualTemplates}
                 confidentialites={confidentialites}
+                registrationRequiresApproval={registrationRequiresApproval}
+                registrationTwoFactorRequired={registrationTwoFactorRequired}
+                onRegistrationSettingsChange={(next) => {
+                  setRegistrationRequiresApproval(next.registrationRequiresApproval);
+                  setRegistrationTwoFactorRequired(next.registrationTwoFactorRequired);
+                }}
               />
               <details className="chatbot-advanced">
                 <summary>Options avancées</summary>

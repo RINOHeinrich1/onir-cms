@@ -33,7 +33,7 @@ export async function GET(request: Request): Promise<NextResponse> {
 
     const pool = getPool();
     const conversations = pgConversationRepository(pool);
-    const conversation = await requireConversationAccess(conversationId);
+    const conversation = await requireConversationAccess(conversationId, request);
     const organization = await pgOrganizationRepository(pool).findById(conversation.organizationId);
     if (organization === null || organization.suspendedAt !== null) {
       throw new NotFoundError("Conversation introuvable");
