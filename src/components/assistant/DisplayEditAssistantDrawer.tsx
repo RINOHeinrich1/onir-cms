@@ -28,10 +28,12 @@ export function DisplayEditAssistantDrawer({
   context,
   onClose,
   onDisable,
+  inline = false,
 }: {
   context: DisplayAssistantContext;
   onClose: () => void;
   onDisable: () => void;
+  inline?: boolean;
 }) {
   const [session, setSession] = useState<TemplateEditSession | null>(null);
   const [input, setInput] = useState("");
@@ -86,6 +88,13 @@ export function DisplayEditAssistantDrawer({
   useEffect(() => {
     if (hasSelection && step === 1) setStep(2);
   }, [hasSelection, step]);
+
+  useEffect(() => {
+    setStep(context.selectedRegion === null ? 1 : 2);
+    setInput("");
+    setError(null);
+    setEvents([]);
+  }, [context.selectedRegion]);
 
   const send = async (message: string): Promise<void> => {
     if (session === null || busy || message.trim() === "") return;
@@ -251,14 +260,8 @@ export function DisplayEditAssistantDrawer({
     { id: 4, label: "Application" },
   ] as const;
 
-  return (
-    <Modal
-      title="Modification par IA"
-      onClose={onClose}
-      overlayClassName="assistant-drawer-overlay"
-      dialogClassName="display-assistant-drawer"
-      bodyClassName="display-assistant-drawer-body"
-    >
+  const content = (
+    <>
       <div className="display-assistant-head-actions" style={{ marginBottom: 12 }}>
         <button type="button" className="btn danger small" onClick={onDisable}>
           Désactiver l’édition IA
@@ -436,6 +439,18 @@ export function DisplayEditAssistantDrawer({
           </div>
         </section>
       ) : null}
+    </>
+  );
+  if (inline) return <div className="display-ai-inline-panel">{content}</div>;
+  return (
+    <Modal
+      title="Modification par IA"
+      onClose={onClose}
+      overlayClassName="assistant-drawer-overlay"
+      dialogClassName="display-assistant-drawer"
+      bodyClassName="display-assistant-drawer-body"
+    >
+      {content}
     </Modal>
   );
 }

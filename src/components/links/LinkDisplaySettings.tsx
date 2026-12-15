@@ -3,7 +3,11 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChatLinkWithUrl } from "@/application/use-cases/links/link-urls";
-import { useDisplayAssistantRegistration } from "@/components/assistant/DisplayAssistantProvider";
+import {
+  type DisplayAssistantContext,
+  useDisplayAssistantRegistration,
+} from "@/components/assistant/DisplayAssistantProvider";
+import { DisplayEditAssistantDrawer } from "@/components/assistant/DisplayEditAssistantDrawer";
 import { TemplateCover } from "@/components/templates/TemplateCover";
 import { confirmDialog } from "@/components/ui/confirm";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
@@ -251,6 +255,7 @@ export function LinkDisplaySettings({
     end: number | null;
   } | null>(null);
   const [inspectMode, setInspectMode] = useState(false);
+  const [aiEditActive, setAiEditActive] = useState(false);
   const [selectedRegion, setSelectedRegion] = useState<string | null>(null);
   const [savedDrafts, setSavedDrafts] = useState(() => JSON.stringify(initialDrafts(link)));
   const dirty = JSON.stringify(drafts) !== savedDrafts;
@@ -976,11 +981,33 @@ export function LinkDisplaySettings({
       selectedRegion,
       params: draft.params as TemplateParamValues,
       canEdit,
+      aiEditActive,
+      setAiEditActive,
       onApply: (values) => displayAssistantActions.current.apply(values),
       onSave: () => displayAssistantActions.current.save(),
     });
     return () => setDisplayAssistant(null);
-  }, [canEdit, draft.params, link.id, selectedRegion, setDisplayAssistant, surface]);
+  }, [aiEditActive, canEdit, draft.params, link.id, selectedRegion, setDisplayAssistant, surface]);
+
+  useEffect(() => {
+    if (!canEdit) return;
+    setInspectMode(aiEditActive);
+    if (!aiEditActive) setSelectedRegion(null);
+  }, [aiEditActive, canEdit]);
+
+  const aiPanelContext: DisplayAssistantContext | null = canEdit
+    ? {
+        linkId: link.id,
+        surface,
+        selectedRegion,
+        params: draft.params as TemplateParamValues,
+        canEdit,
+        aiEditActive,
+        setAiEditActive,
+        onApply: (values) => displayAssistantActions.current.apply(values),
+        onSave: () => displayAssistantActions.current.save(),
+      }
+    : null;
 
   return (
     <section className="display-studio">
@@ -1169,6 +1196,11 @@ export function LinkDisplaySettings({
         </aside>
 
         <section className="display-studio-preview">
+          {aiEditActive && selectedRegion === null ? (
+            <p role="status" className="hint" style={{ margin: "0 0 8px" }}>
+              Édition par IA activée, cliquez sur les éléments à éditer.
+            </p>
+          ) : null}
           {renderPreviewToolbar()}
           <div
             ref={previewCanvasRef}
@@ -1253,258 +1285,271 @@ export function LinkDisplaySettings({
         </section>
 
         <aside className="display-studio-panel display-studio-inspector">
-          <div className="display-studio-panel-head">
-            <div>
-              <span className="eyebrow">Inspecteur</span>
-              <h2>Réglages</h2>
-            </div>
-          </div>
-
-          <form
-            className="display-studio-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void save();
-            }}
-          >
-            <fieldset disabled={!canEdit}>
-              <section className="display-studio-summary">
-                <div className="display-studio-summary-head">
-                  <div>
-                    <strong>{selectedTemplate?.name ?? "Template par défaut"}</strong>
-                    <small>{selectedTemplate?.key ?? "interface ONIR-CMS"}</small>
-                  </div>
-                  <div className="display-studio-summary-actions">
-                    {selectedTemplate !== null ? (
-                      <a
-                        className="display-studio-template-link"
-                        href={`/templates-visuels/${selectedTemplate.id}`}
-                        title="Voir la page du template"
-                        aria-label="Voir la page du template"
-                      >
-                        <StudioIcon name="external" size={14} />
-                      </a>
-                    ) : null}
-                    <span
-                      className={`display-studio-surface-badge display-studio-surface-badge--${surface}`}
-                    >
-                      {surface === "page" ? "Page" : "Widget"}
-                    </span>
-                  </div>
+          {aiEditActive && selectedRegion !== null && aiPanelContext !== null ? (
+            <DisplayEditAssistantDrawer
+              context={aiPanelContext}
+              inline
+              onClose={() => setAiEditActive(false)}
+              onDisable={() => setAiEditActive(false)}
+            />
+          ) : (
+            <>
+              <div className="display-studio-panel-head">
+                <div>
+                  <span className="eyebrow">Inspecteur</span>
+                  <h2>Réglages</h2>
                 </div>
-                {selectedTemplate?.description ? (
-                  <p className="display-studio-summary-description">
-                    {selectedTemplate.description}
-                  </p>
-                ) : null}
-                {selectedTemplate !== null ? (
-                  <label className="display-studio-version display-studio-version--inspector">
-                    <span>Version active</span>
-                    <select
-                      value={draft.visualTemplate}
-                      onChange={(event) => changeTemplate(event.target.value)}
-                    >
-                      {templateVersions(selectedTemplate, surface).map((entry) => {
-                        const unavailable = entry.disabled || entry.healthStatus === "error";
-                        return (
-                          <option
-                            key={entry.version}
-                            value={`${selectedTemplate.id}@${entry.version}`}
-                            disabled={unavailable && entry.version !== selected.version}
+              </div>
+
+              <form
+                className="display-studio-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void save();
+                }}
+              >
+                <fieldset disabled={!canEdit}>
+                  <section className="display-studio-summary">
+                    <div className="display-studio-summary-head">
+                      <div>
+                        <strong>{selectedTemplate?.name ?? "Template par défaut"}</strong>
+                        <small>{selectedTemplate?.key ?? "interface ONIR-CMS"}</small>
+                      </div>
+                      <div className="display-studio-summary-actions">
+                        {selectedTemplate !== null ? (
+                          <a
+                            className="display-studio-template-link"
+                            href={`/templates-visuels/${selectedTemplate.id}`}
+                            title="Voir la page du template"
+                            aria-label="Voir la page du template"
                           >
-                            {entry.version}
-                            {entry.widget === null ? " · page" : ""}
-                            {entry.disabled
-                              ? " · désactivée"
-                              : entry.healthStatus === "error"
-                                ? " · en erreur"
-                                : ""}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  </label>
-                ) : null}
-                {surface === "widget" && widgetDisplay !== null ? (
-                  <div className="display-studio-position">
-                    <span className="display-studio-position-label">Position du widget</span>
-                    <div className="display-studio-position-grid">
-                      {WIDGET_POSITIONS.filter((position) =>
-                        widgetDisplay.allowedPositions.includes(position),
-                      ).map((position) => (
-                        <button
-                          key={position}
-                          type="button"
-                          className={`display-studio-position-button${draft.widgetPosition === position ? " is-active" : ""}`}
-                          onClick={() => setDraft({ widgetPosition: position as WidgetPosition })}
+                            <StudioIcon name="external" size={14} />
+                          </a>
+                        ) : null}
+                        <span
+                          className={`display-studio-surface-badge display-studio-surface-badge--${surface}`}
                         >
-                          {position === "bottom-right"
-                            ? "Bas droite"
-                            : position === "bottom-left"
-                              ? "Bas gauche"
-                              : position === "top-right"
-                                ? "Haut droite"
-                                : "Haut gauche"}
-                        </button>
+                          {surface === "page" ? "Page" : "Widget"}
+                        </span>
+                      </div>
+                    </div>
+                    {selectedTemplate?.description ? (
+                      <p className="display-studio-summary-description">
+                        {selectedTemplate.description}
+                      </p>
+                    ) : null}
+                    {selectedTemplate !== null ? (
+                      <label className="display-studio-version display-studio-version--inspector">
+                        <span>Version active</span>
+                        <select
+                          value={draft.visualTemplate}
+                          onChange={(event) => changeTemplate(event.target.value)}
+                        >
+                          {templateVersions(selectedTemplate, surface).map((entry) => {
+                            const unavailable = entry.disabled || entry.healthStatus === "error";
+                            return (
+                              <option
+                                key={entry.version}
+                                value={`${selectedTemplate.id}@${entry.version}`}
+                                disabled={unavailable && entry.version !== selected.version}
+                              >
+                                {entry.version}
+                                {entry.widget === null ? " · page" : ""}
+                                {entry.disabled
+                                  ? " · désactivée"
+                                  : entry.healthStatus === "error"
+                                    ? " · en erreur"
+                                    : ""}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </label>
+                    ) : null}
+                    {surface === "widget" && widgetDisplay !== null ? (
+                      <div className="display-studio-position">
+                        <span className="display-studio-position-label">Position du widget</span>
+                        <div className="display-studio-position-grid">
+                          {WIDGET_POSITIONS.filter((position) =>
+                            widgetDisplay.allowedPositions.includes(position),
+                          ).map((position) => (
+                            <button
+                              key={position}
+                              type="button"
+                              className={`display-studio-position-button${draft.widgetPosition === position ? " is-active" : ""}`}
+                              onClick={() =>
+                                setDraft({ widgetPosition: position as WidgetPosition })
+                              }
+                            >
+                              {position === "bottom-right"
+                                ? "Bas droite"
+                                : position === "bottom-left"
+                                  ? "Bas gauche"
+                                  : position === "top-right"
+                                    ? "Haut droite"
+                                    : "Haut gauche"}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+                  </section>
+
+                  <section className="display-studio-group">
+                    <h3>Canaux de diffusion</h3>
+                    <div className="display-channel-switches">
+                      {(["page", "widget"] as const).map((channel) => (
+                        <label key={channel} className="display-channel-toggle">
+                          <input
+                            type="checkbox"
+                            checked={drafts[channel].enabled}
+                            onChange={(event) => toggleChannel(channel, event.target.checked)}
+                          />
+                          <span>{channel === "page" ? "Page" : "Widget"}</span>
+                        </label>
                       ))}
                     </div>
-                  </div>
-                ) : null}
-              </section>
+                  </section>
 
-              <section className="display-studio-group">
-                <h3>Canaux de diffusion</h3>
-                <div className="display-channel-switches">
-                  {(["page", "widget"] as const).map((channel) => (
-                    <label key={channel} className="display-channel-toggle">
-                      <input
-                        type="checkbox"
-                        checked={drafts[channel].enabled}
-                        onChange={(event) => toggleChannel(channel, event.target.checked)}
-                      />
-                      <span>{channel === "page" ? "Page" : "Widget"}</span>
-                    </label>
-                  ))}
-                </div>
-              </section>
-
-              {selectedRegionLabel !== null && selectedEditor !== null ? (
-                <section className="display-studio-group">
-                  <div className="display-studio-params-head">
-                    <div>
-                      <span className="eyebrow">Zone inspectée</span>
-                      <h3>{selectedRegionLabel}</h3>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn ghost small"
-                      onClick={() => setSelectedRegion(null)}
-                    >
-                      Tous les paramètres
-                    </button>
-                  </div>
-                  {selectedRegionChain.length === 0 ? null : (
-                    <p className="hint">
-                      {selectedRegionChain.map((entry) => entry.label).join(" / ")}
-                    </p>
-                  )}
-                  {dynamicRegionMissing ? (
-                    <p className="hint">
-                      Élément ciblé introuvable ou identifiant dupliqué dans cette collection.
-                    </p>
-                  ) : null}
-                  {localPaths.size === 0 ? null : (
-                    <TemplateParamsFields
-                      schema={paramsSchema}
-                      values={draft.params as TemplateParamValues}
-                      visiblePaths={localPaths}
-                      legend="Paramètres de la zone"
-                      collections={selectedCollections}
-                      references={selectedReferences}
-                      groups={selectedGroups}
-                      fields={selectedFieldRules}
-                      valueLabels={selectedValueLabels}
-                      collectionFocus={collectionFocus}
-                      onChange={recordParams}
-                    />
-                  )}
-                  {sharedPaths.size === 0 ? null : (
-                    <TemplateParamsFields
-                      schema={paramsSchema}
-                      values={draft.params as TemplateParamValues}
-                      visiblePaths={sharedPaths}
-                      legend={`Partagé · ${sharedRegionCount} zone${sharedRegionCount > 1 ? "s" : ""}`}
-                      collections={selectedCollections}
-                      references={selectedReferences}
-                      groups={selectedGroups}
-                      fields={selectedFieldRules}
-                      valueLabels={selectedValueLabels}
-                      collectionFocus={collectionFocus}
-                      onChange={recordParams}
-                    />
-                  )}
-                  {localPaths.size === 0 && sharedPaths.size === 0 ? (
-                    <p className="hint">Aucun paramètre rattaché à cette zone.</p>
-                  ) : null}
-                </section>
-              ) : (
-                <section className="display-studio-group">
-                  <div className="display-studio-params-head">
-                    <h3>Paramètres</h3>
-                    <span className="badge muted">
-                      {searchActive ? (searchPaths?.size ?? 0) : filteredParams.length}
-                    </span>
-                  </div>
-                  {paramTabs.length === 0 ? null : (
-                    <div className="display-studio-param-tabs">
-                      {paramTabs.map((tab) => {
-                        const count = paramsForTab(paramsSchema, tab.id, "").length;
-                        return (
-                          <button
-                            key={tab.id}
-                            type="button"
-                            className={`display-studio-param-tab${activeParamTab === tab.id ? " is-active" : ""}`}
-                            title={
-                              tab.id === "advanced"
-                                ? "Nombres, booléens, objets et listes"
-                                : undefined
-                            }
-                            onClick={() => setParamTab(tab.id)}
-                          >
-                            {tab.label} <span>{count}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                  <label className="display-studio-search display-studio-search--params">
-                    <span aria-hidden="true">⌕</span>
-                    <input
-                      type="search"
-                      value={paramSearch}
-                      placeholder="Rechercher un contenu ou un paramètre…"
-                      onChange={(event) => setParamSearch(event.target.value)}
-                    />
-                  </label>
-                  {searchEmpty || filteredParams.length === 0 ? (
-                    <p className="hint">
-                      {paramsSchema.length === 0
-                        ? "Cette version ne déclare aucun paramètre personnalisable."
-                        : searchEmpty
-                          ? "Aucun contenu ne correspond à cette recherche."
-                          : "Aucun paramètre ne correspond à ce filtre."}
-                    </p>
+                  {selectedRegionLabel !== null && selectedEditor !== null ? (
+                    <section className="display-studio-group">
+                      <div className="display-studio-params-head">
+                        <div>
+                          <span className="eyebrow">Zone inspectée</span>
+                          <h3>{selectedRegionLabel}</h3>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn ghost small"
+                          onClick={() => setSelectedRegion(null)}
+                        >
+                          Tous les paramètres
+                        </button>
+                      </div>
+                      {selectedRegionChain.length === 0 ? null : (
+                        <p className="hint">
+                          {selectedRegionChain.map((entry) => entry.label).join(" / ")}
+                        </p>
+                      )}
+                      {dynamicRegionMissing ? (
+                        <p className="hint">
+                          Élément ciblé introuvable ou identifiant dupliqué dans cette collection.
+                        </p>
+                      ) : null}
+                      {localPaths.size === 0 ? null : (
+                        <TemplateParamsFields
+                          schema={paramsSchema}
+                          values={draft.params as TemplateParamValues}
+                          visiblePaths={localPaths}
+                          legend="Paramètres de la zone"
+                          collections={selectedCollections}
+                          references={selectedReferences}
+                          groups={selectedGroups}
+                          fields={selectedFieldRules}
+                          valueLabels={selectedValueLabels}
+                          collectionFocus={collectionFocus}
+                          onChange={recordParams}
+                        />
+                      )}
+                      {sharedPaths.size === 0 ? null : (
+                        <TemplateParamsFields
+                          schema={paramsSchema}
+                          values={draft.params as TemplateParamValues}
+                          visiblePaths={sharedPaths}
+                          legend={`Partagé · ${sharedRegionCount} zone${sharedRegionCount > 1 ? "s" : ""}`}
+                          collections={selectedCollections}
+                          references={selectedReferences}
+                          groups={selectedGroups}
+                          fields={selectedFieldRules}
+                          valueLabels={selectedValueLabels}
+                          collectionFocus={collectionFocus}
+                          onChange={recordParams}
+                        />
+                      )}
+                      {localPaths.size === 0 && sharedPaths.size === 0 ? (
+                        <p className="hint">Aucun paramètre rattaché à cette zone.</p>
+                      ) : null}
+                    </section>
                   ) : (
-                    <TemplateParamsFields
-                      schema={filteredParams}
-                      values={draft.params as TemplateParamValues}
-                      collections={selectedCollections}
-                      references={selectedReferences}
-                      groups={selectedGroups}
-                      fields={selectedFieldRules}
-                      valueLabels={selectedValueLabels}
-                      collectionFocus={collectionFocus}
-                      visiblePaths={visibleSearchPaths}
-                      onChange={recordParams}
-                    />
+                    <section className="display-studio-group">
+                      <div className="display-studio-params-head">
+                        <h3>Paramètres</h3>
+                        <span className="badge muted">
+                          {searchActive ? (searchPaths?.size ?? 0) : filteredParams.length}
+                        </span>
+                      </div>
+                      {paramTabs.length === 0 ? null : (
+                        <div className="display-studio-param-tabs">
+                          {paramTabs.map((tab) => {
+                            const count = paramsForTab(paramsSchema, tab.id, "").length;
+                            return (
+                              <button
+                                key={tab.id}
+                                type="button"
+                                className={`display-studio-param-tab${activeParamTab === tab.id ? " is-active" : ""}`}
+                                title={
+                                  tab.id === "advanced"
+                                    ? "Nombres, booléens, objets et listes"
+                                    : undefined
+                                }
+                                onClick={() => setParamTab(tab.id)}
+                              >
+                                {tab.label} <span>{count}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                      <label className="display-studio-search display-studio-search--params">
+                        <span aria-hidden="true">⌕</span>
+                        <input
+                          type="search"
+                          value={paramSearch}
+                          placeholder="Rechercher un contenu ou un paramètre…"
+                          onChange={(event) => setParamSearch(event.target.value)}
+                        />
+                      </label>
+                      {searchEmpty || filteredParams.length === 0 ? (
+                        <p className="hint">
+                          {paramsSchema.length === 0
+                            ? "Cette version ne déclare aucun paramètre personnalisable."
+                            : searchEmpty
+                              ? "Aucun contenu ne correspond à cette recherche."
+                              : "Aucun paramètre ne correspond à ce filtre."}
+                        </p>
+                      ) : (
+                        <TemplateParamsFields
+                          schema={filteredParams}
+                          values={draft.params as TemplateParamValues}
+                          collections={selectedCollections}
+                          references={selectedReferences}
+                          groups={selectedGroups}
+                          fields={selectedFieldRules}
+                          valueLabels={selectedValueLabels}
+                          collectionFocus={collectionFocus}
+                          visiblePaths={visibleSearchPaths}
+                          onChange={recordParams}
+                        />
+                      )}
+                    </section>
                   )}
-                </section>
-              )}
-            </fieldset>
+                </fieldset>
 
-            <div className="display-studio-actions">
-              {canEdit ? (
-                <button type="submit" className="btn" disabled={saving}>
-                  {saving ? "Enregistrement…" : "Enregistrer les paramètres"}
-                </button>
-              ) : (
-                <p className="hint">
-                  Vous pouvez prévisualiser ce chatbot. La modification est réservée aux personnes
-                  autorisées.
-                </p>
-              )}
-            </div>
-          </form>
+                <div className="display-studio-actions">
+                  {canEdit ? (
+                    <button type="submit" className="btn" disabled={saving}>
+                      {saving ? "Enregistrement…" : "Enregistrer les paramètres"}
+                    </button>
+                  ) : (
+                    <p className="hint">
+                      Vous pouvez prévisualiser ce chatbot. La modification est réservée aux
+                      personnes autorisées.
+                    </p>
+                  )}
+                </div>
+              </form>
+            </>
+          )}
         </aside>
       </div>
     </section>

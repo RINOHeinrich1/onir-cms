@@ -23,7 +23,6 @@ import {
   clampAssistantPosition,
 } from "./assistant-avoidance";
 import { useDisplayAssistantContext } from "./DisplayAssistantProvider";
-import { DisplayEditAssistantDrawer } from "./DisplayEditAssistantDrawer";
 import { KnowledgeImportDialog } from "./KnowledgeImportDialog";
 
 type AssistantPanel = "home" | "create" | "knowledge";
@@ -218,7 +217,6 @@ export function AssistantWidget() {
   const { openBuilder, builderOpen } = useChatbotBuilder();
   const displayContext = useDisplayAssistantContext();
   const [open, setOpen] = useState(false);
-  const [aiEditDisabled, setAiEditDisabled] = useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   const [panel, setPanel] = useState<AssistantPanel>("home");
   const [position, setPosition] = useState<AssistantPosition | null>(null);
@@ -379,6 +377,11 @@ export function AssistantWidget() {
       close();
       return;
     }
+    if (displayContext !== null) {
+      setTipVisible(false);
+      displayContext.setAiEditActive(true);
+      return;
+    }
     setTipVisible(false);
     setOpen(true);
   };
@@ -395,6 +398,11 @@ export function AssistantWidget() {
     event.preventDefault();
     if (open) {
       close();
+      return;
+    }
+    if (displayContext !== null) {
+      setTipVisible(false);
+      displayContext.setAiEditActive(true);
       return;
     }
     setTipVisible(false);
@@ -485,35 +493,7 @@ export function AssistantWidget() {
         </>
       )}
 
-      {open && displayContext !== null && aiEditDisabled ? (
-        <Modal
-          title="Édition IA désactivée"
-          onClose={close}
-          dialogClassName="assistant-modal"
-          bodyClassName="assistant-modal-body"
-        >
-          <p className="hint">L’édition assistée par IA est désactivée pour cette interface.</p>
-          <button
-            type="button"
-            className="btn primary"
-            onClick={() => {
-              setAiEditDisabled(false);
-              close();
-            }}
-          >
-            Réactiver l’édition IA
-          </button>
-        </Modal>
-      ) : open && displayContext !== null ? (
-        <DisplayEditAssistantDrawer
-          context={displayContext}
-          onClose={close}
-          onDisable={() => {
-            setAiEditDisabled(true);
-            close();
-          }}
-        />
-      ) : open ? (
+      {open ? (
         <Modal
           title="Assistance IA"
           onClose={close}
