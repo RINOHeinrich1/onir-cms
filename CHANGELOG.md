@@ -5,6 +5,13 @@ Toutes les évolutions notables de ce projet sont documentées dans ce fichier.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 versionnement suit [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [0.50.0](https://github.com/RINOHeinrich1/onir-cms/compare/v0.49.0...v0.50.0) (2026-12-15)
+
+
+### Features
+
+* **templates:** édition IA guidée par l’inspecteur V2 ([#357](https://github.com/RINOHeinrich1/onir-cms/issues/357)) ([9b07864](https://github.com/RINOHeinrich1/onir-cms/commit/9b07864311e9203756691fe25149fad4dd8c064a))
+
 ## [0.49.0](https://github.com/RINOHeinrich1/onir-cms/compare/v0.48.0...v0.49.0) (2026-12-14)
 
 
