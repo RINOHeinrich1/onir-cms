@@ -27,9 +27,11 @@ function targetKey(candidate: TemplateEditCandidate): string {
 export function DisplayEditAssistantDrawer({
   context,
   onClose,
+  onDisable,
 }: {
   context: DisplayAssistantContext;
   onClose: () => void;
+  onDisable: () => void;
 }) {
   const [session, setSession] = useState<TemplateEditSession | null>(null);
   const [input, setInput] = useState("");
@@ -46,8 +48,14 @@ export function DisplayEditAssistantDrawer({
   const paramsRef = useRef(context.params);
   paramsRef.current = context.params;
   const base = `/api/links/${context.linkId}/ai-edit/sessions`;
+  const hasSelection = context.selectedRegion !== null;
 
   useEffect(() => {
+    if (!hasSelection) {
+      setSession(null);
+      setBusy(false);
+      return;
+    }
     let cancelled = false;
     setBusy(true);
     setError(null);
@@ -72,7 +80,7 @@ export function DisplayEditAssistantDrawer({
     return () => {
       cancelled = true;
     };
-  }, [base, context.surface]);
+  }, [base, context.surface, hasSelection]);
 
   const messageCount = session?.state.messages.length ?? 0;
   useEffect(() => {
@@ -233,13 +241,23 @@ export function DisplayEditAssistantDrawer({
 
   return (
     <Modal
-      title="Assistante ONIR"
+      title="Modification par IA"
       onClose={onClose}
       overlayClassName="assistant-drawer-overlay"
       dialogClassName="display-assistant-drawer"
       bodyClassName="display-assistant-drawer-body"
     >
-      {session === null ? (
+      <div className="display-assistant-head-actions" style={{ marginBottom: 12 }}>
+        <button type="button" className="btn danger small" onClick={onDisable}>
+          Désactiver l’édition IA
+        </button>
+      </div>
+      {!hasSelection ? (
+        <p role="status" className="hint">
+          Sélectionnez la partie à éditer par IA, je ne peux modifier que les parties éditables du
+          template.
+        </p>
+      ) : session === null ? (
         <p className="hint">
           {busy ? "Ouverture de la conversation…" : (error ?? "Session indisponible.")}
         </p>
@@ -248,6 +266,7 @@ export function DisplayEditAssistantDrawer({
           <div className="display-assistant-chat-head">
             <span className="hint">
               {context.surface === "page" ? "Page" : "Widget"} ·{" "}
+              {context.selectedRegion ?? "zone non sélectionnée"} ·{" "}
               {session.state.workingParams === undefined ? "" : "brouillon"}
             </span>
             <div className="display-assistant-head-actions">
@@ -311,7 +330,7 @@ export function DisplayEditAssistantDrawer({
             <textarea
               rows={2}
               value={input}
-              placeholder="Ex. change le fond du bouton discuter"
+              placeholder="Décrivez la modification à apporter à la partie sélectionnée"
               onChange={(event) => setInput(event.target.value)}
             />
             <button type="submit" className="btn small" disabled={busy || input.trim() === ""}>

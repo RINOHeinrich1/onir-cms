@@ -151,6 +151,10 @@ export async function continueTemplateEditSession(
     typeof body.selection === "string" && body.selection.trim() !== ""
       ? body.selection.trim()
       : session.state.selection;
+  if (selection === null)
+    throw new ValidationError(
+      "Sélectionnez une partie éditable du template avant de demander une édition",
+    );
   const workingParams =
     body.params !== undefined ? (body.params as TemplateParamValues) : session.state.workingParams;
 

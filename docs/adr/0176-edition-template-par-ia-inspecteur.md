@@ -41,7 +41,7 @@ Il ne s’agit pas d’un chat libre : l’interface n’échange que dans le ca
 ### Décision sur Agent Beta
 
 - Le lien vers `/liens/[id]/agent-beta` est supprimé de la page d’aperçu.
-- La route Agent Beta et le code `agent-poc` sont conservés mais rendus injoignables depuis l’interface et protégés par un contrôle d’accès explicite/désactivation.
+- La route Agent Beta et le code `agent-poc` sont conservés mais rendus injoignables depuis l’interface et protégés par un contrôle d’accès explicite/désactivation (`AGENT_BETA_ENABLED=1` requis, sinon 404).
 - Aucun code Agent Beta n’est supprimé dans cette décision.
 - Aucune restauration de branche ni de fichiers historiques n’est utilisée pour cette évolution : les briques existantes sont réutilisées dans l’état courant.
 
