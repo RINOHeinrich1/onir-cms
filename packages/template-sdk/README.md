@@ -145,8 +145,12 @@ if (capabilities.includes("history")) {
 
 `loadConversations`, `openConversation` et `startConversation` sont disponibles
 uniquement si la capacité `history` est déclarée. L’historique serveur n’est
-disponible que pour les identités vérifiées : assistant interne ou session OTP.
-Les modes contact simple, anonyme et lien spécifique seul sont exclus.
+disponible que pour les identités vérifiées : assistant interne, session OTP
+ou `app_user` inscrit (`registered`, ADR-0178). En mode `registered`, seules les
+conversations créées en mode `registered` pour l’utilisateur connecté et le
+`link_id` courant sont retournées ; les conversations `contact`/`otp` créées
+avec le même email restent exclues. Les modes contact simple, anonyme et lien
+spécifique seul sont exclus.
 
 ## Configuration Vite
 

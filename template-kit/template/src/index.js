@@ -207,6 +207,10 @@ class StarterTemplate extends HTMLElement {
   #collectionPicker = false;
   #collectionFicheKey = null;
   #authMode = null;
+  #historyOpen = false;
+  #historyPage = null;
+  #historyLoading = false;
+  #historyError = "";
   #finishing = false;
   #finishTimer = null;
 
@@ -266,7 +270,12 @@ class StarterTemplate extends HTMLElement {
 
   #render() {
     const ctx = this.#ctx;
-    if (ctx?.state.phase !== "chat") this.#messageNodes.clear();
+    if (ctx?.state.phase !== "chat") {
+      this.#messageNodes.clear();
+      this.#historyOpen = false;
+      this.#historyPage = null;
+      this.#historyError = "";
+    }
     if (!ctx) {
       this.#root.replaceChildren(el("p", { class: "loading", text: "Chargement…" }));
       return;
@@ -489,6 +498,18 @@ class StarterTemplate extends HTMLElement {
         ${SOURCE_STYLE}
         .bubble { min-width: 0; }
         .loading { padding: 24px; text-align: center; color: #64748b; }
+        .history-bar { display: flex; justify-content: flex-end; padding: 10px 14px 0; }
+        .history-toggle { padding: 7px 11px; border: 1px solid var(--page-border); border-radius: 999px; background: var(--page-surface); color: var(--page-primary); font-size: 11px; font-weight: 700; cursor: pointer; }
+        .history-panel { margin: 10px 14px 0; padding: 12px; border: 1px solid var(--page-border); border-radius: 12px; background: var(--page-surface); }
+        .history-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+        .history-panel-head h2 { margin: 0; font-size: 13px; }
+        .history-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 220px; overflow-y: auto; }
+        .history-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--page-border); border-radius: 10px; background: var(--page-bg); }
+        .history-item-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+        .history-item-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+        .history-item-copy span { color: var(--page-muted); font-size: 10px; }
+        .history-item button, .history-new { padding: 6px 9px; border: 1px solid var(--page-primary); border-radius: 8px; background: var(--page-primary); color: #fff; font-size: 10.5px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+        .history-new { background: transparent; color: var(--page-primary); }
         @media (max-width: 520px) {
           .page { width: 100%; height: 100dvh; margin: 0; border-radius: 0; border-left: 0; border-right: 0; }
           .log { padding: 14px; }
@@ -848,6 +869,78 @@ class StarterTemplate extends HTMLElement {
     return el("li", { class: `message ${message.role}${author === null ? "" : " operator"}` }, [bubble]);
   }
 
+  async #toggleHistory(ctx) {
+    if (this.#historyOpen) {
+      this.#historyOpen = false;
+      this.#render();
+      return;
+    }
+    this.#historyOpen = true;
+    this.#historyLoading = true;
+    this.#historyError = "";
+    this.#render();
+    try {
+      this.#historyPage = await ctx.actions.loadConversations({ limit: 20 });
+    } catch (cause) {
+      this.#historyError = cause instanceof Error ? cause.message : "Historique indisponible";
+    } finally {
+      this.#historyLoading = false;
+      this.#render();
+    }
+  }
+
+  #historyPanel(ctx) {
+    const head = el("div", { class: "history-panel-head" }, [
+      el("h2", { text: "Mes conversations" }),
+      el("button", {
+        type: "button",
+        class: "history-new",
+        text: "Nouvelle conversation",
+        onclick: async () => {
+          try {
+            await ctx.actions.startConversation();
+            this.#historyOpen = false;
+            this.#render();
+          } catch (cause) {
+            this.#historyError = cause instanceof Error ? cause.message : "Démarrage impossible";
+            this.#render();
+          }
+        },
+      }),
+    ]);
+    if (this.#historyLoading) return el("section", { class: "history-panel" }, [head, el("p", { class: "loading", text: "Chargement…" })]);
+    if (this.#historyError !== "") return el("section", { class: "history-panel" }, [head, el("p", { class: "otp-error", role: "alert", text: this.#historyError })]);
+    const conversations = Array.isArray(this.#historyPage?.conversations) ? this.#historyPage.conversations : [];
+    if (conversations.length === 0) {
+      return el("section", { class: "history-panel" }, [head, el("p", { class: "loading", text: "Aucune conversation pour le moment." })]);
+    }
+    const list = el("ul", { class: "history-list" }, conversations.map((conversation) =>
+      el("li", { class: "history-item" }, [
+        el("div", { class: "history-item-copy" }, [
+          el("strong", { text: conversation.title || conversation.assistantName || "Conversation" }),
+          el("span", {
+            text: `${conversation.statut === "finalisee" ? "Terminée" : "En cours"} · ${new Date(conversation.lastMessageAt ?? conversation.createdAt).toLocaleDateString("fr-FR")}`,
+          }),
+        ]),
+        el("button", {
+          type: "button",
+          text: "Reprendre",
+          onclick: async () => {
+            try {
+              await ctx.actions.openConversation(conversation.id);
+              this.#historyOpen = false;
+              this.#render();
+            } catch (cause) {
+              this.#historyError = cause instanceof Error ? cause.message : "Ouverture impossible";
+              this.#render();
+            }
+          },
+        }),
+      ]),
+    ));
+    return el("section", { class: "history-panel" }, [head, list]);
+  }
+
   #chat(ctx, finalised, header) {
     this.#messageNodes.clear();
     const list = el("ul", { class: "messages" });
@@ -1058,7 +1151,21 @@ class StarterTemplate extends HTMLElement {
             onclick: () => this.#openCollection(),
           })
         : null;
+    const historyAvailable = Array.isArray(ctx.capabilities) && ctx.capabilities.includes("history");
+    const historyBar = historyAvailable
+      ? el("div", { class: "history-bar" }, [
+          el("button", {
+            type: "button",
+            class: "history-toggle",
+            text: this.#historyOpen ? "Masquer mes conversations" : "Mes conversations",
+            onclick: () => void this.#toggleHistory(ctx),
+          }),
+        ])
+      : null;
+    const historyPanel = historyAvailable && this.#historyOpen ? this.#historyPanel(ctx) : null;
     const body = el("div", { class: "body" }, [
+      historyBar,
+      historyPanel,
       log,
       finalised
         ? el("div", { class: "done" }, [
