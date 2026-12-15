@@ -1572,7 +1572,7 @@ body:has(.widget-page) {
   padding: 1.25rem clamp(1.25rem, 5vw, 4rem) 4rem;
   background: #f4f7fb;
   color: #102a43;
-  font-family: var(--font-montserrat), "Segoe UI", sans-serif;
+  font-family: var(--font-inter), "Segoe UI", sans-serif;
 }
 
 .widget-preview-top {

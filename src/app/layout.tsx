@@ -4,14 +4,11 @@ import type { ReactNode } from "react";
 import { ToastProvider } from "@/components/ui/ToastProvider";
 import "./globals.css";
 
-const montserrat = localFont({
-  src: [
-    { path: "./fonts/montserrat-latin-normal.woff2", weight: "100 900", style: "normal" },
-    { path: "./fonts/montserrat-latin-italic.woff2", weight: "100 900", style: "italic" },
-  ],
-  variable: "--font-montserrat",
+const inter = localFont({
+  src: [{ path: "./fonts/inter-latin-variable.woff2", weight: "100 900", style: "normal" }],
+  variable: "--font-inter",
   display: "swap",
-  fallback: ["Segoe UI", "Arial", "sans-serif"],
+  fallback: ["Inter", "Segoe UI", "Arial", "sans-serif"],
 });
 
 /**
@@ -44,7 +41,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html
       lang="fr"
       data-theme="light"
-      className={`${montserrat.variable} h-full antialiased`}
+      className={`${inter.variable} h-full antialiased`}
       suppressHydrationWarning
     >
       <head>

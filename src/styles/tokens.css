@@ -1,130 +1,165 @@
 /* ============================================================
-   Design tokens — source unique de vérité (ADR-0002)
-   Palette ONIR CMS issue du site public : vert profond, mint,
-   crème et orange. Les variables historiques (`--navy`, `--orange`)
-   restent des alias pour ne pas casser les composants existants.
+   Design tokens — ONIR Charte v2.2 (Deep Forest / Intelligence
+   Green / Pale Sage). Source unique de vérité.
+   Les anciens noms restent des alias pour ne pas casser les
+   composants existants ; le back-office consomme ces tokens.
    ============================================================ */
 
 :root {
   color-scheme: light;
 
-  /* Marque ONIR CMS */
-  --brand-green: #004a38;
-  --brand-green-deep: #003528;
-  --brand-mint: #e1eedc;
-  --brand-cream: #f4f1e5;
-  --brand-paper: #fffdf6;
-  --brand-orange: #f08000;
-  --brand-orange-light: #ffc46b;
-  --brand-ink: #063d2e;
-  --brand-muted: #4e6b5f;
-  --brand-line: #d7ddce;
+  --bg: #f3f6f1;
+  --surface: #ffffff;
+  --surface-2: #efefed;
+  --surface-3: #e3e1d8;
+  --hover: #f0efea;
+  --active: #e7e4da;
+  --border-strong: #c9c4b4;
+  --card: #ffffff;
 
-  /* Alias historiques */
-  --navy: var(--brand-green);
-  --orange: var(--brand-orange);
-  --on-orange: #06281f;
+  --ink: #10231b;
+  --ink-2: #2c4a3a;
+  --muted: #5e6f65;
 
-  /* Palette — clair */
-  --surface: var(--brand-cream);
-  --surface-raised: var(--brand-paper);
-  --fg: var(--brand-ink);
-  --fg-muted: var(--brand-muted);
-  --border: var(--brand-line);
-  --accent: var(--brand-green);
-  --accent-fg: #ffffff;
-  --accent-2: var(--brand-orange);
-  --accent-2-ink: var(--on-orange);
-  --accent-soft: var(--brand-mint);
-  --accent-soft-ink: var(--brand-green);
-  --head: var(--brand-ink);
-  --code-bg: #06281f;
-  --code-fg: #eef8f1;
-  --band: var(--brand-green);
-  --band-fg: #ffffff;
-  --band-muted: #cbe7c5;
-  --focus: var(--brand-orange);
-  --success: #2f7d5b;
-  --success-soft: #e2f0e8;
-  --warning: #b45309;
-  --warning-soft: #fbead8;
+  --primary: #123c2d;
+  --primary-hover: #0d2e21;
+  --on-primary: #ffffff;
+  --nature: #246b50;
+  --nature-text: #1b5b43;
+  --sage: #a7c5b2;
+  --mint: #e3ede4;
+  --orange: #246b50;
+  --on-orange: #ffffff;
+  --coral: #7fb08f;
+  --accent: #1b5b43;
+  --accent-soft: #e3ede4;
+  --line: #e3e1dc;
+  --hairline: rgba(23, 23, 23, 0.1);
+  --focus: #246b50;
+
+  --success: #1b5b43;
+  --success-soft: #e3ede4;
+  --warning: #8a5a00;
+  --warning-soft: #f9eed3;
   --danger: #c0392b;
-  --danger-soft: #fbe4df;
-  --info: #0d6c50;
-  --info-soft: #e1eedc;
-  --sh-card: 0 1px 2px rgb(0 74 56 / 0.05), 0 14px 34px -24px rgb(0 74 56 / 0.22);
-  --sh-lifted: 0 2px 4px rgb(0 74 56 / 0.07), 0 26px 52px -28px rgb(0 74 56 / 0.3);
+  --danger-soft: #f9e3dc;
+  --info: var(--accent);
+  --info-soft: var(--accent-soft);
 
-  /* Rayons */
-  --r-sm: 0.5rem;
-  --r-md: 0.875rem;
-  --r-lg: 1.25rem;
-  --r-pill: 9999px;
+  --r-field: 6px;
+  --r-btn: 8px;
+  --r-card: 12px;
+  --r-lg: 16px;
+  --r-pill: 999px;
 
-  /* Échelle typographique back-office */
-  --fs-display: clamp(1.9rem, 1rem + 3vw, 3.2rem);
-  --fs-title: clamp(1.65rem, 1.25rem + 1.2vw, 2.15rem);
-  --fs-statement: clamp(1.15rem, 1rem + 0.5vw, 1.4rem);
-  --fs-h3: 1.2rem;
-  --fs-h4: 1.05rem;
-  --fs-sub: 1.05rem;
-  --fs-lead: 1rem;
-  --fs-body: 1rem;
+  --sh-card: 0 1px 2px rgba(18, 60, 45, 0.07);
+  --sh-lifted: 0 4px 16px rgba(18, 60, 45, 0.12), 0 12px 32px -12px rgba(18, 60, 45, 0.22);
+  --font:
+    "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    sans-serif;
+  --dur-1: 120ms;
+  --dur-2: 220ms;
+  --ease-std: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
-  /* Motion */
-  --dur-fast: 150ms;
-  --dur-base: 250ms;
-  --dur-slow: 400ms;
-  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-in-out-quint: cubic-bezier(0.65, 0, 0.35, 1);
+  /* Alias historiques ONIR CMS */
+  --brand-green: var(--primary);
+  --brand-green-deep: var(--primary-hover);
+  --brand-mint: var(--mint);
+  --brand-cream: var(--bg);
+  --brand-paper: var(--surface);
+  --brand-orange: var(--orange);
+  --brand-orange-light: var(--sage);
+  --brand-ink: var(--ink);
+  --brand-muted: var(--muted);
+  --brand-line: var(--line);
+  --navy: var(--primary);
+  --surface-raised: var(--surface);
+  --fg: var(--ink);
+  --fg-muted: var(--muted);
+  --border: var(--line);
+  --accent-fg: var(--on-primary);
+  --accent-2: var(--accent);
+  --accent-2-ink: var(--on-orange);
+  --accent-soft-ink: var(--accent);
+  --head: var(--ink);
+  --code-bg: #0b2b1f;
+  --code-fg: #e3ede4;
+  --band: var(--primary);
+  --band-fg: var(--on-primary);
+  --band-muted: var(--sage);
+
+  /* Alias Tailwind / héritage */
+  --r-sm: var(--r-field);
+  --r-md: var(--r-card);
+  --radius-sm: var(--r-field);
+  --radius-md: var(--r-card);
+  --radius-lg: var(--r-lg);
+  --radius-pill: var(--r-pill);
+  --font-sans:
+    var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-heading: var(--font-sans);
+  --font-montserrat: var(--font-inter), "Inter", "Segoe UI", Arial, sans-serif;
+  --font-mono: ui-monospace, Menlo, Consolas, monospace;
+  --fs-display: clamp(36px, 5vw, 56px);
+  --fs-title: 28px;
+  --fs-statement: 22px;
+  --fs-h3: 16px;
+  --fs-h4: 14px;
+  --fs-sub: 16px;
+  --fs-lead: 14px;
+  --fs-body: 14px;
+  --dur-fast: var(--dur-1);
+  --dur-base: var(--dur-2);
+  --dur-slow: 320ms;
+  --ease-out-expo: var(--ease-std);
+  --ease-in-out-quint: var(--ease-std);
   --stagger: 60ms;
 }
 
-/* Palette sombre — graphite éditorial. */
-:root[data-theme="dark"] {
+:root[data-theme="dark"],
+[data-theme="dark"] {
   color-scheme: dark;
 
-  --brand-green: #9dbfae;
-  --brand-green-deep: #2d7e66;
-  --brand-mint: #1e2a26;
-  --brand-cream: #111315;
-  --brand-paper: #1a1d20;
-  --brand-orange: #d99a57;
-  --brand-orange-light: #e8c79e;
-  --brand-ink: #f2f1ed;
-  --brand-muted: #a1a5aa;
-  --brand-line: rgb(242 241 237 / 0.11);
+  --bg: #0b0b0d;
+  --surface: #161618;
+  --surface-2: #1e1e20;
+  --surface-3: #28282b;
+  --hover: rgba(255, 255, 255, 0.06);
+  --active: rgba(255, 255, 255, 0.11);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  --card: #161618;
 
-  --navy: var(--brand-green);
-  --orange: var(--brand-orange);
-  --on-orange: #2a1600;
+  --ink: #fafafa;
+  --ink-2: #d4d4d8;
+  --muted: #a1a1aa;
 
-  --surface: var(--brand-cream);
-  --surface-raised: var(--brand-paper);
-  --fg: var(--brand-ink);
-  --fg-muted: var(--brand-muted);
-  --border: var(--brand-line);
-  --accent: var(--brand-green);
-  --accent-fg: #10221c;
-  --accent-2: var(--brand-orange);
-  --accent-2-ink: var(--on-orange);
-  --accent-soft: var(--brand-mint);
-  --accent-soft-ink: #d8f0e6;
-  --head: #f2f1ed;
-  --code-bg: #0b0d0f;
-  --code-fg: #f2f1ed;
-  --band: #171a1d;
-  --band-fg: #f2f1ed;
-  --band-muted: #a1a5aa;
-  --focus: var(--brand-orange);
-  --success: #7dd3a7;
-  --success-soft: #15251f;
-  --warning: #e8c79e;
-  --warning-soft: #30251a;
-  --danger: #ff8a75;
-  --danger-soft: #3a1f1c;
-  --info: #9dbfae;
-  --info-soft: #1e2a26;
-  --sh-card: 0 20px 48px -34px rgb(0 0 0 / 0.72);
-  --sh-lifted: 0 28px 60px -42px rgb(0 0 0 / 0.9);
+  --primary: #fafafa;
+  --primary-hover: #ffffff;
+  --on-primary: #171717;
+  --nature: #7fb08f;
+  --nature-text: #8fc3a2;
+  --sage: #a7c5b2;
+  --mint: #1e2a24;
+  --orange: #7fb08f;
+  --on-orange: #0a0a0b;
+  --coral: #7fb08f;
+  --accent: #7fb08f;
+  --accent-soft: #1e2a24;
+  --line: #2a2a2e;
+  --hairline: rgba(250, 250, 250, 0.12);
+  --focus: #7fb08f;
+
+  --success: #8fc493;
+  --success-soft: #14231b;
+  --warning: #e8a23d;
+  --warning-soft: #2a2111;
+  --danger: #f08a7a;
+  --danger-soft: #2e1b18;
+  --info: var(--accent);
+  --info-soft: var(--accent-soft);
+
+  --sh-card: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --sh-lifted: 0 12px 32px -12px rgba(0, 0, 0, 0.6);
 }
