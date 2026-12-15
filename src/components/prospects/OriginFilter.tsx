@@ -6,7 +6,7 @@ const MANUEL = "manuel";
 const LINK_PREFIX = "lien:";
 
 /**
- * Filtre multi-valeurs d'origine : manuels et/ou chatbots.
+ * Filtre multi-valeurs d'origine : manuels et/ou assistants IA.
  * La valeur d'un chatbot reste son libellé exact, préfixé par `lien:`.
  */
 export function OriginFilter({
@@ -33,7 +33,7 @@ export function OriginFilter({
     const params = new URLSearchParams();
     for (const entry of next) params.append("origine", entry);
     const query = params.toString();
-    router.push(query ? `/prospects?${query}` : "/prospects", { scroll: false });
+    router.push(query ? `/utilisateurs?${query}` : "/utilisateurs", { scroll: false });
   };
 
   const toggle = (entry: string): void => {
@@ -55,7 +55,7 @@ export function OriginFilter({
           </span>
         </summary>
         <fieldset className="tag-filter-panel">
-          <legend className="sr-only">Filtrer les prospects par origine</legend>
+          <legend className="sr-only">Filtrer les utilisateurs par origine</legend>
           <button
             type="button"
             className="tag-filter-clear"

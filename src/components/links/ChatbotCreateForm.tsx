@@ -346,7 +346,7 @@ export function ChatbotCreateForm({
         return "Le nom du chatbot est obligatoire.";
       }
       if (type === "specifique" && prospectId === "") {
-        return "Choisissez le prospect rattaché au chatbot.";
+        return "Choisissez l’utilisateur rattaché à l’assistant IA.";
       }
       if (config.behaviorMode === "expert" && config.systemPrompt.trim() === "") {
         return "Le prompt système est obligatoire en mode expert.";
@@ -786,10 +786,10 @@ export function ChatbotCreateForm({
                     />
                   </label>
                   <label className="field">
-                    Prospect cible
-                    <HelpHint label="Aide sur le prospect cible">
-                      Aucun prospect : chatbot standard. Un prospect : lien dédié à ce prospect,
-                      sans formulaire de contact.
+                    Utilisateur cible
+                    <HelpHint label="Aide sur l’utilisateur cible">
+                      Aucun utilisateur : assistant IA standard. Un utilisateur : lien dédié à cet
+                      utilisateur, sans formulaire de contact.
                     </HelpHint>
                     <select
                       value={type === "specifique" ? prospectId : ""}
@@ -804,7 +804,7 @@ export function ChatbotCreateForm({
                         }
                       }}
                     >
-                      <option value="">Aucun prospect (standard)</option>
+                      <option value="">Aucun utilisateur (standard)</option>
                       {prospects.map((prospect) => (
                         <option key={prospect.id} value={prospect.id}>
                           {prospect.nom} {prospect.prenom} ({prospect.email})
@@ -952,13 +952,13 @@ export function ChatbotCreateForm({
                 <p className="hint">Vérifiez la configuration avant de créer le chatbot.</p>
               </div>
               <dl className="kv chatbot-summary">
-                <dt>Prospect cible</dt>
+                <dt>Utilisateur cible</dt>
                 <dd>
                   {type === "specifique"
                     ? selectedProspect === null
-                      ? "— Prospect non sélectionné —"
+                      ? "— Utilisateur non sélectionné —"
                       : `${selectedProspect.nom} ${selectedProspect.prenom} (${selectedProspect.email})`
-                    : "Aucun prospect (standard)"}
+                    : "Aucun utilisateur (standard)"}
                 </dd>
                 <dt>Comportement</dt>
                 <dd>
@@ -1026,7 +1026,9 @@ export function ChatbotCreateForm({
               </dl>
               <ul className="chatbot-checklist">
                 <li className={type === "specifique" && prospectId === "" ? "warn" : "ok"}>
-                  {type === "specifique" ? "Prospect rattaché" : "Type standard sans prospect"}
+                  {type === "specifique"
+                    ? "Utilisateur rattaché"
+                    : "Type standard sans utilisateur"}
                 </li>
                 <li className="ok">
                   {config.fiches.length === 0

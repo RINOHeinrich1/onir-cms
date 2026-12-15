@@ -362,7 +362,7 @@ export function ConversationsWorkspace({
       <section className="conversations-overview" aria-label="Vue d'ensemble des chatbots">
         <header className="conversations-overview-head">
           <div>
-            <span className="eyebrow">Prospection</span>
+            <span className="eyebrow">Échanges</span>
             <h1 className="inbox-title">Conversations</h1>
             <p className="hint">Vue d’ensemble par chatbot</p>
           </div>
@@ -459,7 +459,7 @@ export function ConversationsWorkspace({
       <aside className="inbox-sidebar" aria-label="Liste des conversations">
         <div className="inbox-sidebar-head">
           <div>
-            <span className="eyebrow">Prospection</span>
+            <span className="eyebrow">Échanges</span>
             <h1 className="inbox-title">Conversations</h1>
           </div>
           <span className="inbox-count">{filtered.length} discussion(s)</span>
@@ -515,7 +515,7 @@ export function ConversationsWorkspace({
                 (conversation.visitorEmail === "" ? "Anonyme" : "Visiteur");
               const prospectHref =
                 canViewProspects && conversation.prospectId !== null
-                  ? `/prospects?prospect=${conversation.prospectId}`
+                  ? `/utilisateurs?utilisateur=${conversation.prospectId}`
                   : null;
               return (
                 <div className="inbox-row-wrap" key={conversation.id}>

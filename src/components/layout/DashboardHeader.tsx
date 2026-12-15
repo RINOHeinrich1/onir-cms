@@ -170,7 +170,7 @@ type NavItem = {
 const ITEMS: readonly NavItem[] = [
   { href: "/dashboard", label: "Vue globale", action: "dashboard:view", icon: "dashboard" },
   { href: "/liens", label: "Projet IA", action: "links:list", icon: "links" },
-  { href: "/prospects", label: "Prospects", action: "prospects:list", icon: "prospects" },
+  { href: "/utilisateurs", label: "Utilisateurs", action: "prospects:list", icon: "prospects" },
   {
     href: "/conversations",
     label: "Conversations",
@@ -212,7 +212,7 @@ const ITEMS: readonly NavItem[] = [
 ];
 
 /** Liens toujours visibles dans la barre. */
-const PRIMARY_HREFS = new Set(["/dashboard", "/prospects", "/liens", "/conversations"]);
+const PRIMARY_HREFS = new Set(["/dashboard", "/utilisateurs", "/liens", "/conversations"]);
 
 /** Entrées déplacées dans le menu du profil (pas de doublon dans la boîte à outils). */
 const ACCOUNT_HREFS = new Set([

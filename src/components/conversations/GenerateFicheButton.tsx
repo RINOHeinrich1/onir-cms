@@ -22,7 +22,7 @@ export function GenerateFicheButton({
   const generate = async (): Promise<void> => {
     if (
       !(await confirmDialog(
-        "Générer la fiche de prospection à partir de cette conversation ? L'IA analyse l'échange.",
+        "Générer la fiche à partir de cette conversation ? L'IA analyse l'échange.",
       ))
     ) {
       return;
@@ -38,7 +38,7 @@ export function GenerateFicheButton({
         setError(json.error ?? "Génération impossible");
         return;
       }
-      toast.success("Fiche de prospection générée.");
+      toast.success("Fiche générée.");
       if (canViewLeads) {
         router.push("/donnees");
       } else {

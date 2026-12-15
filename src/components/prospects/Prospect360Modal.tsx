@@ -42,8 +42,8 @@ function formatDate(iso: string): string {
 }
 
 /**
- * Modale « fiche 360 » d'un client : identité, tous ses contacts,
- * ses conversations et ses fiches de prospection. Chargée à l'ouverture.
+ * Modale « fiche 360 » d'un utilisateur : identité, coordonnées,
+ * ses conversations et ses fiches. Chargée à l'ouverture.
  */
 export function Prospect360Modal({
   prospectId,
@@ -91,7 +91,7 @@ export function Prospect360Modal({
         className="modal"
         role="dialog"
         aria-modal="true"
-        aria-label="Fiche 360 du client"
+        aria-label="Fiche 360 de l’utilisateur"
         tabIndex={-1}
         ref={dialogRef}
       >
@@ -153,7 +153,7 @@ export function Prospect360Modal({
               </section>
 
               <section>
-                <h4>Contacts ({data.contacts.length})</h4>
+                <h4>Coordonnées ({data.contacts.length})</h4>
                 <ul className="contact-list">
                   {data.contacts.map((contact) => (
                     <li key={`${contact.type}-${contact.valeur}`}>
@@ -189,7 +189,7 @@ export function Prospect360Modal({
               </section>
 
               <section>
-                <h4>Fiches de prospection ({data.fiches.length})</h4>
+                <h4>Fiches ({data.fiches.length})</h4>
                 {data.fiches.length === 0 ? (
                   <p className="hint">Aucune fiche.</p>
                 ) : (

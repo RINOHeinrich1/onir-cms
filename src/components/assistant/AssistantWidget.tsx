@@ -570,7 +570,7 @@ export function AssistantWidget() {
                   rows={4}
                   value={idea}
                   onChange={(event) => setIdea(event.target.value)}
-                  placeholder="Ex. Un assistant commercial chaleureux pour présenter nos offres et qualifier les prospects."
+                  placeholder="Ex. Un assistant commercial chaleureux pour présenter nos offres et accompagner les utilisateurs."
                 />
                 <button type="submit" className="btn" disabled={idea.trim() === ""}>
                   Générer le chatbot

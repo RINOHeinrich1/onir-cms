@@ -12,7 +12,7 @@ type ProspectFormProps = {
   onCancel: () => void;
 };
 
-/** Formulaire de création / modification d'un prospect (RM-PROSPECT-001). */
+/** Formulaire de création / modification d'un utilisateur. */
 export function ProspectForm({ editing, onSaved, onCancel }: ProspectFormProps) {
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
@@ -59,7 +59,7 @@ export function ProspectForm({ editing, onSaved, onCancel }: ProspectFormProps) 
         setError(json.error ?? "Échec de l'enregistrement");
         return;
       }
-      toast.success("Prospect enregistré.");
+      toast.success("Utilisateur enregistré.");
       onSaved();
     } catch {
       setError("Erreur réseau, veuillez réessayer");

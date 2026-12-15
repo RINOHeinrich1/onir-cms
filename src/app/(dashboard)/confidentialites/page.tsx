@@ -42,7 +42,7 @@ export default async function ConfidentialitesPage() {
     <section>
       <div className="page-head">
         <div>
-          <span className="eyebrow">Prospection</span>
+          <span className="eyebrow">Données personnelles</span>
           <h1 className="text-title">Confidentialité</h1>
         </div>
       </div>

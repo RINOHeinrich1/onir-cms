@@ -535,8 +535,7 @@ export function ChatWindow({
     if (anonymous || finishing || docs !== null) return;
     const activeId = activeConversationId;
     if (activeId === null) return;
-    if (!(await confirmDialog("Terminer la discussion et générer la fiche de prospection ?")))
-      return;
+    if (!(await confirmDialog("Terminer la discussion et générer la fiche ?"))) return;
     setFinishing(true);
     setError(null);
     try {

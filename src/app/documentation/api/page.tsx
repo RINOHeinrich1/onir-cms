@@ -116,8 +116,8 @@ Content-Type: application/json
         <code>attachmentIds</code> (25 maximum).
       </p>
       <p>
-        La création peut aussi reprendre une conversation ouverte existante pour le même prospect et
-        le même canal : la réponse contient alors <code>resumed: true</code>.
+        La création peut aussi reprendre une conversation ouverte existante pour le même utilisateur
+        et le même canal : la réponse contient alors <code>resumed: true</code>.
       </p>
 
       <h2 id="isolation">Isolation et limites</h2>

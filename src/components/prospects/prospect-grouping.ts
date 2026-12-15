@@ -35,7 +35,7 @@ function addProspectToGroup(group: ProspectGroup, prospect: GroupableProspect): 
   }
 }
 
-/** Regroupe les prospects par origine : ajout manuel ou chatbot. */
+/** Regroupe les utilisateurs par origine : ajout manuel ou assistant IA. */
 export function groupProspects(prospects: readonly GroupableProspect[]): ProspectGroup[] {
   const groups = new Map<string, ProspectGroup>();
   for (const prospect of prospects) {

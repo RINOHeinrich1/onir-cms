@@ -1148,7 +1148,7 @@ export function WebhookWizard({
                         setSearch("");
                       }}
                     >
-                      {kind === "model" ? "Fiche" : kind === "meta" ? "Métadonnées" : "Prospect"}{" "}
+                      {kind === "model" ? "Fiche" : kind === "meta" ? "Métadonnées" : "Utilisateur"}{" "}
                       <span>({options.filter((option) => option.kind === kind).length})</span>
                     </button>
                   ))}
@@ -1255,8 +1255,9 @@ export function WebhookWizard({
                       spellCheck={false}
                     />
                     <small className="wh-hint">
-                      Placeholders disponibles : champs de la fiche, prospect.* et métadonnées. En
-                      JSON, ne placez pas de guillemets autour des placeholders.
+                      Placeholders disponibles : champs de la fiche, utilisateur.* (alias historique
+                      prospect.*) et métadonnées. En JSON, ne placez pas de guillemets autour des
+                      placeholders.
                     </small>
                   </label>
                 </div>

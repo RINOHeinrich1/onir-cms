@@ -181,8 +181,8 @@ export default function HostDocsPage() {
                 <code>submitIdentity(data)</code>
               </td>
               <td>
-                crée la conversation/prospect via <code>POST /api/chat/session</code>, applique le
-                consentement, renvoie les premiers messages
+                crée la conversation et l’utilisateur via <code>POST /api/chat/session</code>,
+                applique le consentement, renvoie les premiers messages
               </td>
             </tr>
             <tr>
@@ -447,8 +447,8 @@ export default function HostDocsPage() {
       </ol>
       <p>
         L&apos;identité suit le même principe : <code>submitIdentity</code> →{" "}
-        <code>POST /api/chat/session</code> → création de la conversation/prospect, des messages
-        d&apos;accueil, puis passage en phase chat.
+        <code>POST /api/chat/session</code> → création de la conversation et de l’utilisateur, des
+        messages d&apos;accueil, puis passage en phase chat.
       </p>
 
       <h2 id="creation">8. Qui crée quoi</h2>
@@ -484,7 +484,7 @@ export default function HostDocsPage() {
               </td>
             </tr>
             <tr>
-              <td>Conversation / prospect / messages</td>
+              <td>Conversation / utilisateur / messages</td>
               <td>le serveur</td>
               <td>
                 <code>state.messages</code>

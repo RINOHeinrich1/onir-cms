@@ -178,7 +178,7 @@ export default function ActionsDocsPage() {
       <p>
         <strong>Côté hôte</strong> : <code>POST /api/chat/session</code> avec le token du lien,
         l&apos;identité, le consentement et <code>loadedAt</code> (anti-bot). Le serveur crée ou
-        retrouve le prospect, crée la conversation, applique la politique de confidentialité et
+        retrouve l’utilisateur, crée la conversation, applique la politique de confidentialité et
         renvoie <code>{`{ conversationId, messages }`}</code>.
       </p>
       <ul>

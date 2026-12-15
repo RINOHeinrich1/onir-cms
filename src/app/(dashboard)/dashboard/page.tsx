@@ -29,7 +29,7 @@ function isExpired(expiresAt: string | null, now: number): boolean {
   return expiresAt !== null && new Date(expiresAt).getTime() <= now;
 }
 
-/** Vue globale : indicateurs clés de la prospection. */
+/** Vue globale : indicateurs clés de l’activité. */
 export default async function DashboardHomePage() {
   const context = await getSessionContext();
   if (context === null) {
@@ -154,29 +154,29 @@ export default async function DashboardHomePage() {
       <div className="dash-overview-grid">
         <section className="dash-panel dash-prospection">
           <header className="dash-panel-head">
-            <h2>Prospection</h2>
+            <h2>Utilisateurs</h2>
             <span className="dash-tag">Vue globale</span>
           </header>
           <div className="dash-panel-body">
-            <span className="dash-metric-label">Prospects enregistrés</span>
-            <Link className="dash-big-metric" href="/prospects">
+            <span className="dash-metric-label">Utilisateurs enregistrés</span>
+            <Link className="dash-big-metric" href="/utilisateurs">
               <CompactNumber value={prospects.length} />
-              <small>prospects</small>
+              <small>utilisateurs</small>
             </Link>
             <Link className="dash-spotlight" href="/donnees">
               <span>
-                <span className="dash-spotlight-label">Leads</span>
+                <span className="dash-spotlight-label">Fiches</span>
                 <strong>
                   <CompactNumber value={fiches.length} />
                 </strong>
-                <small className="dash-spotlight-note">Fiches qualifiées</small>
+                <small className="dash-spotlight-note">Fiches générées</small>
               </span>
               <span className="dash-spotlight-arrow" aria-hidden="true">
                 ↗
               </span>
             </Link>
             <p className="dash-note">
-              Suivez vos prospects et vos fiches créées à partir des échanges.
+              Suivez vos utilisateurs et vos fiches générées à partir des échanges.
             </p>
           </div>
         </section>
@@ -350,8 +350,8 @@ export default async function DashboardHomePage() {
               <strong>Configurer un chatbot</strong>
               <span>Créer un lien, choisir son modèle et ses quotas.</span>
             </Link>
-            <Link href="/prospects">
-              <strong>Ajouter un prospect</strong>
+            <Link href="/utilisateurs">
+              <strong>Ajouter un utilisateur</strong>
               <span>Compléter une fiche ou consulter la vue 360°.</span>
             </Link>
             <Link href="/conversations">

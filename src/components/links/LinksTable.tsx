@@ -53,6 +53,13 @@ function displaySettingsHrefFor(link: ChatLinkRow): string {
   return `/liens/${link.id}/apercu?surface=${previewSurface}`;
 }
 
+function usersHrefFor(link: ChatLinkRow): string {
+  const params = new URLSearchParams();
+  params.set("grouper", "0");
+  params.set("origine", `lien:${link.label}`);
+  return `/utilisateurs?${params.toString()}`;
+}
+
 type ChatbotSection = "all" | "active" | "drafts";
 type ChatbotTone = "success" | "warn" | "muted";
 
@@ -845,6 +852,9 @@ export function LinksTable({
                       onClick={() => router.push(chatbotContentHref("/conversations", link.label))}
                     >
                       Voir les conversations
+                    </button>
+                    <button type="button" onClick={() => router.push(usersHrefFor(link))}>
+                      Voir les utilisateurs
                     </button>
                     <button
                       type="button"
