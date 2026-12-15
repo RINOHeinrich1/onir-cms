@@ -256,6 +256,7 @@ export function LinkDisplaySettings({
   } | null>(null);
   const [inspectMode, setInspectMode] = useState(false);
   const [aiEditActive, setAiEditActive] = useState(false);
+  const [editTab, setEditTab] = useState<"ai" | "manual">("manual");
   const [aiPreviewParams, setAiPreviewParams] = useState<TemplateParamValues | null>(null);
   const [selectedRegion, setSelectedRegion] = useState<string | null>(null);
   const [savedDrafts, setSavedDrafts] = useState(() => JSON.stringify(initialDrafts(link)));
@@ -1026,6 +1027,10 @@ export function LinkDisplaySettings({
   }, [aiEditActive, canEdit, draft.params, link.id, selectedRegion, setDisplayAssistant, surface]);
 
   useEffect(() => {
+    setEditTab(aiEditActive ? "ai" : "manual");
+  }, [aiEditActive]);
+
+  useEffect(() => {
     if (!canEdit) return;
     setInspectMode(aiEditActive);
     if (!aiEditActive) {
@@ -1342,7 +1347,32 @@ export function LinkDisplaySettings({
         </section>
 
         <aside className="display-studio-panel display-studio-inspector">
-          {aiEditActive && selectedRegion !== null && aiPanelContext !== null ? (
+          {canEdit ? (
+            <div className="display-editor-tabs" role="tablist" aria-label="Mode d’édition">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={editTab === "ai"}
+                className={`display-editor-tab${editTab === "ai" ? " is-active" : ""}`}
+                onClick={() => {
+                  setEditTab("ai");
+                  if (!aiEditActive) setAiEditActive(true);
+                }}
+              >
+                Édition IA
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={editTab === "manual"}
+                className={`display-editor-tab${editTab === "manual" ? " is-active" : ""}`}
+                onClick={() => setEditTab("manual")}
+              >
+                Édition manuelle V2
+              </button>
+            </div>
+          ) : null}
+          {editTab === "ai" && aiPanelContext !== null ? (
             <DisplayEditAssistantDrawer
               context={aiPanelContext}
               inline
