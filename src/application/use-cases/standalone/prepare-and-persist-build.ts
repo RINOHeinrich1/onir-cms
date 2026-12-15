@@ -100,13 +100,31 @@ export async function prepareAndPersistBuild(
     }
 
     const phase = initialPhase(link.type, channel.identificationMode);
-    const context = await buildLinkContext(templateDeps, link, spec, {
+    const builtContext = await buildLinkContext(templateDeps, link, spec, {
       phase,
       messages: [],
       consent,
       surface: "page",
       channel,
     });
+    const context =
+      channel.identificationMode === "registered"
+        ? {
+            ...builtContext,
+            state: {
+              ...builtContext.state,
+              auth: {
+                step: "login" as const,
+                email: null,
+                message: null,
+                error: null,
+                twoFactorRequired: link.registrationTwoFactorRequired === true,
+                registrationRequiresApproval: link.registrationRequiresApproval === true,
+                challengeId: null,
+              },
+            },
+          }
+        : builtContext;
 
     const config: StandaloneRuntimeConfig = {
       version: 1,

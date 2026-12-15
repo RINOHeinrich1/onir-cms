@@ -232,6 +232,7 @@ export type TemplateAuthState = {
   error?: string | null;
   twoFactorRequired?: boolean;
   registrationRequiresApproval?: boolean;
+  challengeId?: string | null;
 };
 
 export type TemplateIdentity = {

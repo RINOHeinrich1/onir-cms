@@ -206,6 +206,7 @@ class StarterTemplate extends HTMLElement {
   #collectionOpen = false;
   #collectionPicker = false;
   #collectionFicheKey = null;
+  #authMode = null;
   #finishing = false;
   #finishTimer = null;
 
@@ -457,7 +458,7 @@ class StarterTemplate extends HTMLElement {
         .identity p { margin: 0 0 16px; color: var(--page-muted); font-size: 13px; line-height: 1.5; }
         .identity form { display: flex; flex-direction: column; gap: 12px; }
         .identity label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 650; }
-        .identity input[type="text"], .identity input[type="email"] { padding: 10px 11px; border: 1px solid var(--page-border); border-radius: 10px; background: var(--page-surface); color: var(--page-ink); }
+        .identity input[type="text"], .identity input[type="email"], .identity input[type="password"] { padding: 10px 11px; border: 1px solid var(--page-border); border-radius: 10px; background: var(--page-surface); color: var(--page-ink); }
         .identity .check { flex-direction: row; align-items: flex-start; gap: 8px; font-weight: 400; line-height: 1.45; }
         .identity button[type="submit"] { padding: 11px; border: 0; border-radius: 10px; background: var(--page-primary); color: #fff; font-weight: 700; cursor: pointer; }
         .identity a { color: var(--page-primary); }
@@ -524,12 +525,163 @@ class StarterTemplate extends HTMLElement {
     ]);
 
     const content =
-      ctx.state.phase === "otp"
-        ? this.#otpForm(ctx)
-        : ctx.state.phase === "identity"
-          ? this.#identityForm(ctx)
-          : this.#chat(ctx, finalised, header);
+      ctx.state.phase === "auth"
+        ? this.#authForm(ctx)
+        : ctx.state.phase === "otp"
+          ? this.#otpForm(ctx)
+          : ctx.state.phase === "identity"
+            ? this.#identityForm(ctx)
+            : this.#chat(ctx, finalised, header);
     this.#root.replaceChildren(style, el("main", { class: "page" }, [header, content]));
+  }
+
+  #authForm(ctx) {
+    const auth = ctx.state.auth ?? { step: "login" };
+    const error = el("p", { class: "otp-error", role: "alert" });
+    const root = el("div", { class: "identity" });
+
+    if (auth.step === "pending_approval" || auth.step === "suspended") {
+      root.append(
+        el("h2", { text: auth.step === "pending_approval" ? "Inscription en attente" : "Compte suspendu" }),
+        el("p", {
+          text:
+            auth.message ??
+            (auth.step === "pending_approval"
+              ? "Votre inscription doit être validée par un administrateur."
+              : "Votre accès à cette application est suspendu."),
+        }),
+      );
+      return root;
+    }
+
+    if (auth.step === "verify_email" || auth.step === "two_factor") {
+      const code = el("input", {
+        type: "text",
+        inputmode: "numeric",
+        maxlength: "6",
+        autocomplete: "one-time-code",
+        placeholder: "123456",
+        required: "true",
+      });
+      const submit = el("button", { type: "submit", text: "Valider le code" });
+      let challengeId = typeof auth.challengeId === "string" ? auth.challengeId : "";
+      root.append(
+        el("h2", { text: auth.step === "two_factor" ? "Vérification en deux étapes" : "Vérifiez votre email" }),
+        el("p", {
+          text:
+            auth.message ??
+            `Un code à 6 chiffres a été envoyé à ${auth.email ?? "votre adresse email"}.`,
+        }),
+        error,
+        el("form", {
+          onsubmit: async (event) => {
+            event.preventDefault();
+            error.textContent = "";
+            if (!/^\d{6}$/.test(code.value.trim())) {
+              error.textContent = "Saisissez le code à 6 chiffres.";
+              return;
+            }
+            submit.disabled = true;
+            submit.textContent = "Vérification…";
+            try {
+              await ctx.actions.verifyAuthOtp({ challengeId, code: code.value.trim() });
+            } catch (cause) {
+              error.textContent = cause instanceof Error ? cause.message : "Code invalide ou expiré.";
+              submit.disabled = false;
+              submit.textContent = "Valider le code";
+            }
+          },
+        }, [
+          el("label", {}, ["Code de vérification", code]),
+          submit,
+        ]),
+      );
+      return root;
+    }
+
+    const mode = this.#authMode ?? (auth.step === "register" ? "register" : "login");
+    const email = el("input", {
+      type: "email",
+      name: "email",
+      required: "true",
+      autocomplete: "email",
+      placeholder: "vous@exemple.mg",
+      value: typeof auth.email === "string" ? auth.email : "",
+    });
+    const password = el("input", {
+      type: "password",
+      name: "password",
+      required: "true",
+      minlength: "8",
+      autocomplete: mode === "login" ? "current-password" : "new-password",
+      placeholder: "8 caractères minimum",
+    });
+    const consent = el("input", { type: "checkbox", name: "consentement" });
+    const submit = el("button", { type: "submit", text: mode === "login" ? "Se connecter" : "Créer mon compte" });
+    const switchButton = el("button", {
+      type: "button",
+      class: "link-button",
+      text: mode === "login" ? "Je n’ai pas de compte" : "J’ai déjà un compte",
+      onclick: () => {
+        this.#authMode = mode === "login" ? "register" : "login";
+        this.#render();
+      },
+    });
+    root.append(
+      el("h2", { text: mode === "login" ? "Connexion" : "Créer un compte" }),
+      el("p", {
+        text:
+          auth.message ??
+          (mode === "login"
+            ? "Connectez-vous pour accéder à cette application."
+            : "Inscrivez-vous pour accéder à cette application."),
+      }),
+      error,
+      el("form", {
+        onsubmit: async (event) => {
+          event.preventDefault();
+          error.textContent = "";
+          if (!email.value.trim() || !password.value) return;
+          if (mode === "register" && ctx.consent && !consent.checked) {
+            error.textContent = "Vous devez accepter la politique de confidentialité.";
+            return;
+          }
+          submit.disabled = true;
+          submit.textContent = "En cours…";
+          try {
+            if (mode === "login") {
+              await ctx.actions.loginAppUser({
+                email: email.value.trim().toLowerCase(),
+                password: password.value,
+              });
+            } else {
+              await ctx.actions.registerAppUser({
+                email: email.value.trim().toLowerCase(),
+                password: password.value,
+                consentement: consent.checked,
+              });
+            }
+          } catch (cause) {
+            error.textContent =
+              cause instanceof Error ? cause.message : "Authentification impossible.";
+            submit.disabled = false;
+            submit.textContent = mode === "login" ? "Se connecter" : "Créer mon compte";
+          }
+        },
+      }, [
+        el("label", {}, ["Email", email]),
+        el("label", {}, ["Mot de passe", password]),
+        mode === "register" && ctx.consent
+          ? el("label", { class: "check" }, [
+              consent,
+              el("span", { text: ` ${ctx.consent.texte}` }),
+            ])
+          : null,
+        submit,
+        switchButton,
+      ]),
+    );
+    return root;
   }
 
   #otpForm(ctx) {

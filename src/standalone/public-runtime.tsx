@@ -134,9 +134,11 @@ function StandaloneRegisteredGate({ runtimeConfig }: { runtimeConfig: Standalone
 }
 
 const isRegistered = config.context.state.phase === "auth";
+const templateSupportsRegistered =
+  config.template.identificationModes?.includes("registered") === true;
 
 createRoot(root).render(
-  isRegistered
+  isRegistered && !templateSupportsRegistered
     ? createElement(StandaloneRegisteredGate, { runtimeConfig: config })
     : createElement(
         ToastProvider,

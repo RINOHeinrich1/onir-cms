@@ -35,7 +35,7 @@ npm run validate
 npm run pack     # release/<id>-<version>.onirtech-template
 ```
 
-Le projet cible `@onirtech/template-sdk` en `^0.3.0`. Vérifiez la publication de cette version et du générateur actualisé. Sinon utilisez le générateur du dépôt et installez le tarball du SDK construit localement.
+Le projet cible `@onirtech/template-sdk` en `^0.4.0`. Vérifiez la publication de cette version et du générateur actualisé. Sinon utilisez le générateur du dépôt et installez le tarball du SDK construit localement.
 
 ## Prérequis
 

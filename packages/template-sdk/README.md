@@ -4,8 +4,8 @@ SDK TypeScript des **templates visuels ONIRTECH** (contrat `onirtech.template-ho
 ADR-0024). Le SDK est **embarqué dans le bundle du template** : l'hôte ne sert aucun
 runtime partagé (les templates sont isolés).
 
-> **Version du dépôt : 0.3.0.** Les nouveaux scaffolds ciblent `^0.3.0`.
-> Vérifiez la disponibilité sur npm (`npm view @onirtech/template-sdk@0.3.0 version`)
+> **Version du dépôt : 0.4.0.** Les nouveaux scaffolds ciblent `^0.4.0`.
+> Vérifiez la disponibilité sur npm (`npm view @onirtech/template-sdk@0.4.0 version`)
 > et la publication du générateur actualisé. À défaut, générez le projet depuis
 > `template-kit/bin/create-onirtech-template.mjs`, construisez et empaquetez le SDK
 > localement (`npm install`, `npm run build`, `npm pack` dans `packages/template-sdk`),
@@ -14,7 +14,7 @@ runtime partagé (les templates sont isolés).
 ## Installation
 
 ```bash
-npm install @onirtech/template-sdk@^0.3.0
+npm install @onirtech/template-sdk@^0.4.0
 ```
 
 `react`, `react-dom`, `vue` et `vite` sont des **peer dependencies optionnelles** :
@@ -72,7 +72,7 @@ import { useTemplate } from "@onirtech/template-sdk/react";
 
 export function Aurora() {
   const { phase, messages, params, actions } = useTemplate();
-  // phase: "identity" | "chat" ; messages, params, capabilities, actions
+  // phase: "identity" | "otp" | "auth" | "chat" ; messages, params, capabilities, actions
 }
 ```
 

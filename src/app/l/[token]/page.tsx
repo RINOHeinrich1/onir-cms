@@ -174,6 +174,42 @@ export default async function ChatPortalPage({ params }: PageProps) {
         ? null
         : await getRegisteredSessionForLink(authDeps, token, sessionToken);
     if (sessionState === null) {
+      if (spec !== null && spec.identificationModes?.includes("registered") === true) {
+        const baseAuthContext = await buildLinkContext(deps, link, spec, {
+          phase: "auth",
+          messages: [],
+          consent,
+          surface: "page",
+          channel,
+        });
+        const authContext = {
+          ...baseAuthContext,
+          state: {
+            ...baseAuthContext.state,
+            auth: {
+              step: "login" as const,
+              email: null,
+              message: null,
+              error: null,
+              twoFactorRequired: link.registrationTwoFactorRequired === true,
+              registrationRequiresApproval: link.registrationRequiresApproval === true,
+              challengeId: null,
+            },
+          },
+        };
+        return (
+          <main className="chat-page template-page">
+            <TemplateLoader />
+            <TemplateHost
+              token={token}
+              template={spec}
+              baseContext={authContext}
+              conversationId={null}
+              initialMessages={[]}
+            />
+          </main>
+        );
+      }
       return (
         <main className="chat-page">
           <ChatHeader title={link.label.trim() === "" ? "Discussion" : link.label.trim()} />
