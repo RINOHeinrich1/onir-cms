@@ -73,7 +73,11 @@ export function DisplayEditAssistantDrawer({
           .find((message) => message.role === "assistant");
         if (json.session.state.pendingProposal !== null && last?.proposal !== undefined) {
           setStep(3);
-          void preview(json.session);
+          const pendingValues = json.session.state.pendingValues ?? null;
+          if (pendingValues !== null) {
+            context.onApply(pendingValues);
+            setPreviewApplied(true);
+          } else void preview(json.session);
         }
       })
       .catch((cause: unknown) => {
@@ -125,7 +129,6 @@ export function DisplayEditAssistantDrawer({
       const decoder = new TextDecoder();
       let buffer = "";
       let finalSession: TemplateEditSession | null = null;
-      let inlinePreviewValues: TemplateParamValues | null = null;
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -144,9 +147,6 @@ export function DisplayEditAssistantDrawer({
             const parsed = JSON.parse(data) as unknown;
             if (eventName === "step") {
               setEvents((current) => [...current, parsed as TemplateEditExecutionEvent]);
-            } else if (eventName === "preview") {
-              const previewData = parsed as { values?: TemplateParamValues };
-              if (previewData.values !== undefined) inlinePreviewValues = previewData.values;
             } else if (eventName === "session") {
               finalSession = parsed as TemplateEditSession;
             } else if (eventName === "error") {
@@ -166,8 +166,9 @@ export function DisplayEditAssistantDrawer({
         .reverse()
         .find((message) => message.role === "assistant");
       if (finalSession.state.pendingProposal !== null && last?.proposal !== undefined) {
-        if (inlinePreviewValues !== null) {
-          context.onApply(inlinePreviewValues);
+        const pendingValues = finalSession.state.pendingValues ?? null;
+        if (pendingValues !== null) {
+          context.onApply(pendingValues);
           setPreviewApplied(true);
         } else void preview(finalSession);
       }

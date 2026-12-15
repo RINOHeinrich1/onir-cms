@@ -308,7 +308,7 @@ export async function continueTemplateEditSession(
       "Je n’ai trouvé aucune cible éditable correspondant à cette demande. Précisez la page ou l’élément à modifier.",
     );
     state = appendTemplateEditMessage(
-      { ...state, pendingProposal: null, pendingCandidate: null },
+      { ...state, pendingProposal: null, pendingValues: null, pendingCandidate: null },
       reply,
     );
     await deps.audit.record({
@@ -399,7 +399,7 @@ export async function continueTemplateEditSession(
     if (routed.clarification !== null && routed.skills.length === 0) {
       const clarification = createTemplateEditMessage("assistant", routed.clarification);
       state = appendTemplateEditMessage(
-        { ...state, pendingProposal: null, pendingCandidate: null },
+        { ...state, pendingProposal: null, pendingValues: null, pendingCandidate: null },
         clarification,
       );
       await deps.audit.record({
@@ -475,7 +475,7 @@ export async function continueTemplateEditSession(
         "La proposition dépasse la partie sélectionnée ou utilise une opération non autorisée. Reformulez la demande pour cette zone.",
       );
       state = appendTemplateEditMessage(
-        { ...state, pendingProposal: null, pendingCandidate: null },
+        { ...state, pendingProposal: null, pendingValues: null, pendingCandidate: null },
         reply,
       );
       await deps.audit.record({
@@ -528,7 +528,7 @@ export async function continueTemplateEditSession(
     } else if (planned.status === "clarification") {
       const reply = createTemplateEditMessage("assistant", planned.message);
       state = appendTemplateEditMessage(
-        { ...state, pendingProposal: null, pendingCandidate: null },
+        { ...state, pendingProposal: null, pendingValues: null, pendingCandidate: null },
         reply,
       );
       await deps.audit.record({
@@ -554,7 +554,7 @@ export async function continueTemplateEditSession(
         `Je n’ai pas pu produire de plan valide. ${planned.errors.join(" ; ")}`,
       );
       state = appendTemplateEditMessage(
-        { ...state, pendingProposal: null, pendingCandidate: null },
+        { ...state, pendingProposal: null, pendingValues: null, pendingCandidate: null },
         reply,
       );
       await deps.audit.record({
@@ -581,8 +581,19 @@ export async function continueTemplateEditSession(
         `J’ai préparé un plan de ${planned.proposal.operations.length} étape${planned.proposal.operations.length > 1 ? "s" : ""}. Vérifiez les détails avant d’appliquer.`,
         { proposal: planned.proposal },
       );
+      const pendingApply = applyTemplateEditProposal({
+        editor: context.editor,
+        schema: context.schema,
+        values: workingParams,
+        proposal: planned.proposal,
+      });
       state = appendTemplateEditMessage(
-        { ...state, pendingProposal: planned.proposal, pendingCandidate: null },
+        {
+          ...state,
+          pendingProposal: planned.proposal,
+          pendingValues: pendingApply.ok ? pendingApply.values : null,
+          pendingCandidate: null,
+        },
         reply,
       );
       await deps.audit.record({
@@ -617,7 +628,7 @@ export async function continueTemplateEditSession(
       `Je n’ai pas pu préparer la modification : ${detail}`,
     );
     state = appendTemplateEditMessage(
-      { ...state, pendingProposal: null, pendingCandidate: null },
+      { ...state, pendingProposal: null, pendingValues: null, pendingCandidate: null },
       reply,
     );
     const isGenerationError = error instanceof TemplateEditGenerationError;
