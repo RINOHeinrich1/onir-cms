@@ -170,13 +170,7 @@ export function pgAppUserAuthRepository(pool: Pool): AppUserAuthRepository {
       const { rows } = await pool.query<CredentialRow>(
         `INSERT INTO app_user_credentials (app_user_id, organization_id, link_id, email_normalized, password_hash)
          VALUES ($1, $2, $3, $4, $5) RETURNING ${CREDENTIAL_COLUMNS}`,
-        [
-          input.appUserId,
-          input.organizationId,
-          input.linkId,
-          input.email,
-          input.passwordHash,
-        ],
+        [input.appUserId, input.organizationId, input.linkId, input.email, input.passwordHash],
       );
       return toCredential(rows[0] as CredentialRow);
     },
