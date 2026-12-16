@@ -55,8 +55,44 @@ test("cross-org : un ID d'une autre organisation renvoie 404", async ({ request 
 
   const orgA = await createOrganization(request, `E2E-A-${Date.now()}`);
   await switchOrganization(request, orgA);
+  const linkResponse = await request.post("/api/links", {
+    data: {
+      type: "standard",
+      surface: "page",
+      identificationMode: "contact",
+      label: "E2E app-users",
+      sources: { connaissances: false, phototheque: false, lien: false },
+      config: {
+        mission: "collect",
+        informationSources: { dataSources: { models: {} } },
+        behaviorMode: "guided",
+        systemPrompt: "",
+        simple: {
+          role: "assistant",
+          objective: "",
+          language: { mode: "auto" },
+          tone: "",
+          guardrails: [],
+          extraInstructions: "",
+        },
+        fiches: [
+          {
+            key: "e2e",
+            label: "E2E",
+            description: "",
+            intent: "",
+            fields: [],
+            renderTemplate: "# E2E",
+          },
+        ],
+      },
+    },
+  });
+  expect(linkResponse.status()).toBe(201);
+  const linkId = ((await linkResponse.json()) as { link: { id: string } }).link.id;
   const created = await request.post("/api/app-users", {
     data: {
+      linkId,
       nom: "AppUser E2E",
       prenom: "Isolation",
       nature: "physique",
