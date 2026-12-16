@@ -176,3 +176,4 @@ ADR qui remplace la précédente.
 | [0182](./0182-search-v2-1-champs-multi-et-recherche-floue.md) | Search V2.1 : champs multi et recherche floue bornée | Proposé |
 | [0183](./0183-search-v2-echantillons-obligatoires-et-options-completes.md) | Search V2 : échantillons systématiques et options de champs exhaustives | Accepté — implémenté |
 | [0184](./0184-search-v2-budgets-planificateur-par-modele.md) | Search V2 : budgets du planificateur IA paramétrables par modèle de fiches | Accepté — implémenté |
+| [0185](./0185-search-v3-extraction-intention-et-moteur-deterministe.md) | Search V3 : extraction d’intention IA et moteur de matching déterministe | Accepté — implémenté |

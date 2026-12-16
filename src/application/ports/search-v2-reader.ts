@@ -76,6 +76,11 @@ export interface SearchV2Reader {
     plan: ValidatedSearchPlan,
     mode?: "combined" | "separate",
   ): Promise<SearchExecutionResult>;
+  /** Search V3 : intention extraite (mots-clés indépendants). */
+  searchV3?(
+    context: SearchReadContext,
+    intent: import("@/domain/search-v3/search-intent").ValidatedSearchV3Intent,
+  ): Promise<SearchExecutionResult>;
   hydrate(
     context: SearchReadContext,
     batches: readonly SearchCandidateBatch[],

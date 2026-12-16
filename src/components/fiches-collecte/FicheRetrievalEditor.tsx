@@ -26,6 +26,8 @@ const RETRIEVAL_HELP: Record<FicheRetrievalMode, string> = {
   search:
     "Recherche lexicale dans les champs d’index, insensible à la casse et aux accents. Rapide et économique, mais moins tolérante aux formulations et aux fautes.",
   search_v2: "Recherche SQL assistée par IA (pilote serveur ; recherche immédiate uniquement).",
+  search_v3:
+    "Recherche V3 : l’IA extrait les filtres et mots-clés, le moteur applique automatiquement les méthodes de matching (pilote serveur).",
   hybrid:
     "Recherche V1 d’abord ; si aucun résultat, bascule sur l’index IA. Bon compromis entre coût et précision.",
 };
@@ -50,7 +52,7 @@ export function FicheRetrievalEditor({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useToastOnMessage(error);
-  const isV2 = value.mode === "search_v2";
+  const isV2 = value.mode === "search_v2" || value.mode === "search_v3";
   const compatible = fiche.fields.filter((field) =>
     isV2 ? isSearchFieldType(field.type) : isIndexableFicheField(field.type),
   );
@@ -122,9 +124,10 @@ export function FicheRetrievalEditor({
             <option value="search">Recherche V1</option>
             <option value="hybrid">Hybride</option>
             <option value="search_v2">Recherche V2 — pilote serveur</option>
+            <option value="search_v3">Recherche V3 — extraction intention</option>
           </UiSelect>
           <span className="hint">{RETRIEVAL_HELP[value.mode]}</span>
-          {value.mode === "search_v2" ? (
+          {value.mode === "search_v2" || value.mode === "search_v3" ? (
             <span className="hint">
               Pilote {pilotEnabled ? "autorisé" : "désactivé"} pour cette organisation.
             </span>

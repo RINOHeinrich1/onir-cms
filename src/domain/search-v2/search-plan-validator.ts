@@ -187,6 +187,19 @@ function conditions(
  * Toute structure inattendue est refusée, y compris les clés prototype.
  * Une erreur de filtre ou d'identité de stratégie interdit toute exécution.
  */
+
+/** Validation des filtres seuls (réutilisée par Search V3). */
+export function validateSearchFilters(
+  raw: readonly unknown[],
+  catalog: SearchCatalog,
+): { filters: readonly SearchCondition[]; errors: SearchPlanError[] } {
+  if (raw.length > limits.filters) {
+    return { filters: [], errors: [{ code: "PLAN_TOO_COMPLEX", section: "filters" }] };
+  }
+  const global = conditions(raw, catalog, "filters");
+  return { filters: canonicalConditions(global.values), errors: global.errors };
+}
+
 export function validateSearchPlan(
   json: string,
   catalog: SearchCatalog,
