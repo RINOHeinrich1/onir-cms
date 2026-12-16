@@ -173,3 +173,4 @@ ADR qui remplace la précédente.
 | [0179](./0179-dette-technique-isolation-multitenant-rls.md) | Dette technique : isolation multi-tenant par RLS en défense en profondeur | Proposé |
 | [0180](./0180-isolation-app-users-par-application.md) | Isolation complète des profils, comptes et inscriptions par application | Accepté — à implémenter |
 | [0181](./0181-parcours-authentification-utilisateur-inscrit-etats-explicites.md) | Parcours d’authentification utilisateur inscrit : états explicites, validation admin, 2FA et reprise | Accepté — à implémenter |
+| [0182](./0182-search-v2-1-champs-multi-et-recherche-floue.md) | Search V2.1 : champs multi et recherche floue bornée | Proposé |
