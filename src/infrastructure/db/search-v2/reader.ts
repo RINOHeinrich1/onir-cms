@@ -163,7 +163,9 @@ async function authorize(
     throw new SearchReadError("UNAUTHORIZED");
   const fields = row.fields as TemplateField[];
   const raw = record(row.retrieval);
-  if (raw?.mode !== "search_v2") throw new SearchReadError("UNAUTHORIZED");
+  if (raw?.mode !== "search_v2" && raw?.mode !== "search_v3") {
+    throw new SearchReadError("UNAUTHORIZED");
+  }
   const retrieval = parseRetrieval(raw);
   if (!retrieval || !searchV2FieldsValid(retrieval, fields))
     throw new SearchReadError("NO_SEARCH_FIELDS");

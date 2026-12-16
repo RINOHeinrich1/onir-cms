@@ -285,9 +285,9 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
         traceDataSource({
           ...modelTrace,
           stage: "retrieval",
-          strategy: "search_v2",
+          strategy: retrieval.mode,
           status: "failed",
-          code: "search_v2_unavailable",
+          code: `${retrieval.mode}_unavailable`,
         });
         continue;
       }
@@ -298,7 +298,7 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
       traceDataSource({
         ...modelTrace,
         stage: "retrieval",
-        strategy: "search_v2",
+        strategy: retrieval.mode,
         status: failed ? "failed" : result.status === "ok" ? "ok" : "empty",
         count: result.records.length,
         durationMs: sourceElapsedMs(began),
