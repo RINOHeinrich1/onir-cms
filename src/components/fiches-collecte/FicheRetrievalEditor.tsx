@@ -5,10 +5,16 @@ import { useState } from "react";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
 import { UiSelect } from "@/components/ui/UiSelect";
 import {
+  DEFAULT_SEARCH_V2_PLANNER_MAX_TOKENS,
+  DEFAULT_SEARCH_V2_PLANNER_TIMEOUT_MS,
   defaultModelRetrieval,
   type FicheRetrievalConfig,
   type FicheRetrievalMode,
   isIndexableFicheField,
+  MAX_SEARCH_V2_PLANNER_MAX_TOKENS,
+  MAX_SEARCH_V2_PLANNER_TIMEOUT_MS,
+  MIN_SEARCH_V2_PLANNER_MAX_TOKENS,
+  MIN_SEARCH_V2_PLANNER_TIMEOUT_MS,
 } from "@/domain/fiche-retrieval";
 import { isSearchFieldType, SEARCH_V2_LIMITS } from "@/domain/search-v2/search-operators";
 import { IndexFieldTagInput } from "./IndexFieldTagInput";
@@ -55,7 +61,17 @@ export function FicheRetrievalEditor({
     (value.maxCandidates ?? 40) <= 40 &&
     Number.isInteger(value.maxResults ?? 5) &&
     (value.maxResults ?? 5) >= 1 &&
-    (value.maxResults ?? 5) <= 50;
+    (value.maxResults ?? 5) <= 50 &&
+    Number.isInteger(value.plannerMaxTokens ?? DEFAULT_SEARCH_V2_PLANNER_MAX_TOKENS) &&
+    (value.plannerMaxTokens ?? DEFAULT_SEARCH_V2_PLANNER_MAX_TOKENS) >=
+      MIN_SEARCH_V2_PLANNER_MAX_TOKENS &&
+    (value.plannerMaxTokens ?? DEFAULT_SEARCH_V2_PLANNER_MAX_TOKENS) <=
+      MAX_SEARCH_V2_PLANNER_MAX_TOKENS &&
+    Number.isInteger(value.plannerTimeoutMs ?? DEFAULT_SEARCH_V2_PLANNER_TIMEOUT_MS) &&
+    (value.plannerTimeoutMs ?? DEFAULT_SEARCH_V2_PLANNER_TIMEOUT_MS) >=
+      MIN_SEARCH_V2_PLANNER_TIMEOUT_MS &&
+    (value.plannerTimeoutMs ?? DEFAULT_SEARCH_V2_PLANNER_TIMEOUT_MS) <=
+      MAX_SEARCH_V2_PLANNER_TIMEOUT_MS;
   const canSave =
     names.length > 0 &&
     invalid.length === 0 &&
@@ -152,6 +168,40 @@ export function FicheRetrievalEditor({
           />
         </label>
       </div>
+      {isV2 ? (
+        <div className="field-row">
+          <label className="field">
+            Budget tokens du planificateur IA
+            <input
+              type="number"
+              min={MIN_SEARCH_V2_PLANNER_MAX_TOKENS}
+              max={MAX_SEARCH_V2_PLANNER_MAX_TOKENS}
+              step={256}
+              value={value.plannerMaxTokens ?? DEFAULT_SEARCH_V2_PLANNER_MAX_TOKENS}
+              onChange={(event) =>
+                setValue({ ...value, plannerMaxTokens: Number(event.target.value) })
+              }
+            />
+            <span className="hint">
+              Inclut les tokens de raisonnement du modèle. Par défaut{" "}
+              {DEFAULT_SEARCH_V2_PLANNER_MAX_TOKENS}. Augmentez-le si le modèle raisonne beaucoup.
+            </span>
+          </label>
+          <label className="field">
+            Délai max du planificateur (ms)
+            <input
+              type="number"
+              min={MIN_SEARCH_V2_PLANNER_TIMEOUT_MS}
+              max={MAX_SEARCH_V2_PLANNER_TIMEOUT_MS}
+              step={1000}
+              value={value.plannerTimeoutMs ?? DEFAULT_SEARCH_V2_PLANNER_TIMEOUT_MS}
+              onChange={(event) =>
+                setValue({ ...value, plannerTimeoutMs: Number(event.target.value) })
+              }
+            />
+          </label>
+        </div>
+      ) : null}
       {invalid.length > 0 ? (
         <p className="hint">Champs inconnus ou non indexables : {invalid.join(", ")}.</p>
       ) : null}

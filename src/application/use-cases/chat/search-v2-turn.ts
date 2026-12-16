@@ -8,6 +8,10 @@ import {
 import type { Conversation } from "@/domain/entities/chat";
 import type { ChatbotDataSource } from "@/domain/entities/chatbot-information";
 import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
+import {
+  normalizeSearchV2PlannerMaxTokens,
+  normalizeSearchV2PlannerTimeoutMs,
+} from "@/domain/fiche-retrieval";
 import { traceDataSource } from "./data-source-diagnostics";
 
 export type SearchV2Turn = {
@@ -42,6 +46,7 @@ export function createSearchV2Turn(input: {
       )
         return { status: "failed", records: [], aiCalls: 0, code: "UNAUTHORIZED" };
       claimed = true;
+      const retrievalConfig = model.retrieval;
       return executeSearchV2(
         {
           ai: input.ai,
@@ -79,6 +84,8 @@ export function createSearchV2Turn(input: {
             expectedSource: structuredClone(source),
           },
           question: input.question,
+          plannerMaxTokens: normalizeSearchV2PlannerMaxTokens(retrievalConfig?.plannerMaxTokens),
+          plannerTimeoutMs: normalizeSearchV2PlannerTimeoutMs(retrievalConfig?.plannerTimeoutMs),
           ...(input.signal === undefined ? {} : { signal: input.signal }),
         },
       );

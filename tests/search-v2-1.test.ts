@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { parseRetrieval } from "@/application/use-cases/fiches/retrieval/model-retrieval";
 import { buildSearchPlanPrompt } from "@/application/use-cases/fiches/retrieval/search-v2/search-plan-prompt";
+import {
+  DEFAULT_SEARCH_V2_PLANNER_MAX_TOKENS,
+  DEFAULT_SEARCH_V2_PLANNER_TIMEOUT_MS,
+} from "@/domain/fiche-retrieval";
 import {
   buildSearchCatalog,
   observeSearchCatalog,
@@ -61,6 +66,31 @@ describe("Search V2.1 — multi et fuzzy", () => {
     const tags = catalog.find((field) => field.name === "tags");
     expect(tags?.type).toBe("multi");
     expect(tags?.operators).toEqual(["eq", "in", "match", "exists"]);
+  });
+
+  it("configure les budgets du planificateur par modèle avec bornes serveur", () => {
+    const parsed = parseRetrieval({
+      mode: "search_v2",
+      indexFields: [{ name: "nom" }],
+      plannerMaxTokens: 6000,
+      plannerTimeoutMs: 30000,
+    });
+    expect(parsed?.plannerMaxTokens).toBe(6000);
+    expect(parsed?.plannerTimeoutMs).toBe(30000);
+    const defaults = parseRetrieval({
+      mode: "search_v2",
+      indexFields: [{ name: "nom" }],
+    });
+    expect(defaults?.plannerMaxTokens).toBe(DEFAULT_SEARCH_V2_PLANNER_MAX_TOKENS);
+    expect(defaults?.plannerTimeoutMs).toBe(DEFAULT_SEARCH_V2_PLANNER_TIMEOUT_MS);
+    const clamped = parseRetrieval({
+      mode: "search_v2",
+      indexFields: [{ name: "nom" }],
+      plannerMaxTokens: 999999,
+      plannerTimeoutMs: 1,
+    });
+    expect(clamped?.plannerMaxTokens).toBe(8192);
+    expect(clamped?.plannerTimeoutMs).toBe(3000);
   });
 
   it("expose toutes les options select/multi dans le catalogue et le prompt", () => {

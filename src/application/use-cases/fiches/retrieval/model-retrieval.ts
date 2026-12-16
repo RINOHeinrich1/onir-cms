@@ -6,6 +6,8 @@ import {
   FICHE_RETRIEVAL_MODES,
   type FicheIndexField,
   type FicheRetrievalConfig,
+  normalizeSearchV2PlannerMaxTokens,
+  normalizeSearchV2PlannerTimeoutMs,
 } from "@/domain/fiche-retrieval";
 import { isSearchFieldType } from "@/domain/search-v2/search-operators";
 
@@ -52,6 +54,12 @@ export function parseRetrieval(value: unknown): FicheRetrievalConfig | null {
     maxResults: positive(record.maxResults, DEFAULT_RETRIEVAL_MAX_RESULTS, 50),
     ...(record.fallback === "index" || record.fallback === "title"
       ? { fallback: record.fallback }
+      : {}),
+    ...(record.mode === "search_v2"
+      ? {
+          plannerMaxTokens: normalizeSearchV2PlannerMaxTokens(record.plannerMaxTokens),
+          plannerTimeoutMs: normalizeSearchV2PlannerTimeoutMs(record.plannerTimeoutMs),
+        }
       : {}),
   };
 }
