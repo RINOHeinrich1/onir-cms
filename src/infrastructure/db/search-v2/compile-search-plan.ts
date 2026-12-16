@@ -492,9 +492,10 @@ export function compileSearchV3Intent(
   try {
     const params = new Parameters(scope, maxCandidates);
     const scores = intent.keywords.map((keyword) => v3KeywordExpression(keyword, catalog, params));
+    const scoreSql = scores.length === 0 ? "1" : `(${scores.join(" + ")})`;
     const filters = compileAll(intent.filters, catalog, params);
     const text = `WITH scored AS (
- SELECT fiches.id AS record_id, (${scores.join(" + ")}) AS score
+ SELECT fiches.id AS record_id, ${scoreSql} AS score
  ${SCOPED_FROM}
    AND (${filters})
 )
