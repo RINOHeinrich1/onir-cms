@@ -1,7 +1,13 @@
 import type { TemplateField, TemplateFieldType } from "@/domain/entities/chat-template";
 
 /** Stratégies de récupération des fiches (ADR-0141). */
-export const FICHE_RETRIEVAL_MODES = ["index", "search", "hybrid", "search_v2"] as const;
+export const FICHE_RETRIEVAL_MODES = [
+  "index",
+  "search",
+  "hybrid",
+  "search_v2",
+  "search_v3",
+] as const;
 export type FicheRetrievalMode = (typeof FICHE_RETRIEVAL_MODES)[number];
 
 export type FicheIndexField = {
@@ -16,6 +22,10 @@ export type FicheRetrievalConfig = {
   maxCandidates?: number;
   maxResults?: number;
   fallback?: "index" | "title";
+  /** Budget de tokens de complétion du planificateur Search V2 (ADR-0182). */
+  plannerMaxTokens?: number;
+  /** Budget total du planificateur Search V2 en millisecondes. */
+  plannerTimeoutMs?: number;
 };
 
 export type FicheIndexCandidate = {
@@ -43,6 +53,30 @@ export function isIndexableFicheField(type: TemplateFieldType): boolean {
 /** Valeurs par défaut communes au runtime et à l'éditeur de récupération. */
 export const DEFAULT_RETRIEVAL_MAX_CANDIDATES = 40;
 export const DEFAULT_RETRIEVAL_MAX_RESULTS = 5;
+export const DEFAULT_SEARCH_V2_PLANNER_MAX_TOKENS = 4096;
+export const MIN_SEARCH_V2_PLANNER_MAX_TOKENS = 256;
+export const MAX_SEARCH_V2_PLANNER_MAX_TOKENS = 8192;
+export const DEFAULT_SEARCH_V2_PLANNER_TIMEOUT_MS = 20000;
+export const MIN_SEARCH_V2_PLANNER_TIMEOUT_MS = 3000;
+export const MAX_SEARCH_V2_PLANNER_TIMEOUT_MS = 60000;
+
+export function normalizeSearchV2PlannerMaxTokens(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.max(
+        MIN_SEARCH_V2_PLANNER_MAX_TOKENS,
+        Math.min(MAX_SEARCH_V2_PLANNER_MAX_TOKENS, Math.trunc(value)),
+      )
+    : DEFAULT_SEARCH_V2_PLANNER_MAX_TOKENS;
+}
+
+export function normalizeSearchV2PlannerTimeoutMs(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.max(
+        MIN_SEARCH_V2_PLANNER_TIMEOUT_MS,
+        Math.min(MAX_SEARCH_V2_PLANNER_TIMEOUT_MS, Math.trunc(value)),
+      )
+    : DEFAULT_SEARCH_V2_PLANNER_TIMEOUT_MS;
+}
 
 /** Aucun nom de champ ni modèle métier implicite. Un index vide reste vide. */
 export function defaultModelRetrieval(

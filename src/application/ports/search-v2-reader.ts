@@ -68,16 +68,18 @@ export type SearchExecutionResult =
  * Contextes et lots sont des capacités locales vérifiées par l'adapter.
  */
 export interface SearchV2Reader {
-  observe(
-    identity: SearchTurnIdentity,
-    approval?: SearchSampleApproval,
-  ): Promise<SearchReadResult<SearchReadContext>>;
+  observe(identity: SearchTurnIdentity): Promise<SearchReadResult<SearchReadContext>>;
   /** Relit les autorisations avant de transmettre à nouveau le catalogue au LLM. */
   recheck(context: SearchReadContext): Promise<SearchReadResult<void>>;
   search(
     context: SearchReadContext,
     plan: ValidatedSearchPlan,
     mode?: "combined" | "separate",
+  ): Promise<SearchExecutionResult>;
+  /** Search V3 : intention extraite (mots-clés indépendants). */
+  searchV3?(
+    context: SearchReadContext,
+    intent: import("@/domain/search-v3/search-intent").ValidatedSearchV3Intent,
   ): Promise<SearchExecutionResult>;
   hydrate(
     context: SearchReadContext,

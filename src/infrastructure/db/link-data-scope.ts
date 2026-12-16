@@ -40,7 +40,13 @@ export async function loadChatLinkDataScope(
                WHERE c.link_id=$2
             )
           )
-        )`,
+        )
+      UNION
+      SELECT m.id AS model_id
+        FROM fiche_collectes m
+       WHERE m.organization_id=$1
+         AND m.chat_link_ids IS NOT NULL
+         AND $2 = ANY(m.chat_link_ids)`,
     [organizationId, linkId],
   );
   return {

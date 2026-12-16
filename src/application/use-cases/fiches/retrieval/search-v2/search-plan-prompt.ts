@@ -4,7 +4,7 @@ import { SEARCH_V2_LIMITS } from "@/domain/search-v2/search-operators";
 import type { SearchCondition } from "@/domain/search-v2/search-plan";
 
 export const SEARCH_V2_AI_LIMITS = Object.freeze({
-  totalMs: 8000,
+  totalMs: 20000,
   questionChars: 4000,
   completionTokens: 1600,
   promptBytes: 40 * 1024,
@@ -26,7 +26,7 @@ export const SEARCH_PLAN_SYSTEM = [
   'Réponds par un objet JSON strict, sans Markdown : {"version":1,"filters":[],"strategies":[{"id":"q1","priority":3,"all":[{"field":"f1","op":"match","mode":"whole_word","terms":["exemple"]}]}]}.',
   "filters = AND obligatoire pour toutes les stratégies ; all = AND ; stratégies = OR. Les terms d'un match sont des alternatives OR littérales, échappées par le serveur.",
   "Opérateurs selon catalogue : eq/gt/gte/lt/lte utilisent value ; in utilise values ; between utilise min et max ; exists ne prend aucune valeur ; match utilise mode et terms.",
-  "Modes match : exact, substring, prefix, whole_word, phrase. prefix/whole_word = mots simples ; phrase = mots séparés par des espaces ; pour ponctuation utiliser exact ou substring. Pas de motif libre.",
+  "Modes match : exact, substring, prefix, whole_word, phrase, fuzzy. prefix/whole_word = mots simples ; phrase = mots séparés par des espaces ; fuzzy = mot unique de 4 caractères minimum pour tolérer les fautes de frappe ; fuzzy interdit sur number/select. Pas de motif libre.",
   "Choisis les synonymes, variantes de casse/accents/orthographe, traductions et expressions selon les langues observées. Priorise les termes originaux. Les références exactes doivent rester exactes.",
   "Les contraintes explicites (prix, quantité, etc.) doivent rester dans filters, avec unité correcte. N'invente pas de seuil numérique. Une préférence vague n'est pas une contrainte stricte.",
   'Si la demande comporte uniquement des filtres explicites, une seule stratégie {"id":"q1","priority":1,"kind":"filter_only"} est permise avec au moins un filtre.',
@@ -46,6 +46,7 @@ export function buildSearchPlanPrompt(
     type: field.type,
     operators: field.operators,
     ...(field.unit === undefined ? {} : { unit: field.unit.slice(0, 80) }),
+    ...(field.options === undefined ? {} : { options: field.options }),
   }));
   const samples: { field: string; values: string[] }[] = [];
   let remaining = 12;

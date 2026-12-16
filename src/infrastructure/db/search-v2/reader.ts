@@ -6,7 +6,6 @@ import type {
   SearchReadContext,
   SearchReadResult,
   SearchSample,
-  SearchSampleApproval,
   SearchTurnIdentity,
   SearchV2Reader,
 } from "@/application/ports/search-v2-reader";
@@ -30,10 +29,13 @@ import {
 } from "@/domain/search-v2/search-catalog";
 import type { ValidatedSearchPlan } from "@/domain/search-v2/search-plan";
 import { searchFilterKey } from "@/domain/search-v2/search-plan-validator";
+import type { ValidatedSearchV3Intent } from "@/domain/search-v3/search-intent";
 import {
   compileSearchHydration,
   compileSearchPlan,
   compileSearchSamples,
+  compileSearchV3Hydration,
+  compileSearchV3Intent,
 } from "./compile-search-plan";
 import {
   SEARCH_READ_LIMITS,
@@ -161,7 +163,9 @@ async function authorize(
     throw new SearchReadError("UNAUTHORIZED");
   const fields = row.fields as TemplateField[];
   const raw = record(row.retrieval);
-  if (raw?.mode !== "search_v2") throw new SearchReadError("UNAUTHORIZED");
+  if (raw?.mode !== "search_v2" && raw?.mode !== "search_v3") {
+    throw new SearchReadError("UNAUTHORIZED");
+  }
   const retrieval = parseRetrieval(raw);
   if (!retrieval || !searchV2FieldsValid(retrieval, fields))
     throw new SearchReadError("NO_SEARCH_FIELDS");
@@ -218,44 +222,22 @@ async function reauthorize(
   if (now.fingerprint !== expected.fingerprint) throw new SearchReadError("STALE_SCOPE");
 }
 
-/** Defense in depth only, NOT DLP. Never sample fields not explicitly approved
- * as non-sensitive for the chosen provider. Omit suspicious values wholesale. */
-function acceptableSample(value: string): boolean {
-  return (
-    value.trim().length > 0 &&
-    !/[@]|:\/\/|\bwww\.|[\p{Cc}\p{Cs}]|\d{6,}|\b(?:password|secret|token|api[_ -]?key)\b/iu.test(
-      value,
-    )
-  );
-}
 async function sample(
   tx: SearchReadTransaction,
   auth: Authorization,
-  approval: SearchSampleApproval | undefined,
 ): Promise<readonly SearchSample[]> {
-  if (
-    approval?.providerApproved !== true ||
-    approval.organizationId !== auth.scope.organizationId ||
-    approval.modelId !== auth.scope.modelId
-  )
-    return [];
   const names = auth.catalog
-    .filter((field) => field.type !== "number" && approval.fields.includes(field.name))
+    .filter((field) => field.type !== "multi")
     .slice(0, 4)
     .map((field) => field.name);
+  if (names.length === 0) return [];
   const compiled = compileSearchSamples(auth.scope, auth.catalog, names);
   if (!compiled) return [];
   const { rows } = await tx.query<{ field: string; value: string }>(compiled.text, compiled.values);
   const samples = new Map<string, Set<string>>();
   for (const row of rows) {
     const field = auth.catalog.find((f) => f.name === row.field && names.includes(f.name));
-    if (
-      !field ||
-      typeof row.value !== "string" ||
-      [...row.value].length > 150 ||
-      !acceptableSample(row.value)
-    )
-      continue;
+    if (!field || typeof row.value !== "string" || [...row.value].length > 150) continue;
     const values = samples.get(field.alias) ?? new Set<string>();
     if (values.size < 3) values.add(row.value);
     samples.set(field.alias, values);
@@ -294,6 +276,7 @@ export function pgSearchV2Reader(pool: Pool, signal?: AbortSignal): SearchV2Read
   let hydrated = false;
   let terminal = false;
   const issued = new WeakMap<SearchCandidateBatch, ValidatedSearchPlan>();
+  const issuedV3 = new WeakMap<SearchCandidateBatch, ValidatedSearchV3Intent>();
   const read = <T>(
     identity: SearchTurnIdentity,
     deadline: number,
@@ -305,7 +288,7 @@ export function pgSearchV2Reader(pool: Pool, signal?: AbortSignal): SearchV2Read
     return state;
   };
   return {
-    async observe(identity, approval) {
+    async observe(identity) {
       if (observed) return { ok: false, code: "STALE_SCOPE" };
       observed = true;
       if (
@@ -324,7 +307,7 @@ export function pgSearchV2Reader(pool: Pool, signal?: AbortSignal): SearchV2Read
         const { auth, samples } = await budget.phase(0, (deadline) =>
           read(trusted, deadline, async (tx) => {
             const auth = await authorize(tx, trusted);
-            return { auth, samples: await sample(tx, auth, approval) };
+            return { auth, samples: await sample(tx, auth) };
           }),
         );
         const context: SearchReadContext = Object.freeze({
@@ -445,6 +428,50 @@ export function pgSearchV2Reader(pool: Pool, signal?: AbortSignal): SearchV2Read
         return failure(error);
       }
     },
+    async searchV3(context, intent) {
+      try {
+        const { identity, auth } = getState(context);
+        if (calls >= 2) throw new SearchReadError("INVALID_BUDGET");
+        calls++;
+        const compiled = compileSearchV3Intent({
+          intent,
+          catalog: auth.catalog,
+          scope: auth.scope,
+          maxCandidates: context.maxCandidates,
+        });
+        if (!compiled.ok) return { ok: false, code: "INVALID_PLAN", errors: compiled.errors };
+        const query = compiled.queries[0];
+        if (!query) throw new SearchReadError("INVALID_CANDIDATES");
+        const candidates = await budget.phase(1, (deadline) =>
+          read(identity, deadline, async (tx) => {
+            await reauthorize(tx, identity, auth);
+            const { rows } = await tx.query<CandidateRow>(query.text, query.values);
+            if (
+              rows.length > context.maxCandidates ||
+              new Set(rows.map((row) => row.record_id)).size !== rows.length ||
+              rows.some(
+                (row) =>
+                  !validId(row.record_id) ||
+                  !Number.isInteger(row.score) ||
+                  row.score < 1 ||
+                  row.score > intent.keywords.length * 10,
+              )
+            ) {
+              throw new SearchReadError("INVALID_CANDIDATES");
+            }
+            return rows.map((row) => ({ recordId: row.record_id, score: row.score }));
+          }),
+        );
+        const batch = Object.freeze({
+          candidates: Object.freeze(candidates.map((candidate) => Object.freeze(candidate))),
+        });
+        issuedV3.set(batch, intent);
+        return { ok: true, value: batch };
+      } catch (error) {
+        terminal = true;
+        return failure(error);
+      }
+    },
     async hydrate(context, batches, ids): Promise<SearchReadResult<readonly Fiche[]>> {
       try {
         const { identity, auth } = getState(context);
@@ -462,6 +489,61 @@ export function pgSearchV2Reader(pool: Pool, signal?: AbortSignal): SearchV2Read
         }
         const plans = batches.map((batch) => issued.get(batch));
         const plan = plans[0];
+        const onlyBatch = batches[0];
+        if (plan === undefined && batches.length === 1 && onlyBatch !== undefined) {
+          const intent = issuedV3.get(onlyBatch);
+          if (intent === undefined) throw new SearchReadError("INVALID_CANDIDATES");
+          const allowedIdsV3 = new Set(onlyBatch.candidates.map((c) => c.recordId));
+          if (!ids.every((id) => allowedIdsV3.has(id)))
+            throw new SearchReadError("INVALID_CANDIDATES");
+          if (!ids.length) return { ok: true, value: [] };
+          const queryV3 = compileSearchV3Hydration({
+            intent,
+            catalog: auth.catalog,
+            scope: auth.scope,
+            ids,
+            fields: auth.allowedFields,
+            maxBytes: SEARCH_READ_LIMITS.hydratedBytes,
+          });
+          if (!queryV3) throw new SearchReadError("INVALID_CANDIDATES");
+          const valueV3 = await budget.phase(0, (deadline) =>
+            read(identity, deadline, async (tx) => {
+              await reauthorize(tx, identity, auth);
+              const { rows } = await tx.query<HydratedRow>(queryV3.text, queryV3.values);
+              if (rows.some((row) => row.oversized))
+                throw new SearchReadError("HYDRATION_TOO_LARGE");
+              const byId = new Map<string, Fiche>();
+              for (const row of rows) {
+                const data = record(row.data);
+                if (
+                  !data ||
+                  row.organization_id !== identity.organizationId ||
+                  row.fiche_collecte_id !== identity.modelId ||
+                  !ids.includes(row.id) ||
+                  byId.has(row.id) ||
+                  Object.keys(data).some((key) => !auth.allowedFields.includes(key))
+                ) {
+                  throw new SearchReadError("INVALID_CANDIDATES");
+                }
+                byId.set(row.id, {
+                  id: row.id,
+                  organizationId: row.organization_id,
+                  ficheCollecteId: row.fiche_collecte_id,
+                  legacyId: row.legacy_id,
+                  legacyKind: row.legacy_kind,
+                  createdAt: row.created_at.toISOString(),
+                  conversationId: row.conversation_id,
+                  appUserId: row.app_user_id,
+                  createdBy: row.created_by,
+                  archivee: false,
+                  data,
+                });
+              }
+              return ids.flatMap((id) => byId.get(id) ?? []);
+            }),
+          );
+          return { ok: true, value: valueV3 };
+        }
         if (
           !plan ||
           plans.some(

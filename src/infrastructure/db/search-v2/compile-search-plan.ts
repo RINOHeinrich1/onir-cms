@@ -4,13 +4,17 @@ import {
   type SearchScope,
 } from "@/domain/search-v2/search-catalog";
 import type { SearchPlanError } from "@/domain/search-v2/search-errors";
-import { SEARCH_V2_LIMITS } from "@/domain/search-v2/search-operators";
+import { SEARCH_V2_LIMITS, searchFuzzyMaxDistance } from "@/domain/search-v2/search-operators";
 import type {
   SearchCondition,
   SearchStrategy,
   ValidatedSearchPlan,
 } from "@/domain/search-v2/search-plan";
 import { isValidatedForCatalog } from "@/domain/search-v2/search-plan-validator";
+import {
+  isValidatedV3ForCatalog,
+  type ValidatedSearchV3Intent,
+} from "@/domain/search-v3/search-intent";
 import { FICHE_RUNTIME_SCOPE_SQL } from "@/infrastructure/db/fiche-runtime-scope";
 import { buildSearchTextPattern } from "./build-text-pattern";
 
@@ -109,6 +113,7 @@ function patternErrors(plan: ValidatedSearchPlan): SearchPlanError[] {
     conditions.forEach((condition, conditionIndex) => {
       if (
         condition.op === "match" &&
+        condition.mode !== "fuzzy" &&
         buildSearchTextPattern(condition.mode, condition.terms) === null
       ) {
         errors.push({
@@ -127,6 +132,17 @@ function patternErrors(plan: ValidatedSearchPlan): SearchPlanError[] {
   return errors;
 }
 
+function compileFuzzyMatch(target: string, terms: readonly string[], params: Parameters): string {
+  const alternatives = terms
+    .map((term) => {
+      const termParam = params.add(term);
+      const distanceParam = params.add(searchFuzzyMaxDistance(term));
+      return `levenshtein_less_equal(word, lower(${termParam}::text), ${distanceParam}::integer) <= ${distanceParam}::integer`;
+    })
+    .join(" OR ");
+  return `EXISTS (SELECT 1 FROM regexp_split_to_table(lower(${target}), '[^[:alnum:]]+') AS word WHERE (${alternatives}))`;
+}
+
 function compileCondition(
   condition: SearchCondition,
   catalog: SearchCatalog,
@@ -138,6 +154,31 @@ function compileCondition(
   const json = `(fiches.data -> ${key})`;
   const text = `(fiches.data ->> ${key})`;
   const numeric = field.type === "number";
+  const isMulti = field.type === "multi";
+
+  if (isMulti) {
+    const safeArray = `CASE WHEN jsonb_typeof(${json}) = 'array' THEN ${json} ELSE '[]'::jsonb END`;
+    const elem = "elem";
+    switch (condition.op) {
+      case "exists":
+        return `(jsonb_typeof(${json}) = 'array' AND jsonb_array_length(${json}) > 0)`;
+      case "eq":
+        return `EXISTS (SELECT 1 FROM jsonb_array_elements_text(${safeArray}) AS ${elem} WHERE NULLIF(${elem} COLLATE "C", '') = ${params.add(condition.value)}::text)`;
+      case "in":
+        return `EXISTS (SELECT 1 FROM jsonb_array_elements_text(${safeArray}) AS ${elem} WHERE NULLIF(${elem} COLLATE "C", '') = ANY(${params.add([...condition.values])}::text[]))`;
+      case "match": {
+        if (condition.mode === "fuzzy") {
+          return `EXISTS (SELECT 1 FROM jsonb_array_elements_text(${safeArray}) AS ${elem} WHERE (${compileFuzzyMatch(elem, condition.terms, params)}))`;
+        }
+        const pattern = buildSearchTextPattern(condition.mode, condition.terms);
+        if (pattern === null) throw new Error("COMPILATION_ERROR");
+        return `EXISTS (SELECT 1 FROM jsonb_array_elements_text(${safeArray}) AS ${elem} WHERE (${elem} COLLATE "default") ~* ${params.add(pattern)}::text)`;
+      }
+      default:
+        throw new Error("COMPILATION_ERROR");
+    }
+  }
+
   // CASE rather than relying on the evaluation order of SQL AND conditions.
   // Objects, arrays, booleans and old stringified numbers never get coerced.
   const value = numeric
@@ -153,6 +194,9 @@ function compileCondition(
     case "in":
       return `${exactValue} = ANY(${params.add([...condition.values])}::${cast}[])`;
     case "match": {
+      if (condition.mode === "fuzzy") {
+        return `(${compileFuzzyMatch(value, condition.terms, params)})`;
+      }
       const pattern = buildSearchTextPattern(condition.mode, condition.terms);
       if (pattern === null) throw new Error("COMPILATION_ERROR");
       // Do not inherit the C collation used for exact comparisons: regex needs
@@ -350,7 +394,7 @@ export function compileSearchSamples(
     !isBuiltSearchCatalog(catalog) ||
     names.length < 1 ||
     names.length > 4 ||
-    names.some((name) => !catalog.some((field) => field.name === name && field.type !== "number"))
+    names.some((name) => !catalog.some((field) => field.name === name))
   )
     return null;
   const params = new Parameters(scope, 3);
@@ -361,9 +405,156 @@ export function compileSearchSamples(
       ORDER BY fiches.id LIMIT $6::integer
     ) SELECT e.key AS field, e.value #>> '{}' AS value
       FROM sampled CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(sampled.data) = 'object' THEN sampled.data ELSE '{}'::jsonb END) e
-      WHERE e.key = ANY(${keys}::text[]) AND jsonb_typeof(e.value) = 'string'
+      WHERE e.key = ANY(${keys}::text[]) AND jsonb_typeof(e.value) IN ('string', 'number')
         AND char_length(e.value #>> '{}') BETWEEN 1 AND 150
       LIMIT 12`,
+    values: params.values,
+  };
+}
+
+function v3Escape(term: string): string {
+  return term.replace(/[\\.^$|?*+()[\]{}]/g, "\\$&");
+}
+
+function v3Pattern(term: string, mode: "whole" | "prefix" | "contains"): string | null {
+  const parts = term
+    .trim()
+    .split(/[\s-]+/)
+    .filter((part) => part !== "")
+    .map(v3Escape);
+  if (parts.length === 0) return null;
+  const body = parts.join("[\\s-]+");
+  const pattern = mode === "whole" ? `\\m${body}\\M` : mode === "prefix" ? `\\m${body}` : body;
+  return pattern.length <= SEARCH_V2_LIMITS.patternCharacters ? pattern : null;
+}
+
+function v3KeywordExpression(
+  keyword: ValidatedSearchV3Intent["keywords"][number],
+  catalog: SearchCatalog,
+  params: Parameters,
+): string {
+  const expressions: string[] = [];
+  const terms = [keyword.text, ...keyword.synonyms];
+  for (const alias of keyword.fields) {
+    const field = catalog.find((entry) => entry.alias === alias);
+    if (!field) throw new Error("COMPILATION_ERROR");
+    const key = params.field(field.name);
+    const json = `(fiches.data -> ${key})`;
+    const value = `(CASE WHEN jsonb_typeof(${json}) = 'string' THEN (fiches.data ->> ${key}) ELSE NULL END)`;
+    const isMulti = field.type === "multi";
+    const arrayExpr = `CASE WHEN jsonb_typeof(${json}) = 'array' THEN ${json} ELSE '[]'::jsonb END`;
+    const matchRegex = (pattern: string): string => {
+      const bound = params.add(pattern);
+      if (isMulti) {
+        return `EXISTS (SELECT 1 FROM jsonb_array_elements_text(${arrayExpr}) AS elem WHERE (elem COLLATE "default") ~* ${bound}::text)`;
+      }
+      return `((${value}) COLLATE "default") ~* ${bound}::text`;
+    };
+    for (const term of terms) {
+      for (const mode of ["whole", "prefix", "contains"] as const) {
+        const pattern = v3Pattern(term, mode);
+        if (pattern !== null) expressions.push(matchRegex(pattern));
+      }
+      if (!/[\s-]/.test(term.trim()) && [...term].length >= 4) {
+        if (isMulti) {
+          expressions.push(
+            `EXISTS (SELECT 1 FROM jsonb_array_elements_text(${arrayExpr}) AS elem WHERE (${compileFuzzyMatch("elem", [term], params)}))`,
+          );
+        } else {
+          expressions.push(`(${compileFuzzyMatch(value, [term], params)})`);
+        }
+      }
+    }
+  }
+  if (expressions.length === 0) throw new Error("COMPILATION_ERROR");
+  return `(CASE WHEN (${expressions.join(" OR ")}) THEN ${params.add(10)}::integer ELSE 0 END)`;
+}
+
+/** Search V3 : mots-clés indépendants (OR), un seul suffit, méthodes déterministes. */
+export function compileSearchV3Intent(
+  input: Readonly<{
+    intent: ValidatedSearchV3Intent;
+    catalog: SearchCatalog;
+    scope: SearchScope;
+    maxCandidates: number;
+  }>,
+): SearchCompilation {
+  const { intent, catalog, scope, maxCandidates } = input;
+  if (
+    !isBuiltSearchCatalog(catalog) ||
+    !isValidatedV3ForCatalog(intent, catalog) ||
+    !validScope(scope) ||
+    !Number.isInteger(maxCandidates) ||
+    maxCandidates < 1 ||
+    maxCandidates > SEARCH_V2_LIMITS.maxCandidates
+  )
+    return fail();
+  try {
+    const params = new Parameters(scope, maxCandidates);
+    const scores = intent.keywords.map((keyword) => v3KeywordExpression(keyword, catalog, params));
+    const filters = compileAll(intent.filters, catalog, params);
+    const text = `WITH scored AS (
+ SELECT fiches.id AS record_id, (${scores.join(" + ")}) AS score
+ ${SCOPED_FROM}
+   AND (${filters})
+)
+SELECT record_id, score FROM scored
+ WHERE score > 0
+ ORDER BY score DESC, record_id ASC
+ LIMIT $6::integer`;
+    return { ok: true, mode: "combined", queries: [{ text, values: params.values }] };
+  } catch {
+    return fail();
+  }
+}
+
+/** Hydratation V3 avec réapplication des filtres d'intention. */
+export function compileSearchV3Hydration(
+  input: Readonly<{
+    intent: ValidatedSearchV3Intent;
+    catalog: SearchCatalog;
+    scope: SearchScope;
+    ids: readonly string[];
+    fields: readonly string[];
+    maxBytes: number;
+  }>,
+): CompiledSearchQuery | null {
+  const { intent, catalog, scope, ids, fields, maxBytes } = input;
+  if (
+    !isBuiltSearchCatalog(catalog) ||
+    !isValidatedV3ForCatalog(intent, catalog) ||
+    !validScope(scope) ||
+    ids.length < 1 ||
+    ids.length > SEARCH_V2_LIMITS.maxCandidates ||
+    !Number.isSafeInteger(maxBytes) ||
+    maxBytes < 1 ||
+    maxBytes > 1024 * 1024
+  )
+    return null;
+  const params = new Parameters(scope, ids.length);
+  const filterSql = compileAll(intent.filters, catalog, params);
+  const canonical = params.add([...ids]);
+  const keys = params.add([...fields]);
+  const bytes = params.add(maxBytes);
+  return {
+    text: `WITH projected AS MATERIALIZED (
+      SELECT fiches.id, fiches.organization_id, fiches.fiche_collecte_id,
+             fiches.legacy_id, fiches.legacy_kind, fiches.created_at,
+             fiches.conversation_id, fiches.app_user_id, fiches.created_by,
+             COALESCE((SELECT jsonb_object_agg(e.key, e.value)
+               FROM jsonb_each(CASE WHEN jsonb_typeof(fiches.data) = 'object' THEN fiches.data ELSE '{}'::jsonb END) e
+               WHERE e.key = ANY(${keys}::text[])), '{}'::jsonb) AS data
+      ${SCOPED_FROM}
+       AND fiches.id = ANY(${canonical}::uuid[])
+       AND (${filterSql})
+      LIMIT $6::integer
+    ), bounded AS (
+      SELECT COALESCE(sum(octet_length(data::text)), 0) > ${bytes}::integer AS oversized FROM projected
+    )
+    SELECT id, organization_id, fiche_collecte_id, legacy_id, legacy_kind, created_at,
+           conversation_id, app_user_id, created_by, oversized,
+           CASE WHEN oversized THEN NULL ELSE data END AS data
+      FROM projected CROSS JOIN bounded`,
     values: params.values,
   };
 }

@@ -6,6 +6,8 @@ import {
   FICHE_RETRIEVAL_MODES,
   type FicheIndexField,
   type FicheRetrievalConfig,
+  normalizeSearchV2PlannerMaxTokens,
+  normalizeSearchV2PlannerTimeoutMs,
 } from "@/domain/fiche-retrieval";
 import { isSearchFieldType } from "@/domain/search-v2/search-operators";
 
@@ -39,7 +41,7 @@ export function parseRetrieval(value: unknown): FicheRetrievalConfig | null {
     : [];
   if (fields.length === 0) return null;
   if (
-    record.mode === "search_v2" &&
+    (record.mode === "search_v2" || record.mode === "search_v3") &&
     (!Array.isArray(record.indexFields) ||
       fields.length !== record.indexFields.length ||
       new Set(fields.map((entry) => entry.name)).size !== fields.length)
@@ -53,6 +55,12 @@ export function parseRetrieval(value: unknown): FicheRetrievalConfig | null {
     ...(record.fallback === "index" || record.fallback === "title"
       ? { fallback: record.fallback }
       : {}),
+    ...(record.mode === "search_v2" || record.mode === "search_v3"
+      ? {
+          plannerMaxTokens: normalizeSearchV2PlannerMaxTokens(record.plannerMaxTokens),
+          plannerTimeoutMs: normalizeSearchV2PlannerTimeoutMs(record.plannerTimeoutMs),
+        }
+      : {}),
   };
 }
 
@@ -61,7 +69,7 @@ export function searchV2FieldsValid(
   fields: FicheCollecte["fields"],
 ): boolean {
   return (
-    retrieval.mode !== "search_v2" ||
+    (retrieval.mode !== "search_v2" && retrieval.mode !== "search_v3") ||
     retrieval.indexFields.every((index) => {
       const matches = fields.filter((field) => field.name === index.name);
       return matches.length === 1 && isSearchFieldType(matches[0]?.type ?? "");
@@ -77,7 +85,9 @@ export function resolveModelRetrieval(
 ): FicheRetrievalConfig {
   const parsed = parseRetrieval(model.retrieval);
   if (parsed !== null) return parsed;
-  if (model.retrieval?.mode === "search_v2") return { mode: "search_v2", indexFields: [] };
+  if (model.retrieval?.mode === "search_v2" || model.retrieval?.mode === "search_v3") {
+    return { mode: model.retrieval.mode, indexFields: [] };
+  }
   if (model.retrieval != null && !FICHE_RETRIEVAL_MODES.includes(model.retrieval.mode)) {
     throw new Error("unsupported_retrieval_mode");
   }

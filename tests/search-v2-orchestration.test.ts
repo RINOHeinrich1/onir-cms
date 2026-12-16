@@ -85,8 +85,8 @@ function fixture(
   const observed: unknown[] = [];
   const usage: string[] = [];
   const reader: SearchV2Reader = {
-    async observe(id, approval) {
-      observed.push({ id, approval });
+    async observe(id) {
+      observed.push({ id });
       return { ok: true, value: context };
     },
     async recheck(ctx) {
@@ -153,7 +153,7 @@ describe("Search V2 — orchestration bornée", () => {
     expect(prompt?.singleAttempt).toBe(true);
     expect(prompt?.structured).toBe(true);
     expect(prompt?.tools).toBeUndefined();
-    expect(prompt?.maxTokens).toBe(1600);
+    expect(prompt?.maxTokens).toBe(4096);
     const sent = prompt?.messages[0]?.content ?? "";
     for (const value of [
       ...Object.values(identity).filter((x) => x !== "page"),

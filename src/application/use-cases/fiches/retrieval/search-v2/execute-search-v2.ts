@@ -3,11 +3,14 @@ import type { AiClient, AiTokenUsage } from "@/application/ports/ai-client";
 import type {
   SearchCandidateBatch,
   SearchReadErrorCode,
-  SearchSampleApproval,
   SearchTurnIdentity,
   SearchV2Reader,
 } from "@/application/ports/search-v2-reader";
 import type { Fiche } from "@/domain/entities/fiche";
+import {
+  normalizeSearchV2PlannerMaxTokens,
+  normalizeSearchV2PlannerTimeoutMs,
+} from "@/domain/fiche-retrieval";
 import type { SearchPlanError } from "@/domain/search-v2/search-errors";
 import { SEARCH_V2_LIMITS } from "@/domain/search-v2/search-operators";
 import type {
@@ -38,7 +41,8 @@ export type SearchV2Result = Readonly<{
 export type SearchV2Input = Readonly<{
   identity: SearchTurnIdentity;
   question: string;
-  sampleApproval?: SearchSampleApproval;
+  plannerMaxTokens?: number;
+  plannerTimeoutMs?: number;
   signal?: AbortSignal;
 }>;
 export type SearchV2Phase =
@@ -191,11 +195,13 @@ export async function executeSearchV2(
   input: SearchV2Input,
 ): Promise<SearchV2Result> {
   const controller = new AbortController();
-  const end = performance.now() + SEARCH_V2_AI_LIMITS.totalMs;
+  const plannerMaxTokens = normalizeSearchV2PlannerMaxTokens(input.plannerMaxTokens);
+  const plannerTimeoutMs = normalizeSearchV2PlannerTimeoutMs(input.plannerTimeoutMs);
+  const end = performance.now() + plannerTimeoutMs;
   const externalAbort = () => controller.abort();
   input.signal?.addEventListener("abort", externalAbort, { once: true });
   if (input.signal?.aborted) externalAbort();
-  const timer = setTimeout(() => controller.abort(), SEARCH_V2_AI_LIMITS.totalMs);
+  const timer = setTimeout(() => controller.abort(), plannerTimeoutMs);
   const signal = controller.signal;
   let aiCalls = 0;
   const check = () => {
@@ -223,7 +229,7 @@ export async function executeSearchV2(
       return failed("INVALID_REQUEST");
     const reader = deps.createReader(signal);
     const observeStarted = performance.now();
-    const observed = await reader.observe(input.identity, input.sampleApproval);
+    const observed = await reader.observe(input.identity);
     report("observe", observeStarted, observed.ok ? "ok" : "failed");
     check();
     if (!observed.ok) return failed(observed.code);
@@ -246,7 +252,7 @@ export async function executeSearchV2(
             messages: [{ role: "user", content: prompt }],
             structured: true,
             reasoning: "disabled",
-            maxTokens: SEARCH_V2_AI_LIMITS.completionTokens,
+            maxTokens: plannerMaxTokens,
             singleAttempt: true,
             signal,
             usageOperation: operation,

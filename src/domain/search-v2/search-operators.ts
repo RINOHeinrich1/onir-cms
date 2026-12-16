@@ -12,7 +12,7 @@ export const SEARCH_V2_LIMITS = Object.freeze({
   maxResults: 50,
 });
 
-export type SearchFieldType = "text" | "textarea" | "select" | "number";
+export type SearchFieldType = "text" | "textarea" | "select" | "number" | "multi";
 export type SearchOperator =
   | "eq"
   | "in"
@@ -23,11 +23,30 @@ export type SearchOperator =
   | "lt"
   | "lte"
   | "between";
-export const SEARCH_MATCH_MODES = ["exact", "prefix", "substring", "whole_word", "phrase"] as const;
+export const SEARCH_MATCH_MODES = [
+  "exact",
+  "prefix",
+  "substring",
+  "whole_word",
+  "phrase",
+  "fuzzy",
+] as const;
+export const SEARCH_FUZZY_MIN_LENGTH = 4;
+
+/** Distance d'édition maximale fixée côté serveur pour le mode fuzzy. */
+export function searchFuzzyMaxDistance(term: string): number {
+  return [...term].length >= 8 ? 2 : 1;
+}
 export type SearchMatchMode = (typeof SEARCH_MATCH_MODES)[number];
 
 export function isSearchFieldType(type: string): type is SearchFieldType {
-  return type === "text" || type === "textarea" || type === "select" || type === "number";
+  return (
+    type === "text" ||
+    type === "textarea" ||
+    type === "select" ||
+    type === "number" ||
+    type === "multi"
+  );
 }
 
 export function searchOperators(type: SearchFieldType): readonly SearchOperator[] {
