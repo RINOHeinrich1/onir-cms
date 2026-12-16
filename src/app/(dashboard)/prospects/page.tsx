@@ -5,7 +5,7 @@ type PageProps = {
 };
 
 /** Ancienne URL : redirige vers la liste des utilisateurs en conservant les filtres. */
-export default async function ProspectsRedirectPage({ searchParams }: PageProps) {
+export default async function AppUsersRedirectPage({ searchParams }: PageProps) {
   const params = await searchParams;
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {

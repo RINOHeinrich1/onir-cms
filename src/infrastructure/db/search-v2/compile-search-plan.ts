@@ -319,7 +319,7 @@ export function compileSearchHydration(
     text: `WITH projected AS MATERIALIZED (
       SELECT fiches.id, fiches.organization_id, fiches.fiche_collecte_id,
              fiches.legacy_id, fiches.legacy_kind, fiches.created_at,
-             fiches.conversation_id, fiches.prospect_id, fiches.created_by,
+             fiches.conversation_id, fiches.app_user_id, fiches.created_by,
              COALESCE((SELECT jsonb_object_agg(e.key, e.value)
                FROM jsonb_each(CASE WHEN jsonb_typeof(fiches.data) = 'object' THEN fiches.data ELSE '{}'::jsonb END) e
                WHERE e.key = ANY(${keys}::text[])), '{}'::jsonb) AS data
@@ -331,7 +331,7 @@ export function compileSearchHydration(
       SELECT COALESCE(sum(octet_length(data::text)), 0) > ${bytes}::integer AS oversized FROM projected
     )
     SELECT id, organization_id, fiche_collecte_id, legacy_id, legacy_kind, created_at,
-           conversation_id, prospect_id, created_by, oversized,
+           conversation_id, app_user_id, created_by, oversized,
            CASE WHEN oversized THEN NULL ELSE data END AS data
       FROM projected CROSS JOIN bounded`,
     values: params.values,

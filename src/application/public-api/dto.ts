@@ -5,6 +5,7 @@ import {
   toWebhookDeliveryDto,
   toWebhookEndpointAdminDto,
 } from "@/application/use-cases/webhooks/webhook-dto";
+import type { AppUser } from "@/domain/entities/app-user";
 import {
   type ChatLink,
   type ChatMessage,
@@ -12,11 +13,10 @@ import {
   channelsForLink,
 } from "@/domain/entities/chat";
 import type { Fiche } from "@/domain/entities/fiche";
-import type { Prospect } from "@/domain/entities/prospect";
 import type { WebhookDelivery, WebhookEndpoint } from "@/domain/entities/webhook";
 
 export type FicheDto = ReturnType<typeof ficheDto>;
-export type ProspectDto = ReturnType<typeof prospectDto>;
+export type AppUserDto = ReturnType<typeof appUserDto>;
 export type ConversationSummaryDto = ReturnType<typeof conversationSummaryDto>;
 export type ConversationDto = ReturnType<typeof conversationDto>;
 export type MessageDto = ReturnType<typeof messageDto>;
@@ -26,29 +26,29 @@ export function ficheDto(fiche: Fiche) {
   return {
     id: fiche.id,
     createdAt: fiche.createdAt,
-    prospectId: fiche.prospectId,
+    appUserId: fiche.appUserId,
     conversationId: fiche.conversationId,
     archived: fiche.archivee,
     data: fiche.data,
   };
 }
 
-export function prospectDto(prospect: Prospect) {
+export function appUserDto(appUser: AppUser) {
   return {
-    id: prospect.id,
-    nom: prospect.nom,
-    prenom: prospect.prenom,
-    nature: prospect.nature,
-    email: prospect.email,
-    activite: prospect.activite,
-    fonction: prospect.fonction,
-    detail: prospect.detail,
-    origine: prospect.origine,
-    chatbotId: prospect.lienId,
-    chatbotLabel: prospect.lienLabel,
-    contactMissing: prospect.contactMissing,
-    createdAt: prospect.createdAt,
-    updatedAt: prospect.updatedAt,
+    id: appUser.id,
+    nom: appUser.nom,
+    prenom: appUser.prenom,
+    nature: appUser.nature,
+    email: appUser.email,
+    activite: appUser.activite,
+    fonction: appUser.fonction,
+    detail: appUser.detail,
+    origine: appUser.origine,
+    chatbotId: appUser.lienId,
+    chatbotLabel: appUser.lienLabel,
+    contactMissing: appUser.contactMissing,
+    createdAt: appUser.createdAt,
+    updatedAt: appUser.updatedAt,
   };
 }
 
@@ -58,7 +58,7 @@ export function conversationSummaryDto(conversation: ConversationSummary) {
     chatbotId: conversation.linkId,
     chatbotLabel: conversation.linkLabel,
     chatbotType: conversation.linkType,
-    prospectId: conversation.prospectId,
+    appUserId: conversation.appUserId,
     visitor: {
       nom: conversation.visitorNom,
       email: conversation.visitorEmail,
@@ -75,7 +75,7 @@ export function conversationDto(conversation: Conversation) {
   return {
     id: conversation.id,
     chatbotId: conversation.linkId,
-    prospectId: conversation.prospectId,
+    appUserId: conversation.appUserId,
     visitor: {
       nom: conversation.visitorNom,
       email: conversation.visitorEmail,
@@ -112,7 +112,7 @@ export function chatbotDto(link: ChatLink & { url: string | null }) {
     type: link.type,
     active: link.actif,
     expiresAt: link.expiresAt,
-    prospectId: link.prospectId,
+    appUserId: link.appUserId,
     sources: link.sources,
     channels: {
       page: {

@@ -11,7 +11,7 @@ export type FicheSearchCriteria = {
   q: string | null;
   createdFrom: string | null;
   createdTo: string | null;
-  prospectId: string | null;
+  appUserId: string | null;
   conversationId: string | null;
   linkId: string | null;
   includeArchived: boolean;

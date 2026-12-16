@@ -8,6 +8,7 @@ import {
   parseTemplateAction,
   type TemplateAction,
   type TemplateAttachment,
+  type TemplateAuthState,
   type TemplateContextPayload,
   type TemplateConversationPage,
   type TemplateConversationQuery,
@@ -34,6 +35,20 @@ type TemplateOtpChallenge = {
 
 type TemplateActions = {
   submitIdentity(data: TemplateIdentity): void;
+  registerAppUser(data: {
+    email: string;
+    password: string;
+    consentement?: boolean;
+    nom?: string;
+    prenom?: string;
+    profileData?: Record<string, unknown>;
+  }): Promise<{ step: string; challengeId?: string; expiresAt?: string; message?: string }>;
+  loginAppUser(data: {
+    email: string;
+    password: string;
+  }): Promise<{ step: string; challengeId?: string; expiresAt?: string; message?: string }>;
+  verifyAuthOtp(data: { challengeId: string; code: string }): Promise<void>;
+  logoutAppUser(): Promise<void>;
   requestOtp(data: { email: string; consentement?: boolean }): Promise<TemplateOtpChallenge>;
   verifyOtp(data: { challengeId: string; code: string }): Promise<void>;
   sendMessage(content: string, attachmentIds?: string[]): void;
@@ -84,7 +99,7 @@ type FallbackMenu = {
 };
 
 type StoredPreviewState = {
-  phase: "identity" | "otp" | "chat";
+  phase: "identity" | "otp" | "auth" | "chat";
   status: "en_cours" | "finalisee";
   messages: TemplateMessage[];
 };
@@ -288,8 +303,18 @@ export function TemplateHost({
   const [status, setStatus] = useState<"en_cours" | "finalisee">(
     previewInitialState?.status ?? baseContext.state.status,
   );
-  const [phase, setPhase] = useState<"identity" | "otp" | "chat">(
+  const [phase, setPhase] = useState<"identity" | "otp" | "auth" | "chat">(
     previewInitialState?.phase ?? baseContext.state.phase,
+  );
+  const [authState, setAuthState] = useState<TemplateAuthState>(
+    baseContext.state.auth ?? {
+      step: "login",
+      email: null,
+      message: null,
+      error: null,
+      twoFactorRequired: false,
+      registrationRequiresApproval: false,
+    },
   );
   const [typing, setTyping] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -569,6 +594,73 @@ export function TemplateHost({
     [platform],
   );
 
+  const startRegisteredConversationPreview = useCallback(async (): Promise<void> => {
+    setPhase("chat");
+    setMessages([
+      {
+        id: "preview-auth-chat",
+        role: "assistant",
+        content: "(aperçu) Connexion réussie, la discussion démarre.",
+        medias: [],
+        at: new Date().toISOString(),
+      },
+    ]);
+  }, []);
+
+  const authBaseUrl = platform.endsWith("/chat")
+    ? `${platform.slice(0, -5)}/app-auth`
+    : "/api/app-auth";
+
+  const startRegisteredConversation = useCallback(async (): Promise<void> => {
+    const response = await fetch(`${platform}/session`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        token,
+        loadedAt: Date.now() - 5000,
+        consentement: true,
+        ...(surface === "widget" ? { surface } : {}),
+      }),
+    });
+    const json = (await response.json().catch(() => ({}))) as {
+      conversationId?: string;
+      messages?: ApiChatMessage[];
+      error?: string;
+    };
+    if (!response.ok || typeof json.conversationId !== "string") {
+      throw new Error(json.error ?? "Démarrage de la discussion impossible");
+    }
+    conversationRef.current = json.conversationId;
+    setConversationId(json.conversationId);
+    const converted = (json.messages ?? []).map((message) =>
+      fromApiMessage(message, allowAttachments),
+    );
+    setMessages(converted);
+    const latest = converted[converted.length - 1];
+    if (latest !== undefined) lastAtRef.current = latest.at;
+    setPhase("chat");
+  }, [allowAttachments, platform, surface, token]);
+
+  const postAuth = useCallback(
+    async (path: string, body: Record<string, unknown>): Promise<Record<string, unknown>> => {
+      const response = await fetch(`${authBaseUrl}${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ token, ...body }),
+      });
+      const json = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!response.ok) {
+        const message = typeof json.error === "string" ? json.error : "Authentification impossible";
+        setAuthState((current) => ({ ...current, error: message }));
+        throw new Error(message);
+      }
+      return json;
+    },
+    [authBaseUrl, token],
+  );
+
   const actions = useMemo<TemplateActions>(
     () => ({
       submitIdentity: (data) => {
@@ -615,6 +707,158 @@ export function TemplateHost({
             setError("Erreur réseau, veuillez réessayer");
           }
         })();
+      },
+      registerAppUser: async (data) => {
+        if (preview) {
+          setAuthState({
+            step: "verify_email",
+            email: data.email,
+            challengeId: "preview-auth",
+            error: null,
+          });
+          return { step: "verify_email", challengeId: "preview-auth" };
+        }
+        const json = await postAuth("/register", {
+          email: data.email,
+          password: data.password,
+          consentement: data.consentement === true,
+          ...(data.nom === undefined ? {} : { nom: data.nom }),
+          ...(data.prenom === undefined ? {} : { prenom: data.prenom }),
+          ...(data.profileData === undefined ? {} : { profileData: data.profileData }),
+        });
+        if (json.step === "login") {
+          setAuthState((current) => ({
+            ...current,
+            step: "login",
+            email: data.email,
+            challengeId: null,
+            message:
+              typeof json.message === "string"
+                ? json.message
+                : "Votre compte existe déjà. Connectez-vous.",
+            error: null,
+          }));
+          return json as { step: string; message?: string };
+        }
+        const step = json.step === "verify_email" ? "verify_email" : "pending_approval";
+        setAuthState((current) => ({
+          ...current,
+          step,
+          email: data.email,
+          challengeId: typeof json.challengeId === "string" ? json.challengeId : null,
+          message: typeof json.message === "string" ? json.message : null,
+          error: null,
+        }));
+        return json as { step: string; challengeId?: string; expiresAt?: string; message?: string };
+      },
+      loginAppUser: async (data) => {
+        if (preview) {
+          await startRegisteredConversationPreview();
+          return { step: "authenticated" };
+        }
+        const json = await postAuth("/login", { email: data.email, password: data.password });
+        if (json.step === "pending_approval") {
+          setAuthState((current) => ({
+            ...current,
+            step: "pending_approval",
+            email: data.email,
+            challengeId: null,
+            message:
+              typeof json.message === "string"
+                ? json.message
+                : "Votre inscription est en attente de validation administrateur.",
+            error: null,
+          }));
+          return json as { step: string; message?: string };
+        }
+        if (json.step === "verify_email") {
+          setAuthState((current) => ({
+            ...current,
+            step: "verify_email",
+            email: data.email,
+            challengeId: typeof json.challengeId === "string" ? json.challengeId : null,
+            message: "Un nouveau code de vérification a été envoyé.",
+            error: null,
+          }));
+          return json as { step: string; challengeId?: string; expiresAt?: string };
+        }
+        if (json.step === "pending_approval") {
+          setAuthState((current) => ({
+            ...current,
+            step: "pending_approval",
+            email: data.email,
+            challengeId: null,
+            message:
+              typeof json.message === "string"
+                ? json.message
+                : "Votre inscription est en attente de validation par un administrateur.",
+            error: null,
+          }));
+          return json as { step: string };
+        }
+        if (json.step === "two_factor") {
+          setAuthState((current) => ({
+            ...current,
+            step: "two_factor",
+            email: data.email,
+            challengeId: typeof json.challengeId === "string" ? json.challengeId : null,
+            message: "Un code de connexion a été envoyé par email.",
+            error: null,
+          }));
+          return json as { step: string; challengeId?: string; expiresAt?: string };
+        }
+        if (json.step === "authenticated") {
+          setAuthState((current) => ({
+            ...current,
+            step: "login",
+            error: null,
+            challengeId: null,
+          }));
+          await startRegisteredConversation();
+        }
+        return json as { step: string; challengeId?: string; expiresAt?: string };
+      },
+      verifyAuthOtp: async (data) => {
+        if (preview) {
+          setPhase("chat");
+          return;
+        }
+        const isTwoFactor = authState.step === "two_factor";
+        const path = isTwoFactor ? "/two-factor/verify" : "/verify-email";
+        const json = await postAuth(path, { challengeId: data.challengeId, code: data.code });
+        if (isTwoFactor) {
+          setAuthState((current) => ({ ...current, error: null, challengeId: null }));
+          await startRegisteredConversation();
+          return;
+        }
+        if (json.status === "pending_approval") {
+          setAuthState((current) => ({
+            ...current,
+            step: "pending_approval",
+            message:
+              "Votre email est vérifié. Votre inscription attend la validation d’un administrateur.",
+            error: null,
+            challengeId: null,
+          }));
+        } else {
+          setAuthState((current) => ({
+            ...current,
+            step: "login",
+            message: "Votre inscription est active. Vous pouvez vous connecter.",
+            error: null,
+            challengeId: null,
+          }));
+        }
+      },
+      logoutAppUser: async () => {
+        await fetch(`${authBaseUrl}/logout`, { method: "POST", credentials: "include" }).catch(
+          () => undefined,
+        );
+        conversationRef.current = null;
+        setConversationId(null);
+        setMessages([]);
+        setPhase("auth");
+        setAuthState({ step: "login", email: null, message: null, error: null });
       },
       requestOtp: async (data) => {
         if (preview) {
@@ -1000,6 +1244,7 @@ export function TemplateHost({
         if (options?.status !== undefined) params.set("status", options.status);
         const response = await fetch(`${platform}/history?${params.toString()}`, {
           cache: "no-store",
+          credentials: "include",
         });
         const json = (await response.json().catch(() => null)) as
           | (TemplateConversationPage & { error?: string })
@@ -1036,6 +1281,7 @@ export function TemplateHost({
         const response = await fetch(`${platform}/history/open`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          credentials: "include",
           body: JSON.stringify({ token, conversationId: requestedConversationId }),
         });
         const json = (await response.json().catch(() => null)) as {
@@ -1082,6 +1328,7 @@ export function TemplateHost({
         const response = await fetch(`${platform}/history/start`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          credentials: "include",
           body: JSON.stringify({ token }),
         });
         const json = (await response.json().catch(() => null)) as {
@@ -1140,6 +1387,11 @@ export function TemplateHost({
       surface,
       allowAttachments,
       receiveMessages,
+      authBaseUrl,
+      authState.step,
+      postAuth,
+      startRegisteredConversation,
+      startRegisteredConversationPreview,
     ],
   );
 
@@ -1240,6 +1492,7 @@ export function TemplateHost({
           ? { fallback: fallbackMenu }
           : {}),
         ...(generatedFiches.length === 0 ? {} : { generatedFiches }),
+        ...(phase === "auth" || baseContext.state.phase === "auth" ? { auth: authState } : {}),
         ...(baseContext.state.collectionForm === undefined
           ? {}
           : {
@@ -1271,6 +1524,7 @@ export function TemplateHost({
       pendingAttachments,
       collectionActiveFicheKey,
       generatedFiches,
+      authState,
       actions,
       loadData,
       template.capabilities,
@@ -1328,6 +1582,18 @@ export function TemplateHost({
           break;
         case "submitIdentity":
           actions.submitIdentity(action.payload);
+          break;
+        case "registerAppUser":
+          void actions.registerAppUser(action.payload).catch(() => undefined);
+          break;
+        case "loginAppUser":
+          void actions.loginAppUser(action.payload).catch(() => undefined);
+          break;
+        case "verifyAuthOtp":
+          void actions.verifyAuthOtp(action.payload).catch(() => undefined);
+          break;
+        case "logoutAppUser":
+          void actions.logoutAppUser().catch(() => undefined);
           break;
         case "requestOtp":
           void actions.requestOtp(action.payload).then(

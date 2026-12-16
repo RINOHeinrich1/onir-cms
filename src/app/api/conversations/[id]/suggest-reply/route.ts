@@ -2,13 +2,13 @@ import { NextResponse } from "next/server";
 import { suggestOperatorReply } from "@/application/use-cases/conversations/suggest-operator-reply";
 import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
 import { getChatbotHotSet } from "@/infrastructure/cache/chatbot-hot-set";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatOperatorScopeRepository } from "@/infrastructure/db/chat-operator-scope-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgConversationFicheInstanceRepository } from "@/infrastructure/db/conversation-fiche-instance-repository";
 import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { errorResponse } from "../../../_lib/errors";
 import { requireRole } from "../../../_lib/require-user";
 
@@ -24,7 +24,7 @@ const deps = () => {
     links: pgChatLinkRepository(pool),
     configs: pgChatbotConfigRepository(pool),
     hotSet: getChatbotHotSet() ?? undefined,
-    prospects: pgProspectRepository(pool),
+    appUsers: pgAppUserRepository(pool),
     ficheInstances: pgConversationFicheInstanceRepository(pool),
     ai: pgAiClientFactory(pool),
   };

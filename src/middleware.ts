@@ -25,7 +25,7 @@ export const config = {
     "/organisations/:path*",
     "/utilisateurs/:path*",
     "/invitations/:path*",
-    "/prospects/:path*",
+    "/app-users/:path*",
     "/liens/:path*",
     "/fiches/:path*",
     "/fiches-collecte/:path*",

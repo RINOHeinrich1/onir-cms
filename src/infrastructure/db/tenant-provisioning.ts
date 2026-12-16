@@ -6,7 +6,7 @@ const DEFAULT_CONFIDENTIALITE_ID = "00000000-0000-0000-0000-000000000001";
 /**
  * ADR-0025 §7/§9 — provisionne une organisation vide de façon **idempotente**
  * et atomique : clone la politique de confidentialité par défaut, puis
- * assigne tous les templates visuels. Aucune donnée métier (prospect, lien,
+ * assigne tous les templates visuels. Aucune donnée métier (appUser, lien,
  * conversation, fiche, média…) n'est créée.
  */
 export async function provisionOrganizationDefaults(

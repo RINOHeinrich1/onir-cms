@@ -107,14 +107,14 @@ const ficheListParameters = [
   createdTo,
   updatedFrom,
   updatedTo,
-  query("prospectId", { type: "string", format: "uuid" }),
+  query("appUserId", { type: "string", format: "uuid" }),
   query("conversationId", { type: "string", format: "uuid" }),
   query("chatbotId", { type: "string", format: "uuid" }),
   query("linkId", { type: "string", format: "uuid", deprecated: true }),
   query("includeArchived", { type: "boolean", default: false }),
 ];
 
-const prospectListParameters = [
+const appUserListParameters = [
   limit,
   cursor,
   sort,
@@ -140,7 +140,7 @@ const conversationListParameters = [
     default: "toutes",
   }),
   query("chatbotId", { type: "string", format: "uuid" }),
-  query("prospectId", { type: "string", format: "uuid" }),
+  query("appUserId", { type: "string", format: "uuid" }),
 ];
 
 const chatbotListParameters = [
@@ -165,7 +165,7 @@ export function openapiDocument(): JsonSchema {
     tags: [
       { name: "Système" },
       { name: "Fiches" },
-      { name: "Prospects" },
+      { name: "AppUsers" },
       { name: "Conversations" },
       { name: "Chatbots" },
       { name: "Modèles" },
@@ -241,54 +241,50 @@ export function openapiDocument(): JsonSchema {
           { parameters: [pathId()] },
         ),
       },
-      "/prospects": {
+      "/app-users": {
         get: operation(
-          "Prospects",
-          "listProspects",
-          ["prospects:read"],
-          { "200": page(ref("Prospect"), "Liste paginée de prospects") },
-          { parameters: prospectListParameters },
+          "AppUsers",
+          "listAppUsers",
+          ["app_users:read"],
+          { "200": page(ref("AppUser"), "Liste paginée des utilisateurs") },
+          { parameters: appUserListParameters },
         ),
-        post: createOperation(
-          "Prospects",
-          "createProspect",
-          ["prospects:write"],
-          "ProspectCreate",
-          { "201": single(ref("Prospect"), "Prospect créé") },
-        ),
+        post: createOperation("AppUsers", "createAppUser", ["app_users:write"], "AppUserCreate", {
+          "201": single(ref("AppUser"), "AppUser créé"),
+        }),
       },
-      "/prospects/{id}": {
+      "/app-users/{id}": {
         get: operation(
-          "Prospects",
-          "getProspect",
-          ["prospects:read"],
-          { "200": single(ref("Prospect"), "Prospect") },
+          "AppUsers",
+          "getAppUser",
+          ["app_users:read"],
+          { "200": single(ref("AppUser"), "AppUser") },
           { parameters: [pathId()] },
         ),
         patch: operation(
-          "Prospects",
-          "updateProspect",
-          ["prospects:write"],
-          { "200": single(ref("Prospect"), "Prospect modifié") },
+          "AppUsers",
+          "updateAppUser",
+          ["app_users:write"],
+          { "200": single(ref("AppUser"), "AppUser modifié") },
           {
             parameters: [pathId()],
-            requestBody: { required: true, content: json(ref("ProspectPatch")) },
+            requestBody: { required: true, content: json(ref("AppUserPatch")) },
           },
         ),
       },
-      "/prospects/{id}/conversations": {
+      "/app-users/{id}/conversations": {
         get: operation(
-          "Prospects",
-          "listProspectConversations",
+          "AppUsers",
+          "listAppUserConversations",
           ["conversations:read"],
           { "200": single({ type: "array", items: ref("ConversationSummary") }, "Conversations") },
           { parameters: [pathId()] },
         ),
       },
-      "/prospects/{id}/fiches": {
+      "/app-users/{id}/fiches": {
         get: operation(
-          "Prospects",
-          "listProspectFiches",
+          "AppUsers",
+          "listAppUserFiches",
           ["fiches:read"],
           { "200": single({ type: "array", items: ref("Fiche") }, "Fiches") },
           { parameters: [pathId()] },
@@ -448,8 +444,8 @@ export function openapiDocument(): JsonSchema {
             parameters: [
               query("metric", {
                 type: "string",
-                enum: ["prospects", "conversations", "fiches"],
-                default: "prospects",
+                enum: ["appUsers", "conversations", "fiches"],
+                default: "appUsers",
               }),
               query("interval", {
                 type: "string",
@@ -605,13 +601,13 @@ export function openapiDocument(): JsonSchema {
           properties: {
             id: { type: "string", format: "uuid" },
             createdAt: { type: "string", format: "date-time" },
-            prospectId: { type: ["string", "null"], format: "uuid" },
+            appUserId: { type: ["string", "null"], format: "uuid" },
             conversationId: { type: ["string", "null"], format: "uuid" },
             archived: { type: "boolean" },
             data: { type: "object", additionalProperties: true },
           },
         },
-        Prospect: {
+        AppUser: {
           type: "object",
           properties: {
             id: { type: "string", format: "uuid" },
@@ -630,7 +626,7 @@ export function openapiDocument(): JsonSchema {
             updatedAt: { type: "string", format: "date-time" },
           },
         },
-        ProspectCreate: {
+        AppUserCreate: {
           type: "object",
           required: ["nom", "nature", "email"],
           properties: {
@@ -643,7 +639,7 @@ export function openapiDocument(): JsonSchema {
             detail: { type: "string" },
           },
         },
-        ProspectPatch: {
+        AppUserPatch: {
           type: "object",
           properties: {
             nom: { type: "string" },
@@ -730,7 +726,7 @@ export function openapiDocument(): JsonSchema {
             chatbotId: { type: "string", format: "uuid" },
             chatbotLabel: { type: "string" },
             chatbotType: { type: "string", enum: ["specifique", "standard"] },
-            prospectId: { type: ["string", "null"], format: "uuid" },
+            appUserId: { type: ["string", "null"], format: "uuid" },
             visitor: {
               type: "object",
               properties: {
@@ -750,7 +746,7 @@ export function openapiDocument(): JsonSchema {
           properties: {
             id: { type: "string", format: "uuid" },
             chatbotId: { type: "string", format: "uuid" },
-            prospectId: { type: ["string", "null"], format: "uuid" },
+            appUserId: { type: ["string", "null"], format: "uuid" },
             visitor: { type: "object", additionalProperties: true },
             status: { type: "string", enum: ["en_cours", "finalisee"] },
             lastMessageAt: { type: ["string", "null"], format: "date-time" },
@@ -766,7 +762,7 @@ export function openapiDocument(): JsonSchema {
             conversation: ref("Conversation"),
             messages: { type: "array", items: ref("Message") },
             chatbot: { type: ["object", "null"], additionalProperties: true },
-            prospect: { type: ["object", "null"], additionalProperties: true },
+            appUser: { type: ["object", "null"], additionalProperties: true },
             fiches: { type: "array", items: ref("Fiche") },
           },
         },
@@ -796,7 +792,7 @@ export function openapiDocument(): JsonSchema {
             type: { type: "string", enum: ["specifique", "standard"] },
             active: { type: "boolean" },
             expiresAt: { type: ["string", "null"], format: "date-time" },
-            prospectId: { type: ["string", "null"], format: "uuid" },
+            appUserId: { type: ["string", "null"], format: "uuid" },
             sources: { type: "object", additionalProperties: true },
             channels: { type: "object", additionalProperties: true },
             ai: { type: "object", additionalProperties: true },
@@ -812,7 +808,7 @@ export function openapiDocument(): JsonSchema {
             label: { type: "string", maxLength: 120 },
             type: { type: "string", enum: ["specifique", "standard"] },
             config: { type: "object", additionalProperties: true },
-            prospectId: { type: ["string", "null"], format: "uuid" },
+            appUserId: { type: ["string", "null"], format: "uuid" },
             expiresAt: { type: ["string", "null"], format: "date-time" },
             sources: { type: "object", additionalProperties: true },
             channels: { type: "object", additionalProperties: true },
@@ -831,7 +827,7 @@ export function openapiDocument(): JsonSchema {
         StatisticsSummary: {
           type: "object",
           properties: {
-            prospects: { type: "integer" },
+            appUsers: { type: "integer" },
             conversations: { type: "integer" },
             activeConversations: { type: "integer" },
             finalisedConversations: { type: "integer" },

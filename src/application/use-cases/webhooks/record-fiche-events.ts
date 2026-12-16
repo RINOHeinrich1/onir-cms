@@ -33,7 +33,7 @@ function definitionFor(config: ChatbotConfig, ficheKey: string): TemplateDefinit
 function payloadFor(input: {
   config: ChatbotConfig;
   conversationId: string;
-  prospectId: string | null;
+  appUserId: string | null;
   instance: ConversationFicheInstance;
   definition: TemplateDefinition;
   attachmentCounts: Readonly<Record<string, number>>;
@@ -47,7 +47,7 @@ function payloadFor(input: {
     attachmentCounts: input.attachmentCounts,
     status: input.instance.status,
     conversationId: input.conversationId,
-    prospectId: input.prospectId,
+    appUserId: input.appUserId,
     chatLinkId: input.config.chatLinkId,
     configId: input.config.id,
     occurredAt: new Date().toISOString(),
@@ -60,7 +60,7 @@ export async function recordFicheTransition(
     organizationId: string;
     config: ChatbotConfig;
     conversationId: string;
-    prospectId: string | null;
+    appUserId: string | null;
     instance: ConversationFicheInstance;
     before: {
       data: Record<string, unknown>;
@@ -137,7 +137,7 @@ export async function recordFicheTransition(
         payload: payloadFor({
           config: input.config,
           conversationId: input.conversationId,
-          prospectId: input.prospectId,
+          appUserId: input.appUserId,
           instance: input.instance,
           definition,
           attachmentCounts: input.afterAttachmentCounts ?? input.before.attachmentCounts,
@@ -155,7 +155,7 @@ export async function recordValidatedFiche(
     organizationId: string;
     config: ChatbotConfig;
     conversationId: string;
-    prospectId: string | null;
+    appUserId: string | null;
     fiche: Fiche;
   },
 ): Promise<void> {
@@ -198,7 +198,7 @@ export async function recordValidatedFiche(
         attachmentCounts,
         status: "complete",
         conversationId: input.conversationId,
-        prospectId: input.prospectId,
+        appUserId: input.appUserId,
         chatLinkId: input.config.chatLinkId,
         configId: input.config.id,
         occurredAt: new Date().toISOString(),

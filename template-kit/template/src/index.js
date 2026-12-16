@@ -206,6 +206,11 @@ class StarterTemplate extends HTMLElement {
   #collectionOpen = false;
   #collectionPicker = false;
   #collectionFicheKey = null;
+  #authMode = null;
+  #historyOpen = false;
+  #historyPage = null;
+  #historyLoading = false;
+  #historyError = "";
   #finishing = false;
   #finishTimer = null;
 
@@ -265,7 +270,12 @@ class StarterTemplate extends HTMLElement {
 
   #render() {
     const ctx = this.#ctx;
-    if (ctx?.state.phase !== "chat") this.#messageNodes.clear();
+    if (ctx?.state.phase !== "chat") {
+      this.#messageNodes.clear();
+      this.#historyOpen = false;
+      this.#historyPage = null;
+      this.#historyError = "";
+    }
     if (!ctx) {
       this.#root.replaceChildren(el("p", { class: "loading", text: "Chargement…" }));
       return;
@@ -457,7 +467,7 @@ class StarterTemplate extends HTMLElement {
         .identity p { margin: 0 0 16px; color: var(--page-muted); font-size: 13px; line-height: 1.5; }
         .identity form { display: flex; flex-direction: column; gap: 12px; }
         .identity label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 650; }
-        .identity input[type="text"], .identity input[type="email"] { padding: 10px 11px; border: 1px solid var(--page-border); border-radius: 10px; background: var(--page-surface); color: var(--page-ink); }
+        .identity input[type="text"], .identity input[type="email"], .identity input[type="password"], .identity input[type="number"], .identity input[type="url"], .identity textarea, .identity select { padding: 10px 11px; border: 1px solid var(--page-border); border-radius: 10px; background: var(--page-surface); color: var(--page-ink); }
         .identity .check { flex-direction: row; align-items: flex-start; gap: 8px; font-weight: 400; line-height: 1.45; }
         .identity button[type="submit"] { padding: 11px; border: 0; border-radius: 10px; background: var(--page-primary); color: #fff; font-weight: 700; cursor: pointer; }
         .identity a { color: var(--page-primary); }
@@ -488,6 +498,18 @@ class StarterTemplate extends HTMLElement {
         ${SOURCE_STYLE}
         .bubble { min-width: 0; }
         .loading { padding: 24px; text-align: center; color: #64748b; }
+        .history-bar { display: flex; justify-content: flex-end; padding: 10px 14px 0; }
+        .history-toggle { padding: 7px 11px; border: 1px solid var(--page-border); border-radius: 999px; background: var(--page-surface); color: var(--page-primary); font-size: 11px; font-weight: 700; cursor: pointer; }
+        .history-panel { margin: 10px 14px 0; padding: 12px; border: 1px solid var(--page-border); border-radius: 12px; background: var(--page-surface); }
+        .history-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+        .history-panel-head h2 { margin: 0; font-size: 13px; }
+        .history-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 220px; overflow-y: auto; }
+        .history-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--page-border); border-radius: 10px; background: var(--page-bg); }
+        .history-item-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+        .history-item-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+        .history-item-copy span { color: var(--page-muted); font-size: 10px; }
+        .history-item button, .history-new { padding: 6px 9px; border: 1px solid var(--page-primary); border-radius: 8px; background: var(--page-primary); color: #fff; font-size: 10.5px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+        .history-new { background: transparent; color: var(--page-primary); }
         @media (max-width: 520px) {
           .page { width: 100%; height: 100dvh; margin: 0; border-radius: 0; border-left: 0; border-right: 0; }
           .log { padding: 14px; }
@@ -524,12 +546,203 @@ class StarterTemplate extends HTMLElement {
     ]);
 
     const content =
-      ctx.state.phase === "otp"
-        ? this.#otpForm(ctx)
-        : ctx.state.phase === "identity"
-          ? this.#identityForm(ctx)
-          : this.#chat(ctx, finalised, header);
+      ctx.state.phase === "auth"
+        ? this.#authForm(ctx)
+        : ctx.state.phase === "otp"
+          ? this.#otpForm(ctx)
+          : ctx.state.phase === "identity"
+            ? this.#identityForm(ctx)
+            : this.#chat(ctx, finalised, header);
     this.#root.replaceChildren(style, el("main", { class: "page" }, [header, content]));
+  }
+
+  #authForm(ctx) {
+    const auth = ctx.state.auth ?? { step: "login" };
+    const error = el("p", { class: "otp-error", role: "alert", text: auth.error ?? "" });
+    const root = el("div", { class: "identity" });
+
+    if (auth.step === "pending_approval" || auth.step === "suspended") {
+      root.append(
+        el("h2", { text: auth.step === "pending_approval" ? "Inscription en attente" : "Compte suspendu" }),
+        el("p", {
+          text:
+            auth.message ??
+            (auth.step === "pending_approval"
+              ? "Votre email est vérifié. Votre inscription doit être validée par un administrateur."
+              : "Votre accès à cette application est suspendu."),
+        }),
+        el("button", {
+          type: "button",
+          class: "link-button",
+          text: "Retour à la connexion",
+          onclick: () => {
+            ctx.actions.logoutAppUser().catch(() => undefined);
+          },
+        }),
+      );
+      return root;
+    }
+
+    if (auth.step === "verify_email" || auth.step === "two_factor") {
+      const code = el("input", {
+        type: "text",
+        inputmode: "numeric",
+        maxlength: "6",
+        autocomplete: "one-time-code",
+        placeholder: "123456",
+        required: "true",
+      });
+      const submit = el("button", { type: "submit", text: "Valider le code" });
+      let challengeId = typeof auth.challengeId === "string" ? auth.challengeId : "";
+      root.append(
+        el("h2", { text: auth.step === "two_factor" ? "Vérification en deux étapes" : "Vérifiez votre email" }),
+        el("p", {
+          text:
+            auth.message ??
+            `Un code à 6 chiffres a été envoyé à ${auth.email ?? "votre adresse email"}.`,
+        }),
+        error,
+        el("form", {
+          onsubmit: async (event) => {
+            event.preventDefault();
+            error.textContent = "";
+            if (!/^\d{6}$/.test(code.value.trim())) {
+              error.textContent = "Saisissez le code à 6 chiffres.";
+              return;
+            }
+            submit.disabled = true;
+            submit.textContent = "Vérification…";
+            try {
+              await ctx.actions.verifyAuthOtp({ challengeId, code: code.value.trim() });
+            } catch (cause) {
+              error.textContent = cause instanceof Error ? cause.message : "Code invalide ou expiré.";
+              submit.disabled = false;
+              submit.textContent = "Valider le code";
+            }
+          },
+        }, [
+          el("label", {}, ["Code de vérification", code]),
+          submit,
+        ]),
+      );
+      return root;
+    }
+
+    const mode = this.#authMode ?? (auth.step === "register" ? "register" : "login");
+    const email = el("input", {
+      type: "email",
+      name: "email",
+      required: "true",
+      autocomplete: "email",
+      placeholder: "vous@exemple.mg",
+      value: typeof auth.email === "string" ? auth.email : "",
+    });
+    const password = el("input", {
+      type: "password",
+      name: "password",
+      required: "true",
+      minlength: "8",
+      autocomplete: mode === "login" ? "current-password" : "new-password",
+      placeholder: "8 caractères minimum",
+    });
+    const consent = el("input", { type: "checkbox", name: "consentement" });
+    const profileFields = mode === "register" && Array.isArray(auth.profileFields) ? auth.profileFields : [];
+    const profileControls = new Map();
+    const profileNodes = profileFields.map((field) => {
+      const key = `profile_${field.name}`;
+      let control;
+      if (field.type === "textarea") {
+        control = el("textarea", { name: key, rows: "3", required: field.required ? "true" : undefined });
+      } else if (field.type === "select" && Array.isArray(field.options) && field.options.length > 0) {
+        control = el("select", { name: key, required: field.required ? "true" : undefined }, [
+          el("option", { value: "", text: "— Choisir —" }),
+          ...field.options.map((option) => el("option", { value: option, text: option })),
+        ]);
+      } else {
+        const type = field.type === "email" ? "email" : field.type === "url" ? "url" : field.type === "number" ? "number" : "text";
+        control = el("input", {
+          type,
+          name: key,
+          required: field.required ? "true" : undefined,
+          placeholder: field.example ?? "",
+        });
+      }
+      profileControls.set(field.name, { field, control });
+      return el("label", {}, [`${field.label}${field.required ? " *" : ""}`, control]);
+    });
+    const submit = el("button", { type: "submit", text: mode === "login" ? "Se connecter" : "Créer mon compte" });
+    const switchButton = el("button", {
+      type: "button",
+      class: "link-button",
+      text: mode === "login" ? "Je n’ai pas de compte" : "J’ai déjà un compte",
+      onclick: () => {
+        this.#authMode = mode === "login" ? "register" : "login";
+        this.#render();
+      },
+    });
+    root.append(
+      el("h2", { text: mode === "login" ? "Connexion" : "Créer un compte" }),
+      el("p", {
+        text:
+          auth.message ??
+          (mode === "login"
+            ? "Connectez-vous pour accéder à cette application."
+            : "Inscrivez-vous pour accéder à cette application."),
+      }),
+      error,
+      el("form", {
+        onsubmit: async (event) => {
+          event.preventDefault();
+          error.textContent = "";
+          if (!email.value.trim() || !password.value) return;
+          if (mode === "register" && ctx.consent && !consent.checked) {
+            error.textContent = "Vous devez accepter la politique de confidentialité.";
+            return;
+          }
+          submit.disabled = true;
+          submit.textContent = "En cours…";
+          try {
+            if (mode === "login") {
+              await ctx.actions.loginAppUser({
+                email: email.value.trim().toLowerCase(),
+                password: password.value,
+              });
+            } else {
+              const profileData = {};
+              for (const [name, { field, control }] of profileControls) {
+                const raw = String(control.value ?? "").trim();
+                if (raw === "") continue;
+                profileData[name] = field.type === "number" ? Number(raw) : raw;
+              }
+              await ctx.actions.registerAppUser({
+                email: email.value.trim().toLowerCase(),
+                password: password.value,
+                consentement: consent.checked,
+                ...(Object.keys(profileData).length === 0 ? {} : { profileData }),
+              });
+            }
+          } catch (cause) {
+            error.textContent =
+              cause instanceof Error ? cause.message : "Authentification impossible.";
+            submit.disabled = false;
+            submit.textContent = mode === "login" ? "Se connecter" : "Créer mon compte";
+          }
+        },
+      }, [
+        el("label", {}, ["Email", email]),
+        el("label", {}, ["Mot de passe", password]),
+        ...profileNodes,
+        mode === "register" && ctx.consent
+          ? el("label", { class: "check" }, [
+              consent,
+              el("span", { text: ` ${ctx.consent.texte}` }),
+            ])
+          : null,
+        submit,
+        switchButton,
+      ]),
+    );
+    return root;
   }
 
   #otpForm(ctx) {
@@ -694,6 +907,78 @@ class StarterTemplate extends HTMLElement {
       el("div", { class: "source-list", hidden: "" }),
       media.length ? el("div", { class: "media" }, media) : null]);
     return el("li", { class: `message ${message.role}${author === null ? "" : " operator"}` }, [bubble]);
+  }
+
+  async #toggleHistory(ctx) {
+    if (this.#historyOpen) {
+      this.#historyOpen = false;
+      this.#render();
+      return;
+    }
+    this.#historyOpen = true;
+    this.#historyLoading = true;
+    this.#historyError = "";
+    this.#render();
+    try {
+      this.#historyPage = await ctx.actions.loadConversations({ limit: 20 });
+    } catch (cause) {
+      this.#historyError = cause instanceof Error ? cause.message : "Historique indisponible";
+    } finally {
+      this.#historyLoading = false;
+      this.#render();
+    }
+  }
+
+  #historyPanel(ctx) {
+    const head = el("div", { class: "history-panel-head" }, [
+      el("h2", { text: "Mes conversations" }),
+      el("button", {
+        type: "button",
+        class: "history-new",
+        text: "Nouvelle conversation",
+        onclick: async () => {
+          try {
+            await ctx.actions.startConversation();
+            this.#historyOpen = false;
+            this.#render();
+          } catch (cause) {
+            this.#historyError = cause instanceof Error ? cause.message : "Démarrage impossible";
+            this.#render();
+          }
+        },
+      }),
+    ]);
+    if (this.#historyLoading) return el("section", { class: "history-panel" }, [head, el("p", { class: "loading", text: "Chargement…" })]);
+    if (this.#historyError !== "") return el("section", { class: "history-panel" }, [head, el("p", { class: "otp-error", role: "alert", text: this.#historyError })]);
+    const conversations = Array.isArray(this.#historyPage?.conversations) ? this.#historyPage.conversations : [];
+    if (conversations.length === 0) {
+      return el("section", { class: "history-panel" }, [head, el("p", { class: "loading", text: "Aucune conversation pour le moment." })]);
+    }
+    const list = el("ul", { class: "history-list" }, conversations.map((conversation) =>
+      el("li", { class: "history-item" }, [
+        el("div", { class: "history-item-copy" }, [
+          el("strong", { text: conversation.title || conversation.assistantName || "Conversation" }),
+          el("span", {
+            text: `${conversation.statut === "finalisee" ? "Terminée" : "En cours"} · ${new Date(conversation.lastMessageAt ?? conversation.createdAt).toLocaleDateString("fr-FR")}`,
+          }),
+        ]),
+        el("button", {
+          type: "button",
+          text: "Reprendre",
+          onclick: async () => {
+            try {
+              await ctx.actions.openConversation(conversation.id);
+              this.#historyOpen = false;
+              this.#render();
+            } catch (cause) {
+              this.#historyError = cause instanceof Error ? cause.message : "Ouverture impossible";
+              this.#render();
+            }
+          },
+        }),
+      ]),
+    ));
+    return el("section", { class: "history-panel" }, [head, list]);
   }
 
   #chat(ctx, finalised, header) {
@@ -906,7 +1191,21 @@ class StarterTemplate extends HTMLElement {
             onclick: () => this.#openCollection(),
           })
         : null;
+    const historyAvailable = Array.isArray(ctx.capabilities) && ctx.capabilities.includes("history");
+    const historyBar = historyAvailable
+      ? el("div", { class: "history-bar" }, [
+          el("button", {
+            type: "button",
+            class: "history-toggle",
+            text: this.#historyOpen ? "Masquer mes conversations" : "Mes conversations",
+            onclick: () => void this.#toggleHistory(ctx),
+          }),
+        ])
+      : null;
+    const historyPanel = historyAvailable && this.#historyOpen ? this.#historyPanel(ctx) : null;
     const body = el("div", { class: "body" }, [
+      historyBar,
+      historyPanel,
       log,
       finalised
         ? el("div", { class: "done" }, [

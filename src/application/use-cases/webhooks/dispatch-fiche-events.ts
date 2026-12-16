@@ -56,7 +56,7 @@ export async function dispatchFicheEvents(
             data: event.payload.data,
             attachmentCounts: event.payload.attachmentCounts ?? {},
             conversationId: event.conversationId,
-            prospectId: event.payload.prospectId,
+            appUserId: event.payload.appUserId,
           },
         );
         if (missing.length > 0) {

@@ -62,7 +62,7 @@ async function create(
   const owner = options.owner ?? scope;
   const row = await pgFicheRepository(pool).create(owner.organizationId, {
     conversationId: null,
-    prospectId: null,
+    appUserId: null,
     createdBy: null,
     definition,
     ficheCollecteId: owner.modelId,

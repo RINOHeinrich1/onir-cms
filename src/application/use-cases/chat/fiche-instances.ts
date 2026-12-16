@@ -242,7 +242,7 @@ export async function applyFicheDetection(input: {
   organizationId: string;
   detected: readonly DetectedFicheInstance[];
   events?: FicheEventRecorderDependencies | undefined;
-  prospectId?: string | null | undefined;
+  appUserId?: string | null | undefined;
   attachmentCounts?: Readonly<Record<string, number>>;
 }): Promise<ConversationFicheInstance | null> {
   const existing = await input.repo.listByConversation(input.organizationId, input.conversationId);
@@ -271,7 +271,7 @@ export async function applyFicheDetection(input: {
         organizationId: input.organizationId,
         config: input.config,
         conversationId: input.conversationId,
-        prospectId: input.prospectId ?? null,
+        appUserId: input.appUserId ?? null,
         instance: saved,
         before: {
           data: before?.data ?? {},
@@ -317,7 +317,7 @@ export async function syncFicheInstances(input: {
   conversationId: string;
   organizationId: string;
   events?: FicheEventRecorderDependencies | undefined;
-  prospectId?: string | null | undefined;
+  appUserId?: string | null | undefined;
 }): Promise<ConversationFicheInstance | null> {
   const attachmentCounts = await attachmentCountsForConversation(
     input.events?.attachments,
@@ -349,7 +349,7 @@ export async function syncFicheInstances(input: {
     organizationId: input.organizationId,
     detected,
     events: input.events,
-    prospectId: input.prospectId,
+    appUserId: input.appUserId,
     attachmentCounts,
   });
 }

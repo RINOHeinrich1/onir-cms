@@ -476,7 +476,7 @@ export async function inspectFunctionalDependencies(
       );
     }
   }
-  // Specific links still need explicit prospect binding in B03.C; never consider
+  // Specific links still need explicit appUser binding in B03.C; never consider
   // this partial result sufficient for creating such a link.
   const channels = bundle.chatbot.channels;
   const pinned = new Map<

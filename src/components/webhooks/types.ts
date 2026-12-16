@@ -19,9 +19,9 @@ export type WebhookChatbotOption = {
 
 export type WebhookFieldOption = {
   key: string;
-  source: "field" | "meta" | "prospect" | "attachment";
+  source: "field" | "meta" | "appUser" | "attachment";
   field: string;
   label: string;
-  kind: "model" | "meta" | "prospect";
+  kind: "model" | "meta" | "appUser";
   file: boolean;
 };

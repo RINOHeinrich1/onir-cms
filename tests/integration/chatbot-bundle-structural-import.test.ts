@@ -1005,7 +1005,7 @@ describe("B04.B provisioning PostgreSQL (rollback only)", () => {
     );
     const reusable = await pgFicheRepository(pool).create(org, {
       conversationId: null,
-      prospectId: null,
+      appUserId: null,
       createdBy: actor.id,
       ficheCollecteId: existing.id,
       ficheKey: existing.key,

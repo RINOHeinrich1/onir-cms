@@ -20,7 +20,7 @@ type ConversationMenuMode = "detail" | "list";
  */
 export function ConversationActionsMenu({
   conversationId,
-  prospectHref,
+  appUserHref,
   archivee,
   canWrite,
   canGenerateFiche,
@@ -32,7 +32,7 @@ export function ConversationActionsMenu({
   onChanged,
 }: {
   conversationId: string;
-  prospectHref: string | null;
+  appUserHref: string | null;
   archivee: boolean;
   canWrite: boolean;
   canGenerateFiche: boolean;
@@ -130,7 +130,7 @@ export function ConversationActionsMenu({
       triggerClassName={triggerClassName}
       panelClassName={panelClassName}
     >
-      {prospectHref !== null ? <Link href={prospectHref}>Voir l’utilisateur</Link> : null}
+      {appUserHref !== null ? <Link href={appUserHref}>Voir l’utilisateur</Link> : null}
       {summaryHref !== null ? (
         <Link href={summaryHref}>Résumé</Link>
       ) : (

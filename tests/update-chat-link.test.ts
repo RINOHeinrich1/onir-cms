@@ -77,7 +77,7 @@ function linkRow(expiresAt: string | null): ChatLink {
     type: "standard",
     surface: "page",
     identificationMode: "contact",
-    prospectId: null,
+    appUserId: null,
     createdBy: "admin-1",
     actif: true,
     expiresAt,

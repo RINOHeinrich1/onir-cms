@@ -65,7 +65,7 @@ npm run pack       # release/<id>-<version>.onirtech-template
 | `react` | Vite | `dist/index.js` | `styles.css?inline` |
 | `vue` | Vite | `dist/index.js` | `styles.css?inline` |
 
-Les projets générés ciblent le SDK `^0.3.0` du dépôt et rendent les champs
+Les projets générés ciblent le SDK `^0.4.0` du dépôt et rendent les champs
 `message.sources` par type (`src/sources.js`, testé par `tests/sources.test.js`).
 Vérifiez la publication npm de cette version et du générateur actualisé avant
 l'installation. Sinon, construisez le SDK (`npm install`, `npm run build`,

@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
 import type { ConfidentialiteRepository } from "@/application/ports/confidentialite-repository";
 import type { MembershipRepository } from "@/application/ports/membership-repository";
 import type { OrganizationRepository } from "@/application/ports/organization-repository";
-import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import type { SessionRepository } from "@/application/ports/session-repository";
 import type { UserRepository } from "@/application/ports/user-repository";
 import type { VisualTemplateRepository } from "@/application/ports/visual-template-repository";
@@ -31,7 +31,7 @@ function link(organizationId: string): ChatLink {
     type: "standard",
     surface: "page",
     identificationMode: "contact",
-    prospectId: null,
+    appUserId: null,
     createdBy: "admin-a",
     actif: true,
     expiresAt: null,
@@ -53,7 +53,7 @@ function link(organizationId: string): ChatLink {
 
 function createDeps(created: { organizationId?: string }): {
   links: ChatLinkRepository;
-  prospects: ProspectRepository;
+  appUsers: AppUserRepository;
   configs: ChatbotConfigRepository;
   confidentialites: ConfidentialiteRepository;
   visualTemplates: VisualTemplateRepository;
@@ -64,7 +64,7 @@ function createDeps(created: { organizationId?: string }): {
       return link(organizationId);
     }),
   } as unknown as ChatLinkRepository;
-  const prospects = {} as ProspectRepository;
+  const appUsers = {} as AppUserRepository;
   const confidentialites = {
     listActives: async () => [],
   } as unknown as ConfidentialiteRepository;
@@ -72,7 +72,7 @@ function createDeps(created: { organizationId?: string }): {
   const configs = {
     createVersion: vi.fn(async () => ({ id: "cfg-1" })),
   } as unknown as ChatbotConfigRepository;
-  return { links, prospects, configs, confidentialites, visualTemplates };
+  return { links, appUsers, configs, confidentialites, visualTemplates };
 }
 
 describe("résolution tenant — aucun organizationId client (ADR-0025 §4)", () => {

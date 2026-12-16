@@ -13,11 +13,11 @@ export const ACTIONS = [
   "users:create",
   "users:update",
   "users:delete",
-  "prospects:list",
-  "prospects:read",
-  "prospects:create",
-  "prospects:update",
-  "prospects:delete",
+  "app_users:list",
+  "app_users:read",
+  "app_users:create",
+  "app_users:update",
+  "app_users:delete",
   "chat:use",
   "links:list",
   "links:create",
@@ -103,8 +103,8 @@ export type Action = (typeof ACTIONS)[number];
 
 const READ_ONLY: readonly Action[] = [
   "dashboard:view",
-  "prospects:list",
-  "prospects:read",
+  "app_users:list",
+  "app_users:read",
   "links:list",
   "conversations:list",
   "conversations:read",
@@ -125,11 +125,11 @@ const READ_ONLY: readonly Action[] = [
 
 const MARKETEUR: readonly Action[] = [
   "dashboard:view",
-  "prospects:list",
-  "prospects:read",
-  "prospects:create",
-  "prospects:update",
-  "prospects:delete",
+  "app_users:list",
+  "app_users:read",
+  "app_users:create",
+  "app_users:update",
+  "app_users:delete",
   "chat:use",
   "links:list",
   "links:create",
@@ -185,7 +185,7 @@ const MARKETEUR: readonly Action[] = [
 
 /**
  * Opérateur chat (ADR-0043) : accès strictement limité aux conversations de
- * son périmètre. Aucun accès aux liens, prospects, fiches globales ou
+ * son périmètre. Aucun accès aux liens, utilisateurs, fiches globales ou
  * administration.
  */
 const OPERATEUR: readonly Action[] = [

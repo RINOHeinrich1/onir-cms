@@ -10,12 +10,13 @@ import { parseDate, queryString } from "../../_lib/query";
 
 export const dynamic = "force-dynamic";
 
-const METRICS: StatisticsMetric[] = ["prospects", "conversations", "fiches"];
+const METRICS: StatisticsMetric[] = ["appUsers", "conversations", "fiches"];
 const INTERVALS: StatisticsInterval[] = ["day", "week", "month"];
 
 export const GET = withApiKey("statistiques:read", async ({ request, requestId, principal }) => {
   const params = new URL(request.url).searchParams;
-  const metric = queryString(params, "metric") ?? "prospects";
+  const rawMetric = queryString(params, "metric");
+  const metric = rawMetric === "prospects" ? "appUsers" : (rawMetric ?? "appUsers");
   const interval = queryString(params, "interval") ?? "day";
   if (!METRICS.includes(metric as StatisticsMetric)) {
     throw new ValidationError("metric invalide");

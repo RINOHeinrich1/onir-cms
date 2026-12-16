@@ -1,11 +1,11 @@
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatOperatorScopeRepository } from "@/infrastructure/db/chat-operator-scope-repository";
 import { pgConfidentialiteRepository } from "@/infrastructure/db/confidentialite-repository";
 import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { addMembership, makeOrganization, makeUser, setupDb } from "./helpers/db";
 
 let pool: Pool;
@@ -20,7 +20,7 @@ function linkInput(tokenHash: string) {
     type: "standard" as const,
     surface: "page" as const,
     identificationMode: "contact" as const,
-    prospectId: null,
+    appUserId: null,
     createdBy: null,
     expiresAt: null,
     sources: { connaissances: true, phototheque: true, lien: true },
@@ -50,9 +50,9 @@ afterAll(async () => {
   await pool.end();
 });
 
-describe("isolation croisée SQL — prospects", () => {
+describe("isolation croisée SQL — appUsers", () => {
   it("findById / list / update / delete scopés", async () => {
-    const repo = pgProspectRepository(pool);
+    const repo = pgAppUserRepository(pool);
     const base = {
       nom: "Nom",
       prenom: "Prénom",
@@ -63,8 +63,11 @@ describe("isolation croisée SQL — prospects", () => {
       detail: "",
       createdBy: null,
     };
-    const a = await repo.create(orgA, { ...base, email: "a@p.com" });
-    const b = await repo.create(orgB, { ...base, email: "b@p.com" });
+    const links = pgChatLinkRepository(pool);
+    const linkA = await links.create(orgA, linkInput("hash-app-user-a"));
+    const linkB = await links.create(orgB, linkInput("hash-app-user-b"));
+    const a = await repo.create(orgA, { ...base, email: "a@p.com", lienId: linkA.id });
+    const b = await repo.create(orgB, { ...base, email: "b@p.com", lienId: linkB.id });
 
     expect(await repo.findById(orgA, b.id)).toBeNull();
     expect((await repo.list(orgA)).map((row) => row.id)).toEqual([a.id]);
@@ -73,15 +76,21 @@ describe("isolation croisée SQL — prospects", () => {
     expect(await repo.delete(orgA, b.id)).toBe(false);
     expect(await repo.findById(orgB, b.id)).not.toBeNull();
     // Unicité par organisation : même email autorisé dans deux organisations.
-    const aBis = await repo.create(orgB, { ...base, email: "a@p.com" });
+    const aBis = await repo.create(orgB, {
+      ...base,
+      email: "a@p.com",
+      lienId: linkB.id,
+    });
     expect(aBis.organizationId).toBe(orgB);
+    await links.delete(orgA, linkA.id);
+    await links.delete(orgB, linkB.id);
   });
 });
 
-describe("filtre d'origine SQL — prospects", () => {
-  it("sépare les manuels des prospects issus d'un libellé de lien", async () => {
+describe("filtre d'origine SQL — appUsers", () => {
+  it("sépare les manuels des utilisateurs issus d'un libellé de lien", async () => {
     const links = pgChatLinkRepository(pool);
-    const prospects = pgProspectRepository(pool);
+    const appUsers = pgAppUserRepository(pool);
     const link = await links.create(orgA, linkInput("hash-origine"));
     const linkB = await links.create(orgB, linkInput("hash-origine-b"));
     const base = {
@@ -93,33 +102,34 @@ describe("filtre d'origine SQL — prospects", () => {
       detail: "",
       createdBy: null,
     };
-    const manual = await prospects.create(orgA, {
+    const manual = await appUsers.create(orgA, {
       ...base,
       email: "manuel-filtre@example.com",
+      lienId: link.id,
     });
-    const viaLink = await prospects.create(orgA, {
+    const viaLink = await appUsers.create(orgA, {
       ...base,
       email: "lien-filtre@example.com",
       origine: "libre",
       lienId: link.id,
     });
-    await prospects.create(orgB, {
+    await appUsers.create(orgB, {
       ...base,
       email: "lien-filtre-b@example.com",
       origine: "libre",
       lienId: linkB.id,
     });
 
-    const manuels = await prospects.list(orgA, { kind: "manuel" });
+    const manuels = await appUsers.list(orgA, { kind: "manuel" });
     expect(manuels.map((row) => row.id)).toContain(manual.id);
     expect(manuels.map((row) => row.id)).not.toContain(viaLink.id);
     expect(
-      (await prospects.list(orgA, { kind: "lien", label: "hash-origine" })).map((row) => row.id),
+      (await appUsers.list(orgA, { kind: "lien", label: "hash-origine" })).map((row) => row.id),
     ).toEqual([viaLink.id]);
-    expect(await prospects.listLinkLabels(orgA)).toEqual(["hash-origine"]);
+    expect(await appUsers.listLinkLabels(orgA)).toEqual(["hash-origine"]);
 
-    await prospects.delete(orgA, manual.id);
-    await prospects.delete(orgA, viaLink.id);
+    await appUsers.delete(orgA, manual.id);
+    await appUsers.delete(orgA, viaLink.id);
     await links.delete(orgA, link.id);
     await links.delete(orgB, linkB.id);
   });
@@ -165,7 +175,7 @@ describe("isolation croisée SQL — liens et conversations", () => {
       visitorNom: "",
       visitorEmail: "",
       visitorContacts: [],
-      prospectId: null,
+      appUserId: null,
       consentementAt: null,
       confidentialiteId: null,
     });
@@ -174,7 +184,7 @@ describe("isolation croisée SQL — liens et conversations", () => {
       visitorNom: "",
       visitorEmail: "",
       visitorContacts: [],
-      prospectId: null,
+      appUserId: null,
       consentementAt: null,
       confidentialiteId: null,
     });
@@ -210,7 +220,7 @@ describe("isolation croisée SQL — liens et conversations", () => {
       visitorNom: "",
       visitorEmail: "",
       visitorContacts: [],
-      prospectId: null,
+      appUserId: null,
       consentementAt: null,
       confidentialiteId: null,
     });
@@ -219,7 +229,7 @@ describe("isolation croisée SQL — liens et conversations", () => {
       visitorNom: "",
       visitorEmail: "",
       visitorContacts: [],
-      prospectId: null,
+      appUserId: null,
       consentementAt: null,
       confidentialiteId: null,
     });
@@ -243,7 +253,7 @@ describe("isolation croisée SQL — liens et conversations", () => {
       visitorNom: "Jean",
       visitorEmail: "jean@example.com",
       visitorContacts: [],
-      prospectId: null,
+      appUserId: null,
       consentementAt: null,
       confidentialiteId: null,
     });
@@ -307,7 +317,7 @@ describe("isolation croisée SQL — fiches et confidentialités", () => {
       visitorNom: "",
       visitorEmail: "",
       visitorContacts: [],
-      prospectId: null,
+      appUserId: null,
       consentementAt: null,
       confidentialiteId: null,
     });
@@ -316,19 +326,19 @@ describe("isolation croisée SQL — fiches et confidentialités", () => {
       visitorNom: "",
       visitorEmail: "",
       visitorContacts: [],
-      prospectId: null,
+      appUserId: null,
       consentementAt: null,
       confidentialiteId: null,
     });
     const ficheA = await fiches.create(orgA, {
       conversationId: convA.id,
-      prospectId: null,
+      appUserId: null,
       createdBy: null,
       data: {},
     });
     const ficheB = await fiches.create(orgB, {
       conversationId: convB.id,
-      prospectId: null,
+      appUserId: null,
       createdBy: null,
       data: {},
     });

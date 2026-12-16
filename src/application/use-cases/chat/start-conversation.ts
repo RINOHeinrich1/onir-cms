@@ -1,16 +1,20 @@
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/application/errors";
+import type { AppUserAuthRepository } from "@/application/ports/app-user-auth-repository";
+import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
 import type { ConversationFicheInstanceRepository } from "@/application/ports/conversation-fiche-instance-repository";
 import type { ConversationRepository } from "@/application/ports/conversation-repository";
+import type { EmailSettingsRepository } from "@/application/ports/email-settings-repository";
 import type { InternalChatAccessRepository } from "@/application/ports/internal-chat-access-repository";
 import type { OrganizationRepository } from "@/application/ports/organization-repository";
-import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import { toPublicUser, type UserRepository } from "@/application/ports/user-repository";
+import { getAppUserSessionState } from "@/application/use-cases/app-users/app-user-auth";
 import { assertChatLinkAvailable } from "@/application/use-cases/chat/chat-link-quota";
 import { resolveCurrentConfig } from "@/application/use-cases/chat/chatbot-config-runtime";
 import { ensureMonoFicheInstance } from "@/application/use-cases/chat/fiche-instances";
+import type { AppUser } from "@/domain/entities/app-user";
 import {
   type ChatLinkSurface,
   type Conversation,
@@ -18,7 +22,6 @@ import {
   isContactType,
   type VisitorContact,
 } from "@/domain/entities/chat";
-import type { Prospect } from "@/domain/entities/prospect";
 import { displayUserName } from "@/domain/entities/user";
 import { hashLinkToken } from "@/domain/link-token";
 
@@ -28,10 +31,12 @@ export type StartConversationDependencies = {
   organizations: OrganizationRepository;
   links: ChatLinkRepository;
   conversations: ConversationRepository;
-  prospects: ProspectRepository;
+  appUsers: AppUserRepository;
   /** Configuration chatbot autonome (ADR-0049) ; absent = legacy. */
   configs?: ChatbotConfigRepository;
   ficheInstances?: ConversationFicheInstanceRepository;
+  appUserAuth?: AppUserAuthRepository;
+  emailSettings?: EmailSettingsRepository;
 };
 
 export type VisitorIdentity = {
@@ -63,22 +68,22 @@ function parseContacts(value: unknown): VisitorContact[] {
 }
 
 /**
- * Trouve (par email, dans l'organisation du lien) ou crée le prospect du
+ * Trouve (par email, dans l'organisation du lien) ou crée l’utilisateur du
  * visiteur. Aucune lecture inter-organisations.
  */
-async function findOrCreateVisitorProspect(
-  prospects: ProspectRepository,
+async function findOrCreateVisitorAppUser(
+  appUsers: AppUserRepository,
   organizationId: string,
   visitor: { nom: string; email: string; contacts: VisitorContact[] },
   linkId: string,
-): Promise<Prospect> {
-  const existing = await prospects.findByEmail(organizationId, visitor.email);
+): Promise<AppUser> {
+  const existing = await appUsers.findByEmail(organizationId, linkId, visitor.email);
   if (existing !== null) return existing;
 
   const nom = visitor.nom.trim();
   const detail = visitor.contacts.map((entry) => `${entry.type} : ${entry.valeur}`).join(" ; ");
 
-  return prospects.create(organizationId, {
+  return appUsers.create(organizationId, {
     nom: nom === "" ? visitor.email : nom,
     prenom: "",
     nature: "physique",
@@ -94,9 +99,9 @@ async function findOrCreateVisitorProspect(
 
 export type StartedConversation = {
   conversation: Conversation;
-  /** Prospect rattaché (lien spécifique, ou prospect du visiteur). */
-  prospect: Prospect | null;
-  /** Vrai si une conversation existante a été reprise (même lien + prospect). */
+  /** Utilisateur rattaché (lien spécifique, ou utilisateur du visiteur). */
+  appUser: AppUser | null;
+  /** Vrai si une conversation existante a été reprise (même lien + appUser). */
   resumed: boolean;
 };
 
@@ -144,6 +149,8 @@ export async function startConversation(
     channel?: ChatLinkSurface;
     /** Identité déjà vérifiée par OTP email (ADR-0099), jamais fournie par le client public. */
     verifiedEmail?: { email: string; verifiedAt: string };
+    /** Jeton de session app_user (cookie ou Bearer), pour le mode `registered`. */
+    appUserSessionToken?: string | null;
   },
 ): Promise<StartedConversation> {
   if (typeof input.token !== "string" || input.token.trim() === "") {
@@ -186,13 +193,13 @@ export async function startConversation(
       visitorNom: "",
       visitorEmail: "",
       visitorContacts: [],
-      prospectId: null,
+      appUserId: null,
       consentementAt: consentementRequis ? new Date().toISOString() : null,
       confidentialiteId: consentementRequis ? channel.confidentialiteId : null,
       channel: channelKind,
     });
     await prepareChatbotConfig(deps, link, conversation);
-    return { conversation, prospect: null, resumed: false };
+    return { conversation, appUser: null, resumed: false };
   }
 
   if (link.type === "standard" && channel.identificationMode === "otp") {
@@ -215,17 +222,18 @@ export async function startConversation(
         "Vous devez accepter la politique de confidentialité avant de discuter",
       );
     }
-    const prospect = await findOrCreateVisitorProspect(
-      deps.prospects,
+    const appUser = await findOrCreateVisitorAppUser(
+      deps.appUsers,
       organizationId,
       { nom: nom === "" ? (email.split("@")[0] ?? email) : nom, email, contacts },
       link.id,
     );
-    const existing = await deps.conversations.findOpenByLinkAndProspect(
+    const existing = await deps.conversations.findOpenByLinkAndAppUser(
       organizationId,
       link.id,
-      prospect.id,
+      appUser.id,
       channelKind,
+      "registered",
     );
     if (existing !== null) {
       await deps.conversations.markEmailVerified?.(
@@ -234,14 +242,14 @@ export async function startConversation(
         verified.verifiedAt,
       );
       await prepareChatbotConfig(deps, link, existing);
-      return { conversation: existing, prospect, resumed: true };
+      return { conversation: existing, appUser, resumed: true };
     }
     const conversation = await deps.conversations.create(organizationId, {
       linkId: link.id,
       visitorNom: nom === "" ? (email.split("@")[0] ?? email) : nom,
       visitorEmail: email,
       visitorContacts: contacts,
-      prospectId: prospect.id,
+      appUserId: appUser.id,
       consentementAt: consentementRequis && consentement ? new Date().toISOString() : null,
       confidentialiteId: consentementRequis ? channel.confidentialiteId : null,
       channel: channelKind,
@@ -252,7 +260,64 @@ export async function startConversation(
       verified.verifiedAt,
     );
     await prepareChatbotConfig(deps, link, conversation);
-    return { conversation, prospect, resumed: false };
+    return { conversation, appUser, resumed: false };
+  }
+
+  if (link.type === "standard" && channel.identificationMode === "registered") {
+    if (
+      deps.appUserAuth === undefined ||
+      deps.emailSettings === undefined ||
+      input.appUserSessionToken === undefined ||
+      input.appUserSessionToken === null
+    ) {
+      throw new ForbiddenError("Authentification requise pour cette application");
+    }
+    const session = await getAppUserSessionState(
+      {
+        links: deps.links,
+        organizations: deps.organizations,
+        appUsers: deps.appUsers,
+        auth: deps.appUserAuth,
+        emailSettings: deps.emailSettings,
+      },
+      input.appUserSessionToken,
+      { organizationId, linkId: link.id },
+    );
+    if (session === null) {
+      throw new ForbiddenError("Session utilisateur requise ou inscription inactive");
+    }
+    const appUser = session.appUser;
+    const existing = await deps.conversations.findOpenByLinkAndAppUser(
+      organizationId,
+      link.id,
+      appUser.id,
+      channelKind,
+      "registered",
+    );
+    if (existing !== null) {
+      await prepareChatbotConfig(deps, link, existing);
+      return { conversation: existing, appUser, resumed: true };
+    }
+    const consentementRequis = channel.confidentialiteId !== null;
+    const consentement = input.consentement === true;
+    if (consentementRequis && !consentement) {
+      throw new ValidationError(
+        "Vous devez accepter la politique de confidentialité avant de discuter",
+      );
+    }
+    const conversation = await deps.conversations.create(organizationId, {
+      linkId: link.id,
+      visitorNom: `${appUser.nom} ${appUser.prenom}`.trim() || appUser.email,
+      visitorEmail: appUser.email,
+      visitorContacts: [],
+      appUserId: appUser.id,
+      consentementAt: consentementRequis && consentement ? new Date().toISOString() : null,
+      confidentialiteId: consentementRequis ? channel.confidentialiteId : null,
+      channel: channelKind,
+      identificationMode: "registered",
+    });
+    await prepareChatbotConfig(deps, link, conversation);
+    return { conversation, appUser, resumed: false };
   }
 
   if (link.type === "standard") {
@@ -279,65 +344,65 @@ export async function startConversation(
     }
     const consentementAt = consentementRequis && consentement ? new Date().toISOString() : null;
 
-    const prospect = await findOrCreateVisitorProspect(
-      deps.prospects,
+    const appUser = await findOrCreateVisitorAppUser(
+      deps.appUsers,
       organizationId,
       { nom, email, contacts },
       link.id,
     );
 
-    const existing = await deps.conversations.findOpenByLinkAndProspect(
+    const existing = await deps.conversations.findOpenByLinkAndAppUser(
       organizationId,
       link.id,
-      prospect.id,
+      appUser.id,
       channelKind,
     );
     if (existing !== null) {
       await prepareChatbotConfig(deps, link, existing);
-      return { conversation: existing, prospect, resumed: true };
+      return { conversation: existing, appUser, resumed: true };
     }
     const conversation = await deps.conversations.create(organizationId, {
       linkId: link.id,
       visitorNom: nom,
       visitorEmail: email,
       visitorContacts: contacts,
-      prospectId: prospect.id,
+      appUserId: appUser.id,
       consentementAt,
       confidentialiteId: consentementAt !== null ? channel.confidentialiteId : null,
       channel: channelKind,
     });
     await prepareChatbotConfig(deps, link, conversation);
-    return { conversation, prospect, resumed: false };
+    return { conversation, appUser, resumed: false };
   }
 
-  let prospect: Prospect | null = null;
-  if (link.prospectId !== null) {
-    prospect = await deps.prospects.findById(organizationId, link.prospectId);
+  let appUser: AppUser | null = null;
+  if (link.appUserId !== null) {
+    appUser = await deps.appUsers.findById(organizationId, link.appUserId);
   }
-  if (prospect !== null) {
-    const existing = await deps.conversations.findOpenByLinkAndProspect(
+  if (appUser !== null) {
+    const existing = await deps.conversations.findOpenByLinkAndAppUser(
       organizationId,
       link.id,
-      prospect.id,
+      appUser.id,
       channelKind,
     );
     if (existing !== null) {
       await prepareChatbotConfig(deps, link, existing);
-      return { conversation: existing, prospect, resumed: true };
+      return { conversation: existing, appUser, resumed: true };
     }
   }
   const conversation = await deps.conversations.create(organizationId, {
     linkId: link.id,
-    visitorNom: prospect ? `${prospect.nom} ${prospect.prenom}`.trim() : "",
-    visitorEmail: prospect?.email ?? "",
+    visitorNom: appUser ? `${appUser.nom} ${appUser.prenom}`.trim() : "",
+    visitorEmail: appUser?.email ?? "",
     visitorContacts: [],
-    prospectId: prospect?.id ?? null,
+    appUserId: appUser?.id ?? null,
     consentementAt: null,
     confidentialiteId: null,
     channel: channelKind,
   });
   await prepareChatbotConfig(deps, link, conversation);
-  return { conversation, prospect, resumed: false };
+  return { conversation, appUser, resumed: false };
 }
 
 export type InternalConversationDependencies = StartConversationDependencies & {
@@ -388,7 +453,7 @@ export async function startInternalConversation(
     ) {
       throw new NotFoundError("Conversation introuvable");
     }
-    return { conversation: target, prospect: null, resumed: true };
+    return { conversation: target, appUser: null, resumed: true };
   }
 
   const open = await deps.conversations.findOpenByLinkAndInternalUser(
@@ -398,7 +463,7 @@ export async function startInternalConversation(
   );
   if (open !== null) {
     await prepareChatbotConfig(deps, link, open);
-    return { conversation: open, prospect: null, resumed: true };
+    return { conversation: open, appUser: null, resumed: true };
   }
 
   const conversation = await deps.conversations.create(organizationId, {
@@ -406,7 +471,7 @@ export async function startInternalConversation(
     visitorNom: displayUserName(user),
     visitorEmail: user.email,
     visitorContacts: [],
-    prospectId: null,
+    appUserId: null,
     consentementAt: null,
     confidentialiteId: null,
     channel: "page",
@@ -414,5 +479,5 @@ export async function startInternalConversation(
     internalUserId: user.id,
   });
   await prepareChatbotConfig(deps, link, conversation);
-  return { conversation, prospect: null, resumed: false };
+  return { conversation, appUser: null, resumed: false };
 }

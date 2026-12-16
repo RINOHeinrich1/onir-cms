@@ -93,7 +93,7 @@ async function resolveChannel(
   if (input.type === "specifique") {
     if (channel === "page" && identificationMode !== "contact") {
       throw new ValidationError(
-        "Un lien spécifique utilise le prospect rattaché : le mode anonyme est indisponible",
+        "Un lien spécifique utilise l’utilisateur rattaché : le mode anonyme est indisponible",
       );
     }
     identificationMode = "contact";

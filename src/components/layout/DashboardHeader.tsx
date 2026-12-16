@@ -20,7 +20,7 @@ const ICONS = {
       <rect x="14" y="14" width="7" height="7" rx="1.5" />
     </>
   ),
-  prospects: (
+  appUsers: (
     <>
       <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
       <circle cx="9" cy="7" r="4" />
@@ -170,7 +170,7 @@ type NavItem = {
 const ITEMS: readonly NavItem[] = [
   { href: "/dashboard", label: "Vue globale", action: "dashboard:view", icon: "dashboard" },
   { href: "/liens", label: "Projet IA", action: "links:list", icon: "links" },
-  { href: "/utilisateurs", label: "Utilisateurs", action: "prospects:list", icon: "prospects" },
+  { href: "/utilisateurs", label: "Utilisateurs", action: "app_users:list", icon: "appUsers" },
   {
     href: "/conversations",
     label: "Conversations",
@@ -215,12 +215,7 @@ const ITEMS: readonly NavItem[] = [
 const PRIMARY_HREFS = new Set(["/dashboard", "/utilisateurs", "/liens", "/conversations"]);
 
 /** Entrées déplacées dans le menu du profil (pas de doublon dans la boîte à outils). */
-const ACCOUNT_HREFS = new Set([
-  "/organisations",
-  "/utilisateurs",
-  "/invitations",
-  "/parametres/api-keys",
-]);
+const ACCOUNT_HREFS = new Set(["/organisations", "/invitations", "/parametres/api-keys"]);
 
 /**
  * En-tête : navigation primaire fixe + boîte à outils responsive (tous les

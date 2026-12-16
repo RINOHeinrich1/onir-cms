@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { NotFoundError, UnprocessableError, ValidationError } from "@/application/errors";
+import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { AttachmentRepository } from "@/application/ports/attachment-repository";
 import type { AttachmentStorage } from "@/application/ports/attachment-storage";
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
 import type { FicheEventRepository } from "@/application/ports/fiche-event-repository";
 import type { FicheRepository } from "@/application/ports/fiche-repository";
-import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import type {
   WebhookDeliveryFilter,
   WebhookDeliveryRepository,
@@ -38,7 +38,7 @@ export type WebhookExecutionDependencies = {
   events: FicheEventRepository;
   configs: ChatbotConfigRepository;
   fiches: FicheRepository;
-  prospects: ProspectRepository;
+  appUsers: AppUserRepository;
   attachments: AttachmentRepository;
   storage: AttachmentStorage;
   sender: WebhookSender;
@@ -189,7 +189,7 @@ function sampleFiche(
     id: randomUUID(),
     organizationId: endpoint.organizationId,
     conversationId: null,
-    prospectId: null,
+    appUserId: null,
     createdBy: null,
     definition,
     configId,

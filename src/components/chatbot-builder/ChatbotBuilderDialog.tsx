@@ -568,7 +568,7 @@ export function ChatbotBuilderDialog({ open, onClose }: { open: boolean; onClose
             sources: state.sources,
           }),
           type: state.type,
-          ...(state.type === "specifique" ? { prospectId: state.prospectId } : {}),
+          ...(state.type === "specifique" ? { appUserId: state.appUserId } : {}),
           ...(state.label.trim() === "" ? {} : { label: state.label.trim() }),
           ...(state.expiresAt === "" ? {} : { expiresAt: state.expiresAt }),
           sources: state.sources,

@@ -28,7 +28,7 @@ const conversation: Conversation = {
   visitorNom: "Visiteur",
   visitorEmail: "visiteur@example.com",
   visitorContacts: [],
-  prospectId: null,
+  appUserId: null,
   statut: "en_cours",
   lastMessageAt: null,
   consentementAt: null,

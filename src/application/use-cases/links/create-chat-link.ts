@@ -2,12 +2,12 @@ import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { NotFoundError, UnprocessableError, ValidationError } from "@/application/errors";
 import type { AiProviderModelRepository } from "@/application/ports/ai-model-repository";
 import type { AiProviderRepository } from "@/application/ports/ai-provider-repository";
+import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
 import type { ChatbotProvisioningRepository } from "@/application/ports/chatbot-provisioning-repository";
 import type { ConfidentialiteRepository } from "@/application/ports/confidentialite-repository";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
-import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import type { VisualTemplateRepository } from "@/application/ports/visual-template-repository";
 import { publishChatbotFiches } from "@/application/use-cases/fiches-collecte/manage-fiche-collectes";
 import {
@@ -20,6 +20,8 @@ import {
   parseLabel,
   parseLinkQuotas,
 } from "@/application/use-cases/links/link-fields";
+import { resolveProfileModelId } from "@/application/use-cases/links/profile-model";
+import { parseRegistrationSettings } from "@/domain/entities/app-user-auth";
 import {
   type ChatLink,
   type ChatLinkChannels,
@@ -41,7 +43,7 @@ import { encryptLinkToken } from "@/lib/link-crypto";
 
 export type CreateChatLinkDependencies = {
   links: ChatLinkRepository;
-  prospects: ProspectRepository;
+  appUsers: AppUserRepository;
   confidentialites: ConfidentialiteRepository;
   visualTemplates: VisualTemplateRepository;
   /** Fournisseurs IA (ADR-0029) — requis pour une affectation explicite. */
@@ -112,8 +114,8 @@ function assertPublicSearchToolConfig(
 
 /**
  * US-LIENS-001 — création d'un lien de chat.
- * RM-LIEN-SPEC : type `specifique` ⇒ `prospectId` obligatoire et existant.
- * RM-LIEN-STD : type `standard` ⇒ aucun prospect rattaché.
+ * RM-LIEN-SPEC : type `specifique` ⇒ `appUserId` obligatoire et existant.
+ * RM-LIEN-STD : type `standard` ⇒ aucun utilisateur rattaché.
  */
 export async function createChatLink(
   deps: CreateChatLinkDependencies,
@@ -143,7 +145,7 @@ export async function createChatLinkForOrganization(
   }
   const type: ChatLinkType = rawType;
 
-  const rawProspectId = typeof source.prospectId === "string" ? source.prospectId.trim() : "";
+  const rawAppUserId = typeof source.appUserId === "string" ? source.appUserId.trim() : "";
   const label = parseLabel(source.label);
   const expiresAt = parseExpiresAt(source.expiresAt);
 
@@ -155,6 +157,15 @@ export async function createChatLinkForOrganization(
 
   const sources = parseLinkSources(source.sources);
   const userStateEnabled = parseUserStateEnabled(source.userStateEnabled);
+  const registrationSettings = parseRegistrationSettings(source);
+  const profileModelId = await resolveProfileModelId(
+    {
+      links: deps.links,
+      ...(deps.ficheCollectes === undefined ? {} : { fiches: deps.ficheCollectes }),
+    },
+    organizationId,
+    source.profileModelId,
+  );
   const quotas = parseLinkQuotas(source);
   const activeConfidentialites = await deps.confidentialites.listActives(organizationId);
   const channels = await resolveLinkChannels({
@@ -184,32 +195,39 @@ export async function createChatLinkForOrganization(
   if (type === "specifique") {
     if (channels.page.identificationMode !== "contact") {
       throw new ValidationError(
-        "Un lien spécifique utilise le prospect rattaché : le mode anonyme est indisponible",
+        "Un lien spécifique utilise l’utilisateur rattaché : le mode anonyme est indisponible",
       );
     }
-    if (rawProspectId === "") {
-      throw new ValidationError("Un lien spécifique exige un prospect rattaché");
+    if (rawAppUserId === "") {
+      throw new ValidationError("Un lien spécifique exige un utilisateur rattaché");
     }
-    const prospect = await deps.prospects.findById(organizationId, rawProspectId);
-    if (prospect === null) {
-      throw new NotFoundError("Prospect introuvable");
+    const appUser = await deps.appUsers.findById(organizationId, rawAppUserId);
+    if (appUser === null) {
+      throw new NotFoundError("Utilisateur introuvable");
     }
-  } else if (rawProspectId !== "") {
-    throw new ValidationError("Un lien standard ne porte aucun prospect");
+  } else if (rawAppUserId !== "") {
+    throw new ValidationError("Un lien standard ne porte aucun utilisateur");
   }
 
   const token = generateLinkToken();
+  if (channels.page.identificationMode === "registered" && profileModelId === null) {
+    throw new ValidationError(
+      "Choisissez un modèle de fiches de profil pour activer le mode Utilisateur inscrit",
+    );
+  }
   const linkInput = {
     tokenHash: hashLinkToken(token),
     tokenEnc: encryptLinkToken(token),
     label,
     type,
     ...summary,
-    prospectId: type === "specifique" ? rawProspectId : null,
+    appUserId: type === "specifique" ? rawAppUserId : null,
     createdBy,
     expiresAt,
     sources,
     userStateEnabled,
+    ...registrationSettings,
+    profileModelId,
     channels,
     aiProviderId: aiAssignment?.aiProviderId ?? null,
     aiModel: aiAssignment?.aiModel ?? null,

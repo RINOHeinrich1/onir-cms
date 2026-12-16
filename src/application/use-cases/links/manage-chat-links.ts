@@ -17,6 +17,8 @@ import {
   parseLabel,
   parseLinkQuotas,
 } from "@/application/use-cases/links/link-fields";
+import { resolveProfileModelId } from "@/application/use-cases/links/profile-model";
+import { parseRegistrationSettings } from "@/domain/entities/app-user-auth";
 import {
   type ChatLink,
   type ChatLinkChannels,
@@ -169,6 +171,9 @@ export async function updateChatLinkForOrganization(
     !("visualTemplateParams" in source) &&
     !("widgetConfig" in source) &&
     !("channels" in source) &&
+    !("registrationRequiresApproval" in source) &&
+    !("registrationTwoFactorRequired" in source) &&
+    !("profileModelId" in source) &&
     !("aiProviderId" in source) &&
     !("aiModel" in source) &&
     !("maxFiches" in source) &&
@@ -195,6 +200,25 @@ export async function updateChatLinkForOrganization(
     await assertAssignableProvider(deps, organizationId, aiAssignment);
   }
 
+  const registrationSettings = parseRegistrationSettings({
+    registrationRequiresApproval:
+      "registrationRequiresApproval" in source
+        ? source.registrationRequiresApproval
+        : existing.registrationRequiresApproval,
+    registrationTwoFactorRequired:
+      "registrationTwoFactorRequired" in source
+        ? source.registrationTwoFactorRequired
+        : existing.registrationTwoFactorRequired,
+  });
+  const profileModelId = await resolveProfileModelId(
+    {
+      links: deps.links,
+      ...(deps.ficheCollectes === undefined ? {} : { fiches: deps.ficheCollectes }),
+    },
+    organizationId,
+    "profileModelId" in source ? source.profileModelId : existing.profileModelId,
+    existing.id,
+  );
   const channels = await resolveLinkChannels({
     type: existing.type,
     source,
@@ -225,6 +249,11 @@ export async function updateChatLinkForOrganization(
     parsedConfig = parsed.value;
   }
 
+  if (channels.page.identificationMode === "registered" && profileModelId === null) {
+    throw new ValidationError(
+      "Choisissez un modèle de fiches de profil pour activer le mode Utilisateur inscrit",
+    );
+  }
   const updatedRaw = await deps.links.updateDetails(organizationId, id, {
     label: "label" in source ? parseLabel(source.label) : existing.label,
     ...summary,
@@ -243,6 +272,8 @@ export async function updateChatLinkForOrganization(
         ? parseUserStateEnabled(source.userStateEnabled)
         : existing.userStateEnabled,
     channels,
+    ...registrationSettings,
+    profileModelId,
     aiProviderId: aiAssignment === null ? existing.aiProviderId : aiAssignment.aiProviderId,
     aiModel: aiAssignment === null ? existing.aiModel : aiAssignment.aiModel,
     ...quotas,

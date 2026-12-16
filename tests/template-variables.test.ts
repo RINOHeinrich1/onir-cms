@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { AppUser } from "@/domain/entities/app-user";
 import type { Conversation } from "@/domain/entities/chat";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
-import type { Prospect } from "@/domain/entities/prospect";
 import { buildRenderVariables, buildServerVariables } from "@/domain/template-variables";
 
 const DEFINITION: TemplateDefinition = {
@@ -13,7 +13,7 @@ const DEFINITION: TemplateDefinition = {
   renderTemplate: "x",
 };
 
-const PROSPECT: Prospect = {
+const APP_USER: AppUser = {
   id: "p1",
   organizationId: "org-1",
   nom: "Rakoto",
@@ -39,7 +39,7 @@ const CONVERSATION: Conversation = {
   visitorNom: "Visiteur",
   visitorEmail: "visiteur@exemple.mg",
   visitorContacts: [],
-  prospectId: null,
+  appUserId: null,
   statut: "en_cours",
   lastMessageAt: null,
   consentementAt: null,
@@ -56,33 +56,33 @@ const CONVERSATION: Conversation = {
 };
 
 describe("buildServerVariables", () => {
-  it("specifique + prospect : contexte complet, visiteur non connu", () => {
+  it("specifique + appUser : contexte complet, visiteur non connu", () => {
     const vars = buildServerVariables({
       mode: "specifique",
-      prospect: PROSPECT,
+      appUser: APP_USER,
       conversation: null,
     });
-    expect(vars.prospect_nom).toBe("Rakoto");
-    expect(vars.prospect_nature_label).toBe("personne morale");
-    expect(vars.prospect_contexte).toContain("Nom : Rakoto Jean");
-    expect(vars.prospect_connu).toBe("1");
+    expect(vars.app_user_nom).toBe("Rakoto");
+    expect(vars.app_user_nature_label).toBe("personne morale");
+    expect(vars.app_user_contexte).toContain("Nom : Rakoto Jean");
+    expect(vars.app_user_connu).toBe("1");
     expect(vars.visiteur_connu).toBe("");
     expect(vars.visitor_identifie).toBe("");
-    expect(vars.prospect_present).toBe("1");
+    expect(vars.app_user_present).toBe("1");
   });
 
-  it("standard sans prospect : visiteur connu, contexte vide", () => {
+  it("standard sans appUser : visiteur connu, contexte vide", () => {
     const vars = buildServerVariables({
       mode: "standard",
-      prospect: null,
+      appUser: null,
       conversation: CONVERSATION,
     });
     expect(vars.visitor_nom).toBe("Visiteur");
     expect(vars.visitor_email).toBe("visiteur@exemple.mg");
     expect(vars.visitor_identifie).toBe("1");
-    expect(vars.prospect_connu).toBe("");
+    expect(vars.app_user_connu).toBe("");
     expect(vars.visiteur_connu).toBe("1");
-    expect(vars.prospect_present).toBe("");
+    expect(vars.app_user_present).toBe("");
   });
 });
 

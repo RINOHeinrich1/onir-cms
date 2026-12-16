@@ -22,7 +22,7 @@ const CONTACT: Fiche = {
   id: "contact",
   organizationId: "00000000-0000-4000-8000-000000000001",
   conversationId: null,
-  prospectId: null,
+  appUserId: null,
   createdBy: null,
   archivee: false,
   scopeMode: "global",
@@ -228,7 +228,7 @@ describe("runtime unifié — régression contact", () => {
   it("la configuration explicite prime sur les anciens drapeaux et valide les missions", () => {
     const f = fixture();
     expect(validateChatbotMission("inform", [], f.sources)).toEqual([]);
-    expect(validateChatbotMission("collect", [{ key: "prospect" }], f.sources)).not.toEqual([]);
+    expect(validateChatbotMission("collect", [{ key: "appUser" }], f.sources)).not.toEqual([]);
     expect(enabledInformationSources(f.sources)).toEqual(["data"]);
     f.sources.connaissances.enabled = true;
     f.sources.dataSources = { models: {} };

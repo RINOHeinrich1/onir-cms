@@ -8,13 +8,13 @@ describe("RBAC — matrice des rôles (RM-ROLE-*)", () => {
     }
   });
 
-  it("marketeur ne peut pas administrer les utilisateurs mais peut gérer les prospects", () => {
+  it("marketeur ne peut pas administrer les utilisateurs mais peut gérer les utilisateurs", () => {
     expect(can("marketeur", "users:list")).toBe(false);
     expect(can("marketeur", "users:create")).toBe(false);
     expect(can("marketeur", "users:update")).toBe(false);
     expect(can("marketeur", "users:delete")).toBe(false);
-    expect(can("marketeur", "prospects:list")).toBe(true);
-    expect(can("marketeur", "prospects:create")).toBe(true);
+    expect(can("marketeur", "app_users:list")).toBe(true);
+    expect(can("marketeur", "app_users:create")).toBe(true);
     expect(can("marketeur", "chat:use")).toBe(true);
   });
 
@@ -64,8 +64,8 @@ describe("RBAC — matrice des rôles (RM-ROLE-*)", () => {
 
   it("lecteur est en lecture seule", () => {
     expect(can("lecteur", "dashboard:view")).toBe(true);
-    expect(can("lecteur", "prospects:list")).toBe(true);
-    expect(can("lecteur", "prospects:create")).toBe(false);
+    expect(can("lecteur", "app_users:list")).toBe(true);
+    expect(can("lecteur", "app_users:create")).toBe(false);
     expect(can("lecteur", "chat:use")).toBe(false);
     expect(can("lecteur", "users:list")).toBe(false);
   });

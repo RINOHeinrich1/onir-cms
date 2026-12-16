@@ -43,7 +43,7 @@ function input(): ProvisionChatbotInput {
       type: "standard",
       surface: "page",
       identificationMode: "contact",
-      prospectId: null,
+      appUserId: null,
       createdBy: null,
       expiresAt: null,
       sources: DEFAULT_LINK_SOURCES,

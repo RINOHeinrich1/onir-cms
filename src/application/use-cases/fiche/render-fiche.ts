@@ -1,10 +1,10 @@
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { NotFoundError } from "@/application/errors";
+import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { AttachmentRepository } from "@/application/ports/attachment-repository";
 import type { ChatOperatorScopeRepository } from "@/application/ports/chat-operator-scope-repository";
 import type { ConversationRepository } from "@/application/ports/conversation-repository";
 import type { FicheRepository } from "@/application/ports/fiche-repository";
-import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import { resolveConversationLinkScope } from "@/application/use-cases/chat-operators/resolve-chat-scope";
 import { getFiche } from "@/application/use-cases/fiche/manage-fiches";
 import type { FicheAttachment } from "@/domain/entities/attachment";
@@ -16,7 +16,7 @@ import { attachmentMarkdownLink } from "@/lib/attachment-links";
 
 export type RenderFicheDependencies = {
   fiches: FicheRepository;
-  prospects: ProspectRepository;
+  appUsers: AppUserRepository;
   attachments: AttachmentRepository;
 };
 
@@ -54,10 +54,8 @@ export async function renderFicheDocument(
     throw new NotFoundError("Définition de fiche introuvable");
   }
 
-  const prospect =
-    fiche.prospectId === null
-      ? null
-      : await deps.prospects.findById(organizationId, fiche.prospectId);
+  const appUser =
+    fiche.appUserId === null ? null : await deps.appUsers.findById(organizationId, fiche.appUserId);
 
   const attachments = await deps.attachments.listByFiche(organizationId, fiche.id);
   const fileValues: Record<string, string[]> = {};
@@ -73,7 +71,7 @@ export async function renderFicheDocument(
       : renderTemplateMarkdown({
           definition,
           data: fiche.data,
-          serverVars: buildServerVariables({ mode: "standard", prospect, conversation: null }),
+          serverVars: buildServerVariables({ mode: "standard", appUser, conversation: null }),
           date: fiche.createdAt.slice(0, 10),
           fileValues,
         });

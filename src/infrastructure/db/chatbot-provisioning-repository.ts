@@ -62,7 +62,7 @@ async function insertLink(
   const { rows } = await client.query<LinkRow>(
     `INSERT INTO chat_links
        (organization_id, token_hash, token_enc, label, type, surface,
-        identification_mode, prospect_id, created_by, expires_at, sources,
+        identification_mode, app_user_id, created_by, expires_at, sources,
         confidentialite_id, user_state_enabled, visual_template_id,
         visual_template_version, visual_template_config, visual_template_params,
         widget_config, ai_provider_id, ai_model, max_fiches, max_tokens,
@@ -78,7 +78,7 @@ async function insertLink(
       input.link.type,
       summary.surface,
       summary.identificationMode,
-      input.link.prospectId,
+      input.link.appUserId,
       input.link.createdBy,
       input.link.expiresAt,
       JSON.stringify(input.link.sources),
@@ -239,7 +239,7 @@ async function insertRecords(
     }
     const fiche = await insertFicheInTransaction(client, organizationId, {
       conversationId: null,
-      prospectId: null,
+      appUserId: null,
       createdBy: input.createdBy,
       ficheCollecteId: model.id,
       ficheKey: model.key,

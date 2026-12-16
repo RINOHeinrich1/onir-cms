@@ -4,13 +4,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Actor } from "@/application/actor";
 import { ForbiddenError } from "@/application/errors";
 import { startInternalConversation } from "@/application/use-cases/chat/start-conversation";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgConversationFicheInstanceRepository } from "@/infrastructure/db/conversation-fiche-instance-repository";
 import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
 import { pgInternalChatAccessRepository } from "@/infrastructure/db/internal-chat-access-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { pgUserRepository } from "@/infrastructure/db/user-repository";
 import { addMembership, makeOrganization, makeUser, setupDb } from "./helpers/db";
 
@@ -42,7 +42,7 @@ beforeEach(async () => {
     type: "standard",
     surface: "page",
     identificationMode: "internal",
-    prospectId: null,
+    appUserId: null,
     createdBy: adminId,
     expiresAt: null,
     sources: { connaissances: true, phototheque: true, lien: true },
@@ -76,7 +76,7 @@ function deps() {
     organizations: pgOrganizationRepository(pool),
     links: pgChatLinkRepository(pool),
     conversations: pgConversationRepository(pool),
-    prospects: pgProspectRepository(pool),
+    appUsers: pgAppUserRepository(pool),
     configs: pgChatbotConfigRepository(pool),
     ficheInstances: pgConversationFicheInstanceRepository(pool),
     users: pgUserRepository(pool),

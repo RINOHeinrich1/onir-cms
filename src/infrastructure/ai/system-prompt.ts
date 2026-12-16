@@ -1,7 +1,7 @@
 /**
  * Prompt système piloté par le modèle (B006) — remplace le prompt figé
  * `buildSystemPrompt()` + `FICHE_GUIDE`. Rend `definition.systemPrompt`
- * via le moteur, avec les variables serveur (contexte prospect/visiteur).
+ * via le moteur, avec les variables serveur (contexte utilisateur/visiteur).
  */
 
 import type { TemplateDefinition } from "@/domain/entities/chat-template";

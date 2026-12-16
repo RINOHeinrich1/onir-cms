@@ -1,11 +1,11 @@
 import { NotFoundError } from "@/application/errors";
+import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type {
   ConversationRepository,
   ConversationSummary,
 } from "@/application/ports/conversation-repository";
 import type { FicheRepository } from "@/application/ports/fiche-repository";
-import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import {
   conversationDto,
   conversationSummaryDto,
@@ -26,7 +26,7 @@ import { decryptLinkToken } from "@/lib/link-crypto";
 export type ConversationListCriteria = {
   status: "en_cours" | "finalisees" | "toutes" | "archivees";
   chatbotId: string | null;
-  prospectId: string | null;
+  appUserId: string | null;
   q: string | null;
   limit: number;
   cursor: ApiCursor | null;
@@ -35,7 +35,7 @@ export type ConversationListCriteria = {
 
 function matches(summary: ConversationSummary, criteria: ConversationListCriteria): boolean {
   if (criteria.chatbotId !== null && summary.linkId !== criteria.chatbotId) return false;
-  if (criteria.prospectId !== null && summary.prospectId !== criteria.prospectId) return false;
+  if (criteria.appUserId !== null && summary.appUserId !== criteria.appUserId) return false;
   if (criteria.q !== null) {
     const needle = criteria.q.toLowerCase();
     const haystack =
@@ -63,7 +63,7 @@ export async function getConversationForApi(
   deps: {
     conversations: ConversationRepository;
     links: ChatLinkRepository;
-    prospects: ProspectRepository;
+    appUsers: AppUserRepository;
     fiches: FicheRepository;
   },
   organizationId: string,
@@ -71,12 +71,12 @@ export async function getConversationForApi(
 ) {
   const conversation = await deps.conversations.findById(organizationId, id);
   if (conversation === null) throw new NotFoundError("Conversation introuvable");
-  const [messages, chatbot, prospect, fiches] = await Promise.all([
+  const [messages, chatbot, appUser, fiches] = await Promise.all([
     deps.conversations.listMessages(organizationId, id),
     deps.links.findById(organizationId, conversation.linkId),
-    conversation.prospectId === null
+    conversation.appUserId === null
       ? Promise.resolve(null)
-      : deps.prospects.findById(organizationId, conversation.prospectId),
+      : deps.appUsers.findById(organizationId, conversation.appUserId),
     deps.fiches.listByConversation(organizationId, id),
   ]);
   return {
@@ -90,15 +90,15 @@ export async function getConversationForApi(
             label: chatbot.label,
             type: chatbot.type,
           },
-    prospect:
-      prospect === null
+    appUser:
+      appUser === null
         ? null
         : {
-            id: prospect.id,
-            nom: prospect.nom,
-            prenom: prospect.prenom,
-            email: prospect.email,
-            contactMissing: prospect.contactMissing,
+            id: appUser.id,
+            nom: appUser.nom,
+            prenom: appUser.prenom,
+            email: appUser.email,
+            contactMissing: appUser.contactMissing,
           },
     fiches: fiches.map(ficheDto),
   };

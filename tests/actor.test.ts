@@ -19,19 +19,19 @@ describe("actorCan — rôle effectif et override super-admin (ADR-0025)", () =>
 
   it("sans organisation : aucune permission métier", () => {
     const actor: Actor = { ...base, role: null, organizationId: null };
-    expect(actorCan(actor, "prospects:list")).toBe(false);
+    expect(actorCan(actor, "app_users:list")).toBe(false);
     expect(actorCan(actor, "dashboard:view")).toBe(false);
   });
 
   it("le rôle vient de la membership active (lecteur en lecture seule)", () => {
     const lecteur: Actor = { ...base, role: "lecteur" };
-    expect(actorCan(lecteur, "prospects:list")).toBe(true);
-    expect(actorCan(lecteur, "prospects:create")).toBe(false);
+    expect(actorCan(lecteur, "app_users:list")).toBe(true);
+    expect(actorCan(lecteur, "app_users:create")).toBe(false);
   });
 
   it("organisation suspendue : aucune donnée métier, administration visible", () => {
     const actor: Actor = { ...base, organizationSuspended: true };
-    expect(actorCan(actor, "prospects:list")).toBe(false);
+    expect(actorCan(actor, "app_users:list")).toBe(false);
     expect(actorCan(actor, "organizations:list")).toBe(true);
     expect(actorCan(actor, "organizations:read")).toBe(true);
   });

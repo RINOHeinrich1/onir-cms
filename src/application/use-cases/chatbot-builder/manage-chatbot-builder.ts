@@ -69,7 +69,7 @@ function greetingSession(): ChatbotBuildSession {
     ...emptyBuildSession(),
     messages: [{ role: "assistant", content: assistantGreeting() }],
     suggestions: [
-      "Créer un chatbot pour collecter des prospects",
+      "Créer un chatbot pour collecter des utilisateurs",
       "Informer à partir de mes documents",
       "Un chatbot hybride : informer et collecter",
     ],

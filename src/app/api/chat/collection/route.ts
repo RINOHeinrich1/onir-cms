@@ -19,7 +19,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       return NextResponse.json({ error: "Conversation manquante" }, { status: 400 });
     }
     const pool = getPool();
-    const conversation = await requireConversationAccess(conversationId);
+    const conversation = await requireConversationAccess(conversationId, request);
     const link = await pgChatLinkRepository(pool).findById(
       conversation.organizationId,
       conversation.linkId,

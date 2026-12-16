@@ -130,7 +130,7 @@ beforeAll(async () => {
   const otherModel = await insertModel(other);
   const foreignFiche = await pgFicheRepository(pool).create(other, {
     conversationId: null,
-    prospectId: null,
+    appUserId: null,
     createdBy: null,
     ficheCollecteId: otherModel,
     ficheKey: modelKey,
@@ -149,7 +149,7 @@ beforeEach(async () => {
   key = `orgs/${org}/${randomUUID()}.png`;
   const fiche = await pgFicheRepository(pool).create(org, {
     conversationId: null,
-    prospectId: null,
+    appUserId: null,
     createdBy: null,
     ficheCollecteId: model,
     ficheKey: modelKey,

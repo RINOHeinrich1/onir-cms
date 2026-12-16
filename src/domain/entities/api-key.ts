@@ -6,8 +6,8 @@
 export const API_KEY_SCOPES = [
   "fiches:read",
   "fiches:write",
-  "prospects:read",
-  "prospects:write",
+  "app_users:read",
+  "app_users:write",
   "conversations:read",
   "conversations:write",
   "chatbots:read",
@@ -25,8 +25,8 @@ export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
 export const API_KEY_SCOPE_LABELS: Record<ApiKeyScope, string> = {
   "fiches:read": "Lire les fiches",
   "fiches:write": "Archiver les fiches",
-  "prospects:read": "Lire les prospects",
-  "prospects:write": "Créer/modifier les prospects",
+  "app_users:read": "Lire les utilisateurs",
+  "app_users:write": "Créer/modifier les utilisateurs",
   "conversations:read": "Lire les conversations",
   "conversations:write": "Créer des conversations, envoyer des messages et clôturer",
   "chatbots:read": "Lire les chatbots",

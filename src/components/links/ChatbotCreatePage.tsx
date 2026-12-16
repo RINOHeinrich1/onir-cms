@@ -22,7 +22,7 @@ export function ChatbotCreatePage({
     <section className="chatbot-config-page">
       <ChatbotCreateForm
         key={draft?.id ?? "nouveau"}
-        prospects={options.prospects}
+        appUsers={options.appUsers}
         confidentialites={options.confidentialites}
         visualTemplates={options.visualTemplates}
         aiProviders={options.aiProviders}

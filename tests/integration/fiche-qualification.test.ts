@@ -77,7 +77,7 @@ function actorFor(organizationId: string) {
 async function createFiche(organizationId: string) {
   return pgFicheRepository(pool).create(organizationId, {
     conversationId: null,
-    prospectId: null,
+    appUserId: null,
     createdBy: null,
     definition: DEFINITION,
     data: { ville: "Antananarivo" },
@@ -140,7 +140,7 @@ it("isole les fiches temporaires et protège les fiches finalisées du nettoyage
   const create = () =>
     repo.create(orgA, {
       conversationId: null,
-      prospectId: null,
+      appUserId: null,
       createdBy: userId,
       definition: DEFINITION,
       data: { ville: "Tana" },

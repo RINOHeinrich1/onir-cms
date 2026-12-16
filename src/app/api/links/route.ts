@@ -7,6 +7,7 @@ import { attachCreatorLabels } from "@/application/use-cases/shared/creator-labe
 import { channelsForLink } from "@/domain/entities/chat";
 import { pgAiProviderModelRepository } from "@/infrastructure/db/ai-model-repository";
 import { pgAiProviderRepository } from "@/infrastructure/db/ai-provider-repository";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import {
   listChatbotObjectives,
@@ -17,7 +18,6 @@ import { pgConfidentialiteRepository } from "@/infrastructure/db/confidentialite
 import { pgCreatorNameRepository } from "@/infrastructure/db/creator-name-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
 import { publicLinkBaseUrl } from "@/lib/env";
 import { errorResponse } from "../_lib/errors";
@@ -65,7 +65,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     const { link, token, knowledge } = await createChatLink(
       {
         links: pgChatLinkRepository(pool),
-        prospects: pgProspectRepository(pool),
+        appUsers: pgAppUserRepository(pool),
         confidentialites: pgConfidentialiteRepository(pool),
         visualTemplates: pgVisualTemplateRepository(pool),
         aiProviders: pgAiProviderRepository(pool),

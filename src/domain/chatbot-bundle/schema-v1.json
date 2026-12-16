@@ -880,7 +880,7 @@
           "type": "boolean"
         },
         "identificationMode": {
-          "enum": ["contact", "anonymous", "otp", "internal"]
+          "enum": ["contact", "anonymous", "otp", "internal", "registered"]
         },
         "templateRef": {
           "oneOf": [
@@ -1202,7 +1202,7 @@
         "type": {
           "enum": ["standard", "specifique"]
         },
-        "prospectBinding": {
+        "appUserBinding": {
           "const": "required"
         },
         "expiresAt": {
@@ -1266,11 +1266,11 @@
             }
           },
           "then": {
-            "required": ["prospectBinding"]
+            "required": ["appUserBinding"]
           },
           "else": {
             "not": {
-              "required": ["prospectBinding"]
+              "required": ["appUserBinding"]
             }
           }
         }
@@ -1595,7 +1595,7 @@
       "type": "object",
       "properties": {
         "source": {
-          "enum": ["field", "meta", "prospect", "attachment"]
+          "enum": ["field", "meta", "appUser", "attachment"]
         },
         "field": {
           "type": "string",

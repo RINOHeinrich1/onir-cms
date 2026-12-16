@@ -63,9 +63,9 @@ import { LinkDataBindingsField } from "./LinkDataBindingsField";
 import { type LinkQuotaDraft, LinkQuotaFields } from "./LinkQuotaFields";
 import type {
   AiProviderOption,
+  AppUserOption,
   ConfidentialiteOption,
   CreatedLink,
-  ProspectOption,
   VisualTemplateOption,
 } from "./types";
 import { UserStateField } from "./UserStateField";
@@ -76,7 +76,7 @@ import {
 } from "./visual-template-selection";
 
 type ChatbotCreateFormProps = {
-  prospects: ProspectOption[];
+  appUsers: AppUserOption[];
   confidentialites: ConfidentialiteOption[];
   visualTemplates: VisualTemplateOption[];
   aiProviders: AiProviderOption[];
@@ -91,7 +91,7 @@ type ChatbotCreateFormProps = {
 
 /** Création d'un chatbot en 7 étapes, dont deux conditionnées par l'opération. */
 export function ChatbotCreateForm({
-  prospects,
+  appUsers,
   confidentialites,
   visualTemplates,
   aiProviders,
@@ -138,11 +138,14 @@ export function ChatbotCreateForm({
   const [type, setType] = useState<ChatLinkType>(initial.type);
   const [channels, setChannels] = useState<ChannelDrafts>(initial.channels);
   const [activeChannel, setActiveChannel] = useState<ChatLinkSurface>(initial.activeChannel);
-  const [prospectId, setProspectId] = useState(initial.prospectId);
+  const [appUserId, setAppUserId] = useState(initial.appUserId);
   const [label, setLabel] = useState(initial.label);
   const [expiresAt, setExpiresAt] = useState(initial.expiresAt);
   const [sources] = useState<ChatLinkSources>(initial.sources);
   const [userStateEnabled, setUserStateEnabled] = useState(initial.userStateEnabled);
+  const [registrationRequiresApproval, setRegistrationRequiresApproval] = useState(false);
+  const [registrationTwoFactorRequired, setRegistrationTwoFactorRequired] = useState(false);
+  const [profileModelId, setProfileModelId] = useState("");
   const [quota, setQuota] = useState<LinkQuotaDraft>(initial.quota);
   const [dataDraft, setDataDraft] = useState<ChatbotDataDraft>(initial.dataDraft);
   const [ai] = useState<LinkAiValue>(initial.ai);
@@ -155,9 +158,9 @@ export function ChatbotCreateForm({
   useToastOnMessage(saveError);
   const activeTemplate = parseVisualTemplateSelection(channels[activeChannel].visualTemplate);
   const widgetDisplay = widgetDisplayForSelection(visualTemplates, channels.widget.visualTemplate);
-  const selectedProspect = useMemo(
-    () => prospects.find((prospect) => prospect.id === prospectId) ?? null,
-    [prospects, prospectId],
+  const selectedAppUser = useMemo(
+    () => appUsers.find((appUser) => appUser.id === appUserId) ?? null,
+    [appUsers, appUserId],
   );
   const enabledChannels = (["page", "widget"] as const).filter(
     (channel) => channels[channel].enabled,
@@ -170,7 +173,7 @@ export function ChatbotCreateForm({
     () => ({
       step,
       type,
-      prospectId,
+      appUserId,
       label,
       expiresAt,
       config,
@@ -186,7 +189,7 @@ export function ChatbotCreateForm({
     [
       step,
       type,
-      prospectId,
+      appUserId,
       label,
       expiresAt,
       config,
@@ -346,7 +349,7 @@ export function ChatbotCreateForm({
       if (label.trim() === "") {
         return "Le nom du chatbot est obligatoire.";
       }
-      if (type === "specifique" && prospectId === "") {
+      if (type === "specifique" && appUserId === "") {
         return "Choisissez l’utilisateur rattaché à l’assistant IA.";
       }
       if (config.behaviorMode === "expert" && config.systemPrompt.trim() === "") {
@@ -540,11 +543,14 @@ export function ChatbotCreateForm({
         body: JSON.stringify({
           config: chatbotConfigPayload(configForCreate, { publicLink, sources }),
           type,
-          ...(type === "specifique" ? { prospectId } : {}),
+          ...(type === "specifique" ? { appUserId } : {}),
           ...(label.trim() === "" ? {} : { label: label.trim() }),
           ...(expiresAt === "" ? {} : { expiresAt }),
           sources,
           userStateEnabled,
+          registrationRequiresApproval,
+          registrationTwoFactorRequired,
+          profileModelId: profileModelId === "" ? null : profileModelId,
           maxFiches: quota.maxFiches === "" ? null : Number(quota.maxFiches),
           maxTokens: quota.maxTokens === "" ? null : Number(quota.maxTokens),
           tokenResetMode: quota.tokenResetMode,
@@ -793,22 +799,22 @@ export function ChatbotCreateForm({
                       utilisateur, sans formulaire de contact.
                     </HelpHint>
                     <UiSelect
-                      value={type === "specifique" ? prospectId : ""}
+                      value={type === "specifique" ? appUserId : ""}
                       onChange={(event) => {
                         const value = event.target.value;
                         if (value === "") {
                           changeType("standard");
-                          setProspectId("");
+                          setAppUserId("");
                         } else {
                           changeType("specifique");
-                          setProspectId(value);
+                          setAppUserId(value);
                         }
                       }}
                     >
                       <option value="">Aucun utilisateur (standard)</option>
-                      {prospects.map((prospect) => (
-                        <option key={prospect.id} value={prospect.id}>
-                          {prospect.nom} {prospect.prenom} ({prospect.email})
+                      {appUsers.map((appUser) => (
+                        <option key={appUser.id} value={appUser.id}>
+                          {appUser.nom} {appUser.prenom} ({appUser.email})
                         </option>
                       ))}
                     </UiSelect>
@@ -880,6 +886,14 @@ export function ChatbotCreateForm({
                 type={type}
                 visualTemplates={visualTemplates}
                 confidentialites={confidentialites}
+                registrationRequiresApproval={registrationRequiresApproval}
+                registrationTwoFactorRequired={registrationTwoFactorRequired}
+                profileModelId={profileModelId}
+                onProfileModelChange={setProfileModelId}
+                onRegistrationSettingsChange={(next) => {
+                  setRegistrationRequiresApproval(next.registrationRequiresApproval);
+                  setRegistrationTwoFactorRequired(next.registrationTwoFactorRequired);
+                }}
               />
               <details className="chatbot-advanced">
                 <summary>Options avancées</summary>
@@ -956,9 +970,9 @@ export function ChatbotCreateForm({
                 <dt>Utilisateur cible</dt>
                 <dd>
                   {type === "specifique"
-                    ? selectedProspect === null
+                    ? selectedAppUser === null
                       ? "— Utilisateur non sélectionné —"
-                      : `${selectedProspect.nom} ${selectedProspect.prenom} (${selectedProspect.email})`
+                      : `${selectedAppUser.nom} ${selectedAppUser.prenom} (${selectedAppUser.email})`
                     : "Aucun utilisateur (standard)"}
                 </dd>
                 <dt>Comportement</dt>
@@ -1026,7 +1040,7 @@ export function ChatbotCreateForm({
                 <dd>{expiresAt === "" ? "Sans expiration" : expiresAt}</dd>
               </dl>
               <ul className="chatbot-checklist">
-                <li className={type === "specifique" && prospectId === "" ? "warn" : "ok"}>
+                <li className={type === "specifique" && appUserId === "" ? "warn" : "ok"}>
                   {type === "specifique"
                     ? "Utilisateur rattaché"
                     : "Type standard sans utilisateur"}

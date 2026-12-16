@@ -10,6 +10,7 @@ import { sendMessage } from "@/application/use-cases/chat/send-message";
 import { recordConversationIncident } from "@/application/use-cases/conversations/conversation-incidents";
 import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
 import { getChatbotHotSet } from "@/infrastructure/cache/chatbot-hot-set";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgAttachmentRepository } from "@/infrastructure/db/attachment-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
@@ -23,7 +24,6 @@ import { pgFicheRuntimeContextRepository } from "@/infrastructure/db/fiche-runti
 import { pgOrganizationAiQuotaRepository } from "@/infrastructure/db/organization-ai-quota-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { pgSearchV2Reader } from "@/infrastructure/db/search-v2/reader";
 import { pgWebhookEndpointRepository } from "@/infrastructure/db/webhook-endpoint-repository";
 import { publishChatEvent } from "@/lib/chat-events";
@@ -53,7 +53,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       return NextResponse.json({ error: "Conversation manquante" }, { status: 400 });
     }
     conversationId = parsedConversationId;
-    const authorizedConversation = await requireConversationAccess(conversationId);
+    const authorizedConversation = await requireConversationAccess(conversationId, request);
 
     const limit = chatMessageLimiter(`${clientIp(request)}:${conversationId}`);
     if (limit.limited) {
@@ -70,7 +70,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         quotas: pgOrganizationAiQuotaRepository(pool),
         links: pgChatLinkRepository(pool),
         conversations: pgConversationRepository(pool),
-        prospects: pgProspectRepository(pool),
+        appUsers: pgAppUserRepository(pool),
         attachments: pgAttachmentRepository(pool),
         ai: pgAiClientFactory(pool),
         configs: pgChatbotConfigRepository(pool),
@@ -138,7 +138,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     const response = errorResponse(error);
     if (conversationId !== null) {
       try {
-        const conversation = await requireConversationAccess(conversationId);
+        const conversation = await requireConversationAccess(conversationId, request);
         const pool = getPool();
         const config = await pgChatbotConfigRepository(pool).currentForLink(
           conversation.organizationId,

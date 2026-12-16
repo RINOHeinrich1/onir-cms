@@ -16,7 +16,7 @@ type CreatedKey = { key: ApiKey; secret: string };
 
 const DEFAULT_SCOPES: ApiKeyScope[] = [
   "fiches:read",
-  "prospects:read",
+  "app_users:read",
   "conversations:read",
   "chatbots:read",
   "webhooks:read",

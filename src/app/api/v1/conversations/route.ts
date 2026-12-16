@@ -22,7 +22,7 @@ function criteria(request: Request): ConversationListCriteria {
       parseEnum(params, "status", ["en_cours", "finalisees", "toutes", "archivees"] as const) ??
       "toutes",
     chatbotId: parseUuid(params, "chatbotId"),
-    prospectId: parseUuid(params, "prospectId"),
+    appUserId: parseUuid(params, "appUserId"),
     q: queryString(params, "q"),
     limit: parseLimit(params),
     cursor: parseCursor(params),

@@ -152,7 +152,7 @@ export default function FirstTemplatePage() {
         <div>
           <span className="eyebrow">Guide</span>
           <h1 className="text-title">
-            Your first package <span className="badge">SDK 0.3.0 du dépôt</span>
+            Your first package <span className="badge">SDK 0.4.0 du dépôt</span>
           </h1>
         </div>
       </div>

@@ -63,7 +63,7 @@ const record: Fiche = {
   organizationId: "org",
   ficheCollecteId: model.id,
   conversationId: null,
-  prospectId: null,
+  appUserId: null,
   createdBy: null,
   createdAt: "2026-01-01",
   archivee: false,
@@ -370,7 +370,7 @@ async function sendFixture(mission: "inform" | "hybrid" | undefined, enabled: bo
       findByIdPublic: async () => ({
         ...f.turnInput.conversation,
         statut: "en_cours",
-        prospectId: null,
+        appUserId: null,
       }),
       listMessages: async () => [message("user", f.turnInput.question)],
       appendMessage: async (
@@ -383,7 +383,7 @@ async function sendFixture(mission: "inform" | "hybrid" | undefined, enabled: bo
         blocks: ChatMessage["blocks"] = [],
       ) => message(role, content, blocks),
     },
-    prospects: {},
+    appUsers: {},
     attachments: {
       listByConversation: async () => [],
       listByIds: async () => [],

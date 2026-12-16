@@ -109,6 +109,13 @@ export function ChatbotEditForm({
   );
   const [sources] = useState<ChatLinkSources>({ ...link.sources });
   const [userStateEnabled, setUserStateEnabled] = useState<boolean>(link.userStateEnabled);
+  const [registrationRequiresApproval, setRegistrationRequiresApproval] = useState(
+    link.registrationRequiresApproval === true,
+  );
+  const [registrationTwoFactorRequired, setRegistrationTwoFactorRequired] = useState(
+    link.registrationTwoFactorRequired === true,
+  );
+  const [profileModelId, setProfileModelId] = useState(link.profileModelId ?? "");
   const [quota, setQuota] = useState<LinkQuotaDraft>({
     maxFiches: initialQuota.maxFiches === null ? "" : String(initialQuota.maxFiches),
     maxTokens: initialQuota.maxTokens === null ? "" : String(initialQuota.maxTokens),
@@ -293,6 +300,9 @@ export function ChatbotEditForm({
           expiresAt,
           sources,
           userStateEnabled,
+          registrationRequiresApproval,
+          registrationTwoFactorRequired,
+          profileModelId: profileModelId === "" ? null : profileModelId,
           maxFiches: quota.maxFiches === "" ? null : Number(quota.maxFiches),
           maxTokens: quota.maxTokens === "" ? null : Number(quota.maxTokens),
           tokenResetMode: quota.tokenResetMode,
@@ -557,6 +567,14 @@ export function ChatbotEditForm({
                 type={link.type}
                 visualTemplates={visualTemplates}
                 confidentialites={confidentialites}
+                registrationRequiresApproval={registrationRequiresApproval}
+                registrationTwoFactorRequired={registrationTwoFactorRequired}
+                profileModelId={profileModelId}
+                onProfileModelChange={setProfileModelId}
+                onRegistrationSettingsChange={(next) => {
+                  setRegistrationRequiresApproval(next.registrationRequiresApproval);
+                  setRegistrationTwoFactorRequired(next.registrationTwoFactorRequired);
+                }}
               />
               <InternalChatAccessField
                 linkId={link.id}

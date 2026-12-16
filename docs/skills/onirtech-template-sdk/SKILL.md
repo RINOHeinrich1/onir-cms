@@ -116,7 +116,7 @@ type TemplateContext = {
     TemplateParamValue[] | { [key: string]: TemplateParamValue }>;
   consent: { texte: string; lien: string } | null;
   state: {
-    phase: "identity" | "otp" | "chat";
+    phase: "identity" | "otp" | "auth" | "chat";
     status: "en_cours" | "finalisee";
     messages: TemplateMessage[];
     typing: boolean;
@@ -151,7 +151,7 @@ Le manifeste peut déclarer les interfaces d'identification que le template sait
 rendre :
 
 ```json
-"identificationModes": ["contact", "anonymous", "otp"]
+"identificationModes": ["contact", "anonymous", "otp", "registered"]
 ```
 
 - absent → défaut `["contact", "anonymous"]` ;
@@ -159,7 +159,12 @@ rendre :
   affiche `OtpGate` à la place ;
 - le template ne fait jamais l'authentification OTP lui-même : il utilise les
   actions du host ;
-- le fallback host ne change jamais le mode effectif du lien.
+- `registered` (utilisateur inscrit, ADR-0177) : compte `app_user`, email + mot de passe, vérification email et 2FA optionnelle ; uniquement sur lien standard + canal page ;
+- actions hôte `registerAppUser`, `loginAppUser`, `verifyAuthOtp`, `logoutAppUser` et état `ctx.state.auth` (`step`, `email`, `challengeId`, `message`, `error`) ;
+- le template ne stocke jamais mot de passe, cookie ou jeton de session ;
+- sans rendu `registered` dans le template, l’hôte affiche son écran d’authentification de secours ;
+- le fallback host ne change jamais le mode effectif du lien ;
+- capacité `history` en mode `registered` : `loadConversations`, `openConversation` et `startConversation` retournent uniquement les conversations créées en mode `registered` pour l’`app_user` connecté sur ce lien (ADR-0178).
 
 ## Données d’affichage dynamiques : galerie, album, bibliothèque, catalogue
 

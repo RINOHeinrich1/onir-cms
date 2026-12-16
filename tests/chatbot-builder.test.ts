@@ -70,7 +70,7 @@ describe("chatbot builder — prérequis", () => {
   it("collect exige un objectif de collecte et ignore les sources actives", () => {
     const collect = brief({
       ...emptyBuildBrief(),
-      description: "Collecter des prospects",
+      description: "Collecter des utilisateurs",
       mission: "collect",
       sources: {
         ...emptyBuildBrief().sources,

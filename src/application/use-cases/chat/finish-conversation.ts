@@ -1,6 +1,7 @@
 import { ChatbotBlockedError, NotFoundError, UnprocessableError } from "@/application/errors";
 import type { AiTokenUsage } from "@/application/ports/ai-client";
 import type { AiClientFactory } from "@/application/ports/ai-client-factory";
+import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { AttachmentRepository } from "@/application/ports/attachment-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { ChatbotConfigRepository } from "@/application/ports/chatbot-config-repository";
@@ -9,7 +10,6 @@ import type { ConversationFieldRepository } from "@/application/ports/conversati
 import type { ConversationRepository } from "@/application/ports/conversation-repository";
 import type { FicheRepository } from "@/application/ports/fiche-repository";
 import type { OrganizationRepository } from "@/application/ports/organization-repository";
-import type { ProspectRepository } from "@/application/ports/prospect-repository";
 import { withAiUsage } from "@/application/use-cases/ai/with-ai-usage";
 import { assertChatLinkAvailable } from "@/application/use-cases/chat/chat-link-quota";
 import {
@@ -29,6 +29,7 @@ import {
   recordValidatedFiche,
 } from "@/application/use-cases/webhooks/record-fiche-events";
 import { aiOperation } from "@/domain/ai-operations";
+import type { AppUser } from "@/domain/entities/app-user";
 import { type ChatLink, type Conversation, channelsForLink } from "@/domain/entities/chat";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
 import type { ChatbotConfig } from "@/domain/entities/chatbot-config";
@@ -37,7 +38,6 @@ import {
   isPendingFicheStatus,
 } from "@/domain/entities/conversation-fiche-instance";
 import type { Fiche } from "@/domain/entities/fiche";
-import type { Prospect } from "@/domain/entities/prospect";
 import { renderTemplateMarkdown } from "@/domain/render-template";
 import { buildServerVariables } from "@/domain/template-variables";
 import { validatePartialTemplateData, validateTemplateData } from "@/domain/validate-template-data";
@@ -47,7 +47,7 @@ export type FinishConversationDependencies = {
   organizations: OrganizationRepository;
   links: ChatLinkRepository;
   conversations: ConversationRepository;
-  prospects: ProspectRepository;
+  appUsers: AppUserRepository;
   fiches: FicheRepository;
   attachments: AttachmentRepository;
   ai: AiClientFactory;
@@ -77,10 +77,10 @@ export type FinishedConversation = {
   markdown: string;
 };
 
-/** Nom du prospect technique créé pour une conversation widget standard. */
-function widgetProspectName(link: { label: string }): string {
+/** Nom de l’utilisateur technique créé pour une conversation widget standard. */
+function widgetAppUserName(link: { label: string }): string {
   const label = link.label.trim();
-  return `Prospect issu du widget : ${label === "" ? "sans libellé" : label}`;
+  return `AppUser issu du widget : ${label === "" ? "sans libellé" : label}`;
 }
 
 /** Extrait un email exploitable du contact proposé par l'IA, sans le deviner. */
@@ -90,7 +90,7 @@ function extractEmail(value: unknown): string {
   return match?.[0].toLowerCase() ?? "";
 }
 
-/** Formate les contacts connus (visiteur ou prospect) pour la fiche. */
+/** Formate les contacts connus (visiteur ou appUser) pour la fiche. */
 function formatContact(parts: string[]): string {
   return parts
     .map((part) => part.trim())
@@ -99,11 +99,11 @@ function formatContact(parts: string[]): string {
 }
 
 /**
- * Prospect du visiteur (lien standard) : recherché par email dans l'organisation
+ * AppUser du visiteur (lien standard) : recherché par email dans l'organisation
  * du lien, créé au besoin. Aucune lecture inter-organisations.
  */
-async function ensureVisitorProspect(
-  prospects: ProspectRepository,
+async function ensureVisitorAppUser(
+  appUsers: AppUserRepository,
   organizationId: string,
   conversation: {
     visitorNom: string;
@@ -111,11 +111,11 @@ async function ensureVisitorProspect(
     visitorContacts: { type: string; valeur: string }[];
   },
   linkId: string,
-): Promise<Prospect | null> {
+): Promise<AppUser | null> {
   const email = conversation.visitorEmail.trim().toLowerCase();
   if (email === "") return null;
 
-  const existing = await prospects.findByEmail(organizationId, email);
+  const existing = await appUsers.findByEmail(organizationId, linkId, email);
   if (existing !== null) return existing;
 
   const nom = conversation.visitorNom.trim();
@@ -123,7 +123,7 @@ async function ensureVisitorProspect(
     .map((entry) => `${entry.type} : ${entry.valeur}`)
     .join(" ; ");
 
-  return prospects.create(organizationId, {
+  return appUsers.create(organizationId, {
     nom: nom === "" ? email : nom,
     prenom: "",
     nature: "physique",
@@ -144,7 +144,7 @@ function assertNamedConversation(link: ChatLink, conversation: Conversation): vo
   const anonymousConversation =
     conversation.visitorNom.trim() === "" &&
     conversation.visitorEmail.trim() === "" &&
-    conversation.prospectId === null;
+    conversation.appUserId === null;
   if (
     channelKind !== "widget" &&
     (channel.identificationMode === "anonymous" || anonymousConversation)
@@ -171,7 +171,7 @@ async function buildFicheForDefinition(
   definition: TemplateDefinition,
   meta: FicheBuildMeta,
   createdBy: string | null,
-  fixedProspect?: Prospect | null,
+  fixedAppUser?: AppUser | null,
 ): Promise<FinishedFiche> {
   if (link === null) throw new NotFoundError("Lien introuvable");
   const organizationId = conversation.organizationId;
@@ -217,21 +217,21 @@ async function buildFicheForDefinition(
     }
   }
 
-  // Prospect : partagé en mode config-only, résolu ici en mode legacy.
-  let prospect: Prospect | null = null;
-  if (fixedProspect !== undefined) {
-    prospect = fixedProspect;
+  // AppUser : partagé en mode config-only, résolu ici en mode legacy.
+  let appUser: AppUser | null = null;
+  if (fixedAppUser !== undefined) {
+    appUser = fixedAppUser;
   } else {
-    if (conversation.prospectId !== null) {
-      prospect = await deps.prospects.findById(organizationId, conversation.prospectId);
+    if (conversation.appUserId !== null) {
+      appUser = await deps.appUsers.findById(organizationId, conversation.appUserId);
     }
-    if (prospect === null && link.prospectId !== null) {
-      prospect = await deps.prospects.findById(organizationId, link.prospectId);
+    if (appUser === null && link.appUserId !== null) {
+      appUser = await deps.appUsers.findById(organizationId, link.appUserId);
     }
-    if (prospect === null && channelKind === "widget" && link.type === "standard") {
+    if (appUser === null && channelKind === "widget" && link.type === "standard") {
       const rawContact = typeof draft.contact === "string" ? draft.contact.trim() : "";
-      prospect = await deps.prospects.create(organizationId, {
-        nom: widgetProspectName(link),
+      appUser = await deps.appUsers.create(organizationId, {
+        nom: widgetAppUserName(link),
         prenom: "",
         nature: "physique",
         email: extractEmail(draft.contact),
@@ -241,23 +241,24 @@ async function buildFicheForDefinition(
         createdBy: null,
         origine: "libre",
         lienId: link.id,
+        profileData: {},
       });
     }
-    if (prospect === null) {
-      prospect = await ensureVisitorProspect(deps.prospects, organizationId, conversation, link.id);
+    if (appUser === null) {
+      appUser = await ensureVisitorAppUser(deps.appUsers, organizationId, conversation, link.id);
     }
   }
 
-  // Contact de la fiche : widget ⇒ prospect technique ou contact collecté dans
-  // le chat ; spécifique ⇒ coordonnées du prospect ; standard ⇒ visiteur.
+  // Contact de la fiche : widget ⇒ appUser technique ou contact collecté dans
+  // le chat ; spécifique ⇒ coordonnées de l’utilisateur ; standard ⇒ visiteur.
   const contact =
-    channelKind === "widget" && prospect !== null
-      ? formatContact([prospect.nom, prospect.email, prospect.detail])
-      : link.type === "specifique" && prospect !== null
+    channelKind === "widget" && appUser !== null
+      ? formatContact([appUser.nom, appUser.email, appUser.detail])
+      : link.type === "specifique" && appUser !== null
         ? formatContact([
-            `${prospect.nom} ${prospect.prenom}`.trim(),
-            prospect.email,
-            prospect.fonction,
+            `${appUser.nom} ${appUser.prenom}`.trim(),
+            appUser.email,
+            appUser.fonction,
           ])
         : formatContact([
             conversation.visitorNom,
@@ -290,7 +291,7 @@ async function buildFicheForDefinition(
 
   const fiche = await deps.fiches.create(organizationId, {
     conversationId: conversation.id,
-    prospectId: prospect?.id ?? null,
+    appUserId: appUser?.id ?? null,
     createdBy,
     definition: meta.definition,
     chatLinkIds: [link.id],
@@ -306,7 +307,7 @@ async function buildFicheForDefinition(
   });
   await deps.attachments.attachToFiche(organizationId, fiche.id, conversationAttachments);
 
-  const serverVars = buildServerVariables({ mode: link.type, prospect, conversation });
+  const serverVars = buildServerVariables({ mode: link.type, appUser, conversation });
   const markdown = renderTemplateMarkdown({
     definition,
     data: validated.value,
@@ -385,24 +386,24 @@ async function releaseReserved(
   }
 }
 
-async function resolveSharedProspect(
+async function resolveSharedAppUser(
   deps: FinishConversationDependencies,
   conversation: Conversation,
   link: NonNullable<Awaited<ReturnType<ChatLinkRepository["findById"]>>>,
-): Promise<Prospect | null> {
+): Promise<AppUser | null> {
   const organizationId = conversation.organizationId;
-  if (conversation.prospectId !== null) {
-    const found = await deps.prospects.findById(organizationId, conversation.prospectId);
+  if (conversation.appUserId !== null) {
+    const found = await deps.appUsers.findById(organizationId, conversation.appUserId);
     if (found !== null) return found;
   }
-  if (link.prospectId !== null) {
-    const found = await deps.prospects.findById(organizationId, link.prospectId);
+  if (link.appUserId !== null) {
+    const found = await deps.appUsers.findById(organizationId, link.appUserId);
     if (found !== null) return found;
   }
   const channelKind = conversation.channel ?? link.surface;
   if (channelKind === "widget" && link.type === "standard") {
-    return deps.prospects.create(organizationId, {
-      nom: widgetProspectName(link),
+    return deps.appUsers.create(organizationId, {
+      nom: widgetAppUserName(link),
       prenom: "",
       nature: "physique",
       email: conversation.visitorEmail.trim().toLowerCase(),
@@ -414,9 +415,10 @@ async function resolveSharedProspect(
       createdBy: null,
       origine: "libre",
       lienId: link.id,
+      profileData: {},
     });
   }
-  return ensureVisitorProspect(deps.prospects, organizationId, conversation, link.id);
+  return ensureVisitorAppUser(deps.appUsers, organizationId, conversation, link.id);
 }
 
 /**
@@ -550,7 +552,7 @@ async function finishConfigConversation(
     );
   }
 
-  const sharedProspect = await resolveSharedProspect(deps, conversation, link);
+  const sharedAppUser = await resolveSharedAppUser(deps, conversation, link);
   const built: FinishedFiche[] = [];
   try {
     for (const entry of prepared) {
@@ -575,7 +577,7 @@ async function finishConfigConversation(
             instanceData: data,
           },
           options.createdBy,
-          sharedProspect,
+          sharedAppUser,
         );
         built.push(result);
         await instancesRepo?.update(organizationId, instance.id, {
@@ -617,7 +619,7 @@ async function finishConfigConversation(
         organizationId,
         config,
         conversationId: conversation.id,
-        prospectId: sharedProspect?.id ?? conversation.prospectId,
+        appUserId: sharedAppUser?.id ?? conversation.appUserId,
         fiche: entry.fiche,
       });
     }

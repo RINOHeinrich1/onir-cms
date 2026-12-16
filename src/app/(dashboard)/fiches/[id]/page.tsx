@@ -7,10 +7,10 @@ import { listWebhookEndpointsForFiche } from "@/application/use-cases/webhooks/t
 import { FicheStatusSelect } from "@/components/fiches/FicheStatusSelect";
 import { FicheWebhookActions } from "@/components/fiches/FicheWebhookActions";
 import { MarkdownReport } from "@/components/fiches/MarkdownReport";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgAttachmentRepository } from "@/infrastructure/db/attachment-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { pgWebhookEndpointRepository } from "@/infrastructure/db/webhook-endpoint-repository";
 import { getSessionContext } from "@/infrastructure/session/current-user";
 import { dashboardAttachmentUrl } from "@/lib/attachment-token";
@@ -40,7 +40,7 @@ export default async function FicheLecturePage({ params }: PageProps) {
   const pool = getPool();
   const deps = {
     fiches: pgFicheRepository(pool),
-    prospects: pgProspectRepository(pool),
+    appUsers: pgAppUserRepository(pool),
     attachments: pgAttachmentRepository(pool),
   };
 
@@ -56,12 +56,12 @@ export default async function FicheLecturePage({ params }: PageProps) {
 
   const { fiche, attachments, markdown } = rendered;
   const organizationId = context.actor.organizationId;
-  const prospect =
-    fiche.prospectId === null || organizationId === null
+  const appUser =
+    fiche.appUserId === null || organizationId === null
       ? null
-      : await deps.prospects.findById(organizationId, fiche.prospectId);
-  const titreProspect =
-    prospect === null ? "Ajout Manuel" : `${prospect.nom} ${prospect.prenom}`.trim();
+      : await deps.appUsers.findById(organizationId, fiche.appUserId);
+  const titreAppUser =
+    appUser === null ? "Ajout Manuel" : `${appUser.nom} ${appUser.prenom}`.trim();
   const webhookEndpoints = actorCan(context.actor, "webhooks:trigger")
     ? await listWebhookEndpointsForFiche(
         {
@@ -80,7 +80,7 @@ export default async function FicheLecturePage({ params }: PageProps) {
           <span className="eyebrow">Données</span>
           <h1 className="text-title">Fiche</h1>
           <p className="muted-text">
-            {titreProspect} · <strong>{fiche.definition?.label ?? "Fiche manuelle"}</strong> ·{" "}
+            {titreAppUser} · <strong>{fiche.definition?.label ?? "Fiche manuelle"}</strong> ·{" "}
             {new Date(fiche.createdAt).toLocaleDateString("fr-FR")}
           </p>
           <div style={{ marginTop: "0.75rem" }}>

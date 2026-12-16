@@ -55,9 +55,45 @@ test("cross-org : un ID d'une autre organisation renvoie 404", async ({ request 
 
   const orgA = await createOrganization(request, `E2E-A-${Date.now()}`);
   await switchOrganization(request, orgA);
-  const created = await request.post("/api/prospects", {
+  const linkResponse = await request.post("/api/links", {
     data: {
-      nom: "Prospect E2E",
+      type: "standard",
+      surface: "page",
+      identificationMode: "contact",
+      label: "E2E app-users",
+      sources: { connaissances: false, phototheque: false, lien: false },
+      config: {
+        mission: "collect",
+        informationSources: { dataSources: { models: {} } },
+        behaviorMode: "guided",
+        systemPrompt: "",
+        simple: {
+          role: "assistant",
+          objective: "",
+          language: { mode: "auto" },
+          tone: "",
+          guardrails: [],
+          extraInstructions: "",
+        },
+        fiches: [
+          {
+            key: "e2e",
+            label: "E2E",
+            description: "",
+            intent: "",
+            fields: [],
+            renderTemplate: "# E2E",
+          },
+        ],
+      },
+    },
+  });
+  expect(linkResponse.status()).toBe(201);
+  const linkId = ((await linkResponse.json()) as { link: { id: string } }).link.id;
+  const created = await request.post("/api/app-users", {
+    data: {
+      linkId,
+      nom: "AppUser E2E",
       prenom: "Isolation",
       nature: "physique",
       email: `e2e-${Date.now()}@example.com`,
@@ -67,25 +103,25 @@ test("cross-org : un ID d'une autre organisation renvoie 404", async ({ request 
     },
   });
   expect(created.status()).toBe(201);
-  const prospect = ((await created.json()) as { prospect: { id: string } }).prospect;
+  const appUser = ((await created.json()) as { appUser: { id: string } }).appUser;
 
   const orgB = await createOrganization(request, `E2E-B-${Date.now()}`);
   await switchOrganization(request, orgB);
 
-  const patch = await request.patch(`/api/prospects/${prospect.id}`, {
+  const patch = await request.patch(`/api/app-users/${appUser.id}`, {
     data: { nom: "Piraté" },
   });
   expect(patch.status()).toBe(404);
 
-  const remove = await request.delete(`/api/prospects/${prospect.id}`);
+  const remove = await request.delete(`/api/app-users/${appUser.id}`);
   expect(remove.status()).toBe(404);
 
-  const list = await request.get("/api/prospects");
-  const json = (await list.json()) as { prospects: { id: string }[] };
-  expect(json.prospects.some((item) => item.id === prospect.id)).toBe(false);
+  const list = await request.get("/api/app-users");
+  const json = (await list.json()) as { appUsers: { id: string }[] };
+  expect(json.appUsers.some((item) => item.id === appUser.id)).toBe(false);
 
   await switchOrganization(request, orgA);
-  const read = await request.get(`/api/prospects/${prospect.id}/360`);
+  const read = await request.get(`/api/app-users/${appUser.id}/360`);
   expect(read.ok()).toBeTruthy();
 });
 

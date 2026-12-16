@@ -37,7 +37,7 @@ export default async function ConversationsLayout({ children }: { children: Reac
         canWrite={actorCan(context.actor, "conversations:update")}
         canGenerateFiche={actorCan(context.actor, "conversations:generate_fiche")}
         canViewLeads={actorCan(context.actor, "project:read")}
-        canViewProspects={actorCan(context.actor, "prospects:read")}
+        canViewAppUsers={actorCan(context.actor, "app_users:read")}
       >
         {children}
       </ConversationsWorkspace>

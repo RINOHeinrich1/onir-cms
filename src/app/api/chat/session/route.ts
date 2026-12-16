@@ -1,14 +1,17 @@
 import { NextResponse } from "next/server";
+import { sessionTokenFromHeaders } from "@/application/use-cases/app-users/app-user-auth";
 import { toPublicChatMessage } from "@/application/use-cases/attachments/attachment-dto";
 import { startConversation } from "@/application/use-cases/chat/start-conversation";
 import { isChatLinkSurface } from "@/domain/entities/chat";
+import { pgAppUserAuthRepository } from "@/infrastructure/db/app-user-auth-repository";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgConversationFicheInstanceRepository } from "@/infrastructure/db/conversation-fiche-instance-repository";
 import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
+import { pgEmailSettingsRepository } from "@/infrastructure/db/email-settings-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { isPlausibleTiming } from "@/lib/antispam";
 import { chatSessionLimiter } from "@/lib/chat-limiters";
 import { errorResponse } from "../../_lib/errors";
@@ -55,9 +58,11 @@ export async function POST(request: Request): Promise<NextResponse> {
         organizations: pgOrganizationRepository(pool),
         links: pgChatLinkRepository(pool),
         conversations,
-        prospects: pgProspectRepository(pool),
+        appUsers: pgAppUserRepository(pool),
         configs: pgChatbotConfigRepository(pool),
         ficheInstances: pgConversationFicheInstanceRepository(pool),
+        appUserAuth: pgAppUserAuthRepository(pool),
+        emailSettings: pgEmailSettingsRepository(pool),
       },
       {
         token,
@@ -67,6 +72,7 @@ export async function POST(request: Request): Promise<NextResponse> {
           contacts: body.contacts,
         },
         consentement: body.consentement,
+        appUserSessionToken: sessionTokenFromHeaders(request.headers),
         ...(surface !== undefined && isChatLinkSurface(surface) ? { channel: surface } : {}),
       },
     );

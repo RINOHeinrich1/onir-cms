@@ -272,7 +272,7 @@ type HydratedRow = {
   legacy_kind: string | null;
   created_at: Date;
   conversation_id: string | null;
-  prospect_id: string | null;
+  app_user_id: string | null;
   created_by: string | null;
   oversized: boolean;
   data: unknown;
@@ -510,7 +510,7 @@ export function pgSearchV2Reader(pool: Pool, signal?: AbortSignal): SearchV2Read
                 legacyKind: row.legacy_kind,
                 createdAt: row.created_at.toISOString(),
                 conversationId: row.conversation_id,
-                prospectId: row.prospect_id,
+                appUserId: row.app_user_id,
                 createdBy: row.created_by,
                 archivee: false,
                 data,

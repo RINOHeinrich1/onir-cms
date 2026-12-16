@@ -52,8 +52,8 @@ function baseDeps() {
         createdAt: "2026-10-28T09:01:00.000Z",
         ficheLabel: "Prospection",
         data: { entreprise: "ACME" },
-        prospectNom: "Alice",
-        prospectPrenom: "Martin",
+        appUserNom: "Alice",
+        appUserPrenom: "Martin",
       },
     ],
   );
@@ -165,8 +165,8 @@ describe("listActivityNotifications", () => {
       createdAt: `2026-10-28T09:0${index}:00.000Z`,
       ficheLabel: "Prospection",
       data: {},
-      prospectNom: null,
-      prospectPrenom: null,
+      appUserNom: null,
+      appUserPrenom: null,
     }));
     base.listLatestLeads.mockResolvedValue(many);
     const feed = await listActivityNotifications(base, ADMIN, 6);

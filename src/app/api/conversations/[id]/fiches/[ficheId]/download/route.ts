@@ -1,10 +1,10 @@
 import { renderConversationFiche } from "@/application/use-cases/fiche/render-fiche";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgAttachmentRepository } from "@/infrastructure/db/attachment-repository";
 import { pgChatOperatorScopeRepository } from "@/infrastructure/db/chat-operator-scope-repository";
 import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { renderMarkdownPdf } from "@/infrastructure/pdf/markdown-pdf";
 import { errorResponse } from "../../../../../_lib/errors";
 import { requireRole } from "../../../../../_lib/require-user";
@@ -28,7 +28,7 @@ export async function GET(request: Request, context: RouteContext): Promise<Resp
         conversations: pgConversationRepository(pool),
         operatorScopes: pgChatOperatorScopeRepository(pool),
         fiches: pgFicheRepository(pool),
-        prospects: pgProspectRepository(pool),
+        appUsers: pgAppUserRepository(pool),
         attachments: pgAttachmentRepository(pool),
       },
       actor,

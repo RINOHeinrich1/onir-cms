@@ -17,8 +17,8 @@ export type CreateConversationInput = {
   visitorNom: string;
   visitorEmail: string;
   visitorContacts: VisitorContact[];
-  /** Prospect rattaché (null si inconnu). */
-  prospectId: string | null;
+  /** Utilisateur rattaché (null si inconnu). */
+  appUserId: string | null;
   /** Date du consentement à la confidentialité (null si non requis). */
   consentementAt: string | null;
   /** Politique de confidentialité acceptée. */
@@ -29,6 +29,8 @@ export type CreateConversationInput = {
   /** Contexte d'accès (ADR-0138). */
   accessMode?: "public" | "internal";
   internalUserId?: string | null;
+  /** Mode d'identification à l'origine de la conversation (ADR-0178). */
+  identificationMode?: string | null;
 };
 
 /** Compteurs de conversations actives (non archivées), par statut. */
@@ -45,7 +47,7 @@ export type ConversationSummary = {
   linkId: string;
   linkLabel: string;
   linkType: string;
-  prospectId: string | null;
+  appUserId: string | null;
   statut: StatutConversation;
   messageCount: number;
   lastMessageAt: string | null;
@@ -79,12 +81,13 @@ export interface ConversationRepository {
    * dérivée de la ligne et toutes les opérations suivantes sont scopées.
    */
   findByIdPublic(id: string): Promise<Conversation | null>;
-  /** Conversation `en_cours` la plus récente pour (lien, prospect) — reprise. */
-  findOpenByLinkAndProspect(
+  /** Conversation `en_cours` la plus récente pour (lien, appUser) — reprise. */
+  findOpenByLinkAndAppUser(
     organizationId: string,
     linkId: string,
-    prospectId: string,
+    appUserId: string,
     channel?: "page" | "widget",
+    identificationMode?: string | null,
   ): Promise<Conversation | null>;
   /**
    * Historique d'un visiteur OTP vérifié : uniquement les conversations du
@@ -97,6 +100,23 @@ export interface ConversationRepository {
     cursor: string | null,
     limit: number,
   ): Promise<ConversationHistoryPage>;
+
+  /** Historique d'un app_user inscrit (mode `registered` uniquement, ADR-0178). */
+  listHistoryForAppUser?(
+    organizationId: string,
+    linkId: string,
+    appUserId: string,
+    cursor: string | null,
+    limit: number,
+  ): Promise<ConversationHistoryPage>;
+
+  /** Ouvre une conversation inscrite uniquement pour son app_user. */
+  findByIdForAppUser?(
+    organizationId: string,
+    linkId: string,
+    appUserId: string,
+    id: string,
+  ): Promise<Conversation | null>;
 
   /** Ouvre une conversation uniquement si elle appartient au visiteur vérifié. */
   findByIdForVerifiedVisitor(

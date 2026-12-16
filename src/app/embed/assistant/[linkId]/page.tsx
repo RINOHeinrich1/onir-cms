@@ -13,6 +13,7 @@ import { ChatWindow } from "@/components/chat/ChatWindow";
 import { TemplateHost } from "@/components/templates/TemplateHost";
 import { TemplateLoader } from "@/components/templates/TemplateLoader";
 import { channelsForLink } from "@/domain/entities/chat";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgConversationFicheInstanceRepository } from "@/infrastructure/db/conversation-fiche-instance-repository";
@@ -20,7 +21,6 @@ import { pgConversationRepository } from "@/infrastructure/db/conversation-repos
 import { pgInternalChatAccessRepository } from "@/infrastructure/db/internal-chat-access-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { pgUserRepository } from "@/infrastructure/db/user-repository";
 import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
 import { getSessionContext } from "@/infrastructure/session/current-user";
@@ -54,7 +54,7 @@ export default async function InternalAssistantEmbedPage({ params, searchParams 
       organizations: pgOrganizationRepository(pool),
       links,
       conversations: pgConversationRepository(pool),
-      prospects: pgProspectRepository(pool),
+      appUsers: pgAppUserRepository(pool),
       configs: pgChatbotConfigRepository(pool),
       ficheInstances: pgConversationFicheInstanceRepository(pool),
       users: pgUserRepository(pool),

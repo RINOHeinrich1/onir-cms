@@ -105,8 +105,8 @@ export function pgActivityRepository(pool: Pool): ActivityRepository {
         fiche_label: string;
         model_key: string | null;
         data: unknown;
-        prospect_nom: string | null;
-        prospect_prenom: string | null;
+        app_user_nom: string | null;
+        app_user_prenom: string | null;
       }>(
         `SELECT f.id, f.created_at, COALESCE(f.definition->>'label', 'Fiche') AS fiche_label,
                 COALESCE(
@@ -116,12 +116,12 @@ export function pgActivityRepository(pool: Pool): ActivityRepository {
                       AND m2.key = f.definition->>'key'
                     LIMIT 1)
                 ) AS model_key, f.data,
-                p.nom AS prospect_nom, p.prenom AS prospect_prenom
+                p.nom AS app_user_nom, p.prenom AS app_user_prenom
            FROM fiches f
            LEFT JOIN fiche_collectes m
              ON m.id = f.fiche_collecte_id AND m.organization_id = f.organization_id
-           LEFT JOIN prospects p
-             ON p.id = f.prospect_id AND p.organization_id = f.organization_id
+           LEFT JOIN app_users p
+             ON p.id = f.app_user_id AND p.organization_id = f.organization_id
           WHERE f.organization_id = $1
           ORDER BY f.created_at DESC, f.id DESC
           LIMIT $2`,
@@ -133,8 +133,8 @@ export function pgActivityRepository(pool: Pool): ActivityRepository {
         ficheLabel: row.fiche_label,
         modelKey: row.model_key,
         data: toRecord(row.data),
-        prospectNom: row.prospect_nom,
-        prospectPrenom: row.prospect_prenom,
+        appUserNom: row.app_user_nom,
+        appUserPrenom: row.app_user_prenom,
       }));
     },
 

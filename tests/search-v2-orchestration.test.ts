@@ -65,7 +65,7 @@ const record = (id: string): Fiche => ({
   id,
   organizationId: identity.organizationId,
   conversationId: null,
-  prospectId: null,
+  appUserId: null,
   createdBy: null,
   archivee: false,
   data: { internal_name: id },

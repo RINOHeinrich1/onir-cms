@@ -18,13 +18,13 @@ import {
 } from "@/domain/entities/chat";
 import { hashLinkToken } from "@/domain/link-token";
 import { hashPreviewToken } from "@/domain/preview-token";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { pgPreviewSessionRepository } from "@/infrastructure/db/preview-session-repository";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { tryTemplateDataDependencies } from "@/infrastructure/db/template-data-runtime";
 import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
 
@@ -177,7 +177,7 @@ export default async function WidgetPage({ params, searchParams }: PageProps) {
       organizations: pgOrganizationRepository(pool),
       links,
       conversations,
-      prospects: pgProspectRepository(pool),
+      appUsers: pgAppUserRepository(pool),
     },
     { token, channel: "widget" },
   );

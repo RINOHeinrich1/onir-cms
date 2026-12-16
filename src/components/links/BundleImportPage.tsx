@@ -128,7 +128,7 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
             data?: Record<string, unknown>;
             archivee?: boolean;
             conversationId?: string | null;
-            prospectId?: string | null;
+            appUserId?: string | null;
           }[];
         };
         if (cancelled) return;
@@ -138,7 +138,7 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
             if (
               record.archivee === true ||
               record.conversationId != null ||
-              record.prospectId != null
+              record.appUserId != null
             )
               return [];
             const key = keys.get(record.ficheCollecteId);

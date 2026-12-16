@@ -21,7 +21,7 @@ import type { LinkQuotaDraft } from "./LinkQuotaFields";
 export type ChatbotDraftState = {
   step: number;
   type: ChatLinkType;
-  prospectId: string;
+  appUserId: string;
   label: string;
   expiresAt: string;
   config: ChatbotConfigDraft;
@@ -53,7 +53,7 @@ export function defaultChatbotDraftState(defaultConfidentialiteId = ""): Chatbot
   return {
     step: 0,
     type: "standard",
-    prospectId: "",
+    appUserId: "",
     label: "",
     expiresAt: "",
     config: { ...defaultChatbotConfigDraft(), dataSources: { models: {} } },
@@ -113,7 +113,9 @@ function parseChannel(input: unknown, fallback: ChannelDraft): ChannelDraft {
   const identificationMode =
     source.identificationMode === "anonymous" ||
     source.identificationMode === "contact" ||
-    source.identificationMode === "otp"
+    source.identificationMode === "otp" ||
+    source.identificationMode === "internal" ||
+    source.identificationMode === "registered"
       ? source.identificationMode
       : fallback.identificationMode;
   const widgetPosition =
@@ -191,7 +193,7 @@ export function hydrateChatbotDraftState(
   return {
     step,
     type,
-    prospectId: text(source.prospectId),
+    appUserId: text(source.appUserId),
     label: text(source.label),
     expiresAt: text(source.expiresAt),
     config,
@@ -215,7 +217,7 @@ export function serializeChatbotDraftState(state: ChatbotDraftState): Record<str
     wizardVersion: 3,
     step: state.step,
     type: state.type,
-    prospectId: state.prospectId,
+    appUserId: state.appUserId,
     label: state.label,
     expiresAt: state.expiresAt,
     config: state.config,
@@ -280,11 +282,7 @@ function configComparable(config: ChatbotConfigDraft): string {
 export function isChatbotDraftStateMeaningful(state: ChatbotDraftState): boolean {
   if (state.step > 0) return true;
   if (state.type !== "standard") return true;
-  if (
-    state.label.trim() !== "" ||
-    state.prospectId.trim() !== "" ||
-    state.expiresAt.trim() !== ""
-  ) {
+  if (state.label.trim() !== "" || state.appUserId.trim() !== "" || state.expiresAt.trim() !== "") {
     return true;
   }
   if (configComparable(state.config) !== configComparable(defaultChatbotDraftState().config))

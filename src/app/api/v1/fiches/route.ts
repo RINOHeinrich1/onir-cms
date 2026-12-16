@@ -23,7 +23,7 @@ function parseQuery(request: Request): FicheSearchCriteria {
     q: queryString(params, "q"),
     createdFrom: parseDate(params, "createdFrom"),
     createdTo: parseDate(params, "createdTo"),
-    prospectId: parseUuid(params, "prospectId"),
+    appUserId: parseUuid(params, "appUserId"),
     conversationId: parseUuid(params, "conversationId"),
     linkId: parseUuid(params, "chatbotId") ?? parseUuid(params, "linkId"),
     includeArchived,

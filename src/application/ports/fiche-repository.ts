@@ -7,7 +7,7 @@ export type CreateFicheInput = {
   /** Import explicite d’une fiche archivée non temporaire. */
   archivee?: boolean;
   conversationId: string | null;
-  prospectId: string | null;
+  appUserId: string | null;
   createdBy: string | null;
   /** Modèle de fiche source (ADR-0140). */
   ficheCollecteId?: string | null;

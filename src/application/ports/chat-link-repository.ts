@@ -20,7 +20,7 @@ export type CreateChatLinkInput = {
   type: ChatLinkType;
   surface: ChatLinkSurface;
   identificationMode: ActiveLinkIdentificationMode;
-  prospectId: string | null;
+  appUserId: string | null;
   createdBy: string | null;
   expiresAt: string | null;
   /** Sources recherchées à la génération (connaissances / photothèque / liens). */
@@ -41,6 +41,10 @@ export type CreateChatLinkInput = {
   /** Affectation IA explicite (ADR-0029) ; absent/null = hériter. */
   aiProviderId?: string | null;
   aiModel?: string | null;
+  /** Réglages du mode `registered` (ADR-0177). */
+  registrationRequiresApproval?: boolean;
+  registrationTwoFactorRequired?: boolean;
+  profileModelId?: string | null;
   /** Quotas (ADR-0048) ; absent = aucun quota. */
   maxFiches?: number | null;
   maxTokens?: number | null;
@@ -93,6 +97,9 @@ export interface ChatLinkRepository {
       visualTemplateParams?: TemplateParamValues;
       widgetConfig?: Record<string, unknown>;
       channels?: ChatLinkChannels;
+      registrationRequiresApproval?: boolean;
+      registrationTwoFactorRequired?: boolean;
+      profileModelId?: string | null;
       aiProviderId?: string | null;
       aiModel?: string | null;
       maxFiches?: number | null;

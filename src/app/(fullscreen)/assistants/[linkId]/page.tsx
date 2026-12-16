@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { actorCan } from "@/application/actor";
 import { startInternalConversation } from "@/application/use-cases/chat/start-conversation";
 import { InternalAssistantFrame } from "@/components/chat/InternalAssistantFrame";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgConversationFicheInstanceRepository } from "@/infrastructure/db/conversation-fiche-instance-repository";
@@ -9,7 +10,6 @@ import { pgConversationRepository } from "@/infrastructure/db/conversation-repos
 import { pgInternalChatAccessRepository } from "@/infrastructure/db/internal-chat-access-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { pgProspectRepository } from "@/infrastructure/db/prospect-repository";
 import { pgUserRepository } from "@/infrastructure/db/user-repository";
 import { getSessionContext } from "@/infrastructure/session/current-user";
 
@@ -38,7 +38,7 @@ export default async function InternalAssistantPage({ params, searchParams }: Pa
         organizations: pgOrganizationRepository(pool),
         links,
         conversations: pgConversationRepository(pool),
-        prospects: pgProspectRepository(pool),
+        appUsers: pgAppUserRepository(pool),
         configs: pgChatbotConfigRepository(pool),
         ficheInstances: pgConversationFicheInstanceRepository(pool),
         users: pgUserRepository(pool),

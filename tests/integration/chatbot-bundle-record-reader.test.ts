@@ -56,7 +56,7 @@ async function insertFiche(input: {
   await pool.query(
     `INSERT INTO fiches
        (id, organization_id, fiche_collecte_id, fiche_key, definition, data, scope_mode,
-        chat_link_ids, draft_temporary, archivee, conversation_id, prospect_id, legacy_id, legacy_kind)
+        chat_link_ids, draft_temporary, archivee, conversation_id, app_user_id, legacy_id, legacy_kind)
      VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, '{}', $8, $9, $10, $11, $12, $13)`,
     [
       id,
@@ -69,7 +69,7 @@ async function insertFiche(input: {
       input.extra?.draftTemporary ?? false,
       input.extra?.archivee ?? false,
       input.extra?.conversationId ?? null,
-      input.extra?.prospectId ?? null,
+      input.extra?.appUserId ?? null,
       input.extra?.legacyId ?? null,
       input.extra?.legacyKind ?? null,
     ],
@@ -140,15 +140,15 @@ describe("B02.C1 bundleRecordReader", () => {
     expect(await reader.findEligible(orgA, linkA, restrictedModel, global)).toBeNull();
   });
 
-  it("rejects archived, temporary, conversation, prospect, legacy and malformed rows", async () => {
+  it("rejects archived, temporary, conversation, appUser, legacy and malformed rows", async () => {
     const reader = bundleRecordReader(pool);
     const conversation = await pool.query<{ id: string }>(
       "INSERT INTO conversations (link_id, organization_id, channel) VALUES ($1, $2, 'page') RETURNING id",
       [linkA, orgA],
     );
-    const prospect = await pool.query<{ id: string }>(
-      "INSERT INTO prospects (nom, nature, email, organization_id) VALUES ('Test', 'physique', 'test@example.test', $1) RETURNING id",
-      [orgA],
+    const appUser = await pool.query<{ id: string }>(
+      "INSERT INTO app_users (nom, nature, email, organization_id, link_id) VALUES ('Test', 'physique', 'test@example.test', $1, $2) RETURNING id",
+      [orgA, linkA],
     );
     const cases = [
       await insertFiche({ scope: "global", modelId: globalModel, extra: { archivee: true } }),
@@ -161,7 +161,7 @@ describe("B02.C1 bundleRecordReader", () => {
       await insertFiche({
         scope: "global",
         modelId: globalModel,
-        extra: { prospectId: prospect.rows[0]?.id },
+        extra: { appUserId: appUser.rows[0]?.id },
       }),
       await insertFiche({
         scope: "global",
@@ -204,15 +204,15 @@ describe("B03.C1 bundleRecordTargetReader", () => {
     const none = await insertFiche({ scope: "none", modelId: globalModel });
     expect(await reader.findReusable(orgA, globalModel, none)).toBeNull();
   });
-  it("rejects archived, temporary, conversation, prospect, legacy, malformed and invalid IDs", async () => {
+  it("rejects archived, temporary, conversation, appUser, legacy, malformed and invalid IDs", async () => {
     const reader = bundleRecordTargetReader(pool);
     const conversation = await pool.query<{ id: string }>(
       "INSERT INTO conversations (link_id, organization_id, channel) VALUES ($1, $2, 'page') RETURNING id",
       [linkA, orgA],
     );
-    const prospect = await pool.query<{ id: string }>(
-      "INSERT INTO prospects (nom, nature, email, organization_id) VALUES ('Target', 'physique', 'target@example.test', $1) RETURNING id",
-      [orgA],
+    const appUser = await pool.query<{ id: string }>(
+      "INSERT INTO app_users (nom, nature, email, organization_id, link_id) VALUES ('Target', 'physique', 'target@example.test', $1, $2) RETURNING id",
+      [orgA, linkA],
     );
     const cases = [
       await insertFiche({ scope: "global", modelId: globalModel, extra: { archivee: true } }),
@@ -231,7 +231,7 @@ describe("B03.C1 bundleRecordTargetReader", () => {
       await insertFiche({
         scope: "global",
         modelId: globalModel,
-        extra: { prospectId: prospect.rows[0]?.id },
+        extra: { appUserId: appUser.rows[0]?.id },
       }),
     ];
     for (const id of cases) expect(await reader.findReusable(orgA, globalModel, id)).toBeNull();

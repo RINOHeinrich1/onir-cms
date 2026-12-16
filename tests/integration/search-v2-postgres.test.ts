@@ -116,7 +116,7 @@ async function fiche(
 ) {
   const f = await pgFicheRepository(pool).create(owner.organizationId, {
     conversationId: null,
-    prospectId: null,
+    appUserId: null,
     createdBy: null,
     definition,
     ficheCollecteId: owner.modelId,

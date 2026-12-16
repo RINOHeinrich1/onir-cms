@@ -216,7 +216,7 @@ export async function submitChatCollection(
       organizationId: conversation.organizationId,
       config,
       conversationId: conversation.id,
-      prospectId: conversation.prospectId,
+      appUserId: conversation.appUserId,
       instance: updated,
       before: {
         data: before?.data ?? {},

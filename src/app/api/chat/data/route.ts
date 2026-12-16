@@ -14,6 +14,7 @@ import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-
 import { templateDataLimiter } from "@/lib/chat-limiters";
 import { errorResponse } from "../../_lib/errors";
 import { clientIp, readJsonObject, stringField } from "../../_lib/http";
+import { requireRegisteredLinkAccess } from "../../_lib/registered-link-access";
 
 export const dynamic = "force-dynamic";
 
@@ -89,6 +90,9 @@ export async function POST(request: Request): Promise<NextResponse> {
         { status: "error", code: "DATA_UNAUTHORIZED", message: "Canal de diffusion désactivé" },
         { status: 404 },
       );
+    }
+    if (channel.identificationMode === "registered") {
+      await requireRegisteredLinkAccess(link, request);
     }
     const spec = await loadTemplateSpec(
       {

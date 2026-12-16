@@ -73,7 +73,7 @@ export async function GET(
           if (row.ficheCollecteId !== model.id || row.archivee) return false;
           if (
             row.conversationId !== null ||
-            row.prospectId !== null ||
+            row.appUserId !== null ||
             row.configId != null ||
             row.conversationFicheInstanceId != null ||
             row.ficheInstanceKey != null ||

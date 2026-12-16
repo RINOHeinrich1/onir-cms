@@ -135,7 +135,7 @@ try {
     // 3. package.json : nom + scripts conformes au stack.
     const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8"));
     check(pkg.name === id, `${stack} : package.name ≠ ${id}`);
-    check(pkg.dependencies?.["@onirtech/template-sdk"] === "^0.3.0", `${stack} : version SDK incorrecte`);
+    check(pkg.dependencies?.["@onirtech/template-sdk"] === "^0.4.0", `${stack} : version SDK incorrecte`);
     for (const script of ["dev", "test", "validate", "pack"]) {
       check(typeof pkg.scripts?.[script] === "string", `${stack} : script ${script} absent`);
     }

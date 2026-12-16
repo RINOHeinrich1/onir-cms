@@ -1318,9 +1318,9 @@ describe("B03.D composed preview", () => {
   it("keeps global status blocked when a real block coexists with pending choices", async () => {
     const f = previewFixture();
     f.reuse();
-    const chatbot = f.bundle.chatbot as { type: string; prospectBinding?: string };
+    const chatbot = f.bundle.chatbot as { type: string; appUserBinding?: string };
     chatbot.type = "specifique";
-    chatbot.prospectBinding = "required";
+    chatbot.appUserBinding = "required";
     const r = await f.run();
     if (!r.ok) throw new Error("Invalid fixture");
     expect(r.status).toBe("blocked");
@@ -1332,7 +1332,7 @@ describe("B03.D composed preview", () => {
           action: "choice_required",
         }),
         expect.objectContaining({
-          code: "specific_prospect_binding_not_supported",
+          code: "specific_app_user_binding_not_supported",
           action: "blocked",
         }),
       ]),

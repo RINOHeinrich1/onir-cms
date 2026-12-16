@@ -1,6 +1,6 @@
 /**
  * Entités métier du chat (B015) — isolées du framework et de la persistance.
- * RM-LIEN-SPEC : lien `specifique` rattaché à un prospect (contexte IA).
+ * RM-LIEN-SPEC : lien `specifique` rattaché à un utilisateur (contexte IA).
  * RM-LIEN-STD : lien `standard`, visiteur identifié avant discussion.
  */
 
@@ -148,7 +148,13 @@ export function legacyChannelFields(
 }
 
 /** Modes d'identification stockés (ADR-0033). OTP/interne réservés. */
-export const CHAT_LINK_IDENTIFICATION_MODES = ["contact", "anonymous", "otp", "internal"] as const;
+export const CHAT_LINK_IDENTIFICATION_MODES = [
+  "contact",
+  "anonymous",
+  "otp",
+  "internal",
+  "registered",
+] as const;
 
 /** Modes réellement ouverts à la configuration. */
 export const ACTIVE_LINK_IDENTIFICATION_MODES = [
@@ -156,6 +162,7 @@ export const ACTIVE_LINK_IDENTIFICATION_MODES = [
   "anonymous",
   "otp",
   "internal",
+  "registered",
 ] as const;
 
 export type ChatLinkIdentificationMode = (typeof CHAT_LINK_IDENTIFICATION_MODES)[number];
@@ -278,7 +285,7 @@ export type ChatLink = {
   surface: ChatLinkSurface;
   /** Mode d'identification du visiteur (ADR-0033). */
   identificationMode: ActiveLinkIdentificationMode;
-  prospectId: string | null;
+  appUserId: string | null;
   createdBy: string | null;
   actif: boolean;
   expiresAt: string | null;
@@ -310,6 +317,11 @@ export type ChatLink = {
   lastVisitAt: string | null;
   /** Quotas et consommation IA ; optionnel pour les fixtures/legacy. */
   quotas?: ChatLinkQuota;
+  /** Réglages du mode d’identification `registered` (ADR-0177). */
+  registrationRequiresApproval?: boolean;
+  registrationTwoFactorRequired?: boolean;
+  /** Modèle de fiche utilisé comme schéma de profil (ADR-0180). */
+  profileModelId?: string | null;
   createdAt: string;
 };
 
@@ -377,8 +389,8 @@ export type Conversation = {
   visitorNom: string;
   visitorEmail: string;
   visitorContacts: VisitorContact[];
-  /** Prospect rattaché (renseigné dès l'identification). */
-  prospectId: string | null;
+  /** Utilisateur rattaché (renseigné dès l'identification). */
+  appUserId: string | null;
   /** Statut de suivi (`en_cours` / `finalisee`). */
   statut: StatutConversation;
   /** Horodatage du dernier message (null si aucun message). */
@@ -415,6 +427,8 @@ export type Conversation = {
   outcome?: string | null;
   /** Contexte d'accès (ADR-0138) ; absent = public pour compatibilité. */
   accessMode?: "public" | "internal";
+  /** Mode d'identification ayant créé la conversation (ADR-0178). */
+  identificationMode?: ChatLinkIdentificationMode | null;
   /** Utilisateur propriétaire d'une conversation interne. */
   internalUserId?: string | null;
   createdAt: string;

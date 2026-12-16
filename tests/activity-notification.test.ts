@@ -47,14 +47,14 @@ describe("conversationNotification", () => {
 });
 
 describe("leadNotification", () => {
-  it("privilégie le prospect et le premier champ métier", () => {
+  it("privilégie l’utilisateur et le premier champ métier", () => {
     const notification = leadNotification({
       id: "f1",
       createdAt: "2026-10-28T10:00:00.000Z",
       ficheLabel: "Prospection",
       data: { entreprise: "ACME", description: "Refonte du site" },
-      prospectNom: "Alice",
-      prospectPrenom: "Martin",
+      appUserNom: "Alice",
+      appUserPrenom: "Martin",
     });
     expect(notification.title).toBe("Nouveau lead");
     expect(notification.detail).toBe("Alice Martin · ACME");
@@ -68,8 +68,8 @@ describe("leadNotification", () => {
       ficheLabel: "Connaissances",
       modelKey: "connaissances",
       data: { titre: "Contacts" },
-      prospectNom: null,
-      prospectPrenom: null,
+      appUserNom: null,
+      appUserPrenom: null,
     });
     expect(notification.href).toBe("/donnees/connaissances/f1");
   });
@@ -81,8 +81,8 @@ describe("leadNotification", () => {
         createdAt: "2026-10-28T10:00:00.000Z",
         ficheLabel: "Prospection",
         data: {},
-        prospectNom: null,
-        prospectPrenom: null,
+        appUserNom: null,
+        appUserPrenom: null,
       }).detail,
     ).toBe("Prospection");
   });
@@ -93,8 +93,8 @@ describe("leadNotification", () => {
       createdAt: "2026-10-28T10:00:00.000Z",
       ficheLabel: "Prospection",
       data: { description: "x".repeat(300) },
-      prospectNom: null,
-      prospectPrenom: null,
+      appUserNom: null,
+      appUserPrenom: null,
     });
     expect(notification.detail.length).toBeLessThanOrEqual(140);
     expect(notification.detail.endsWith("…")).toBe(true);
@@ -116,8 +116,8 @@ describe("sortActivityNotifications", () => {
         createdAt: "2026-10-28T10:00:00.000Z",
         ficheLabel: "Prospection",
         data: {},
-        prospectNom: null,
-        prospectPrenom: null,
+        appUserNom: null,
+        appUserPrenom: null,
       }),
       conversationNotification({
         id: "c",

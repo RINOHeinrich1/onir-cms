@@ -1,4 +1,5 @@
 "use client";
+import { AppProfileModelField } from "@/components/links/AppProfileModelField";
 import { UiSelect } from "@/components/ui/UiSelect";
 
 import type {
@@ -37,6 +38,14 @@ type Props = {
   type: ChatLinkType;
   visualTemplates: VisualTemplateOption[];
   confidentialites: ConfidentialiteOption[];
+  registrationRequiresApproval?: boolean;
+  registrationTwoFactorRequired?: boolean;
+  profileModelId?: string;
+  onProfileModelChange?: (value: string) => void;
+  onRegistrationSettingsChange?: (next: {
+    registrationRequiresApproval: boolean;
+    registrationTwoFactorRequired: boolean;
+  }) => void;
 };
 
 const LABELS: Record<ChatLinkSurface, string> = {
@@ -53,6 +62,11 @@ export function LinkChannelsFields({
   type,
   visualTemplates,
   confidentialites,
+  registrationRequiresApproval = false,
+  registrationTwoFactorRequired = false,
+  profileModelId = "",
+  onProfileModelChange,
+  onRegistrationSettingsChange,
 }: Props) {
   const draft = value[active];
   const paramsSchema = paramsSchemaForSelection(visualTemplates, draft.visualTemplate);
@@ -182,9 +196,56 @@ export function LinkChannelsFields({
                 <option value="anonymous">Anonyme</option>
                 <option value="otp">Code par email (OTP)</option>
                 <option value="internal">Interne ONIR-CMS</option>
+                <option value="registered">Utilisateur inscrit</option>
               </UiSelect>
             </label>
           )}
+
+          {type === "standard" &&
+          active === "page" &&
+          draft.identificationMode === "registered" &&
+          onRegistrationSettingsChange !== undefined ? (
+            <div className="registration-settings" style={{ marginBottom: "0.85rem" }}>
+              <p className="hint" style={{ marginTop: 0 }}>
+                Les utilisateurs s’inscrivent avec email + mot de passe et doivent être actifs sur
+                cette application. Ce mode est distinct des utilisateurs internes ONIR-CMS.
+              </p>
+              {onProfileModelChange === undefined ? null : (
+                <AppProfileModelField value={profileModelId} onChange={onProfileModelChange} />
+              )}
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={registrationRequiresApproval}
+                  onChange={(event) =>
+                    onRegistrationSettingsChange({
+                      registrationRequiresApproval: event.target.checked,
+                      registrationTwoFactorRequired,
+                    })
+                  }
+                />
+                <span>Validation par un administrateur requise</span>
+              </label>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={registrationTwoFactorRequired}
+                  onChange={(event) =>
+                    onRegistrationSettingsChange({
+                      registrationRequiresApproval,
+                      registrationTwoFactorRequired: event.target.checked,
+                    })
+                  }
+                />
+                <span>
+                  2FA obligatoire par email
+                  <small style={{ display: "block", opacity: 0.8 }}>
+                    Inactive si aucune configuration SMTP valide n’est disponible.
+                  </small>
+                </span>
+              </label>
+            </div>
+          ) : null}
 
           {active === "widget" ? (
             <p className="hint">

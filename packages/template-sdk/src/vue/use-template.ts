@@ -67,6 +67,10 @@ export function useTemplate(): UseTemplateResult {
     submitIdentity: (data) => store.value.actions.submitIdentity(data),
     requestOtp: (data) => store.value.actions.requestOtp(data),
     verifyOtp: (data) => store.value.actions.verifyOtp(data),
+    registerAppUser: (data) => store.value.actions.registerAppUser(data),
+    loginAppUser: (data) => store.value.actions.loginAppUser(data),
+    verifyAuthOtp: (data) => store.value.actions.verifyAuthOtp(data),
+    logoutAppUser: () => store.value.actions.logoutAppUser(),
     sendMessage: (content, attachmentIds) =>
       attachmentIds === undefined
         ? store.value.actions.sendMessage(content)

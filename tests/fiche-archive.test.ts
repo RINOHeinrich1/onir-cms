@@ -25,7 +25,7 @@ function fiche(overrides: Partial<Fiche> = {}): Fiche {
     id: "f1",
     organizationId: "org-1",
     conversationId: null,
-    prospectId: null,
+    appUserId: null,
     createdBy: null,
     data: {},
     archivee: false,
