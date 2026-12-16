@@ -724,6 +724,20 @@ export function TemplateHost({
           ...(data.nom === undefined ? {} : { nom: data.nom }),
           ...(data.prenom === undefined ? {} : { prenom: data.prenom }),
         });
+        if (json.step === "login") {
+          setAuthState((current) => ({
+            ...current,
+            step: "login",
+            email: data.email,
+            challengeId: null,
+            message:
+              typeof json.message === "string"
+                ? json.message
+                : "Votre compte existe déjà. Connectez-vous.",
+            error: null,
+          }));
+          return json as { step: string; message?: string };
+        }
         const step = json.step === "verify_email" ? "verify_email" : "pending_approval";
         setAuthState((current) => ({
           ...current,

@@ -88,6 +88,13 @@ export function AppAuthPortal({ token, title, consent }: Props) {
         setStep({ kind: "verify_email", challengeId: result.challengeId, email });
         setCode("");
         setNotice("Un code de vérification a été envoyé à votre adresse email.");
+      } else if (result.step === "login") {
+        setStep({ kind: "login" });
+        setNotice(
+          typeof result.message === "string"
+            ? result.message
+            : "Votre compte existe déjà. Connectez-vous.",
+        );
       } else if (result.step === "pending_approval") {
         setStep({
           kind: "pending",

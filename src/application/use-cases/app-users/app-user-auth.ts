@@ -240,6 +240,7 @@ export async function registerAppUser(
 ): Promise<
   | { step: "verify_email"; challengeId: string; expiresAt: string }
   | { step: "pending_approval"; message: string }
+  | { step: "login"; message: string }
 > {
   const { link, channel } = await loadRegisteredLink(deps, input.token);
   const email = normalizeAppUserEmail(input.email);
@@ -251,11 +252,76 @@ export async function registerAppUser(
   }
   const existing = await deps.auth.findCredentialsByEmail(link.organizationId, email);
   if (existing !== null) {
-    if (existing.emailVerifiedAt !== null) {
-      throw new ValidationError("Un compte existe déjà pour cet email");
-    }
     if (!verifyAppUserPassword(input.password as string, existing.passwordHash)) {
-      throw new ValidationError("Un compte existe déjà pour cet email");
+      throw new ValidationError("Un compte existe déjà pour cet email. Connectez-vous.");
+    }
+    if (existing.emailVerifiedAt !== null) {
+      const registration = await deps.auth.findRegistration(
+        link.organizationId,
+        link.id,
+        existing.appUserId,
+      );
+      if (registration !== null && registration.deactivatedAt !== null) {
+        throw new ForbiddenError("Votre inscription à cette application est désactivée");
+      }
+      if (
+        registration !== null &&
+        registration.expiresAt !== null &&
+        new Date(registration.expiresAt).getTime() <= Date.now()
+      ) {
+        throw new ForbiddenError("Votre inscription à cette application a expiré");
+      }
+      if (link.registrationRequiresApproval === true) {
+        if (registration === null) {
+          await deps.auth.createRegistration({
+            organizationId: link.organizationId,
+            appUserId: existing.appUserId,
+            linkId: link.id,
+            active: false,
+            expiresAt: null,
+            createdBy: null,
+            source: "self_signup",
+          });
+        }
+        if (registration?.active === true) {
+          return {
+            step: "login",
+            message: "Votre compte est déjà actif sur cette application. Connectez-vous.",
+          };
+        }
+        return {
+          step: "pending_approval",
+          message:
+            "Un compte existe déjà avec cet email. Votre inscription à cette application est en attente de validation administrateur.",
+        };
+      }
+      if (registration === null) {
+        await deps.auth.createRegistration({
+          organizationId: link.organizationId,
+          appUserId: existing.appUserId,
+          linkId: link.id,
+          active: true,
+          expiresAt: null,
+          createdBy: null,
+          source: "self_signup",
+        });
+        await deps.auth.updateRegistration(
+          link.organizationId,
+          (await deps.auth.findRegistration(link.organizationId, link.id, existing.appUserId))!.id,
+          { activatedAt: new Date().toISOString() },
+        );
+      } else if (!registration.active) {
+        await deps.auth.updateRegistration(link.organizationId, registration.id, {
+          active: true,
+          activatedAt: new Date().toISOString(),
+          deactivatedAt: null,
+        });
+      }
+      return {
+        step: "login",
+        message:
+          "Votre compte existe déjà. Votre inscription à cette application est active : connectez-vous.",
+      };
     }
     const existingRegistration = await deps.auth.findRegistration(
       link.organizationId,
