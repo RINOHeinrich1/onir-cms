@@ -80,6 +80,57 @@ describe("Search V3 — extraction d'intention et moteur déterministe", () => {
     expect(badField.ok).toBe(false);
   });
 
+  it("accepte une intention filtre seul sans mot-clé", () => {
+    const checked = validateSearchV3Intent(intent({ keywords: [] }), catalog);
+    expect(checked.ok).toBe(true);
+    if (!checked.ok) return;
+    expect(checked.intent.keywords).toEqual([]);
+    expect(checked.intent.filters).toHaveLength(1);
+    const compiled = compileSearchV3Intent({
+      intent: checked.intent,
+      catalog,
+      scope,
+      maxCandidates: 40,
+    });
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+    expect(compiled.queries[0]?.text).toContain("1 AS score");
+    expect(compiled.queries[0]?.text).not.toContain("regexp_split_to_table");
+    expect(compiled.queries[0]?.values).toContain(200000);
+  });
+
+  it("accepte listAll borné et refuse les plans vides ou listAll avec filtre", () => {
+    const empty = validateSearchV3Intent(intent({ keywords: [] }), catalog);
+    const listAll = validateSearchV3Intent(
+      JSON.stringify({ version: 1, filters: [], keywords: [], listAll: true }),
+      catalog,
+    );
+    expect(listAll.ok).toBe(true);
+    expect(validateSearchV3Intent(intent({ filters: [], keywords: [] }), catalog).ok).toBe(false);
+    expect(
+      validateSearchV3Intent(
+        JSON.stringify({
+          version: 1,
+          filters: [{ field: "f3", op: "lt", value: 200000 }],
+          keywords: [],
+          listAll: true,
+        }),
+        catalog,
+      ).ok,
+    ).toBe(false);
+    if (!listAll.ok) return;
+    const compiled = compileSearchV3Intent({
+      intent: listAll.intent,
+      catalog,
+      scope,
+      maxCandidates: 40,
+    });
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+    expect(compiled.queries[0]?.text).toContain("LIMIT");
+    expect(empty.ok).toBe(true);
+  });
+
   it("compile les mots-clés en OR avec toutes les méthodes et filtres AND", () => {
     const checked = validateSearchV3Intent(intent(), catalog);
     if (!checked.ok) throw new Error("intent invalide");
