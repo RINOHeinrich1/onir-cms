@@ -3,7 +3,6 @@ import type { AiClient, AiTokenUsage } from "@/application/ports/ai-client";
 import type {
   SearchCandidateBatch,
   SearchReadErrorCode,
-  SearchSampleApproval,
   SearchTurnIdentity,
   SearchV2Reader,
 } from "@/application/ports/search-v2-reader";
@@ -38,7 +37,6 @@ export type SearchV2Result = Readonly<{
 export type SearchV2Input = Readonly<{
   identity: SearchTurnIdentity;
   question: string;
-  sampleApproval?: SearchSampleApproval;
   signal?: AbortSignal;
 }>;
 export type SearchV2Phase =
@@ -223,7 +221,7 @@ export async function executeSearchV2(
       return failed("INVALID_REQUEST");
     const reader = deps.createReader(signal);
     const observeStarted = performance.now();
-    const observed = await reader.observe(input.identity, input.sampleApproval);
+    const observed = await reader.observe(input.identity);
     report("observe", observeStarted, observed.ok ? "ok" : "failed");
     check();
     if (!observed.ok) return failed(observed.code);

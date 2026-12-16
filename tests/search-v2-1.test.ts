@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { buildSearchCatalog, type SearchScope } from "@/domain/search-v2/search-catalog";
+import { buildSearchPlanPrompt } from "@/application/use-cases/fiches/retrieval/search-v2/search-plan-prompt";
+import {
+  buildSearchCatalog,
+  observeSearchCatalog,
+  type SearchScope,
+} from "@/domain/search-v2/search-catalog";
 import { validateSearchPlan } from "@/domain/search-v2/search-plan-validator";
 import { compileSearchPlan } from "@/infrastructure/db/search-v2/compile-search-plan";
 
 const catalog = buildSearchCatalog(
   [
     { name: "nom", label: "Nom", type: "text", required: true },
-    { name: "tags", label: "Tags", type: "multi", required: false },
-    { name: "ville", label: "Ville", type: "select", required: false },
+    { name: "tags", label: "Tags", type: "multi", required: false, options: ["sport", "running"] },
+    { name: "ville", label: "Ville", type: "select", required: false, options: ["Paris", "Lyon"] },
     { name: "prix", label: "Prix", type: "number", required: false },
   ],
   [{ name: "nom" }, { name: "tags" }, { name: "ville" }, { name: "prix" }],
@@ -56,6 +61,33 @@ describe("Search V2.1 — multi et fuzzy", () => {
     const tags = catalog.find((field) => field.name === "tags");
     expect(tags?.type).toBe("multi");
     expect(tags?.operators).toEqual(["eq", "in", "match", "exists"]);
+  });
+
+  it("expose toutes les options select/multi dans le catalogue et le prompt", () => {
+    expect(catalog.find((field) => field.name === "tags")?.options).toEqual(["sport", "running"]);
+    expect(catalog.find((field) => field.name === "ville")?.options).toEqual(["Paris", "Lyon"]);
+    const prompt = buildSearchPlanPrompt(
+      {
+        modelLabel: "Produits",
+        description: "",
+        intent: "",
+        fields: observeSearchCatalog(catalog),
+        samples: [{ field: "f1", values: ["Baskets Anosybe"] }],
+        maxCandidates: 40,
+      },
+      "baskets",
+    );
+    expect(prompt).not.toBeNull();
+    const parsed = JSON.parse(prompt ?? "{}") as {
+      fields: { alias: string; options?: string[] }[];
+      samples: unknown[];
+    };
+    expect(parsed.fields.find((field) => field.alias === "f2")?.options).toEqual([
+      "sport",
+      "running",
+    ]);
+    expect(parsed.fields.find((field) => field.alias === "f3")?.options).toEqual(["Paris", "Lyon"]);
+    expect(parsed.samples).toEqual([{ field: "f1", values: ["Baskets Anosybe"] }]);
   });
 
   it("compile multi eq/in/match/exists sur un tableau JSONB", () => {

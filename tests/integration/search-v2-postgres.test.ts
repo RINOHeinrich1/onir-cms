@@ -336,32 +336,22 @@ describe("Search V2 B2 : lecteur PostgreSQL multitenant", () => {
       ]);
     }
   });
-  it("échantillonne seulement sur opt-in du tenant et du champ, sans ID ni contenu exclu", async () => {
+  it("échantillonne directement les champs indexés du tenant, sans opt-in", async () => {
     try {
       await configure(a, {
         ...source,
         mode: "selected",
         ficheIds: [id("a-global"), id("a-other"), id("b-global")],
       });
-      const approval = {
-        organizationId: a.organizationId,
-        modelId: a.modelId,
-        providerApproved: true as const,
-        fields: ["nom", "secret"],
-      };
-      const context = value(await pgSearchV2Reader(pool).observe(a, approval));
+      const context = value(await pgSearchV2Reader(pool).observe(a));
       expect(context.observation.samples).toEqual([{ field: "f1", values: ["basket global"] }]);
-      const rejected = value(
-        await pgSearchV2Reader(pool).observe(a, { ...approval, organizationId: b.organizationId }),
-      );
-      expect(rejected.observation.samples).toEqual([]);
       await pool.query(
         "UPDATE fiches SET data=jsonb_set(data,'{nom}',to_jsonb('client@example.com'::text)) WHERE id=$1",
         [id("a-global")],
       );
-      expect(value(await pgSearchV2Reader(pool).observe(a, approval)).observation.samples).toEqual(
-        [],
-      );
+      expect(value(await pgSearchV2Reader(pool).observe(a)).observation.samples).toEqual([
+        { field: "f1", values: ["client@example.com"] },
+      ]);
     } finally {
       await pool.query(
         "UPDATE fiches SET data=jsonb_set(data,'{nom}',to_jsonb('basket global'::text)) WHERE id=$1",

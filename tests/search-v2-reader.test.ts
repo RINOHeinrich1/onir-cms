@@ -106,17 +106,19 @@ function plan(context: SearchReadContext, filters: unknown[] = [filter]) {
 }
 
 describe("Search V2: orchestration du lecteur (double DB, pas preuve d'isolation SQL)", () => {
-  it("relit les droits avant recherche et hydratation, sans échantillon implicite", async () => {
+  it("relit les droits avant recherche et hydratation et échantillonne sans approbation", async () => {
     const { reader, calls } = fixture();
     const context = unwrap(await reader.observe(identity));
     expect(context.catalog.map((f) => f.name)).toEqual(["nom", "prix"]);
-    expect(context.observation.samples).toEqual([]);
+    expect(context.observation.samples).toEqual([
+      { field: "f1", values: ["basket", "client@example.com"] },
+    ]);
     const result = await reader.search(context, plan(context));
     if (!result.ok) throw new Error(result.code);
     const records = unwrap(await reader.hydrate(context, [result.value], [recordId]));
     expect(records.map((r) => r.data)).toEqual([{ nom: "basket", prix: 100 }]);
     expect(calls.filter(({ text }) => text.includes("FROM organizations o")).length).toBe(3);
-    expect(calls.some(({ text }) => text.includes("WITH sampled AS"))).toBe(false);
+    expect(calls.some(({ text }) => text.includes("WITH sampled AS"))).toBe(true);
     const hydration = calls.find(({ text }) => text.includes("WITH projected AS"));
     expect(hydration?.values.includes(200)).toBe(true);
     expect(hydration?.text.includes("fiches.id = ANY")).toBe(true);
@@ -167,16 +169,11 @@ describe("Search V2: orchestration du lecteur (double DB, pas preuve d'isolation
       await second.reader.hydrate(real, [{ candidates: batch.value.candidates }], [recordId]),
     ).toEqual({ ok: false, code: "INVALID_CANDIDATES" });
   });
-  it("échantillonne uniquement les champs approuvés et ignore les valeurs suspectes", async () => {
+  it("échantillonne directement les champs indexés sans filtrage de valeur", async () => {
     const { reader } = fixture();
-    const context = unwrap(
-      await reader.observe(identity, {
-        organizationId: identity.organizationId,
-        modelId: identity.modelId,
-        providerApproved: true,
-        fields: ["nom", "secret"],
-      }),
-    );
-    expect(context.observation.samples).toEqual([{ field: "f1", values: ["basket"] }]);
+    const context = unwrap(await reader.observe(identity));
+    expect(context.observation.samples).toEqual([
+      { field: "f1", values: ["basket", "client@example.com"] },
+    ]);
   });
 });

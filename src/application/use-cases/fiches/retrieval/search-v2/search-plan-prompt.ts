@@ -46,6 +46,7 @@ export function buildSearchPlanPrompt(
     type: field.type,
     operators: field.operators,
     ...(field.unit === undefined ? {} : { unit: field.unit.slice(0, 80) }),
+    ...(field.options === undefined ? {} : { options: field.options }),
   }));
   const samples: { field: string; values: string[] }[] = [];
   let remaining = 12;

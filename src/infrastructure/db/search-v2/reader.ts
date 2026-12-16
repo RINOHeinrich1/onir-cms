@@ -6,7 +6,6 @@ import type {
   SearchReadContext,
   SearchReadResult,
   SearchSample,
-  SearchSampleApproval,
   SearchTurnIdentity,
   SearchV2Reader,
 } from "@/application/ports/search-v2-reader";
@@ -218,44 +217,22 @@ async function reauthorize(
   if (now.fingerprint !== expected.fingerprint) throw new SearchReadError("STALE_SCOPE");
 }
 
-/** Defense in depth only, NOT DLP. Never sample fields not explicitly approved
- * as non-sensitive for the chosen provider. Omit suspicious values wholesale. */
-function acceptableSample(value: string): boolean {
-  return (
-    value.trim().length > 0 &&
-    !/[@]|:\/\/|\bwww\.|[\p{Cc}\p{Cs}]|\d{6,}|\b(?:password|secret|token|api[_ -]?key)\b/iu.test(
-      value,
-    )
-  );
-}
 async function sample(
   tx: SearchReadTransaction,
   auth: Authorization,
-  approval: SearchSampleApproval | undefined,
 ): Promise<readonly SearchSample[]> {
-  if (
-    approval?.providerApproved !== true ||
-    approval.organizationId !== auth.scope.organizationId ||
-    approval.modelId !== auth.scope.modelId
-  )
-    return [];
   const names = auth.catalog
-    .filter((field) => field.type !== "number" && approval.fields.includes(field.name))
+    .filter((field) => field.type !== "multi")
     .slice(0, 4)
     .map((field) => field.name);
+  if (names.length === 0) return [];
   const compiled = compileSearchSamples(auth.scope, auth.catalog, names);
   if (!compiled) return [];
   const { rows } = await tx.query<{ field: string; value: string }>(compiled.text, compiled.values);
   const samples = new Map<string, Set<string>>();
   for (const row of rows) {
     const field = auth.catalog.find((f) => f.name === row.field && names.includes(f.name));
-    if (
-      !field ||
-      typeof row.value !== "string" ||
-      [...row.value].length > 150 ||
-      !acceptableSample(row.value)
-    )
-      continue;
+    if (!field || typeof row.value !== "string" || [...row.value].length > 150) continue;
     const values = samples.get(field.alias) ?? new Set<string>();
     if (values.size < 3) values.add(row.value);
     samples.set(field.alias, values);
@@ -305,7 +282,7 @@ export function pgSearchV2Reader(pool: Pool, signal?: AbortSignal): SearchV2Read
     return state;
   };
   return {
-    async observe(identity, approval) {
+    async observe(identity) {
       if (observed) return { ok: false, code: "STALE_SCOPE" };
       observed = true;
       if (
@@ -324,7 +301,7 @@ export function pgSearchV2Reader(pool: Pool, signal?: AbortSignal): SearchV2Read
         const { auth, samples } = await budget.phase(0, (deadline) =>
           read(trusted, deadline, async (tx) => {
             const auth = await authorize(tx, trusted);
-            return { auth, samples: await sample(tx, auth, approval) };
+            return { auth, samples: await sample(tx, auth) };
           }),
         );
         const context: SearchReadContext = Object.freeze({

@@ -390,7 +390,7 @@ export function compileSearchSamples(
     !isBuiltSearchCatalog(catalog) ||
     names.length < 1 ||
     names.length > 4 ||
-    names.some((name) => !catalog.some((field) => field.name === name && field.type !== "number"))
+    names.some((name) => !catalog.some((field) => field.name === name))
   )
     return null;
   const params = new Parameters(scope, 3);
@@ -401,7 +401,7 @@ export function compileSearchSamples(
       ORDER BY fiches.id LIMIT $6::integer
     ) SELECT e.key AS field, e.value #>> '{}' AS value
       FROM sampled CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(sampled.data) = 'object' THEN sampled.data ELSE '{}'::jsonb END) e
-      WHERE e.key = ANY(${keys}::text[]) AND jsonb_typeof(e.value) = 'string'
+      WHERE e.key = ANY(${keys}::text[]) AND jsonb_typeof(e.value) IN ('string', 'number')
         AND char_length(e.value #>> '{}') BETWEEN 1 AND 150
       LIMIT 12`,
     values: params.values,

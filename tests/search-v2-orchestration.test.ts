@@ -85,8 +85,8 @@ function fixture(
   const observed: unknown[] = [];
   const usage: string[] = [];
   const reader: SearchV2Reader = {
-    async observe(id, approval) {
-      observed.push({ id, approval });
+    async observe(id) {
+      observed.push({ id });
       return { ok: true, value: context };
     },
     async recheck(ctx) {

@@ -16,6 +16,7 @@ export type SearchField = Readonly<{
   label: string;
   type: SearchFieldType;
   unit?: string;
+  options?: readonly string[];
   operators: readonly SearchOperator[];
 }>;
 export type SearchCatalog = readonly SearchField[];
@@ -72,6 +73,9 @@ export function buildSearchCatalog(
         label: field.label,
         type: field.type,
         ...(field.type === "number" && field.unit !== undefined ? { unit: field.unit } : {}),
+        ...((field.type === "select" || field.type === "multi") && field.options !== undefined
+          ? { options: Object.freeze([...(field.options ?? [])]) }
+          : {}),
         operators: Object.freeze(searchOperators(field.type)),
       }),
     );
@@ -83,11 +87,12 @@ export function buildSearchCatalog(
 
 /** Projection explicite, sans clé technique, exemple ni valeur de fiche. */
 export function observeSearchCatalog(catalog: SearchCatalog): readonly SearchObservedField[] {
-  return catalog.map(({ alias, label, type, unit, operators }) => ({
+  return catalog.map(({ alias, label, type, unit, options, operators }) => ({
     alias,
     label,
     type,
     ...(unit !== undefined ? { unit } : {}),
+    ...(options !== undefined ? { options } : {}),
     operators,
   }));
 }
