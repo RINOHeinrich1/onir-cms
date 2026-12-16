@@ -78,7 +78,8 @@ describe("Search V2.1 — multi et fuzzy", () => {
 
   it("compile fuzzy avec levenshtein borné et paramétré", () => {
     const query = compile({ field: "f1", op: "match", mode: "fuzzy", terms: ["anosibe"] });
-    expect(query.text).toContain("levenshtein_less_equal(lower(");
+    expect(query.text).toContain("regexp_split_to_table");
+    expect(query.text).toContain("levenshtein_less_equal(word, lower(");
     expect(query.text).toContain("::integer) <=");
     expect(query.text).not.toContain("anosibe");
     expect(query.values).toContain("anosibe");

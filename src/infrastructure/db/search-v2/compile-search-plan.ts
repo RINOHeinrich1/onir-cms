@@ -129,13 +129,14 @@ function patternErrors(plan: ValidatedSearchPlan): SearchPlanError[] {
 }
 
 function compileFuzzyMatch(target: string, terms: readonly string[], params: Parameters): string {
-  return terms
+  const alternatives = terms
     .map((term) => {
       const termParam = params.add(term);
       const distanceParam = params.add(searchFuzzyMaxDistance(term));
-      return `levenshtein_less_equal(lower(${target}), lower(${termParam}::text), ${distanceParam}::integer) <= ${distanceParam}::integer`;
+      return `levenshtein_less_equal(word, lower(${termParam}::text), ${distanceParam}::integer) <= ${distanceParam}::integer`;
     })
     .join(" OR ");
+  return `EXISTS (SELECT 1 FROM regexp_split_to_table(lower(${target}), '[^[:alnum:]]+') AS word WHERE (${alternatives}))`;
 }
 
 function compileCondition(

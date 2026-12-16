@@ -82,12 +82,13 @@ Règles serveur fixes :
 - pas de seuil fourni par le plan ni par l’IA ;
 - longueur maximale de terme, nombre de termes et nombre de stratégies inchangés ;
 - comparaison normalisée en minuscules et sans accents si la normalisation existante le permet ;
+- comparaison mot par mot dans les champs texte/multi (découpage sur les caractères non alphanumériques), afin que `anosibe` retrouve `Anosybe` dans un titre comme « Baskets Anosybe » ;
 - compilation en SQL paramétré uniquement, jamais de regex ni de fonction libre.
 
 Exemple cible :
 
 ```text
-recherche "anosibe" → trouve une fiche dont le champ vaut "Anosybe"
+recherche "anosibe" → trouve un mot "Anosybe" dans un champ texte (par exemple "Baskets Anosybe")
 ```
 
 `pg_trgm` reste une option d’optimisation ultérieure (index trigramme), mais n’est pas requis pour V2.1.

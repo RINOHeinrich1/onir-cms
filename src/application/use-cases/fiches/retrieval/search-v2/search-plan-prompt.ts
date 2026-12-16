@@ -4,7 +4,7 @@ import { SEARCH_V2_LIMITS } from "@/domain/search-v2/search-operators";
 import type { SearchCondition } from "@/domain/search-v2/search-plan";
 
 export const SEARCH_V2_AI_LIMITS = Object.freeze({
-  totalMs: 8000,
+  totalMs: 20000,
   questionChars: 4000,
   completionTokens: 1600,
   promptBytes: 40 * 1024,
