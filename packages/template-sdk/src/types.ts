@@ -404,6 +404,15 @@ export type TemplateGeneratedFiche = {
   pdfBase64: string;
 };
 
+export type TemplateProfileField = {
+  name: string;
+  label: string;
+  type: string;
+  required: boolean;
+  options?: string[];
+  example?: string;
+};
+
 export type TemplateAuthState = {
   step: "login" | "register" | "verify_email" | "two_factor" | "pending_approval" | "suspended";
   email?: string | null;
@@ -412,6 +421,7 @@ export type TemplateAuthState = {
   twoFactorRequired?: boolean;
   registrationRequiresApproval?: boolean;
   challengeId?: string | null;
+  profileFields?: TemplateProfileField[];
 };
 
 export type TemplateState = {
@@ -459,6 +469,7 @@ export type TemplateAction =
         consentement?: boolean;
         nom?: string;
         prenom?: string;
+        profileData?: Record<string, unknown>;
       };
     }
   | { action: "loginAppUser"; payload: { email: string; password: string } }
@@ -538,6 +549,7 @@ export type TemplateActions = {
     consentement?: boolean;
     nom?: string;
     prenom?: string;
+    profileData?: Record<string, unknown>;
   }): Promise<{ step: string; challengeId?: string; expiresAt?: string; message?: string }>;
   loginAppUser(data: {
     email: string;

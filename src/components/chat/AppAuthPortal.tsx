@@ -1,11 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import { UiSelect } from "@/components/ui/UiSelect";
+import type { TemplateProfileField } from "@/domain/template-contract";
 
 type Props = {
   token: string;
   title: string;
   consent: { texte: string; lien: string } | null;
+  profileFields?: TemplateProfileField[];
 };
 
 type Step =
@@ -33,12 +36,13 @@ async function postJson(
 }
 
 /** Écran hôte de secours pour le mode `registered` (ADR-0177). */
-export function AppAuthPortal({ token, title, consent }: Props) {
+export function AppAuthPortal({ token, title, consent, profileFields = [] }: Props) {
   const [step, setStep] = useState<Step>({ kind: "login" });
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [consentement, setConsentement] = useState(false);
+  const [profileData, setProfileData] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -78,11 +82,18 @@ export function AppAuthPortal({ token, title, consent }: Props) {
     setNotice(null);
     setPending(true);
     try {
+      const payloadProfile: Record<string, unknown> = {};
+      for (const field of profileFields) {
+        const raw = profileData[field.name]?.trim() ?? "";
+        if (raw === "") continue;
+        payloadProfile[field.name] = field.type === "number" ? Number(raw) : raw;
+      }
       const result = await postJson("/api/app-auth/register", {
         token,
         email,
         password,
         consentement,
+        ...(Object.keys(payloadProfile).length === 0 ? {} : { profileData: payloadProfile }),
       });
       if (result.step === "verify_email" && typeof result.challengeId === "string") {
         setStep({ kind: "verify_email", challengeId: result.challengeId, email });
@@ -271,6 +282,62 @@ export function AppAuthPortal({ token, title, consent }: Props) {
                 required
               />
             </label>
+            {step.kind === "register"
+              ? profileFields.map((field) => {
+                  const value = profileData[field.name] ?? "";
+                  const setValue = (next: string): void =>
+                    setProfileData((current) => ({ ...current, [field.name]: next }));
+                  const label = `${field.label}${field.required ? " *" : ""}`;
+                  if (field.type === "textarea") {
+                    return (
+                      <label className="field" key={field.name}>
+                        {label}
+                        <textarea
+                          value={value}
+                          onChange={(event) => setValue(event.target.value)}
+                          required={field.required}
+                          rows={3}
+                        />
+                      </label>
+                    );
+                  }
+                  if (field.type === "select" && (field.options?.length ?? 0) > 0) {
+                    return (
+                      <label className="field" key={field.name}>
+                        {label}
+                        <UiSelect value={value} onChange={(event) => setValue(event.target.value)}>
+                          <option value="">— Choisir —</option>
+                          {(field.options ?? []).map((option) => (
+                            <option key={option} value={option}>
+                              {option}
+                            </option>
+                          ))}
+                        </UiSelect>
+                      </label>
+                    );
+                  }
+                  const inputType =
+                    field.type === "email"
+                      ? "email"
+                      : field.type === "url"
+                        ? "url"
+                        : field.type === "number"
+                          ? "number"
+                          : "text";
+                  return (
+                    <label className="field" key={field.name}>
+                      {label}
+                      <input
+                        type={inputType}
+                        value={value}
+                        placeholder={field.example ?? ""}
+                        onChange={(event) => setValue(event.target.value)}
+                        required={field.required}
+                      />
+                    </label>
+                  );
+                })
+              : null}
             {step.kind === "register" && consent !== null ? (
               <label className="check">
                 <input

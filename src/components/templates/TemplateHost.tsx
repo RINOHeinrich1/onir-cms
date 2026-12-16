@@ -41,6 +41,7 @@ type TemplateActions = {
     consentement?: boolean;
     nom?: string;
     prenom?: string;
+    profileData?: Record<string, unknown>;
   }): Promise<{ step: string; challengeId?: string; expiresAt?: string; message?: string }>;
   loginAppUser(data: {
     email: string;
@@ -723,6 +724,7 @@ export function TemplateHost({
           consentement: data.consentement === true,
           ...(data.nom === undefined ? {} : { nom: data.nom }),
           ...(data.prenom === undefined ? {} : { prenom: data.prenom }),
+          ...(data.profileData === undefined ? {} : { profileData: data.profileData }),
         });
         if (json.step === "login") {
           setAuthState((current) => ({

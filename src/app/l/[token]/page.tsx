@@ -35,6 +35,7 @@ import { pgConfidentialiteRepository } from "@/infrastructure/db/confidentialite
 import { pgConversationFicheInstanceRepository } from "@/infrastructure/db/conversation-fiche-instance-repository";
 import { pgConversationRepository } from "@/infrastructure/db/conversation-repository";
 import { pgEmailSettingsRepository } from "@/infrastructure/db/email-settings-repository";
+import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { tryTemplateDataDependencies } from "@/infrastructure/db/template-data-runtime";
@@ -168,7 +169,12 @@ export default async function ChatPortalPage({ params }: PageProps) {
       appUsers: pgAppUserRepository(pool),
       auth: pgAppUserAuthRepository(pool),
       emailSettings: pgEmailSettingsRepository(pool),
+      fiches: pgFicheCollecteRepository(pool),
     };
+    const profileModel =
+      link.profileModelId === null || link.profileModelId === undefined
+        ? null
+        : await pgFicheCollecteRepository(pool).findById(link.organizationId, link.profileModelId);
     const sessionState =
       sessionToken === null
         ? null
@@ -194,6 +200,7 @@ export default async function ChatPortalPage({ params }: PageProps) {
               twoFactorRequired: link.registrationTwoFactorRequired === true,
               registrationRequiresApproval: link.registrationRequiresApproval === true,
               challengeId: null,
+              ...(profileModel === null ? {} : { profileFields: profileModel.fields }),
             },
           },
         };
@@ -217,6 +224,7 @@ export default async function ChatPortalPage({ params }: PageProps) {
             token={token}
             title={link.label.trim() === "" ? "Espace utilisateur" : link.label.trim()}
             consent={consent}
+            profileFields={profileModel?.fields ?? []}
           />
         </main>
       );
