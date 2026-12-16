@@ -1,0 +1,488 @@
+{
+  "format": "onir.chatbot-bundle",
+  "formatVersion": 1,
+  "metadata": {
+    "name": "Boutique ONIR — démo Search V2.1",
+    "description": "Assistant e-commerce fictif avec catalogue de produits, champ multi tags et recherche floue. Pour tester Search V2.1 sur Starter 1.10.2.",
+    "language": "fr"
+  },
+  "chatbot": {
+    "label": "Boutique ONIR Démo (Search V2.1)",
+    "type": "standard",
+    "expiresAt": null,
+    "activationRequested": false,
+    "userStateEnabled": false,
+    "quotas": {
+      "maxFiches": null,
+      "maxTokens": null,
+      "tokenResetMode": "manual",
+      "tokenResetDays": null
+    },
+    "ai": {
+      "mode": "inherit"
+    },
+    "channels": {
+      "page": {
+        "enabled": true,
+        "identificationMode": "anonymous",
+        "templateRef": "starter-ui",
+        "privacyRef": "privacy-demo",
+        "theme": {},
+        "params": {
+          "chat_title": "Boutique ONIR Démo",
+          "welcome_title": "Bienvenue dans la boutique fictive",
+          "welcome_message": "Demandez-moi un produit, une catégorie, un tag ou un budget."
+        },
+        "widgetConfig": {}
+      },
+      "widget": {
+        "enabled": false,
+        "identificationMode": "anonymous",
+        "templateRef": null,
+        "privacyRef": null,
+        "theme": {},
+        "params": {},
+        "widgetConfig": {}
+      }
+    },
+    "config": {
+      "mission": "inform",
+      "behaviorMode": "expert",
+      "collectionMode": "ai",
+      "systemPrompt": "Tu es l’assistant commercial d’une boutique en ligne fictive. Réponds dans la langue du visiteur avec les produits fournis uniquement. Ne prétends pas qu’un stock ou une vente est réel. Si le visiteur fait une faute de frappe sur un produit ou une ville, utilise la recherche floue pour retrouver le produit probable.",
+      "simple": {
+        "role": "Conseiller",
+        "objective": "Présenter les produits fictifs et aider à trouver un article",
+        "language": {
+          "mode": "auto"
+        },
+        "tone": "Chaleureux et professionnel",
+        "guardrails": [],
+        "extraInstructions": ""
+      },
+      "replyMaxTokens": 400,
+      "fallback": {
+        "enabled": true,
+        "intro": "Je n’ai pas trouvé d’information pour le moment.",
+        "questions": [],
+        "showCollectionForm": false
+      },
+      "fiches": [],
+      "informationSources": {
+        "dataSources": {
+          "models": {
+            "demo-ecommerce-produits": {
+              "enabled": true,
+              "mode": "all",
+              "fieldUsage": {
+                "nom": "context_and_source",
+                "description": "context_and_source",
+                "prix": "context_and_source",
+                "categorie": "context_and_source",
+                "tags": "context_and_source",
+                "stock": "context"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "templates": [
+      {
+        "ref": "starter-ui",
+        "publisherId": "onirtech",
+        "key": "starter",
+        "version": "1.10.2"
+      }
+    ],
+    "models": [
+      {
+        "ref": "demo-ecommerce-produits",
+        "definition": {
+          "key": "demo-ecommerce-produits",
+          "label": "Produits e-commerce (démo)",
+          "description": "Catalogue fictif de produits pour tester Search V2.1 avec des champs multi et la recherche floue.",
+          "intent": "Présenter les produits, répondre aux questions sur les prix, catégories et tags.",
+          "fields": [
+            {
+              "name": "nom",
+              "label": "Nom du produit",
+              "type": "text",
+              "required": true
+            },
+            {
+              "name": "description",
+              "label": "Description",
+              "type": "textarea",
+              "required": true
+            },
+            {
+              "name": "prix",
+              "label": "Prix",
+              "type": "number",
+              "unit": "Ar",
+              "required": true
+            },
+            {
+              "name": "categorie",
+              "label": "Catégorie",
+              "type": "select",
+              "options": [
+                "Sport",
+                "Mode",
+                "Maison",
+                "Électronique",
+                "Beauté"
+              ],
+              "required": true
+            },
+            {
+              "name": "tags",
+              "label": "Tags",
+              "type": "multi",
+              "options": [
+                "accessoire",
+                "artisanal",
+                "audio",
+                "baskets",
+                "beauté",
+                "bureau",
+                "chaussures",
+                "confort",
+                "connecté",
+                "coton",
+                "cuir",
+                "cuisine",
+                "céramique",
+                "femme",
+                "homme",
+                "led",
+                "maison",
+                "mode",
+                "montre",
+                "peau",
+                "plage",
+                "randonnée",
+                "running",
+                "sans-fil",
+                "soin",
+                "sport",
+                "éclairage",
+                "électronique",
+                "été"
+              ],
+              "required": false
+            },
+            {
+              "name": "stock",
+              "label": "Stock",
+              "type": "number",
+              "required": false
+            }
+          ],
+          "statuses": [],
+          "renderTemplate": "# {{nom}}\n\n{{description}}\n\nPrix : {{prix}} Ar\nCatégorie : {{categorie}}",
+          "instructions": "Utilise uniquement les produits fictifs fournis. Ne promets pas de stock réel.",
+          "retrieval": {
+            "mode": "search_v2",
+            "indexFields": [
+              {
+                "name": "nom"
+              },
+              {
+                "name": "description"
+              },
+              {
+                "name": "prix"
+              },
+              {
+                "name": "categorie"
+              },
+              {
+                "name": "tags"
+              }
+            ],
+            "maxCandidates": 40,
+            "maxResults": 5
+          }
+        },
+        "scope": {
+          "mode": "restricted",
+          "links": [
+            "self"
+          ]
+        },
+        "defaultScope": {
+          "mode": "restricted",
+          "links": [
+            "self"
+          ]
+        }
+      }
+    ],
+    "modelVersions": [],
+    "privacyPolicies": [
+      {
+        "ref": "privacy-demo",
+        "titre": "Démonstration fictive",
+        "texte": "Cette boutique est une démonstration fictive. N’envoyez pas de données réelles.",
+        "lien": "",
+        "actif": true
+      }
+    ],
+    "assets": [],
+    "recordReferences": [],
+    "secrets": []
+  },
+  "records": [
+    {
+      "ref": "baskets-anosybe",
+      "modelRef": "demo-ecommerce-produits",
+      "data": {
+        "nom": "Baskets Anosybe",
+        "description": "Chaussures de sport légères et confortables pour le running et la marche quotidienne.",
+        "prix": 145000,
+        "categorie": "Sport",
+        "tags": [
+          "sport",
+          "running",
+          "chaussures",
+          "baskets",
+          "confort"
+        ],
+        "stock": 12
+      },
+      "scope": {
+        "mode": "restricted",
+        "links": [
+          "self"
+        ]
+      },
+      "archivee": false
+    },
+    {
+      "ref": "chaussures-rando-sud",
+      "modelRef": "demo-ecommerce-produits",
+      "data": {
+        "nom": "Chaussures de randonnée Sud",
+        "description": "Chaussures robustes pour la randonnée et les longues marches.",
+        "prix": 210000,
+        "categorie": "Sport",
+        "tags": [
+          "sport",
+          "randonnée",
+          "chaussures",
+          "homme",
+          "confort"
+        ],
+        "stock": 8
+      },
+      "scope": {
+        "mode": "restricted",
+        "links": [
+          "self"
+        ]
+      },
+      "archivee": false
+    },
+    {
+      "ref": "tshirt-coton-bio",
+      "modelRef": "demo-ecommerce-produits",
+      "data": {
+        "nom": "T-shirt coton bio",
+        "description": "T-shirt léger en coton biologique pour l’été.",
+        "prix": 45000,
+        "categorie": "Mode",
+        "tags": [
+          "mode",
+          "coton",
+          "été",
+          "homme",
+          "femme"
+        ],
+        "stock": 40
+      },
+      "scope": {
+        "mode": "restricted",
+        "links": [
+          "self"
+        ]
+      },
+      "archivee": false
+    },
+    {
+      "ref": "sac-cuir-antananarivo",
+      "modelRef": "demo-ecommerce-produits",
+      "data": {
+        "nom": "Sac en cuir Antananarivo",
+        "description": "Sac artisanal en cuir pour le bureau ou les sorties.",
+        "prix": 180000,
+        "categorie": "Mode",
+        "tags": [
+          "mode",
+          "cuir",
+          "accessoire",
+          "femme",
+          "artisanal"
+        ],
+        "stock": 5
+      },
+      "scope": {
+        "mode": "restricted",
+        "links": [
+          "self"
+        ]
+      },
+      "archivee": false
+    },
+    {
+      "ref": "casque-audio-pro",
+      "modelRef": "demo-ecommerce-produits",
+      "data": {
+        "nom": "Casque audio sans fil",
+        "description": "Casque audio connecté avec réduction de bruit.",
+        "prix": 320000,
+        "categorie": "Électronique",
+        "tags": [
+          "électronique",
+          "audio",
+          "connecté",
+          "sans-fil"
+        ],
+        "stock": 15
+      },
+      "scope": {
+        "mode": "restricted",
+        "links": [
+          "self"
+        ]
+      },
+      "archivee": false
+    },
+    {
+      "ref": "montre-connectee-sport",
+      "modelRef": "demo-ecommerce-produits",
+      "data": {
+        "nom": "Montre connectée Sport",
+        "description": "Montre connectée pour suivre les activités sportives.",
+        "prix": 275000,
+        "categorie": "Électronique",
+        "tags": [
+          "électronique",
+          "connecté",
+          "sport",
+          "montre"
+        ],
+        "stock": 10
+      },
+      "scope": {
+        "mode": "restricted",
+        "links": [
+          "self"
+        ]
+      },
+      "archivee": false
+    },
+    {
+      "ref": "creme-hydratante-visage",
+      "modelRef": "demo-ecommerce-produits",
+      "data": {
+        "nom": "Crème hydratante visage",
+        "description": "Soin hydratant quotidien pour le visage.",
+        "prix": 38000,
+        "categorie": "Beauté",
+        "tags": [
+          "beauté",
+          "soin",
+          "peau",
+          "femme"
+        ],
+        "stock": 25
+      },
+      "scope": {
+        "mode": "restricted",
+        "links": [
+          "self"
+        ]
+      },
+      "archivee": false
+    },
+    {
+      "ref": "lampe-led-bureau",
+      "modelRef": "demo-ecommerce-produits",
+      "data": {
+        "nom": "Lampe LED de bureau",
+        "description": "Lampe de bureau réglable à LED.",
+        "prix": 62000,
+        "categorie": "Maison",
+        "tags": [
+          "maison",
+          "bureau",
+          "éclairage",
+          "led"
+        ],
+        "stock": 18
+      },
+      "scope": {
+        "mode": "restricted",
+        "links": [
+          "self"
+        ]
+      },
+      "archivee": false
+    },
+    {
+      "ref": "mug-terre-cuite",
+      "modelRef": "demo-ecommerce-produits",
+      "data": {
+        "nom": "Mug en terre cuite",
+        "description": "Mug artisanal en terre cuite pour la cuisine.",
+        "prix": 25000,
+        "categorie": "Maison",
+        "tags": [
+          "maison",
+          "cuisine",
+          "artisanal",
+          "céramique"
+        ],
+        "stock": 30
+      },
+      "scope": {
+        "mode": "restricted",
+        "links": [
+          "self"
+        ]
+      },
+      "archivee": false
+    },
+    {
+      "ref": "maillot-plage-ete",
+      "modelRef": "demo-ecommerce-produits",
+      "data": {
+        "nom": "Maillot de plage été",
+        "description": "Maillot léger pour la plage et les vacances.",
+        "prix": 75000,
+        "categorie": "Mode",
+        "tags": [
+          "mode",
+          "été",
+          "plage",
+          "femme",
+          "homme"
+        ],
+        "stock": 22
+      },
+      "scope": {
+        "mode": "restricted",
+        "links": [
+          "self"
+        ]
+      },
+      "archivee": false
+    }
+  ],
+  "bindings": [],
+  "webhooks": []
+}
