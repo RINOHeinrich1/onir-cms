@@ -794,7 +794,7 @@ export async function getAppUserSessionState(
 
 export function sessionTokenFromHeaders(headers: Headers): string | null {
   const authorization = headers.get("authorization");
-  if (authorization !== null && authorization.toLowerCase().startsWith("bearer ")) {
+  if (authorization?.toLowerCase().startsWith("bearer ")) {
     const token = authorization.slice(7).trim();
     if (token !== "") return token;
   }
