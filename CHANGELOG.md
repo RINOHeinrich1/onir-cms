@@ -5,6 +5,13 @@ Toutes les évolutions notables de ce projet sont documentées dans ce fichier.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 versionnement suit [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [0.54.1](https://github.com/RINOHeinrich1/onir-cms/compare/v0.54.0...v0.54.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **search-v3:** filtres fiables, réparation détaillée et contrat explicite ([#373](https://github.com/RINOHeinrich1/onir-cms/issues/373)) ([a166ddb](https://github.com/RINOHeinrich1/onir-cms/commit/a166ddb057534aa2c483009085720d37f4ede3ce))
+
 ## [0.54.0](https://github.com/RINOHeinrich1/onir-cms/compare/v0.53.0...v0.54.0) (2026-12-16)
 
 
