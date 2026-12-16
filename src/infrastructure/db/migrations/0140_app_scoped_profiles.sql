@@ -49,7 +49,13 @@ UPDATE app_users p
   FROM _app_user_canonical c
  WHERE p.id = c.app_user_id;
 
--- Profils orphelins (aucune application identifiable et non référencés) : supprimés.
+-- Profils orphelins (aucune application identifiable) : détacher les fiches
+-- sans conversation applicative, puis supprimer le profil.
+UPDATE fiches f
+   SET app_user_id = NULL
+ WHERE f.app_user_id IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM _app_user_links l WHERE l.app_user_id = f.app_user_id);
+
 DELETE FROM app_users p
  WHERE NOT EXISTS (SELECT 1 FROM _app_user_links l WHERE l.app_user_id = p.id);
 
