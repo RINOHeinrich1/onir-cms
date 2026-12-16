@@ -467,7 +467,7 @@ class StarterTemplate extends HTMLElement {
         .identity p { margin: 0 0 16px; color: var(--page-muted); font-size: 13px; line-height: 1.5; }
         .identity form { display: flex; flex-direction: column; gap: 12px; }
         .identity label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 650; }
-        .identity input[type="text"], .identity input[type="email"], .identity input[type="password"] { padding: 10px 11px; border: 1px solid var(--page-border); border-radius: 10px; background: var(--page-surface); color: var(--page-ink); }
+        .identity input[type="text"], .identity input[type="email"], .identity input[type="password"], .identity input[type="number"], .identity input[type="url"], .identity textarea, .identity select { padding: 10px 11px; border: 1px solid var(--page-border); border-radius: 10px; background: var(--page-surface); color: var(--page-ink); }
         .identity .check { flex-direction: row; align-items: flex-start; gap: 8px; font-weight: 400; line-height: 1.45; }
         .identity button[type="submit"] { padding: 11px; border: 0; border-radius: 10px; background: var(--page-primary); color: #fff; font-weight: 700; cursor: pointer; }
         .identity a { color: var(--page-primary); }
@@ -638,6 +638,30 @@ class StarterTemplate extends HTMLElement {
       placeholder: "8 caractères minimum",
     });
     const consent = el("input", { type: "checkbox", name: "consentement" });
+    const profileFields = mode === "register" && Array.isArray(auth.profileFields) ? auth.profileFields : [];
+    const profileControls = new Map();
+    const profileNodes = profileFields.map((field) => {
+      const key = `profile_${field.name}`;
+      let control;
+      if (field.type === "textarea") {
+        control = el("textarea", { name: key, rows: "3", required: field.required ? "true" : undefined });
+      } else if (field.type === "select" && Array.isArray(field.options) && field.options.length > 0) {
+        control = el("select", { name: key, required: field.required ? "true" : undefined }, [
+          el("option", { value: "", text: "— Choisir —" }),
+          ...field.options.map((option) => el("option", { value: option, text: option })),
+        ]);
+      } else {
+        const type = field.type === "email" ? "email" : field.type === "url" ? "url" : field.type === "number" ? "number" : "text";
+        control = el("input", {
+          type,
+          name: key,
+          required: field.required ? "true" : undefined,
+          placeholder: field.example ?? "",
+        });
+      }
+      profileControls.set(field.name, { field, control });
+      return el("label", {}, [`${field.label}${field.required ? " *" : ""}`, control]);
+    });
     const submit = el("button", { type: "submit", text: mode === "login" ? "Se connecter" : "Créer mon compte" });
     const switchButton = el("button", {
       type: "button",
@@ -676,10 +700,17 @@ class StarterTemplate extends HTMLElement {
                 password: password.value,
               });
             } else {
+              const profileData = {};
+              for (const [name, { field, control }] of profileControls) {
+                const raw = String(control.value ?? "").trim();
+                if (raw === "") continue;
+                profileData[name] = field.type === "number" ? Number(raw) : raw;
+              }
               await ctx.actions.registerAppUser({
                 email: email.value.trim().toLowerCase(),
                 password: password.value,
                 consentement: consent.checked,
+                ...(Object.keys(profileData).length === 0 ? {} : { profileData }),
               });
             }
           } catch (cause) {
@@ -692,6 +723,7 @@ class StarterTemplate extends HTMLElement {
       }, [
         el("label", {}, ["Email", email]),
         el("label", {}, ["Mot de passe", password]),
+        ...profileNodes,
         mode === "register" && ctx.consent
           ? el("label", { class: "check" }, [
               consent,
