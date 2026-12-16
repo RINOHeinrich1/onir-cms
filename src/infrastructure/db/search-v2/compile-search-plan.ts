@@ -4,7 +4,7 @@ import {
   type SearchScope,
 } from "@/domain/search-v2/search-catalog";
 import type { SearchPlanError } from "@/domain/search-v2/search-errors";
-import { SEARCH_V2_LIMITS } from "@/domain/search-v2/search-operators";
+import { SEARCH_V2_LIMITS, searchFuzzyMaxDistance } from "@/domain/search-v2/search-operators";
 import type {
   SearchCondition,
   SearchStrategy,
@@ -109,6 +109,7 @@ function patternErrors(plan: ValidatedSearchPlan): SearchPlanError[] {
     conditions.forEach((condition, conditionIndex) => {
       if (
         condition.op === "match" &&
+        condition.mode !== "fuzzy" &&
         buildSearchTextPattern(condition.mode, condition.terms) === null
       ) {
         errors.push({
@@ -127,6 +128,16 @@ function patternErrors(plan: ValidatedSearchPlan): SearchPlanError[] {
   return errors;
 }
 
+function compileFuzzyMatch(target: string, terms: readonly string[], params: Parameters): string {
+  return terms
+    .map((term) => {
+      const termParam = params.add(term);
+      const distanceParam = params.add(searchFuzzyMaxDistance(term));
+      return `levenshtein_less_equal(lower(${target}), lower(${termParam}::text), ${distanceParam}::integer) <= ${distanceParam}::integer`;
+    })
+    .join(" OR ");
+}
+
 function compileCondition(
   condition: SearchCondition,
   catalog: SearchCatalog,
@@ -138,6 +149,31 @@ function compileCondition(
   const json = `(fiches.data -> ${key})`;
   const text = `(fiches.data ->> ${key})`;
   const numeric = field.type === "number";
+  const isMulti = field.type === "multi";
+
+  if (isMulti) {
+    const safeArray = `CASE WHEN jsonb_typeof(${json}) = 'array' THEN ${json} ELSE '[]'::jsonb END`;
+    const elem = "elem";
+    switch (condition.op) {
+      case "exists":
+        return `(jsonb_typeof(${json}) = 'array' AND jsonb_array_length(${json}) > 0)`;
+      case "eq":
+        return `EXISTS (SELECT 1 FROM jsonb_array_elements_text(${safeArray}) AS ${elem} WHERE NULLIF(${elem} COLLATE "C", '') = ${params.add(condition.value)}::text)`;
+      case "in":
+        return `EXISTS (SELECT 1 FROM jsonb_array_elements_text(${safeArray}) AS ${elem} WHERE NULLIF(${elem} COLLATE "C", '') = ANY(${params.add([...condition.values])}::text[]))`;
+      case "match": {
+        if (condition.mode === "fuzzy") {
+          return `EXISTS (SELECT 1 FROM jsonb_array_elements_text(${safeArray}) AS ${elem} WHERE (${compileFuzzyMatch(elem, condition.terms, params)}))`;
+        }
+        const pattern = buildSearchTextPattern(condition.mode, condition.terms);
+        if (pattern === null) throw new Error("COMPILATION_ERROR");
+        return `EXISTS (SELECT 1 FROM jsonb_array_elements_text(${safeArray}) AS ${elem} WHERE (${elem} COLLATE "default") ~* ${params.add(pattern)}::text)`;
+      }
+      default:
+        throw new Error("COMPILATION_ERROR");
+    }
+  }
+
   // CASE rather than relying on the evaluation order of SQL AND conditions.
   // Objects, arrays, booleans and old stringified numbers never get coerced.
   const value = numeric
@@ -153,6 +189,9 @@ function compileCondition(
     case "in":
       return `${exactValue} = ANY(${params.add([...condition.values])}::${cast}[])`;
     case "match": {
+      if (condition.mode === "fuzzy") {
+        return `(${compileFuzzyMatch(value, condition.terms, params)})`;
+      }
       const pattern = buildSearchTextPattern(condition.mode, condition.terms);
       if (pattern === null) throw new Error("COMPILATION_ERROR");
       // Do not inherit the C collation used for exact comparisons: regex needs

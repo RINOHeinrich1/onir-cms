@@ -1,6 +1,7 @@
 import type { SearchCatalog } from "./search-catalog";
 import type { SearchErrorCode, SearchPlanError } from "./search-errors";
 import {
+  SEARCH_FUZZY_MIN_LENGTH,
   SEARCH_MATCH_MODES,
   SEARCH_V2_LIMITS,
   type SearchMatchMode,
@@ -74,6 +75,9 @@ function compatibleTerm(mode: SearchMatchMode, term: string): boolean {
   if (mode === "phrase") {
     return /^[\p{L}\p{N}_][\p{L}\p{N}\p{M}_]*(?: +[\p{L}\p{N}_][\p{L}\p{N}\p{M}_]*)*$/u.test(term);
   }
+  if (mode === "fuzzy") {
+    return [...term].length >= SEARCH_FUZZY_MIN_LENGTH && /^[\p{L}\p{N}\p{M}_]+$/u.test(term);
+  }
   return true;
 }
 
@@ -107,6 +111,14 @@ function condition(raw: unknown, catalog: SearchCatalog): ConditionResult {
       if (!SEARCH_MATCH_MODES.includes(raw.mode as SearchMatchMode))
         return { code: "INVALID_VALUE" };
       const mode = raw.mode as SearchMatchMode;
+      if (
+        mode === "fuzzy" &&
+        field.type !== "text" &&
+        field.type !== "textarea" &&
+        field.type !== "multi"
+      ) {
+        return { code: "UNSUPPORTED_OPERATOR" };
+      }
       if (!Array.isArray(raw.terms) || raw.terms.length === 0 || !raw.terms.every(boundedText)) {
         return { code: "INVALID_VALUE" };
       }
