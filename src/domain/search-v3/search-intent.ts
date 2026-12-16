@@ -1,6 +1,5 @@
 import type { SearchCatalog } from "@/domain/search-v2/search-catalog";
 import type { SearchErrorCode } from "@/domain/search-v2/search-errors";
-import { SEARCH_V2_LIMITS } from "@/domain/search-v2/search-operators";
 import type { SearchCondition } from "@/domain/search-v2/search-plan";
 import { validateSearchFilters } from "@/domain/search-v2/search-plan-validator";
 

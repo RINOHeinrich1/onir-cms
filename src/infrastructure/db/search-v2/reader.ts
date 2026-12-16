@@ -487,10 +487,11 @@ export function pgSearchV2Reader(pool: Pool, signal?: AbortSignal): SearchV2Read
         }
         const plans = batches.map((batch) => issued.get(batch));
         const plan = plans[0];
-        if (plan === undefined && batches.length === 1) {
-          const intent = issuedV3.get(batches[0]!);
+        const onlyBatch = batches[0];
+        if (plan === undefined && batches.length === 1 && onlyBatch !== undefined) {
+          const intent = issuedV3.get(onlyBatch);
           if (intent === undefined) throw new SearchReadError("INVALID_CANDIDATES");
-          const allowedIdsV3 = new Set(batches[0]!.candidates.map((c) => c.recordId));
+          const allowedIdsV3 = new Set(onlyBatch.candidates.map((c) => c.recordId));
           if (!ids.every((id) => allowedIdsV3.has(id)))
             throw new SearchReadError("INVALID_CANDIDATES");
           if (!ids.length) return { ok: true, value: [] };
