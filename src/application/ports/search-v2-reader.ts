@@ -81,6 +81,8 @@ export interface SearchV2Reader {
     context: SearchReadContext,
     intent: import("@/domain/search-v3/search-intent").ValidatedSearchV3Intent,
   ): Promise<SearchExecutionResult>;
+  pauseBudget?(): void;
+  resumeBudget?(): void;
   hydrate(
     context: SearchReadContext,
     batches: readonly SearchCandidateBatch[],
