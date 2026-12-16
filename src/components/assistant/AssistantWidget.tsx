@@ -518,8 +518,11 @@ export function AssistantWidget() {
                     <SparklesIcon />
                   </span>
                   <span className="assistant-option-copy">
-                    <strong>Créer un chatbot avec IA</strong>
-                    <small>Décrivez votre besoin et préparez une première version.</small>
+                    <strong>Démarrer votre projet à l’aide d’IA</strong>
+                    <small>
+                      Décrivez votre besoin et préparez une première version de votre application
+                      IA.
+                    </small>
                   </span>
                   <span className="assistant-option-arrow">
                     <ArrowIcon />
@@ -559,8 +562,8 @@ export function AssistantWidget() {
                   <SparklesIcon />
                 </span>
                 <div>
-                  <h4>Créer un chatbot avec IA</h4>
-                  <p>Décrivez le rôle, le ton et les objectifs de votre futur chatbot.</p>
+                  <h4>Démarrer votre projet à l’aide d’IA</h4>
+                  <p>Décrivez le rôle, le ton et les objectifs de votre future application IA.</p>
                 </div>
               </div>
               <form className="assistant-mock-form" onSubmit={submitCreate}>

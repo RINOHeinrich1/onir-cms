@@ -32,20 +32,22 @@ export function NewChatbotChoiceModal({
 }) {
   return (
     <Modal
-      title="Nouveau chatbot"
+      title="Nouveau projet IA"
       onClose={onClose}
       dialogClassName="new-chatbot-choice-modal"
       bodyClassName="new-chatbot-choice-body"
     >
-      <p className="new-chatbot-choice-intro">Comment souhaitez-vous créer votre chatbot ?</p>
+      <p className="new-chatbot-choice-intro">Comment souhaitez-vous démarrer votre projet ?</p>
       <div className="new-chatbot-choice-grid">
         <button type="button" className="new-chatbot-choice" onClick={onAi}>
           <span className="new-chatbot-choice-icon">
             <SparklesIcon />
           </span>
           <span>
-            <strong>Créer avec l’IA</strong>
-            <small>Décrivez votre besoin, l’IA prépare une première version.</small>
+            <strong>Démarrer avec l’IA</strong>
+            <small>
+              Décrivez votre besoin, l’IA prépare une première version de votre application IA.
+            </small>
           </span>
         </button>
         <button type="button" className="new-chatbot-choice" onClick={onManual}>
@@ -53,8 +55,8 @@ export function NewChatbotChoiceModal({
             <SlidersIcon />
           </span>
           <span>
-            <strong>Créer manuellement</strong>
-            <small>Configurer le chatbot étape par étape dans le wizard.</small>
+            <strong>Configurer manuellement</strong>
+            <small>Configurer votre application IA étape par étape dans le wizard.</small>
           </span>
         </button>
       </div>

@@ -6,7 +6,7 @@ import { getSessionContext } from "@/infrastructure/session/current-user";
 import { loadChatbotFormOptions } from "../chatbot-form-options";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Nouveau chatbot" };
+export const metadata: Metadata = { title: "Nouveau projet IA" };
 
 export default async function NewChatbotPage() {
   const context = await getSessionContext();
