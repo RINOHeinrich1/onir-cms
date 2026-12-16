@@ -170,3 +170,4 @@ ADR qui remplace la précédente.
 | [0175](./0175-portabilite-chatbots-import-export.md) | Import/export portable des chatbots et de leurs dépendances | Proposé — révision 2 |
 | [0177](./0177-mode-identification-utilisateur-inscrit.md) | Mode d’identification « utilisateur inscrit » : compte app_user, 2FA email et inscription par application | Accepté — à implémenter |
 | [0178](./0178-historique-conversations-template-utilisateur-inscrit.md) | Historique des conversations dans les templates pour l’utilisateur inscrit | Accepté — à implémenter |
+| [0179](./0179-dette-technique-isolation-multitenant-rls.md) | Dette technique : isolation multi-tenant par RLS en défense en profondeur | Proposé |
