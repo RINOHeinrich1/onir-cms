@@ -210,6 +210,9 @@ export function LinkChannelsFields({
                 Les utilisateurs s’inscrivent avec email + mot de passe et doivent être actifs sur
                 cette application. Ce mode est distinct des utilisateurs internes ONIR-CMS.
               </p>
+              {onProfileModelChange === undefined ? null : (
+                <AppProfileModelField value={profileModelId} onChange={onProfileModelChange} />
+              )}
               <label className="check">
                 <input
                   type="checkbox"

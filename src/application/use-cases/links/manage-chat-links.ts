@@ -211,7 +211,10 @@ export async function updateChatLinkForOrganization(
         : existing.registrationTwoFactorRequired,
   });
   const profileModelId = await resolveProfileModelId(
-    { links: deps.links, ...(deps.ficheCollectes === undefined ? {} : { fiches: deps.ficheCollectes }) },
+    {
+      links: deps.links,
+      ...(deps.ficheCollectes === undefined ? {} : { fiches: deps.ficheCollectes }),
+    },
     organizationId,
     "profileModelId" in source ? source.profileModelId : existing.profileModelId,
     existing.id,

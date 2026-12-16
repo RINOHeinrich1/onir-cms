@@ -159,7 +159,10 @@ export async function createChatLinkForOrganization(
   const userStateEnabled = parseUserStateEnabled(source.userStateEnabled);
   const registrationSettings = parseRegistrationSettings(source);
   const profileModelId = await resolveProfileModelId(
-    { links: deps.links, ...(deps.ficheCollectes === undefined ? {} : { fiches: deps.ficheCollectes }) },
+    {
+      links: deps.links,
+      ...(deps.ficheCollectes === undefined ? {} : { fiches: deps.ficheCollectes }),
+    },
     organizationId,
     source.profileModelId,
   );

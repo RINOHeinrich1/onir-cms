@@ -49,11 +49,7 @@ export interface AppUserRepository {
     organizationId: string,
     filter?: AppUserOriginFilter | AppUserOriginFilter[] | null,
   ): Promise<AppUser[]>;
-  findByIdForLink?(
-    organizationId: string,
-    linkId: string,
-    id: string,
-  ): Promise<AppUser | null>;
+  findByIdForLink?(organizationId: string, linkId: string, id: string): Promise<AppUser | null>;
   /** Libellés distincts des liens ayant au moins un utilisateur `libre`. */
   listLinkLabels(organizationId: string): Promise<string[]>;
   create(organizationId: string, input: CreateAppUserInput): Promise<AppUser>;
