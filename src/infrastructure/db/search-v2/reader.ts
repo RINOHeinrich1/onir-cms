@@ -460,7 +460,7 @@ export function pgSearchV2Reader(pool: Pool, signal?: AbortSignal): SearchV2Read
                   !validId(row.record_id) ||
                   !Number.isInteger(row.score) ||
                   row.score < 1 ||
-                  row.score > intent.keywords.length * 10,
+                  row.score > Math.max(1, intent.keywords.length * 10),
               )
             ) {
               throw new SearchReadError("INVALID_CANDIDATES");

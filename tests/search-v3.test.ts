@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vitest";
+import {
+  buildSearchV3Prompt,
+  SEARCH_V3_SYSTEM,
+} from "@/application/use-cases/fiches/retrieval/search-v3/search-intent-prompt";
 import { buildSearchCatalog, type SearchScope } from "@/domain/search-v2/search-catalog";
 import { validateSearchV3Intent } from "@/domain/search-v3/search-intent";
 import { compileSearchV3Intent } from "@/infrastructure/db/search-v2/compile-search-plan";
@@ -97,6 +101,70 @@ describe("Search V3 — extraction d'intention et moteur déterministe", () => {
     expect(compiled.queries[0]?.text).toContain("1 AS score");
     expect(compiled.queries[0]?.text).not.toContain("regexp_split_to_table");
     expect(compiled.queries[0]?.values).toContain(200000);
+  });
+
+  it("transmet la cause syntaxique exacte des filtres à la réparation", () => {
+    const bad = validateSearchV3Intent(
+      JSON.stringify({
+        version: 1,
+        filters: [{ field: "f3", operator: "lt", value: 100000 }],
+        keywords: [],
+      }),
+      catalog,
+    );
+    expect(bad.ok).toBe(false);
+    if (bad.ok) return;
+    expect(bad.errors[0]?.code).toBe("INVALID_PLAN");
+    expect(bad.errors[0]?.conditionIndex).toBe(0);
+    expect(bad.errors[0]?.message).toContain("operator");
+    expect(bad.errors[0]?.message).toContain("op");
+    expect(bad.errors[0]?.expected).toContain("op");
+    expect(bad.errors[0]?.received).toContain("operator");
+
+    const badValue = validateSearchV3Intent(
+      JSON.stringify({
+        version: 1,
+        filters: [{ field: "f3", op: "lt", value: "100000" }],
+        keywords: [],
+      }),
+      catalog,
+    );
+    expect(badValue.ok).toBe(false);
+    if (badValue.ok) return;
+    expect(badValue.errors[0]?.code).toBe("INVALID_VALUE");
+    expect(badValue.errors[0]?.message).toContain("nombre JSON");
+    expect(badValue.errors[0]?.expected).toContain("jamais une chaîne");
+  });
+
+  it("expose le contrat exact des filtres et les clés interdites dans le prompt", () => {
+    expect(SEARCH_V3_SYSTEM).toContain("field");
+    expect(SEARCH_V3_SYSTEM).toContain("op");
+    expect(SEARCH_V3_SYSTEM).toContain("operator");
+    const prompt = buildSearchV3Prompt(
+      {
+        modelLabel: "Produits",
+        description: "Catalogue",
+        intent: "Rechercher",
+        maxCandidates: 40,
+        maxResults: 5,
+        fields: [
+          { alias: "f1", label: "Nom", type: "text", operators: ["eq"] },
+          { alias: "f3", label: "Prix", type: "number", operators: ["lt", "gt"] },
+        ],
+        samples: [],
+      } as never,
+      "produit moins de 100000",
+    );
+    expect(prompt).not.toBeNull();
+    const parsed = JSON.parse(prompt as string) as {
+      filterContract?: {
+        forbiddenKeys?: string[];
+        example?: { field?: string; op?: string; value?: unknown };
+      };
+    };
+    expect(parsed.filterContract?.forbiddenKeys).toContain("operator");
+    expect(parsed.filterContract?.forbiddenKeys).toContain("alias");
+    expect(parsed.filterContract?.example).toEqual({ field: "f3", op: "lt", value: 100000 });
   });
 
   it("accepte listAll borné et refuse les plans vides ou listAll avec filtre", () => {
