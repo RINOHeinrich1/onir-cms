@@ -129,13 +129,7 @@
               "name": "categorie",
               "label": "Catégorie",
               "type": "select",
-              "options": [
-                "Sport",
-                "Mode",
-                "Maison",
-                "Électronique",
-                "Beauté"
-              ],
+              "options": ["Sport", "Mode", "Maison", "Électronique", "Beauté"],
               "required": true
             },
             {
@@ -210,15 +204,11 @@
         },
         "scope": {
           "mode": "restricted",
-          "links": [
-            "self"
-          ]
+          "links": ["self"]
         },
         "defaultScope": {
           "mode": "restricted",
-          "links": [
-            "self"
-          ]
+          "links": ["self"]
         }
       }
     ],
@@ -245,20 +235,12 @@
         "description": "Chaussures de sport légères et confortables pour le running et la marche quotidienne.",
         "prix": 145000,
         "categorie": "Sport",
-        "tags": [
-          "sport",
-          "running",
-          "chaussures",
-          "baskets",
-          "confort"
-        ],
+        "tags": ["sport", "running", "chaussures", "baskets", "confort"],
         "stock": 12
       },
       "scope": {
         "mode": "restricted",
-        "links": [
-          "self"
-        ]
+        "links": ["self"]
       },
       "archivee": false
     },
@@ -270,20 +252,12 @@
         "description": "Chaussures robustes pour la randonnée et les longues marches.",
         "prix": 210000,
         "categorie": "Sport",
-        "tags": [
-          "sport",
-          "randonnée",
-          "chaussures",
-          "homme",
-          "confort"
-        ],
+        "tags": ["sport", "randonnée", "chaussures", "homme", "confort"],
         "stock": 8
       },
       "scope": {
         "mode": "restricted",
-        "links": [
-          "self"
-        ]
+        "links": ["self"]
       },
       "archivee": false
     },
@@ -295,20 +269,12 @@
         "description": "T-shirt léger en coton biologique pour l’été.",
         "prix": 45000,
         "categorie": "Mode",
-        "tags": [
-          "mode",
-          "coton",
-          "été",
-          "homme",
-          "femme"
-        ],
+        "tags": ["mode", "coton", "été", "homme", "femme"],
         "stock": 40
       },
       "scope": {
         "mode": "restricted",
-        "links": [
-          "self"
-        ]
+        "links": ["self"]
       },
       "archivee": false
     },
@@ -320,20 +286,12 @@
         "description": "Sac artisanal en cuir pour le bureau ou les sorties.",
         "prix": 180000,
         "categorie": "Mode",
-        "tags": [
-          "mode",
-          "cuir",
-          "accessoire",
-          "femme",
-          "artisanal"
-        ],
+        "tags": ["mode", "cuir", "accessoire", "femme", "artisanal"],
         "stock": 5
       },
       "scope": {
         "mode": "restricted",
-        "links": [
-          "self"
-        ]
+        "links": ["self"]
       },
       "archivee": false
     },
@@ -345,19 +303,12 @@
         "description": "Casque audio connecté avec réduction de bruit.",
         "prix": 320000,
         "categorie": "Électronique",
-        "tags": [
-          "électronique",
-          "audio",
-          "connecté",
-          "sans-fil"
-        ],
+        "tags": ["électronique", "audio", "connecté", "sans-fil"],
         "stock": 15
       },
       "scope": {
         "mode": "restricted",
-        "links": [
-          "self"
-        ]
+        "links": ["self"]
       },
       "archivee": false
     },
@@ -369,19 +320,12 @@
         "description": "Montre connectée pour suivre les activités sportives.",
         "prix": 275000,
         "categorie": "Électronique",
-        "tags": [
-          "électronique",
-          "connecté",
-          "sport",
-          "montre"
-        ],
+        "tags": ["électronique", "connecté", "sport", "montre"],
         "stock": 10
       },
       "scope": {
         "mode": "restricted",
-        "links": [
-          "self"
-        ]
+        "links": ["self"]
       },
       "archivee": false
     },
@@ -393,19 +337,12 @@
         "description": "Soin hydratant quotidien pour le visage.",
         "prix": 38000,
         "categorie": "Beauté",
-        "tags": [
-          "beauté",
-          "soin",
-          "peau",
-          "femme"
-        ],
+        "tags": ["beauté", "soin", "peau", "femme"],
         "stock": 25
       },
       "scope": {
         "mode": "restricted",
-        "links": [
-          "self"
-        ]
+        "links": ["self"]
       },
       "archivee": false
     },
@@ -417,19 +354,12 @@
         "description": "Lampe de bureau réglable à LED.",
         "prix": 62000,
         "categorie": "Maison",
-        "tags": [
-          "maison",
-          "bureau",
-          "éclairage",
-          "led"
-        ],
+        "tags": ["maison", "bureau", "éclairage", "led"],
         "stock": 18
       },
       "scope": {
         "mode": "restricted",
-        "links": [
-          "self"
-        ]
+        "links": ["self"]
       },
       "archivee": false
     },
@@ -441,19 +371,12 @@
         "description": "Mug artisanal en terre cuite pour la cuisine.",
         "prix": 25000,
         "categorie": "Maison",
-        "tags": [
-          "maison",
-          "cuisine",
-          "artisanal",
-          "céramique"
-        ],
+        "tags": ["maison", "cuisine", "artisanal", "céramique"],
         "stock": 30
       },
       "scope": {
         "mode": "restricted",
-        "links": [
-          "self"
-        ]
+        "links": ["self"]
       },
       "archivee": false
     },
@@ -465,20 +388,12 @@
         "description": "Maillot léger pour la plage et les vacances.",
         "prix": 75000,
         "categorie": "Mode",
-        "tags": [
-          "mode",
-          "été",
-          "plage",
-          "femme",
-          "homme"
-        ],
+        "tags": ["mode", "été", "plage", "femme", "homme"],
         "stock": 22
       },
       "scope": {
         "mode": "restricted",
-        "links": [
-          "self"
-        ]
+        "links": ["self"]
       },
       "archivee": false
     }
