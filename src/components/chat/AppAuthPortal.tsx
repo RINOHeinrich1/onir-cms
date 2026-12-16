@@ -58,7 +58,15 @@ export function AppAuthPortal({ token, title, consent, profileFields = [] }: Pro
     setPending(true);
     try {
       const result = await postJson("/api/app-auth/login", { token, email, password });
-      if (result.step === "verify_email" && typeof result.challengeId === "string") {
+      if (result.step === "pending_approval") {
+        setStep({
+          kind: "pending",
+          message:
+            typeof result.message === "string"
+              ? result.message
+              : "Votre inscription est en attente de validation administrateur.",
+        });
+      } else if (result.step === "verify_email" && typeof result.challengeId === "string") {
         setStep({ kind: "verify_email", challengeId: result.challengeId, email });
         setCode("");
         setNotice("Un code de vérification a été envoyé à votre adresse email.");
@@ -160,19 +168,30 @@ export function AppAuthPortal({ token, title, consent, profileFields = [] }: Pro
   };
 
   const handleResend = async (): Promise<void> => {
-    if (step.kind !== "verify_email") return;
+    if (step.kind !== "verify_email" && step.kind !== "two_factor") return;
     setError(null);
     setNotice(null);
     setPending(true);
     try {
-      const result = await postJson("/api/app-auth/verify-email/resend", {
+      const result = await postJson("/api/app-auth/auth-otp/resend", {
         token,
         challengeId: step.challengeId,
       });
-      if (typeof result.challengeId === "string") {
-        setStep({ kind: "verify_email", challengeId: result.challengeId, email: step.email });
+      if (
+        (result.step === "verify_email" || result.step === "two_factor") &&
+        typeof result.challengeId === "string"
+      ) {
+        setStep({
+          kind: result.step === "two_factor" ? "two_factor" : "verify_email",
+          challengeId: result.challengeId,
+          email: step.email,
+        });
         setCode("");
-        setNotice("Un nouveau code de vérification a été envoyé.");
+        setNotice(
+          result.step === "two_factor"
+            ? "Un nouveau code de connexion a été envoyé."
+            : "Un nouveau code de vérification a été envoyé.",
+        );
       } else if (result.step === "pending_approval") {
         setStep({
           kind: "pending",
@@ -232,16 +251,14 @@ export function AppAuthPortal({ token, title, consent, profileFields = [] }: Pro
             <button type="submit" className="btn" disabled={pending}>
               {pending ? "Vérification…" : "Valider le code"}
             </button>
-            {step.kind === "verify_email" ? (
-              <button
-                type="button"
-                className="btn ghost small"
-                disabled={pending}
-                onClick={() => void handleResend()}
-              >
-                Renvoyer le code
-              </button>
-            ) : null}
+            <button
+              type="button"
+              className="btn ghost small"
+              disabled={pending}
+              onClick={() => void handleResend()}
+            >
+              Renvoyer le code
+            </button>
             <button
               type="button"
               className="btn ghost small"

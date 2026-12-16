@@ -46,7 +46,7 @@ type TemplateActions = {
   loginAppUser(data: {
     email: string;
     password: string;
-  }): Promise<{ step: string; challengeId?: string; expiresAt?: string }>;
+  }): Promise<{ step: string; challengeId?: string; expiresAt?: string; message?: string }>;
   verifyAuthOtp(data: { challengeId: string; code: string }): Promise<void>;
   logoutAppUser(): Promise<void>;
   requestOtp(data: { email: string; consentement?: boolean }): Promise<TemplateOtpChallenge>;
@@ -757,6 +757,20 @@ export function TemplateHost({
           return { step: "authenticated" };
         }
         const json = await postAuth("/login", { email: data.email, password: data.password });
+        if (json.step === "pending_approval") {
+          setAuthState((current) => ({
+            ...current,
+            step: "pending_approval",
+            email: data.email,
+            challengeId: null,
+            message:
+              typeof json.message === "string"
+                ? json.message
+                : "Votre inscription est en attente de validation administrateur.",
+            error: null,
+          }));
+          return json as { step: string; message?: string };
+        }
         if (json.step === "verify_email") {
           setAuthState((current) => ({
             ...current,
@@ -767,6 +781,20 @@ export function TemplateHost({
             error: null,
           }));
           return json as { step: string; challengeId?: string; expiresAt?: string };
+        }
+        if (json.step === "pending_approval") {
+          setAuthState((current) => ({
+            ...current,
+            step: "pending_approval",
+            email: data.email,
+            challengeId: null,
+            message:
+              typeof json.message === "string"
+                ? json.message
+                : "Votre inscription est en attente de validation par un administrateur.",
+            error: null,
+          }));
+          return json as { step: string };
         }
         if (json.step === "two_factor") {
           setAuthState((current) => ({

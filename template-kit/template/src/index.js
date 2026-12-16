@@ -558,7 +558,7 @@ class StarterTemplate extends HTMLElement {
 
   #authForm(ctx) {
     const auth = ctx.state.auth ?? { step: "login" };
-    const error = el("p", { class: "otp-error", role: "alert" });
+    const error = el("p", { class: "otp-error", role: "alert", text: auth.error ?? "" });
     const root = el("div", { class: "identity" });
 
     if (auth.step === "pending_approval" || auth.step === "suspended") {
@@ -568,8 +568,16 @@ class StarterTemplate extends HTMLElement {
           text:
             auth.message ??
             (auth.step === "pending_approval"
-              ? "Votre inscription doit être validée par un administrateur."
+              ? "Votre email est vérifié. Votre inscription doit être validée par un administrateur."
               : "Votre accès à cette application est suspendu."),
+        }),
+        el("button", {
+          type: "button",
+          class: "link-button",
+          text: "Retour à la connexion",
+          onclick: () => {
+            ctx.actions.logoutAppUser().catch(() => undefined);
+          },
         }),
       );
       return root;

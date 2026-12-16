@@ -257,11 +257,44 @@ export async function registerAppUser(
   }
   const existing = await deps.auth.findCredentialsByEmail(link.organizationId, link.id, email);
   if (existing !== null) {
-    if (existing.emailVerifiedAt !== null) {
-      throw new ValidationError("Un compte existe déjà pour cet email. Connectez-vous.");
-    }
     if (!verifyAppUserPassword(input.password as string, existing.passwordHash)) {
       throw new ValidationError("Un compte existe déjà pour cet email. Connectez-vous.");
+    }
+    if (existing.emailVerifiedAt !== null) {
+      let existingRegistration = await deps.auth.findRegistration(
+        link.organizationId,
+        link.id,
+        existing.appUserId,
+      );
+      if (existingRegistration === null) {
+        existingRegistration = await deps.auth.createRegistration({
+          organizationId: link.organizationId,
+          appUserId: existing.appUserId,
+          linkId: link.id,
+          active: false,
+          expiresAt: null,
+          createdBy: null,
+          source: "self_signup",
+        });
+      }
+      const existingStatus = appUserRegistrationStatus(existingRegistration);
+      if (existingStatus === "disabled") {
+        throw new ForbiddenError("Votre inscription à cette application est désactivée");
+      }
+      if (existingStatus === "expired") {
+        throw new ForbiddenError("Votre inscription à cette application a expiré");
+      }
+      if (existingStatus === "pending") {
+        return {
+          step: "pending_approval",
+          message:
+            "Votre email est vérifié. Votre inscription à cette application est en attente de validation par un administrateur.",
+        };
+      }
+      return {
+        step: "login",
+        message: "Votre compte est déjà actif sur cette application. Connectez-vous.",
+      };
     }
     const existingRegistration = await deps.auth.findRegistration(
       link.organizationId,
@@ -487,6 +520,54 @@ export async function resendAppUserVerification(
   });
 }
 
+export async function resendAppUserAuthOtp(
+  deps: AppUserAuthDependencies,
+  input: { token: string; challengeId: string; context: AppUserAuthRequestContext },
+): Promise<
+  | { step: "verify_email"; challengeId: string; expiresAt: string }
+  | { step: "two_factor"; challengeId: string; expiresAt: string }
+  | { step: "pending_approval"; message: string }
+> {
+  const { link } = await loadRegisteredLink(deps, input.token);
+  const challenge = await deps.auth.findChallengeById(link.organizationId, input.challengeId);
+  if (challenge === null || challenge.linkId !== link.id || challenge.appUserId === null) {
+    throw new ValidationError("Demande de code invalide");
+  }
+  if (challenge.purpose === "email_verification") {
+    return resendAppUserVerification(deps, input);
+  }
+  const registration = await deps.auth.findRegistration(
+    link.organizationId,
+    link.id,
+    challenge.appUserId,
+  );
+  requireUsableRegistration(registration);
+  const transport = await tryEmailTransport(deps, link.organizationId);
+  if (transport === null) throw new BadGatewayError("Configuration email indisponible");
+  const code = emailCode();
+  const expiresAt = new Date(Date.now() + CODE_TTL_MS).toISOString();
+  const newChallenge = await deps.auth.createChallenge({
+    organizationId: link.organizationId,
+    appUserId: challenge.appUserId,
+    linkId: link.id,
+    purpose: "login_two_factor",
+    email: challenge.email,
+    codeHash: codeHash(code),
+    expiresAt,
+    maxAttempts: MAX_ATTEMPTS,
+    ip: input.context.ip,
+    userAgent: input.context.userAgent,
+  });
+  await sendAuthCode(deps, {
+    organizationId: link.organizationId,
+    link,
+    to: challenge.email,
+    code,
+    purpose: "login_two_factor",
+  });
+  return { step: "two_factor", challengeId: newChallenge.id, expiresAt };
+}
+
 export async function loginAppUser(
   deps: AppUserAuthDependencies,
   input: {
@@ -497,6 +578,7 @@ export async function loginAppUser(
   },
 ): Promise<
   | { step: "verify_email"; challengeId: string; expiresAt: string; email: string }
+  | { step: "pending_approval"; message: string }
   | { step: "two_factor"; challengeId: string; expiresAt: string }
   | {
       step: "authenticated";
@@ -537,16 +619,16 @@ export async function loginAppUser(
     link.id,
     credentials.appUserId,
   );
+  if (registration === null) {
+    throw new ForbiddenError("Inscription requise pour cette application");
+  }
+  const registrationStatus = appUserRegistrationStatus(registration);
   if (credentials.emailVerifiedAt === null) {
-    if (registration === null)
-      throw new ForbiddenError("Inscription requise pour cette application");
-    if (
-      !registration.active &&
-      (registration.deactivatedAt !== null ||
-        (registration.expiresAt !== null &&
-          new Date(registration.expiresAt).getTime() <= Date.now()))
-    ) {
-      throw new ForbiddenError("Votre inscription est désactivée ou expirée");
+    if (registrationStatus === "disabled") {
+      throw new ForbiddenError("Votre inscription à cette application est désactivée");
+    }
+    if (registrationStatus === "expired") {
+      throw new ForbiddenError("Votre inscription à cette application a expiré");
     }
     const verification = await sendEmailVerification(deps, {
       link,
@@ -564,7 +646,19 @@ export async function loginAppUser(
       email,
     };
   }
-  requireUsableRegistration(registration);
+  if (registrationStatus === "pending") {
+    return {
+      step: "pending_approval",
+      message:
+        "Votre email est vérifié. Votre inscription à cette application est en attente de validation par un administrateur.",
+    };
+  }
+  if (registrationStatus === "disabled") {
+    throw new ForbiddenError("Votre inscription à cette application est désactivée");
+  }
+  if (registrationStatus === "expired") {
+    throw new ForbiddenError("Votre inscription à cette application a expiré");
+  }
   const transport = await tryEmailTransport(deps, link.organizationId);
   if (
     effectiveTwoFactorRequired(
