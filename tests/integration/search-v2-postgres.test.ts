@@ -199,7 +199,7 @@ describe("Search V2 B2 : lecteur PostgreSQL multitenant", () => {
   it("respecte les droits A/B, le lien, les champs exclus, l'archivage et les types JSON", async () => {
     const { reader, context } = await observe();
     expect(context.observation.fields.map((f) => f.label)).toEqual(["Nom", "Prix"]);
-    expect(context.observation.samples).toEqual([]);
+    expect(context.observation.samples.map((sample) => sample.field)).toEqual(["f1", "f2"]);
     const batch = await search(reader, context);
     expect(sorted(batch.candidates.map((c) => c.recordId))).toEqual(visible());
     const hydrated = value(
@@ -344,13 +344,17 @@ describe("Search V2 B2 : lecteur PostgreSQL multitenant", () => {
         ficheIds: [id("a-global"), id("a-other"), id("b-global")],
       });
       const context = value(await pgSearchV2Reader(pool).observe(a));
-      expect(context.observation.samples).toEqual([{ field: "f1", values: ["basket global"] }]);
+      expect(context.observation.samples).toEqual([
+        { field: "f1", values: ["basket global"] },
+        { field: "f2", values: ["100"] },
+      ]);
       await pool.query(
         "UPDATE fiches SET data=jsonb_set(data,'{nom}',to_jsonb('client@example.com'::text)) WHERE id=$1",
         [id("a-global")],
       );
       expect(value(await pgSearchV2Reader(pool).observe(a)).observation.samples).toEqual([
         { field: "f1", values: ["client@example.com"] },
+        { field: "f2", values: ["100"] },
       ]);
     } finally {
       await pool.query(
