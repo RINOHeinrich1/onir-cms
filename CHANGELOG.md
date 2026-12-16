@@ -5,6 +5,13 @@ Toutes les évolutions notables de ce projet sont documentées dans ce fichier.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 versionnement suit [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [0.53.0](https://github.com/RINOHeinrich1/onir-cms/compare/v0.52.0...v0.53.0) (2026-12-16)
+
+
+### Features
+
+* utilisateurs inscrits par application, historique template et renommage app_users ([#363](https://github.com/RINOHeinrich1/onir-cms/issues/363)) ([0107faf](https://github.com/RINOHeinrich1/onir-cms/commit/0107fafb9227ff1b41680162c9107cfc66e5c9e9))
+
 ## [0.52.0](https://github.com/RINOHeinrich1/onir-cms/compare/v0.51.0...v0.52.0) (2026-12-15)
 
 
