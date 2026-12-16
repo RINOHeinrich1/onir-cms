@@ -19,7 +19,21 @@ export type SearchPlanValidation =
   | { ok: false; errors: readonly SearchPlanError[] };
 
 type JsonObject = Record<string, unknown>;
-type ConditionResult = { value: SearchCondition } | { code: SearchErrorCode };
+type ConditionFailure = {
+  code: SearchErrorCode;
+  message: string;
+  expected?: string;
+  received?: string;
+};
+type ConditionResult = { value: SearchCondition } | ConditionFailure;
+export type DetailedSearchPlanError = Readonly<{
+  code: SearchErrorCode;
+  section: "filters";
+  conditionIndex?: number;
+  message: string;
+  expected?: string;
+  received?: string;
+}>;
 const limits = SEARCH_V2_LIMITS;
 const validationCatalogs = new WeakMap<ValidatedSearchPlan, SearchCatalog>();
 
@@ -81,35 +95,157 @@ function compatibleTerm(mode: SearchMatchMode, term: string): boolean {
   return true;
 }
 
+function failure(
+  code: SearchErrorCode,
+  message: string,
+  expected?: string,
+  received?: string,
+): ConditionFailure {
+  return {
+    code,
+    message,
+    ...(expected === undefined ? {} : { expected }),
+    ...(received === undefined ? {} : { received }),
+  };
+}
+
+function receivedKeys(raw: JsonObject): string {
+  const keys = Object.keys(raw);
+  return keys.length ? keys.join(", ") : "aucune clé";
+}
+
+function keyMismatch(
+  raw: JsonObject,
+  expectedKeys: readonly string[],
+  op: string,
+): ConditionFailure | null {
+  const received = Object.keys(raw);
+  const expected = [...expectedKeys];
+  const missing = expected.filter((key) => !Object.hasOwn(raw, key));
+  const unknown = received.filter((key) => !expected.includes(key));
+  if (missing.length === 0 && unknown.length === 0) return null;
+  const hints: string[] = [];
+  if (unknown.includes("operator"))
+    hints.push("La clé 'operator' est invalide : renomme-la en 'op'.");
+  if (unknown.includes("alias")) hints.push("La clé 'alias' est invalide : renomme-la en 'field'.");
+  if (unknown.includes("fieldName"))
+    hints.push("La clé 'fieldName' est invalide : utilise 'field'.");
+  const parts = [
+    `Clés invalides pour l'opérateur '${op}'.`,
+    ...(missing.length ? [`Clés manquantes : ${missing.join(", ")}.`] : []),
+    ...(unknown.length ? [`Clés inconnues : ${unknown.join(", ")}.`] : []),
+    ...hints,
+  ];
+  return failure(
+    "INVALID_PLAN",
+    parts.join(" "),
+    expected.map((key) => `"${key}"`).join(", "),
+    received.length ? received.join(", ") : "aucune clé",
+  );
+}
+
 function condition(raw: unknown, catalog: SearchCatalog): ConditionResult {
-  if (!object(raw) || typeof raw.field !== "string" || typeof raw.op !== "string") {
-    return { code: "INVALID_PLAN" };
+  if (!object(raw)) {
+    return failure(
+      "INVALID_PLAN",
+      "Un filtre doit être un objet JSON avec 'field' (alias du catalogue) et 'op' (opérateur).",
+      'objet JSON {"field":"<alias>","op":"<opérateur>",...}',
+      Array.isArray(raw) ? "tableau" : raw === null ? "null" : typeof raw,
+    );
+  }
+  if (typeof raw.field !== "string" || typeof raw.op !== "string") {
+    const parts = ["Le filtre doit contenir 'field' (alias du catalogue) et 'op' (opérateur)."];
+    if (Object.hasOwn(raw, "operator"))
+      parts.push("La clé 'operator' est invalide : renomme-la en 'op'.");
+    if (Object.hasOwn(raw, "alias"))
+      parts.push("La clé 'alias' est invalide : renomme-la en 'field'.");
+    if (typeof raw.field !== "string")
+      parts.push(
+        "'field' doit être une chaîne égale à un alias du catalogue (ex: \"f3\"), jamais un nom de champ.",
+      );
+    if (typeof raw.op !== "string") parts.push("'op' doit être une chaîne (ex: \"lt\").");
+    return failure(
+      "INVALID_PLAN",
+      parts.join(" "),
+      '"field" (alias), "op" (opérateur)',
+      receivedKeys(raw),
+    );
   }
   const field = catalog.find((entry) => entry.alias === raw.field);
-  if (!field) return { code: "UNKNOWN_FIELD" };
-  if (!field.operators.includes(raw.op as SearchOperator)) return { code: "UNSUPPORTED_OPERATOR" };
+  if (!field) {
+    return failure(
+      "UNKNOWN_FIELD",
+      `Champ '${raw.field}' inconnu : 'field' doit être un alias du catalogue, pas un libellé ni un nom réel.`,
+      `alias du catalogue : ${catalog.map((entry) => entry.alias).join(", ")}`,
+      raw.field,
+    );
+  }
+  if (!field.operators.includes(raw.op as SearchOperator)) {
+    return failure(
+      "UNSUPPORTED_OPERATOR",
+      `Opérateur '${raw.op}' non supporté pour le champ '${field.alias}'.`,
+      `op parmi : ${field.operators.join(", ")}`,
+      raw.op,
+    );
+  }
   const base = { field: field.alias };
-  const scalar = field.type === "number" ? boundedNumber : boundedText;
+  const isNumber = field.type === "number";
+  const scalar = isNumber ? boundedNumber : boundedText;
+  const scalarExpected = isNumber
+    ? "value nombre JSON (ex: 100000), jamais une chaîne"
+    : `value chaîne non vide (max ${limits.termCharacters} caractères)`;
+  const invalidScalar = (value: unknown) =>
+    failure(
+      "INVALID_VALUE",
+      isNumber
+        ? "Pour un champ number, 'value' doit être un nombre JSON (ex: 100000), pas une chaîne ni un booléen."
+        : "Pour un champ texte, 'value' doit être une chaîne non vide.",
+      scalarExpected,
+      typeof value,
+    );
   switch (raw.op) {
-    case "exists":
-      if (!closed(raw, ["field", "op"])) return { code: "INVALID_PLAN" };
+    case "exists": {
+      const keys = keyMismatch(raw, ["field", "op"], "exists");
+      if (keys) return keys;
       return { value: Object.freeze({ ...base, op: "exists" }) };
-    case "eq":
-      if (!closed(raw, ["field", "op", "value"])) return { code: "INVALID_PLAN" };
-      if (!scalar(raw.value)) return { code: "INVALID_VALUE" };
+    }
+    case "eq": {
+      const keys = keyMismatch(raw, ["field", "op", "value"], "eq");
+      if (keys) return keys;
+      if (!scalar(raw.value)) return invalidScalar(raw.value);
       return { value: Object.freeze({ ...base, op: "eq", value: raw.value }) };
+    }
     case "in": {
-      if (!closed(raw, ["field", "op", "values"])) return { code: "INVALID_PLAN" };
+      const keys = keyMismatch(raw, ["field", "op", "values"], "in");
+      if (keys) return keys;
       if (!Array.isArray(raw.values) || raw.values.length === 0 || !raw.values.every(scalar)) {
-        return { code: "INVALID_VALUE" };
+        return failure(
+          "INVALID_VALUE",
+          "L'opérateur 'in' attend 'values': un tableau non vide de nombres JSON (champ number) ou de chaînes non vides.",
+          "values: tableau non vide",
+          Array.isArray(raw.values) ? `tableau de ${raw.values.length}` : typeof raw.values,
+        );
       }
-      if (raw.values.length > limits.terms) return { code: "PLAN_TOO_COMPLEX" };
+      if (raw.values.length > limits.terms) {
+        return failure(
+          "PLAN_TOO_COMPLEX",
+          `Trop de valeurs pour 'in' (max ${limits.terms}).`,
+          `max ${limits.terms}`,
+        );
+      }
       return { value: Object.freeze({ ...base, op: "in", values: canonicalScalars(raw.values) }) };
     }
     case "match": {
-      if (!closed(raw, ["field", "op", "mode", "terms"])) return { code: "INVALID_PLAN" };
-      if (!SEARCH_MATCH_MODES.includes(raw.mode as SearchMatchMode))
-        return { code: "INVALID_VALUE" };
+      const keys = keyMismatch(raw, ["field", "op", "mode", "terms"], "match");
+      if (keys) return keys;
+      if (!SEARCH_MATCH_MODES.includes(raw.mode as SearchMatchMode)) {
+        return failure(
+          "INVALID_VALUE",
+          "Mode de 'match' invalide.",
+          `mode parmi : ${SEARCH_MATCH_MODES.join(", ")}`,
+          typeof raw.mode === "string" ? raw.mode : typeof raw.mode,
+        );
+      }
       const mode = raw.mode as SearchMatchMode;
       if (
         mode === "fuzzy" &&
@@ -117,32 +253,75 @@ function condition(raw: unknown, catalog: SearchCatalog): ConditionResult {
         field.type !== "textarea" &&
         field.type !== "multi"
       ) {
-        return { code: "UNSUPPORTED_OPERATOR" };
+        return failure(
+          "UNSUPPORTED_OPERATOR",
+          "Le mode 'fuzzy' n'est autorisé que pour les champs text, textarea ou multi.",
+          "mode != fuzzy pour ce type de champ",
+          mode,
+        );
       }
       if (!Array.isArray(raw.terms) || raw.terms.length === 0 || !raw.terms.every(boundedText)) {
-        return { code: "INVALID_VALUE" };
+        return failure(
+          "INVALID_VALUE",
+          "L'opérateur 'match' attend 'terms': un tableau non vide de chaînes non vides.",
+          "terms: tableau non vide de chaînes",
+          Array.isArray(raw.terms) ? `tableau de ${raw.terms.length}` : typeof raw.terms,
+        );
       }
-      if (raw.terms.length > limits.terms) return { code: "PLAN_TOO_COMPLEX" };
-      if (!raw.terms.every((term) => compatibleTerm(mode, term)))
-        return { code: "INVALID_PATTERN" };
+      if (raw.terms.length > limits.terms) {
+        return failure(
+          "PLAN_TOO_COMPLEX",
+          `Trop de termes pour 'match' (max ${limits.terms}).`,
+          `max ${limits.terms}`,
+        );
+      }
+      if (!raw.terms.every((term) => compatibleTerm(mode, term))) {
+        return failure(
+          "INVALID_PATTERN",
+          `Terme incompatible avec le mode '${mode}'.`,
+          `termes compatibles avec '${mode}'`,
+          "terme non conforme",
+        );
+      }
       const terms = Object.freeze([...new Set(raw.terms)].sort(compareText));
       return { value: Object.freeze({ ...base, op: "match", mode, terms }) };
     }
     case "gt":
     case "gte":
     case "lt":
-    case "lte":
-      if (!closed(raw, ["field", "op", "value"])) return { code: "INVALID_PLAN" };
-      if (!boundedNumber(raw.value)) return { code: "INVALID_VALUE" };
+    case "lte": {
+      const keys = keyMismatch(raw, ["field", "op", "value"], raw.op);
+      if (keys) return keys;
+      if (!boundedNumber(raw.value)) {
+        return failure(
+          "INVALID_VALUE",
+          `Pour l'opérateur '${raw.op}', 'value' doit être un nombre JSON (ex: 100000), pas une chaîne.`,
+          scalarExpected,
+          typeof raw.value,
+        );
+      }
       return { value: Object.freeze({ ...base, op: raw.op, value: raw.value }) };
-    case "between":
-      if (!closed(raw, ["field", "op", "min", "max"])) return { code: "INVALID_PLAN" };
+    }
+    case "between": {
+      const keys = keyMismatch(raw, ["field", "op", "min", "max"], "between");
+      if (keys) return keys;
       if (!boundedNumber(raw.min) || !boundedNumber(raw.max) || raw.min > raw.max) {
-        return { code: "INVALID_VALUE" };
+        return failure(
+          "INVALID_VALUE",
+          "L'opérateur 'between' attend 'min' et 'max' comme nombres JSON avec min <= max.",
+          "min et max: nombres JSON, min <= max",
+          `min=${typeof raw.min}, max=${typeof raw.max}`,
+        );
       }
       return { value: Object.freeze({ ...base, op: "between", min: raw.min, max: raw.max }) };
+    }
     default:
-      return { code: "UNSUPPORTED_OPERATOR" };
+      return failure(
+        "UNSUPPORTED_OPERATOR",
+        `Opérateur '${raw.op}' inconnu.`,
+        field.operators.join(", "),
+        raw.op,
+      );
   }
 }
 
@@ -183,6 +362,29 @@ function conditions(
   return { values, errors };
 }
 
+function conditionsDetailed(
+  raw: readonly unknown[],
+  catalog: SearchCatalog,
+): { values: SearchCondition[]; errors: DetailedSearchPlanError[] } {
+  const values: SearchCondition[] = [];
+  const errors: DetailedSearchPlanError[] = [];
+  raw.forEach((entry, conditionIndex) => {
+    const result = condition(entry, catalog);
+    if ("value" in result) values.push(result.value);
+    else {
+      errors.push({
+        code: result.code,
+        section: "filters",
+        conditionIndex,
+        message: result.message,
+        ...(result.expected === undefined ? {} : { expected: result.expected }),
+        ...(result.received === undefined ? {} : { received: result.received }),
+      });
+    }
+  });
+  return { values, errors };
+}
+
 /** Frontière JSON : pas de traversal récursif, seulement les niveaux du contrat.
  * Toute structure inattendue est refusée, y compris les clés prototype.
  * Une erreur de filtre ou d'identité de stratégie interdit toute exécution.
@@ -197,6 +399,29 @@ export function validateSearchFilters(
     return { filters: [], errors: [{ code: "PLAN_TOO_COMPLEX", section: "filters" }] };
   }
   const global = conditions(raw, catalog, "filters");
+  return { filters: canonicalConditions(global.values), errors: global.errors };
+}
+
+/** Variante V3 : conserve la cause syntaxique exacte pour la réparation IA. */
+export function validateSearchFiltersDetailed(
+  raw: readonly unknown[],
+  catalog: SearchCatalog,
+): { filters: readonly SearchCondition[]; errors: DetailedSearchPlanError[] } {
+  if (raw.length > limits.filters) {
+    return {
+      filters: [],
+      errors: [
+        {
+          code: "PLAN_TOO_COMPLEX",
+          section: "filters",
+          message: `Trop de filtres (maximum ${limits.filters}).`,
+          expected: `au plus ${limits.filters} filtres`,
+          received: String(raw.length),
+        },
+      ],
+    };
+  }
+  const global = conditionsDetailed(raw, catalog);
   return { filters: canonicalConditions(global.values), errors: global.errors };
 }
 
