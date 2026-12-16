@@ -147,8 +147,8 @@ describe("B02.C1 bundleRecordReader", () => {
       [linkA, orgA],
     );
     const appUser = await pool.query<{ id: string }>(
-      "INSERT INTO app_users (nom, nature, email, organization_id) VALUES ('Test', 'physique', 'test@example.test', $1) RETURNING id",
-      [orgA],
+      "INSERT INTO app_users (nom, nature, email, organization_id, link_id) VALUES ('Test', 'physique', 'test@example.test', $1, $2) RETURNING id",
+      [orgA, linkA],
     );
     const cases = [
       await insertFiche({ scope: "global", modelId: globalModel, extra: { archivee: true } }),
@@ -211,8 +211,8 @@ describe("B03.C1 bundleRecordTargetReader", () => {
       [linkA, orgA],
     );
     const appUser = await pool.query<{ id: string }>(
-      "INSERT INTO app_users (nom, nature, email, organization_id) VALUES ('Target', 'physique', 'target@example.test', $1) RETURNING id",
-      [orgA],
+      "INSERT INTO app_users (nom, nature, email, organization_id, link_id) VALUES ('Target', 'physique', 'target@example.test', $1, $2) RETURNING id",
+      [orgA, linkA],
     );
     const cases = [
       await insertFiche({ scope: "global", modelId: globalModel, extra: { archivee: true } }),

@@ -63,8 +63,11 @@ describe("isolation croisée SQL — appUsers", () => {
       detail: "",
       createdBy: null,
     };
-    const a = await repo.create(orgA, { ...base, email: "a@p.com" });
-    const b = await repo.create(orgB, { ...base, email: "b@p.com" });
+    const links = pgChatLinkRepository(pool);
+    const linkA = await links.create(orgA, linkInput("hash-app-user-a"));
+    const linkB = await links.create(orgB, linkInput("hash-app-user-b"));
+    const a = await repo.create(orgA, { ...base, email: "a@p.com", lienId: linkA.id });
+    const b = await repo.create(orgB, { ...base, email: "b@p.com", lienId: linkB.id });
 
     expect(await repo.findById(orgA, b.id)).toBeNull();
     expect((await repo.list(orgA)).map((row) => row.id)).toEqual([a.id]);
@@ -73,8 +76,14 @@ describe("isolation croisée SQL — appUsers", () => {
     expect(await repo.delete(orgA, b.id)).toBe(false);
     expect(await repo.findById(orgB, b.id)).not.toBeNull();
     // Unicité par organisation : même email autorisé dans deux organisations.
-    const aBis = await repo.create(orgB, { ...base, email: "a@p.com" });
+    const aBis = await repo.create(orgB, {
+      ...base,
+      email: "a@p.com",
+      lienId: linkB.id,
+    });
     expect(aBis.organizationId).toBe(orgB);
+    await links.delete(orgA, linkA.id);
+    await links.delete(orgB, linkB.id);
   });
 });
 
@@ -96,6 +105,7 @@ describe("filtre d'origine SQL — appUsers", () => {
     const manual = await appUsers.create(orgA, {
       ...base,
       email: "manuel-filtre@example.com",
+      lienId: link.id,
     });
     const viaLink = await appUsers.create(orgA, {
       ...base,
