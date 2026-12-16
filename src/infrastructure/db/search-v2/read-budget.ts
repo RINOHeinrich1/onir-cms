@@ -21,11 +21,25 @@ export class SearchReadError extends Error {
  * One phase at a time per turn; the caller must reuse the reader for repairs.
  */
 export class SearchReadBudget {
-  private readonly end = performance.now() + SEARCH_READ_LIMITS.totalMs;
+  private end = performance.now() + SEARCH_READ_LIMITS.totalMs;
+  private pausedAt: number | null = null;
   private spent = 0;
   private executions = 0;
   private busy = false;
   constructor(readonly signal?: AbortSignal) {}
+
+  /** Suspend le budget pendant un appel IA hors base. */
+  pause(): void {
+    if (this.pausedAt === null) this.pausedAt = performance.now();
+  }
+
+  /** Reprend le budget après un appel IA. */
+  resume(): void {
+    if (this.pausedAt !== null) {
+      this.end += performance.now() - this.pausedAt;
+      this.pausedAt = null;
+    }
+  }
 
   async phase<T>(count: number, run: (deadline: number) => Promise<T>): Promise<T> {
     if (this.signal?.aborted) throw new SearchReadError("ABORTED");

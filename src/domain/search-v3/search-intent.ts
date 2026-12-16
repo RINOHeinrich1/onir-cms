@@ -20,6 +20,7 @@ export type ValidatedSearchV3Intent = Readonly<{
   version: 1;
   filters: readonly SearchCondition[];
   keywords: readonly SearchV3Keyword[];
+  listAll?: true;
 }>;
 export type SearchV3Error = Readonly<{
   code: SearchErrorCode | "INVALID_SELECT_OPTION" | "INVALID_KEYWORD" | "UNKNOWN_KEYWORD_FIELD";
@@ -73,13 +74,17 @@ export function validateSearchV3Intent(json: string, catalog: SearchCatalog): Se
   } catch {
     return fail("INVALID_JSON");
   }
-  if (!object(raw) || !closed(raw, ["version", "filters", "keywords"]) || raw.version !== 1)
-    return fail("INVALID_PLAN");
   if (
-    !Array.isArray(raw.keywords) ||
-    raw.keywords.length === 0 ||
-    raw.keywords.length > SEARCH_V3_LIMITS.keywords
+    !object(raw) ||
+    !(
+      closed(raw, ["version", "filters", "keywords"]) ||
+      (closed(raw, ["version", "filters", "keywords", "listAll"]) && raw.listAll === true)
+    ) ||
+    raw.version !== 1
   )
+    return fail("INVALID_PLAN");
+  const listAll = raw.listAll === true;
+  if (!Array.isArray(raw.keywords) || raw.keywords.length > SEARCH_V3_LIMITS.keywords)
     return fail(
       Array.isArray(raw.keywords) && raw.keywords.length > SEARCH_V3_LIMITS.keywords
         ? "PLAN_TOO_COMPLEX"
@@ -92,6 +97,12 @@ export function validateSearchV3Intent(json: string, catalog: SearchCatalog): Se
       ok: false,
       errors: checkedFilters.errors.map((e) => ({ ...e, section: "filters" as const })),
     };
+  }
+  if (listAll && (raw.keywords.length > 0 || checkedFilters.filters.length > 0)) {
+    return fail("INVALID_PLAN");
+  }
+  if (!listAll && raw.keywords.length === 0 && checkedFilters.filters.length === 0) {
+    return fail("INVALID_PLAN");
   }
   const errors: SearchV3Error[] = [];
   const keywords: SearchV3Keyword[] = [];
@@ -153,16 +164,14 @@ export function validateSearchV3Intent(json: string, catalog: SearchCatalog): Se
       }),
     );
   });
-  if (errors.length || keywords.length === 0) {
-    return {
-      ok: false,
-      errors: errors.length ? errors : [{ code: "INVALID_PLAN", section: "plan" }],
-    };
+  if (errors.length) {
+    return { ok: false, errors };
   }
   const intent = Object.freeze({
     version: 1 as const,
     filters: Object.freeze(checkedFilters.filters),
     keywords: Object.freeze(keywords),
+    ...(listAll ? { listAll: true as const } : {}),
   });
   validatedCatalogs.set(intent, catalog);
   return { ok: true, intent, errors: [] };

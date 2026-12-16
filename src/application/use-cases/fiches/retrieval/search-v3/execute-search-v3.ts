@@ -7,7 +7,7 @@ import {
   normalizeSearchV2PlannerMaxTokens,
   normalizeSearchV2PlannerTimeoutMs,
 } from "@/domain/fiche-retrieval";
-import { searchFilterKey } from "@/domain/search-v2/search-plan-validator";
+import { searchFilterKey, validateSearchFilters } from "@/domain/search-v2/search-plan-validator";
 import {
   isValidatedV3ForCatalog,
   type ValidatedSearchV3Intent,
@@ -90,6 +90,19 @@ export async function executeSearchV3(
     check();
     if (!input.question.trim()) return failed("INVALID_REQUEST");
     const reader = deps.createReader(signal);
+    let budgetPaused = false;
+    const pauseBudget = () => {
+      if (!budgetPaused) {
+        reader.pauseBudget?.();
+        budgetPaused = true;
+      }
+    };
+    const resumeBudget = () => {
+      if (budgetPaused) {
+        reader.resumeBudget?.();
+        budgetPaused = false;
+      }
+    };
     const observed = await reader.observe(input.identity);
     check();
     if (!observed.ok) return failed(observed.code);
@@ -135,18 +148,22 @@ export async function executeSearchV3(
       }
     };
 
+    pauseBudget();
     let raw = await generate();
+    resumeBudget();
     let validation = validateSearchV3Intent(raw, context.catalog);
     if (!validation.ok) {
-      const locked = validation.errors.length > 0 && parseFilters(raw) ? parseFilters(raw) : null;
+      const locked = canonicalFiltersFromRaw(raw, context.catalog);
       const repair: SearchV3RepairRequest = {
         previousIntent: raw.length <= 24 * 1024 ? raw : null,
         errors: validation.errors,
         lockedFilters: locked,
       };
       await reader.recheck(context);
+      pauseBudget();
       check();
       const corrected = await generate(repair);
+      resumeBudget();
       const repaired = validateSearchV3Intent(corrected, context.catalog);
       if (!repaired.ok) return failed("INVALID_PLAN");
       if (locked !== null && searchFilterKey(repaired.intent.filters) !== locked) {
@@ -160,6 +177,7 @@ export async function executeSearchV3(
     }
     const intent: ValidatedSearchV3Intent = validation.intent;
     if (reader.searchV3 === undefined) return failed("AI_FAILED");
+    resumeBudget();
     const searched = await reader.searchV3(context, intent);
     check();
     if (!searched.ok) return failed(searched.code);
@@ -193,11 +211,15 @@ export async function executeSearchV3(
   }
 }
 
-function parseFilters(raw: string): string | null {
+function canonicalFiltersFromRaw(
+  raw: string,
+  catalog: Parameters<typeof validateSearchFilters>[1],
+): string | null {
   try {
     const parsed = JSON.parse(raw) as { filters?: unknown };
     if (!Array.isArray(parsed.filters)) return null;
-    return JSON.stringify(parsed.filters);
+    const checked = validateSearchFilters(parsed.filters, catalog);
+    return checked.errors.length === 0 ? searchFilterKey(checked.filters) : null;
   } catch {
     return null;
   }

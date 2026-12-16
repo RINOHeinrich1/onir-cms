@@ -428,6 +428,12 @@ export function pgSearchV2Reader(pool: Pool, signal?: AbortSignal): SearchV2Read
         return failure(error);
       }
     },
+    pauseBudget() {
+      budget.pause();
+    },
+    resumeBudget() {
+      budget.resume();
+    },
     async searchV3(context, intent) {
       try {
         const { identity, auth } = getState(context);
