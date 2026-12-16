@@ -320,6 +320,8 @@ export type ChatLink = {
   /** Réglages du mode d’identification `registered` (ADR-0177). */
   registrationRequiresApproval?: boolean;
   registrationTwoFactorRequired?: boolean;
+  /** Modèle de fiche utilisé comme schéma de profil (ADR-0180). */
+  profileModelId?: string | null;
   createdAt: string;
 };
 

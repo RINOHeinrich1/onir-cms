@@ -44,6 +44,7 @@ export type CreateChatLinkInput = {
   /** Réglages du mode `registered` (ADR-0177). */
   registrationRequiresApproval?: boolean;
   registrationTwoFactorRequired?: boolean;
+  profileModelId?: string | null;
   /** Quotas (ADR-0048) ; absent = aucun quota. */
   maxFiches?: number | null;
   maxTokens?: number | null;
@@ -98,6 +99,7 @@ export interface ChatLinkRepository {
       channels?: ChatLinkChannels;
       registrationRequiresApproval?: boolean;
       registrationTwoFactorRequired?: boolean;
+      profileModelId?: string | null;
       aiProviderId?: string | null;
       aiModel?: string | null;
       maxFiches?: number | null;

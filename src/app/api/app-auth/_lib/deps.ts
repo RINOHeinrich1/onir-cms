@@ -3,6 +3,7 @@ import { pgAppUserAuthRepository } from "@/infrastructure/db/app-user-auth-repos
 import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgEmailSettingsRepository } from "@/infrastructure/db/email-settings-repository";
+import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
 
@@ -14,5 +15,6 @@ export function appUserAuthDependencies(): AppUserAuthDependencies {
     appUsers: pgAppUserRepository(pool),
     auth: pgAppUserAuthRepository(pool),
     emailSettings: pgEmailSettingsRepository(pool),
+    fiches: pgFicheCollecteRepository(pool),
   };
 }

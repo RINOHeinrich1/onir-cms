@@ -8,13 +8,14 @@ import { NATURES_APP_USER } from "@/domain/entities/app-user";
 import type { AppUserDto } from "./types";
 
 type AppUserFormProps = {
+  linkId?: string;
   editing: AppUserDto | null;
   onSaved: () => void;
   onCancel: () => void;
 };
 
 /** Formulaire de création / modification d'un utilisateur. */
-export function AppUserForm({ editing, onSaved, onCancel }: AppUserFormProps) {
+export function AppUserForm({ linkId = "", editing, onSaved, onCancel }: AppUserFormProps) {
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
   useToastOnMessage(error);
@@ -30,6 +31,7 @@ export function AppUserForm({ editing, onSaved, onCancel }: AppUserFormProps) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const payload = {
+      linkId,
       nom: String(data.get("nom") ?? ""),
       prenom: String(data.get("prenom") ?? ""),
       nature,

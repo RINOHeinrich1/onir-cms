@@ -84,8 +84,12 @@ export type AppUser = {
   detail: string;
   /** Origine : `saisie` (créé à la main) ou `libre` (issu d'un lien de chat). */
   origine: OrigineAppUser;
-  /** Lien de chat d'entrée (utilisateurs `libre`), sinon null. */
+  /** Application (`chat_link`) propriétaire du profil (ADR-0180). */
   lienId: string | null;
+  /** Modèle de fiche utilisé comme schéma de profil (ADR-0180). */
+  profileModelId?: string | null;
+  profileModelVersion?: number | null;
+  profileData?: Record<string, unknown>;
   /** Libellé du lien d'entrée (modèle de lecture, sinon null). */
   lienLabel: string | null;
   /** Vrai si aucun email exploitable n'a été fourni (widget sans contact). */

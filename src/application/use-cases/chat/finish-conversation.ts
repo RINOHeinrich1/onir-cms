@@ -115,7 +115,7 @@ async function ensureVisitorAppUser(
   const email = conversation.visitorEmail.trim().toLowerCase();
   if (email === "") return null;
 
-  const existing = await appUsers.findByEmail(organizationId, email);
+  const existing = await appUsers.findByEmail(organizationId, linkId, email);
   if (existing !== null) return existing;
 
   const nom = conversation.visitorNom.trim();
@@ -241,6 +241,7 @@ async function buildFicheForDefinition(
         createdBy: null,
         origine: "libre",
         lienId: link.id,
+        profileData: {},
       });
     }
     if (appUser === null) {
@@ -414,6 +415,7 @@ async function resolveSharedAppUser(
       createdBy: null,
       origine: "libre",
       lienId: link.id,
+      profileData: {},
     });
   }
   return ensureVisitorAppUser(deps.appUsers, organizationId, conversation, link.id);

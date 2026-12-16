@@ -20,6 +20,7 @@ import {
   parseLabel,
   parseLinkQuotas,
 } from "@/application/use-cases/links/link-fields";
+import { resolveProfileModelId } from "@/application/use-cases/links/profile-model";
 import { parseRegistrationSettings } from "@/domain/entities/app-user-auth";
 import {
   type ChatLink,
@@ -157,6 +158,11 @@ export async function createChatLinkForOrganization(
   const sources = parseLinkSources(source.sources);
   const userStateEnabled = parseUserStateEnabled(source.userStateEnabled);
   const registrationSettings = parseRegistrationSettings(source);
+  const profileModelId = await resolveProfileModelId(
+    { links: deps.links, ...(deps.ficheCollectes === undefined ? {} : { fiches: deps.ficheCollectes }) },
+    organizationId,
+    source.profileModelId,
+  );
   const quotas = parseLinkQuotas(source);
   const activeConfidentialites = await deps.confidentialites.listActives(organizationId);
   const channels = await resolveLinkChannels({
@@ -201,6 +207,11 @@ export async function createChatLinkForOrganization(
   }
 
   const token = generateLinkToken();
+  if (channels.page.identificationMode === "registered" && profileModelId === null) {
+    throw new ValidationError(
+      "Choisissez un modèle de fiches de profil pour activer le mode Utilisateur inscrit",
+    );
+  }
   const linkInput = {
     tokenHash: hashLinkToken(token),
     tokenEnc: encryptLinkToken(token),
@@ -213,6 +224,7 @@ export async function createChatLinkForOrganization(
     sources,
     userStateEnabled,
     ...registrationSettings,
+    profileModelId,
     channels,
     aiProviderId: aiAssignment?.aiProviderId ?? null,
     aiModel: aiAssignment?.aiModel ?? null,

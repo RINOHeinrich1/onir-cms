@@ -19,6 +19,7 @@ import type {
 type CredentialRow = {
   app_user_id: string;
   organization_id: string;
+  link_id: string;
   email_normalized: string;
   password_hash: string;
   email_verified_at: Date | null;
@@ -74,7 +75,7 @@ type ChallengeRow = {
 };
 
 const CREDENTIAL_COLUMNS =
-  "app_user_id, organization_id, email_normalized, password_hash, email_verified_at, failed_attempts, locked_until, created_at, updated_at";
+  "app_user_id, organization_id, link_id, email_normalized, password_hash, email_verified_at, failed_attempts, locked_until, created_at, updated_at";
 const REGISTRATION_COLUMNS =
   "id, organization_id, app_user_id, link_id, active, expires_at, registered_at, activated_at, deactivated_at, created_by, source";
 const SESSION_COLUMNS =
@@ -86,6 +87,7 @@ function toCredential(row: CredentialRow): AppUserCredential {
   return {
     appUserId: row.app_user_id,
     organizationId: row.organization_id,
+    linkId: row.link_id,
     email: row.email_normalized,
     passwordHash: row.password_hash,
     emailVerifiedAt: row.email_verified_at?.toISOString() ?? null,
@@ -148,11 +150,11 @@ function toChallenge(row: ChallengeRow): AppUserAuthChallenge {
 
 export function pgAppUserAuthRepository(pool: Pool): AppUserAuthRepository {
   return {
-    async findCredentialsByEmail(organizationId, email) {
+    async findCredentialsByEmail(organizationId, linkId, email) {
       const { rows } = await pool.query<CredentialRow>(
         `SELECT ${CREDENTIAL_COLUMNS} FROM app_user_credentials
-          WHERE organization_id = $1 AND email_normalized = $2`,
-        [organizationId, email],
+          WHERE organization_id = $1 AND link_id = $2 AND email_normalized = $3`,
+        [organizationId, linkId, email],
       );
       return rows[0] ? toCredential(rows[0]) : null;
     },
@@ -166,9 +168,15 @@ export function pgAppUserAuthRepository(pool: Pool): AppUserAuthRepository {
     },
     async createCredentials(input: CreateAppUserCredentialInput) {
       const { rows } = await pool.query<CredentialRow>(
-        `INSERT INTO app_user_credentials (app_user_id, organization_id, email_normalized, password_hash)
-         VALUES ($1, $2, $3, $4) RETURNING ${CREDENTIAL_COLUMNS}`,
-        [input.appUserId, input.organizationId, input.email, input.passwordHash],
+        `INSERT INTO app_user_credentials (app_user_id, organization_id, link_id, email_normalized, password_hash)
+         VALUES ($1, $2, $3, $4, $5) RETURNING ${CREDENTIAL_COLUMNS}`,
+        [
+          input.appUserId,
+          input.organizationId,
+          input.linkId,
+          input.email,
+          input.passwordHash,
+        ],
       );
       return toCredential(rows[0] as CredentialRow);
     },

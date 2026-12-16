@@ -21,10 +21,24 @@ export async function createAppUser(
     throw new ValidationError(validated.errors.map((error) => error.message).join(" ; "));
   }
 
+  const source =
+    input !== null && typeof input === "object" && !Array.isArray(input)
+      ? (input as Record<string, unknown>)
+      : {};
+  const linkId = typeof source.linkId === "string" ? source.linkId.trim() : "";
+  if (linkId === "") {
+    throw new ValidationError("Application requise pour créer un utilisateur");
+  }
   return deps.appUsers.create(organizationOf(actor), {
     ...validated.value,
     createdBy: actor.id,
     origine: "saisie",
-    lienId: null,
+    lienId: linkId,
+    profileData:
+      source.profileData !== null &&
+      typeof source.profileData === "object" &&
+      !Array.isArray(source.profileData)
+        ? (source.profileData as Record<string, unknown>)
+        : {},
   });
 }

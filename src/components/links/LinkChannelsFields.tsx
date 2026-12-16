@@ -1,4 +1,5 @@
 "use client";
+import { AppProfileModelField } from "@/components/links/AppProfileModelField";
 import { UiSelect } from "@/components/ui/UiSelect";
 
 import type {
@@ -39,6 +40,8 @@ type Props = {
   confidentialites: ConfidentialiteOption[];
   registrationRequiresApproval?: boolean;
   registrationTwoFactorRequired?: boolean;
+  profileModelId?: string;
+  onProfileModelChange?: (value: string) => void;
   onRegistrationSettingsChange?: (next: {
     registrationRequiresApproval: boolean;
     registrationTwoFactorRequired: boolean;
@@ -61,6 +64,8 @@ export function LinkChannelsFields({
   confidentialites,
   registrationRequiresApproval = false,
   registrationTwoFactorRequired = false,
+  profileModelId = "",
+  onProfileModelChange,
   onRegistrationSettingsChange,
 }: Props) {
   const draft = value[active];

@@ -8,6 +8,7 @@ import {
 import { AppUsersTable } from "@/components/app-users/AppUsersTable";
 import { appUserOriginFiltersValue, parseAppUserOriginFilters } from "@/domain/entities/app-user";
 import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
+import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { getSessionContext } from "@/infrastructure/session/current-user";
 
@@ -23,6 +24,7 @@ type PageProps = {
     appUser?: string;
     prospect?: string;
     origine?: string | string[];
+    lien?: string;
   }>;
 };
 
@@ -41,12 +43,25 @@ export default async function AppUsersPage({ searchParams }: PageProps) {
     redirect("/dashboard");
   }
 
-  const { utilisateur, appUser, prospect, origine: origineParam } = await searchParams;
+  const { utilisateur, appUser, prospect, origine: origineParam, lien } = await searchParams;
   const filterId = utilisateur ?? appUser ?? prospect;
   const origine = parseAppUserOriginFilters(origineParam);
   const pool = getPool();
+  const links = await pgChatLinkRepository(pool).list(context.actor.organizationId ?? "");
+  const selectedLink =
+    links.find((link) => link.id === lien) ??
+    links.find((link) => (link.profileModelId ?? null) !== null) ??
+    links[0] ??
+    null;
   const [appUsers, linkLabels] = await Promise.all([
-    listAppUsers({ appUsers: pgAppUserRepository(pool) }, context.actor, origine),
+    selectedLink === null
+      ? Promise.resolve([])
+      : listAppUsers(
+          { appUsers: pgAppUserRepository(pool) },
+          context.actor,
+          origine,
+          selectedLink.id,
+        ),
     listAppUserLinkLabels({ appUsers: pgAppUserRepository(pool) }, context.actor),
   ]);
 
@@ -60,6 +75,11 @@ export default async function AppUsersPage({ searchParams }: PageProps) {
       </div>
       <AppUsersTable
         initialAppUsers={appUsers}
+        links={links.map((link) => ({
+          id: link.id,
+          label: link.label.trim() || "Assistant IA sans nom",
+        }))}
+        selectedLinkId={selectedLink?.id ?? ""}
         filterAppUserId={filterId ?? null}
         origine={appUserOriginFiltersValue(origine)}
         linkLabels={linkLabels}

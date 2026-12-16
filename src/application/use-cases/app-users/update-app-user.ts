@@ -57,6 +57,20 @@ export async function updateAppUser(
     patch.detail = typeof source.detail === "string" ? source.detail.trim() : "";
   }
 
+  if (
+    source.profileData !== null &&
+    typeof source.profileData === "object" &&
+    !Array.isArray(source.profileData)
+  ) {
+    patch.profileData = source.profileData as Record<string, unknown>;
+  }
+  if (typeof source.linkId === "string" && source.linkId.trim() !== "") {
+    const existing =
+      deps.appUsers.findByIdForLink === undefined
+        ? await deps.appUsers.findById(organizationOf(actor), id)
+        : await deps.appUsers.findByIdForLink(organizationOf(actor), source.linkId.trim(), id);
+    if (existing === null) throw new NotFoundError("Utilisateur introuvable");
+  }
   const updated = await deps.appUsers.update(organizationOf(actor), id, patch);
   if (updated === null) {
     throw new NotFoundError("Utilisateur introuvable");

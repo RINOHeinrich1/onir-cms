@@ -8,6 +8,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Pagination } from "@/components/ui/Pagination";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import { usePagination } from "@/components/ui/use-pagination";
 
 import { AppUser360Modal } from "./AppUser360Modal";
@@ -19,12 +20,16 @@ import type { AppUserDto } from "./types";
 /** Table des utilisateurs + opérations CRUD (écriture admin/marketeur). */
 export function AppUsersTable({
   initialAppUsers,
+  links = [],
+  selectedLinkId = "",
   filterAppUserId,
   origine,
   linkLabels,
   canWrite,
 }: {
   initialAppUsers: AppUserDto[];
+  links?: { id: string; label: string }[];
+  selectedLinkId?: string;
   filterAppUserId?: string | null;
   origine: readonly string[];
   linkLabels: string[];
@@ -39,7 +44,7 @@ export function AppUsersTable({
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [groupSearch, setGroupSearch] = useState("");
-  const grouped = searchParams.get("grouper") !== "0" && filterAppUserId == null;
+  const grouped = false;
   const groupQuery = groupSearch.trim().toLocaleLowerCase("fr");
   const query = search.trim().toLocaleLowerCase("fr");
   useToastOnMessage(error);
@@ -106,6 +111,25 @@ export function AppUsersTable({
             Voir tous les utilisateurs
           </a>
         </p>
+      ) : null}
+
+      {links.length > 0 ? (
+        <label className="field" style={{ maxWidth: "28rem", marginBottom: "1rem" }}>
+          Application
+          <UiSelect
+            value={selectedLinkId}
+            aria-label="Application"
+            onChange={(event) =>
+              router.push(`/utilisateurs?lien=${encodeURIComponent(event.target.value)}`)
+            }
+          >
+            {links.map((link) => (
+              <option key={link.id} value={link.id}>
+                {link.label}
+              </option>
+            ))}
+          </UiSelect>
+        </label>
       ) : null}
 
       <div className="list-filters">
@@ -348,6 +372,7 @@ export function AppUsersTable({
           }}
         >
           <AppUserForm
+            linkId={selectedLinkId}
             editing={editing}
             onSaved={onSaved}
             onCancel={() => {

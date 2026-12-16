@@ -77,7 +77,7 @@ async function findOrCreateVisitorAppUser(
   visitor: { nom: string; email: string; contacts: VisitorContact[] },
   linkId: string,
 ): Promise<AppUser> {
-  const existing = await appUsers.findByEmail(organizationId, visitor.email);
+  const existing = await appUsers.findByEmail(organizationId, linkId, visitor.email);
   if (existing !== null) return existing;
 
   const nom = visitor.nom.trim();

@@ -4,6 +4,7 @@ import type { AppUserAuthRepository } from "@/application/ports/app-user-auth-re
 import type { AppUserRepository } from "@/application/ports/app-user-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { EmailSettingsRepository } from "@/application/ports/email-settings-repository";
+import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
 import type { OrganizationRepository } from "@/application/ports/organization-repository";
 import { resolveEmailTransport } from "@/application/use-cases/email/email-settings-service";
 import type { AppUser } from "@/domain/entities/app-user";
@@ -20,7 +21,9 @@ import {
   validateAppUserPassword,
 } from "@/domain/entities/app-user-auth";
 import { type ChatLink, type ChatLinkChannel, channelsForLink } from "@/domain/entities/chat";
+import type { TemplateDefinition } from "@/domain/entities/chat-template";
 import { hashLinkToken } from "@/domain/link-token";
+import { validateTemplateData } from "@/domain/validate-template-data";
 import {
   hashAppUserPassword,
   verifyAppUserPassword,
@@ -40,6 +43,7 @@ export type AppUserAuthDependencies = {
   appUsers: AppUserRepository;
   auth: AppUserAuthRepository;
   emailSettings: EmailSettingsRepository;
+  fiches?: FicheCollecteRepository;
 };
 
 export type AppUserAuthRequestContext = {
@@ -235,6 +239,7 @@ export async function registerAppUser(
     nom?: string;
     prenom?: string;
     consentement?: boolean;
+    profileData?: Record<string, unknown>;
     context: AppUserAuthRequestContext;
   },
 ): Promise<
@@ -250,78 +255,13 @@ export async function registerAppUser(
   if (channel.confidentialiteId !== null && input.consentement !== true) {
     throw new ValidationError("Vous devez accepter la politique de confidentialité");
   }
-  const existing = await deps.auth.findCredentialsByEmail(link.organizationId, email);
+  const existing = await deps.auth.findCredentialsByEmail(link.organizationId, link.id, email);
   if (existing !== null) {
-    if (!verifyAppUserPassword(input.password as string, existing.passwordHash)) {
+    if (existing.emailVerifiedAt !== null) {
       throw new ValidationError("Un compte existe déjà pour cet email. Connectez-vous.");
     }
-    if (existing.emailVerifiedAt !== null) {
-      const registration = await deps.auth.findRegistration(
-        link.organizationId,
-        link.id,
-        existing.appUserId,
-      );
-      if (registration !== null && registration.deactivatedAt !== null) {
-        throw new ForbiddenError("Votre inscription à cette application est désactivée");
-      }
-      if (
-        registration !== null &&
-        registration.expiresAt !== null &&
-        new Date(registration.expiresAt).getTime() <= Date.now()
-      ) {
-        throw new ForbiddenError("Votre inscription à cette application a expiré");
-      }
-      if (link.registrationRequiresApproval === true) {
-        if (registration === null) {
-          await deps.auth.createRegistration({
-            organizationId: link.organizationId,
-            appUserId: existing.appUserId,
-            linkId: link.id,
-            active: false,
-            expiresAt: null,
-            createdBy: null,
-            source: "self_signup",
-          });
-        }
-        if (registration?.active === true) {
-          return {
-            step: "login",
-            message: "Votre compte est déjà actif sur cette application. Connectez-vous.",
-          };
-        }
-        return {
-          step: "pending_approval",
-          message:
-            "Un compte existe déjà avec cet email. Votre inscription à cette application est en attente de validation administrateur.",
-        };
-      }
-      if (registration === null) {
-        await deps.auth.createRegistration({
-          organizationId: link.organizationId,
-          appUserId: existing.appUserId,
-          linkId: link.id,
-          active: true,
-          expiresAt: null,
-          createdBy: null,
-          source: "self_signup",
-        });
-        await deps.auth.updateRegistration(
-          link.organizationId,
-          (await deps.auth.findRegistration(link.organizationId, link.id, existing.appUserId))!.id,
-          { activatedAt: new Date().toISOString() },
-        );
-      } else if (!registration.active) {
-        await deps.auth.updateRegistration(link.organizationId, registration.id, {
-          active: true,
-          activatedAt: new Date().toISOString(),
-          deactivatedAt: null,
-        });
-      }
-      return {
-        step: "login",
-        message:
-          "Votre compte existe déjà. Votre inscription à cette application est active : connectez-vous.",
-      };
+    if (!verifyAppUserPassword(input.password as string, existing.passwordHash)) {
+      throw new ValidationError("Un compte existe déjà pour cet email. Connectez-vous.");
     }
     const existingRegistration = await deps.auth.findRegistration(
       link.organizationId,
@@ -347,10 +287,24 @@ export async function registerAppUser(
     });
   }
 
-  const appUser = await findOrCreateRegisteredAppUser(deps, link, email, input.nom, input.prenom);
+  let appUser = await findOrCreateRegisteredAppUser(deps, link, email, input.nom, input.prenom);
+  const profileModel =
+    link.profileModelId === null || link.profileModelId === undefined
+      ? null
+      : await resolveProfileModel(deps, link.organizationId, link.profileModelId);
+  const validatedProfile = validateProfileData(profileModel, input.profileData ?? {});
+  if (profileModel !== null) {
+    appUser =
+      (await deps.appUsers.update(link.organizationId, appUser.id, {
+        profileModelId: profileModel.id,
+        profileModelVersion: profileModel.version,
+        profileData: validatedProfile,
+      })) ?? appUser;
+  }
   await deps.auth.createCredentials({
     appUserId: appUser.id,
     organizationId: link.organizationId,
+    linkId: link.id,
     email,
     passwordHash: hashAppUserPassword(input.password as string),
   });
@@ -379,6 +333,39 @@ export async function registerAppUser(
   });
 }
 
+async function resolveProfileModel(
+  deps: AppUserAuthDependencies,
+  organizationId: string,
+  modelId: string,
+) {
+  if (deps.fiches === undefined) {
+    throw new ValidationError("Modèle de profil indisponible");
+  }
+  const model = await deps.fiches.findById(organizationId, modelId);
+  if (model === null) throw new ValidationError("Modèle de profil introuvable");
+  return model;
+}
+
+function validateProfileData(
+  model: Awaited<ReturnType<typeof resolveProfileModel>> | null,
+  data: Record<string, unknown>,
+): Record<string, unknown> {
+  if (model === null) return {};
+  if (Object.keys(data).length === 0) return {};
+  const definition: TemplateDefinition = {
+    key: model.key,
+    label: model.label,
+    description: model.description,
+    systemPrompt: "validation",
+    fields: model.fields,
+    statuses: model.statuses,
+    renderTemplate: model.renderTemplate || "{{fields}}",
+  };
+  const result = validateTemplateData(definition, data);
+  if (!result.ok) throw new ValidationError(result.errors.join(" ; "));
+  return result.value;
+}
+
 async function findOrCreateRegisteredAppUser(
   deps: AppUserAuthDependencies,
   link: ChatLink,
@@ -386,7 +373,7 @@ async function findOrCreateRegisteredAppUser(
   nom?: string,
   prenom?: string,
 ): Promise<AppUser> {
-  const existing = await deps.appUsers.findByEmail(link.organizationId, email);
+  const existing = await deps.appUsers.findByEmail(link.organizationId, link.id, email);
   if (existing !== null) return existing;
   return deps.appUsers.create(link.organizationId, {
     nom: nom?.trim() || email.split("@")[0] || email,
@@ -399,6 +386,9 @@ async function findOrCreateRegisteredAppUser(
     createdBy: null,
     origine: "libre",
     lienId: link.id,
+    profileModelId: link.profileModelId ?? null,
+    profileModelVersion: null,
+    profileData: {},
   });
 }
 
@@ -521,7 +511,7 @@ export async function loginAppUser(
   if (!isValidAppUserEmail(email) || password === "") {
     throw new ValidationError("Email ou mot de passe incorrect");
   }
-  const credentials = await deps.auth.findCredentialsByEmail(link.organizationId, email);
+  const credentials = await deps.auth.findCredentialsByEmail(link.organizationId, link.id, email);
   if (credentials === null) throw new ValidationError("Email ou mot de passe incorrect");
   if (
     credentials.lockedUntil !== null &&

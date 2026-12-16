@@ -33,6 +33,11 @@ export async function POST(request: Request): Promise<NextResponse> {
       ...(nom === undefined ? {} : { nom }),
       ...(prenom === undefined ? {} : { prenom }),
       consentement: body.consentement === true,
+      ...(body.profileData !== null &&
+      typeof body.profileData === "object" &&
+      !Array.isArray(body.profileData)
+        ? { profileData: body.profileData as Record<string, unknown> }
+        : {}),
       context: { ip: clientIp(request), userAgent: request.headers.get("user-agent") ?? "" },
     });
     return NextResponse.json(result, { status: result.step === "verify_email" ? 201 : 202 });

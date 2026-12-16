@@ -7,6 +7,7 @@
 export type AppUserCredential = {
   appUserId: string;
   organizationId: string;
+  linkId: string;
   email: string;
   passwordHash: string;
   emailVerifiedAt: string | null;

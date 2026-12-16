@@ -11,8 +11,15 @@ export async function listAppUsers(
   deps: ListAppUsersDependencies,
   actor: Actor,
   filter: AppUserOriginFilter | AppUserOriginFilter[] | null = null,
+  linkId?: string | null,
 ): Promise<AppUser[]> {
   assertCan(actor, "app_users:list");
+  if (linkId !== undefined && linkId !== null && linkId !== "") {
+    return deps.appUsers.list(organizationOf(actor), linkId, filter);
+  }
+  if (deps.appUsers.listLegacy !== undefined) {
+    return deps.appUsers.listLegacy(organizationOf(actor), filter);
+  }
   return deps.appUsers.list(organizationOf(actor), filter);
 }
 

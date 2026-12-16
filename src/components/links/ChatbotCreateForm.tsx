@@ -145,6 +145,7 @@ export function ChatbotCreateForm({
   const [userStateEnabled, setUserStateEnabled] = useState(initial.userStateEnabled);
   const [registrationRequiresApproval, setRegistrationRequiresApproval] = useState(false);
   const [registrationTwoFactorRequired, setRegistrationTwoFactorRequired] = useState(false);
+  const [profileModelId, setProfileModelId] = useState("");
   const [quota, setQuota] = useState<LinkQuotaDraft>(initial.quota);
   const [dataDraft, setDataDraft] = useState<ChatbotDataDraft>(initial.dataDraft);
   const [ai] = useState<LinkAiValue>(initial.ai);
@@ -549,6 +550,7 @@ export function ChatbotCreateForm({
           userStateEnabled,
           registrationRequiresApproval,
           registrationTwoFactorRequired,
+          profileModelId: profileModelId === "" ? null : profileModelId,
           maxFiches: quota.maxFiches === "" ? null : Number(quota.maxFiches),
           maxTokens: quota.maxTokens === "" ? null : Number(quota.maxTokens),
           tokenResetMode: quota.tokenResetMode,
@@ -886,6 +888,8 @@ export function ChatbotCreateForm({
                 confidentialites={confidentialites}
                 registrationRequiresApproval={registrationRequiresApproval}
                 registrationTwoFactorRequired={registrationTwoFactorRequired}
+                profileModelId={profileModelId}
+                onProfileModelChange={setProfileModelId}
                 onRegistrationSettingsChange={(next) => {
                   setRegistrationRequiresApproval(next.registrationRequiresApproval);
                   setRegistrationTwoFactorRequired(next.registrationTwoFactorRequired);

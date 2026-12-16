@@ -40,7 +40,11 @@ export async function listAppUsersForApi(
   organizationId: string,
   criteria: AppUserListCriteria,
 ) {
-  const appUsers = await deps.appUsers.list(organizationId, null);
+  if (criteria.chatbotId === null) {
+    throw new ValidationError("chatbotId requis pour lister les utilisateurs d’une application");
+  }
+  const appUsers = await deps.appUsers.list(organizationId, criteria.chatbotId, null);
+
   const filtered = appUsers.filter((appUser) => matches(appUser, criteria));
   const page = paginateByCreatedAt(filtered, criteria.limit, criteria.cursor, criteria.sort);
   return {
@@ -69,11 +73,17 @@ export async function createAppUserForApi(
   if (!validated.ok) {
     throw new ValidationError(validated.errors.map((error) => error.message).join(" ; "));
   }
+  const source =
+    input !== null && typeof input === "object" && !Array.isArray(input)
+      ? (input as Record<string, unknown>)
+      : {};
+  const linkId = typeof source.linkId === "string" ? source.linkId.trim() : "";
+  if (linkId === "") throw new ValidationError("linkId requis");
   const appUser = await deps.appUsers.create(organizationId, {
     ...validated.value,
     createdBy,
     origine: "saisie",
-    lienId: null,
+    lienId: linkId,
   });
   return appUserDto(appUser);
 }

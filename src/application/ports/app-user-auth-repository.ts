@@ -10,6 +10,7 @@ import type {
 export type CreateAppUserCredentialInput = {
   appUserId: string;
   organizationId: string;
+  linkId: string;
   email: string;
   passwordHash: string;
 };
@@ -55,7 +56,11 @@ export type CreateAppUserAuthChallengeInput = {
 };
 
 export interface AppUserAuthRepository {
-  findCredentialsByEmail(organizationId: string, email: string): Promise<AppUserCredential | null>;
+  findCredentialsByEmail(
+    organizationId: string,
+    linkId: string,
+    email: string,
+  ): Promise<AppUserCredential | null>;
   findCredentialsByUserId(
     organizationId: string,
     appUserId: string,

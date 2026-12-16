@@ -14,11 +14,14 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request): Promise<NextResponse> {
   try {
     const actor = await requireRole(request, "app_users:list");
-    const origine = parseAppUserOriginFilter(new URL(request.url).searchParams.get("origine"));
+    const params = new URL(request.url).searchParams;
+    const origine = parseAppUserOriginFilter(params.get("origine"));
+    const linkId = params.get("linkId")?.trim() || null;
     const appUsers = await listAppUsers(
       { appUsers: pgAppUserRepository(getPool()) },
       actor,
       origine,
+      linkId,
     );
     return NextResponse.json({ appUsers });
   } catch (error) {
