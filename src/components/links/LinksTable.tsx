@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { useChatbotBuilder } from "@/components/chatbot-builder/ChatbotBuilderProvider";
 import {
@@ -23,6 +24,7 @@ import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
 import { usePagination } from "@/components/ui/use-pagination";
 import { channelsForLink, chatLinkBlockReason } from "@/domain/entities/chat";
 import { resolveActionMenuPlacement } from "./action-menu-placement";
+import { ChatbotAnalysisModal } from "./ChatbotAnalysisModal";
 import { ChatbotTemplatePreview } from "./ChatbotTemplatePreview";
 import { chatbotTemplatePreviewUrl } from "./chatbot-preview-url";
 import { CHATBOT_STEPS } from "./chatbot-steps";
@@ -204,6 +206,133 @@ function RobotIllustration() {
   );
 }
 
+type MenuIconName =
+  | "ai"
+  | "data"
+  | "display"
+  | "users"
+  | "identification"
+  | "privacy"
+  | "conversations"
+  | "analytics"
+  | "external"
+  | "copy"
+  | "code"
+  | "generate"
+  | "deploy"
+  | "export"
+  | "power"
+  | "trash";
+
+function MenuEntryIcon({ name }: { name: MenuIconName }) {
+  const paths: Record<MenuIconName, ReactNode> = {
+    ai: (
+      <>
+        <path d="M12 3v3m0 12v3M4.2 7.5l2.6 1.5m10.4 6 2.6 1.5M4.2 16.5l2.6-1.5m10.4-6 2.6-1.5" />
+        <circle cx="12" cy="12" r="3.5" />
+      </>
+    ),
+    data: (
+      <>
+        <ellipse cx="12" cy="5" rx="7" ry="3" />
+        <path d="M5 5v7c0 1.7 3.1 3 7 3s7-1.3 7-3V5M5 12v7c0 1.7 3.1 3 7 3s7-1.3 7-3v-7" />
+      </>
+    ),
+    display: (
+      <>
+        <rect x="3" y="4" width="18" height="12" rx="2" />
+        <path d="M8 20h8m-4-4v4" />
+      </>
+    ),
+    users: (
+      <>
+        <circle cx="9" cy="8" r="3" />
+        <path d="M3.5 19c.7-3 2.8-4.5 5.5-4.5s4.8 1.5 5.5 4.5" />
+        <path d="M16 5.5a3 3 0 0 1 0 5.8M17 14.7c2 .6 3.2 2 3.7 4.3" />
+      </>
+    ),
+    identification: (
+      <>
+        <rect x="3" y="5" width="18" height="14" rx="2" />
+        <circle cx="8.5" cy="11" r="2" />
+        <path d="M5.5 16c.4-1.4 1.4-2 3-2s2.6.6 3 2M14 10h4m-4 3h3" />
+      </>
+    ),
+    privacy: (
+      <>
+        <path d="M12 3 5 6v5c0 4.2 2.8 7.7 7 10 4.2-2.3 7-5.8 7-10V6l-7-3Z" />
+        <path d="m9.2 12 2 2 3.8-4" />
+      </>
+    ),
+    conversations: (
+      <>
+        <path d="M4 5h16v11H8l-4 4V5Z" />
+        <path d="M8 9h8m-8 3h5" />
+      </>
+    ),
+    analytics: (
+      <>
+        <path d="M4 20V10m5 10V4m5 16v-7m5 7V7" />
+      </>
+    ),
+    external: (
+      <>
+        <path d="M14 4h6v6M20 4l-9 9M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4" />
+      </>
+    ),
+    copy: (
+      <>
+        <path d="M9 9h10v11H9V9Z" />
+        <path d="M5 15H4V4h10v1" />
+      </>
+    ),
+    code: (
+      <>
+        <path d="m8 9-3 3 3 3M16 9l3 3-3 3M14 5l-4 14" />
+      </>
+    ),
+    generate: (
+      <>
+        <path d="M12 5v14M5 12h14" />
+      </>
+    ),
+    deploy: (
+      <>
+        <path d="M12 16V4m0 0-4 4m4-4 4 4M5 20h14" />
+      </>
+    ),
+    export: (
+      <>
+        <path d="M12 4v12m0 0-4-4m4 4 4-4M5 20h14" />
+      </>
+    ),
+    power: (
+      <>
+        <path d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0" />
+      </>
+    ),
+    trash: (
+      <>
+        <path d="M4 7h16M9 7V4h6v3m-8 0 1 14h8l1-14M10 11v6m4-6v6" />
+      </>
+    ),
+  };
+  return (
+    <svg
+      className="action-menu-entry-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {paths[name]}
+    </svg>
+  );
+}
+
 function placeActionMenu(details: HTMLDetailsElement): void {
   const summary = details.querySelector<HTMLElement>(":scope > summary");
   const panel = details.querySelector<HTMLElement>(".action-menu-panel");
@@ -304,6 +433,39 @@ export function LinksTable({
   } | null>(null);
   const [loadingWidgetId, setLoadingWidgetId] = useState<string | null>(null);
   const [generatingId, setGeneratingId] = useState<string | null>(null);
+  const [detailsLinkId, setDetailsLinkId] = useState<string | null>(null);
+  const [menuGroups, setMenuGroups] = useState({
+    configuration: true,
+    suivi: true,
+    actions: true,
+  });
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem("onir:links:menu-groups:v1");
+      if (raw === null) return;
+      const parsed = JSON.parse(raw) as Partial<
+        Record<"configuration" | "suivi" | "actions", boolean>
+      >;
+      setMenuGroups({
+        configuration: parsed.configuration !== false,
+        suivi: parsed.suivi !== false,
+        actions: parsed.actions !== false,
+      });
+    } catch {
+      // Valeur locale illisible : on garde l'état par défaut ouvert.
+    }
+  }, []);
+  const updateMenuGroup = (group: "configuration" | "suivi" | "actions", open: boolean): void => {
+    setMenuGroups((current) => {
+      const next = { ...current, [group]: open };
+      try {
+        window.localStorage.setItem("onir:links:menu-groups:v1", JSON.stringify(next));
+      } catch {
+        // Stockage indisponible : l'état reste en mémoire.
+      }
+      return next;
+    });
+  };
   const [activationPendingId, setActivationPendingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   useToastOnMessage(error);
@@ -814,7 +976,13 @@ export function LinksTable({
                     }}
                   />
                   <div className="action-menu-panel chatbot-card-menu-panel">
-                    <details className="action-menu-group">
+                    <details
+                      className="action-menu-group"
+                      open={menuGroups.configuration}
+                      onToggle={(event) =>
+                        updateMenuGroup("configuration", event.currentTarget.open)
+                      }
+                    >
                       <summary className="action-menu-heading">Configuration</summary>
                       <div className="action-menu-group-body">
                         <button
@@ -822,7 +990,8 @@ export function LinksTable({
                           className="action-menu-entry"
                           onClick={() => router.push(`/liens/${link.id}/modifier?section=ia`)}
                         >
-                          <span>
+                          <span className="action-menu-entry-label">
+                            <MenuEntryIcon name="ai" />
                             <strong>Intelligence artificielle</strong>
                           </span>
                         </button>
@@ -831,7 +1000,8 @@ export function LinksTable({
                           className="action-menu-entry"
                           onClick={() => router.push(`/liens/${link.id}/modifier?section=donnees`)}
                         >
-                          <span>
+                          <span className="action-menu-entry-label">
+                            <MenuEntryIcon name="data" />
                             <strong>Données associées</strong>
                           </span>
                         </button>
@@ -840,45 +1010,48 @@ export function LinksTable({
                           className="action-menu-entry"
                           onClick={() => router.push(displaySettingsHref)}
                         >
-                          <span>
+                          <span className="action-menu-entry-label">
+                            <MenuEntryIcon name="display" />
                             <strong>Paramètres d’affichage</strong>
                           </span>
                         </button>
-                        <details className="action-menu-subgroup">
-                          <summary className="action-menu-subheading">Utilisateurs</summary>
-                          <div className="action-menu-subgroup-body">
-                            <button
-                              type="button"
-                              className="action-menu-entry"
-                              onClick={() => router.push(usersHrefFor(link))}
-                            >
-                              <span>
-                                <strong>Gérer les utilisateurs</strong>
-                              </span>
-                            </button>
-                            <button
-                              type="button"
-                              className="action-menu-entry"
-                              onClick={() => router.push(`/liens/${link.id}/identification`)}
-                            >
-                              <span>
-                                <strong>Méthode d’identification</strong>
-                              </span>
-                            </button>
-                          </div>
-                        </details>
+                        <button
+                          type="button"
+                          className="action-menu-entry"
+                          onClick={() => router.push(usersHrefFor(link))}
+                        >
+                          <span className="action-menu-entry-label">
+                            <MenuEntryIcon name="users" />
+                            <strong>Gérer les utilisateurs</strong>
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="action-menu-entry"
+                          onClick={() => router.push(`/liens/${link.id}/identification`)}
+                        >
+                          <span className="action-menu-entry-label">
+                            <MenuEntryIcon name="identification" />
+                            <strong>Méthode d’identification</strong>
+                          </span>
+                        </button>
                         <button
                           type="button"
                           className="action-menu-entry"
                           onClick={() => router.push(`/liens/${link.id}/confidentialite`)}
                         >
-                          <span>
+                          <span className="action-menu-entry-label">
+                            <MenuEntryIcon name="privacy" />
                             <strong>Confidentialité</strong>
                           </span>
                         </button>
                       </div>
                     </details>
-                    <details className="action-menu-group">
+                    <details
+                      className="action-menu-group"
+                      open={menuGroups.suivi}
+                      onToggle={(event) => updateMenuGroup("suivi", event.currentTarget.open)}
+                    >
                       <summary className="action-menu-heading">Suivi</summary>
                       <div className="action-menu-group-body">
                         <button
@@ -888,13 +1061,28 @@ export function LinksTable({
                             router.push(chatbotContentHref("/conversations", link.label))
                           }
                         >
-                          <span>
+                          <span className="action-menu-entry-label">
+                            <MenuEntryIcon name="conversations" />
                             <strong>Conversations</strong>
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="action-menu-entry"
+                          onClick={() => setDetailsLinkId(link.id)}
+                        >
+                          <span className="action-menu-entry-label">
+                            <MenuEntryIcon name="analytics" />
+                            <strong>Analytique</strong>
                           </span>
                         </button>
                       </div>
                     </details>
-                    <details className="action-menu-group">
+                    <details
+                      className="action-menu-group"
+                      open={menuGroups.actions}
+                      onToggle={(event) => updateMenuGroup("actions", event.currentTarget.open)}
+                    >
                       <summary className="action-menu-heading">Actions</summary>
                       <div className="action-menu-group-body">
                         {internal ? (
@@ -903,14 +1091,17 @@ export function LinksTable({
                             target="_blank"
                             rel="noopener noreferrer"
                           >
+                            <MenuEntryIcon name="external" />
                             Ouvrir l’assistant IA
                           </a>
                         ) : link.url !== null ? (
                           <a href={link.url} target="_blank" rel="noopener noreferrer">
+                            <MenuEntryIcon name="external" />
                             Ouvrir l’assistant IA
                           </a>
                         ) : (
                           <button type="button" disabled>
+                            <MenuEntryIcon name="external" />
                             Ouvrir l’assistant IA
                           </button>
                         )}
@@ -919,6 +1110,7 @@ export function LinksTable({
                           disabled={link.url === null}
                           onClick={() => void doCopy(link)}
                         >
+                          <MenuEntryIcon name="copy" />
                           Copier le lien
                         </button>
                         {widgetEnabled ? (
@@ -927,6 +1119,7 @@ export function LinksTable({
                             disabled={loadingWidgetId === link.id}
                             onClick={() => void openWidgetCode(link)}
                           >
+                            <MenuEntryIcon name="code" />
                             {loadingWidgetId === link.id ? "Chargement…" : "Copier le code widget"}
                           </button>
                         ) : null}
@@ -936,6 +1129,7 @@ export function LinksTable({
                             disabled={generatingId === link.id}
                             onClick={() => void doRegenerate(link)}
                           >
+                            <MenuEntryIcon name="generate" />
                             {generatingId === link.id ? "Génération…" : "Générer le lien"}
                           </button>
                         ) : null}
@@ -943,6 +1137,7 @@ export function LinksTable({
                           type="button"
                           onClick={() => router.push(`/liens/${link.id}/deploiement-standalone`)}
                         >
+                          <MenuEntryIcon name="deploy" />
                           Déploiement standalone
                         </button>
                         {canExport ? (
@@ -950,6 +1145,7 @@ export function LinksTable({
                             type="button"
                             onClick={() => router.push(`/liens/${link.id}/exporter`)}
                           >
+                            <MenuEntryIcon name="export" />
                             Exporter le JSON
                           </button>
                         ) : null}
@@ -958,6 +1154,7 @@ export function LinksTable({
                           disabled={activationPendingId !== null}
                           onClick={() => void toggleActivation(link)}
                         >
+                          <MenuEntryIcon name="power" />
                           {activationPendingId === link.id
                             ? "Mise à jour…"
                             : link.actif
@@ -965,6 +1162,7 @@ export function LinksTable({
                               : "Activer"}
                         </button>
                         <button type="button" className="danger" onClick={() => void remove(link)}>
+                          <MenuEntryIcon name="trash" />
                           Supprimer
                         </button>
                       </div>
@@ -1173,6 +1371,32 @@ export function LinksTable({
           }}
         />
       ) : null}
+      {detailsLinkId !== null
+        ? (() => {
+            const detailsLink = links.find((entry) => entry.id === detailsLinkId);
+            return detailsLink === undefined ? null : (
+              <ChatbotAnalysisModal
+                link={detailsLink}
+                aiProviders={aiProviders}
+                nowIso={nowIso}
+                onClose={() => setDetailsLinkId(null)}
+                onCopy={() => void doCopy(detailsLink)}
+                onPreview={() => {
+                  if (detailsLink.type === "specifique")
+                    router.push(`/assistants/${detailsLink.id}`);
+                  else if (detailsLink.url !== null)
+                    window.open(detailsLink.url, "_blank", "noopener,noreferrer");
+                }}
+                onRegenerate={() => void doRegenerate(detailsLink)}
+                onConversations={() =>
+                  router.push(chatbotContentHref("/conversations", detailsLink.label))
+                }
+                onLeads={() => router.push(usersHrefFor(detailsLink))}
+                onEdit={() => router.push(`/liens/${detailsLink.id}/modifier?section=ia`)}
+              />
+            );
+          })()
+        : null}
       {widgetCode !== null ? (
         <WidgetCodeModal
           snippet={widgetCode.snippet}
