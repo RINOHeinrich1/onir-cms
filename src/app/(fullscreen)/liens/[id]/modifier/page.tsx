@@ -32,7 +32,7 @@ export default async function EditChatbotPage({
   const options = await loadChatbotFormOptions(context.actor);
   const query = await searchParams;
   const section = typeof query.section === "string" ? query.section : "";
-  const initialStep = section === "ia" ? 4 : section === "donnees" ? 2 : 0;
+  const initialStep = section === "ia" ? 3 : section === "donnees" ? 2 : 0;
   return (
     <ChatbotEditPage
       link={{ ...row, createdByLabel: null }}

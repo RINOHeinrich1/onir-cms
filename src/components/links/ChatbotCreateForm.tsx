@@ -390,15 +390,6 @@ export function ChatbotCreateForm({
       return null;
     }
     if (index === 3) {
-      if (!channels.page.enabled && !channels.widget.enabled) {
-        return "Activez au moins un canal de publication.";
-      }
-      if (channels.widget.enabled && widgetDisplay === null) {
-        return "Choisissez un template visuel compatible avec le widget.";
-      }
-      return null;
-    }
-    if (index === 4) {
       if (
         config.fallback.enabled &&
         config.fallback.questions.length === 0 &&
@@ -823,6 +814,7 @@ export function ChatbotCreateForm({
               </div>
               <ChatbotMissionField value={config.mission} onChange={changeMission} />
               <ChatbotBehaviorFields value={config} onChange={setConfig} />
+              <UserStateField value={userStateEnabled} onChange={setUserStateEnabled} />
             </section>
           ) : null}
 
@@ -870,49 +862,6 @@ export function ChatbotCreateForm({
           {step === 3 ? (
             <section className="chatbot-step-panel" aria-label={CHATBOT_STEPS[3].title}>
               <div className="chatbot-step-head">
-                <h4>Publication</h4>
-                <p className="hint">
-                  Choisissez où le chatbot est publié, puis ajustez les options avancées de
-                  diffusion.
-                </p>
-              </div>
-              <LinkChannelsFields
-                value={channels}
-                onChange={setChannels}
-                active={activeChannel}
-                onActiveChange={(channel) => {
-                  setActiveChannel(channel);
-                }}
-                type={type}
-                visualTemplates={visualTemplates}
-                confidentialites={confidentialites}
-                registrationRequiresApproval={registrationRequiresApproval}
-                registrationTwoFactorRequired={registrationTwoFactorRequired}
-                profileModelId={profileModelId}
-                onProfileModelChange={setProfileModelId}
-                onRegistrationSettingsChange={(next) => {
-                  setRegistrationRequiresApproval(next.registrationRequiresApproval);
-                  setRegistrationTwoFactorRequired(next.registrationTwoFactorRequired);
-                }}
-              />
-              <details className="chatbot-advanced">
-                <summary>Options avancées</summary>
-                <div className="chatbot-advanced-body">
-                  <UserStateField value={userStateEnabled} onChange={setUserStateEnabled} />
-                  <LinkDataBindingsField
-                    templateId={activeTemplate.id}
-                    templateVersion={activeTemplate.version}
-                    linkId={null}
-                    surface={activeChannel}
-                  />
-                </div>
-              </details>
-            </section>
-          ) : null}
-
-          {step === 4 ? (
-            <section className="chatbot-step-panel" aria-label={CHATBOT_STEPS[4].title}>
-              <div className="chatbot-step-head">
                 <h4>IA & secours</h4>
                 <p className="hint">
                   Choisissez les modèles IA et le comportement de secours si l’IA ne répond pas.
@@ -931,8 +880,8 @@ export function ChatbotCreateForm({
             </section>
           ) : null}
 
-          {step === 5 ? (
-            <section className="chatbot-step-panel" aria-label={CHATBOT_STEPS[5].title}>
+          {step === 4 ? (
+            <section className="chatbot-step-panel" aria-label={CHATBOT_STEPS[4].title}>
               <div className="chatbot-step-head">
                 <h4>Restrictions et quotas</h4>
                 <p className="hint">Définissez les limites d’usage et l’expiration du chatbot.</p>
@@ -960,8 +909,8 @@ export function ChatbotCreateForm({
             </section>
           ) : null}
 
-          {step === 6 ? (
-            <section className="chatbot-step-panel" aria-label={CHATBOT_STEPS[6].title}>
+          {step === 5 ? (
+            <section className="chatbot-step-panel" aria-label={CHATBOT_STEPS[5].title}>
               <div className="chatbot-step-head">
                 <h4>Validation</h4>
                 <p className="hint">Vérifiez la configuration avant de créer le chatbot.</p>
