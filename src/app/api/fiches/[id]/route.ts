@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { ficheResourceMetadata } from "@/app/api/_lib/fiche-resource-metadata";
-import { classifyFicheWithAi } from "@/application/use-cases/classification/manage-classification";
+import {
+  assignFicheClass,
+  classifyFicheWithAi,
+  resolveClassificationAiClient,
+} from "@/application/use-cases/classification/manage-classification";
 import {
   deleteTemporaryFiche,
   setFicheArchivee,
@@ -55,7 +59,17 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Ne
       id,
       body,
     );
-    if (
+    const manualClassId = typeof body.classeId === "string" ? body.classeId.trim() : "";
+    if (actor.organizationId !== null && manualClassId !== "") {
+      await assignFicheClass(
+        { fiches, classes: pgClassificationRepository(pool) },
+        actor.organizationId,
+        fiche.id,
+        manualClassId,
+        "user",
+      );
+      fiche = (await fiches.findById(actor.organizationId, fiche.id)) ?? fiche;
+    } else if (
       actor.organizationId !== null &&
       body.data !== undefined &&
       fiche.classeId === null &&
@@ -72,11 +86,10 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Ne
             {
               fiches,
               classes: pgClassificationRepository(pool),
-              ai: await pgAiClientFactory(pool).optionalTarget({
-                organizationId: actor.organizationId,
-                aiProviderId: null,
-                aiModel: null,
-              }),
+              ai: await resolveClassificationAiClient(
+                pgAiClientFactory(pool),
+                actor.organizationId,
+              ),
             },
             actor.organizationId,
             fiche.id,

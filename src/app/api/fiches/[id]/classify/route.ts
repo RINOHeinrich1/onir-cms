@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   assignFicheClass,
   classifyFicheWithAi,
+  resolveClassificationAiClient,
 } from "@/application/use-cases/classification/manage-classification";
 import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
 import { pgClassificationRepository } from "@/infrastructure/db/classification-repository";
@@ -33,11 +34,10 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
             {
               fiches,
               classes,
-              ai: await pgAiClientFactory(pool).optionalTarget({
-                organizationId: actor.organizationId,
-                aiProviderId: null,
-                aiModel: null,
-              }),
+              ai: await resolveClassificationAiClient(
+                pgAiClientFactory(pool),
+                actor.organizationId,
+              ),
             },
             actor.organizationId,
             id,

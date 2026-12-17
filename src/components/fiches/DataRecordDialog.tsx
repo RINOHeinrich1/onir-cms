@@ -401,6 +401,8 @@ export function DataRecordForm({
     initialValues(schema.fields, fiche),
   );
   const [scopeMode, setScopeMode] = useState<ScopeMode>(() => initialScope(fiche));
+  const [classeId, setClasseId] = useState<string>(fiche?.classeId ?? "");
+  const [classes, setClasses] = useState<{ id: string; label: string; description: string }[]>([]);
   const [chatLinkIds, setChatLinkIds] = useState<string[]>(() => fiche?.chatLinkIds ?? []);
   const [links, setLinks] = useState<ChatLinkOption[]>([]);
   const [pending, setPending] = useState(false);
@@ -418,6 +420,21 @@ export function DataRecordForm({
       }
     })();
   }, [onDraftCreated]);
+
+  useEffect(() => {
+    if (model.retrieval?.mode !== "search_v4") return;
+    void (async () => {
+      try {
+        const response = await fetch("/api/classification-classes");
+        const json = (await response.json()) as {
+          classes?: { id: string; label: string; description: string }[];
+        };
+        if (response.ok && Array.isArray(json.classes)) setClasses(json.classes);
+      } catch {
+        // La classification reste optionnelle dans le formulaire.
+      }
+    })();
+  }, [model.retrieval?.mode]);
 
   const uploadResource: Upload = async (
     field,
@@ -489,6 +506,7 @@ export function DataRecordForm({
               onDraftCreated !== undefined ? [] : scopeMode === "restricted" ? chatLinkIds : [],
             scopeMode: onDraftCreated !== undefined ? "none" : scopeMode,
             ...(onDraftCreated === undefined ? {} : { draftTemporary: true }),
+            ...(model.retrieval?.mode === "search_v4" && classeId !== "" ? { classeId } : {}),
           }),
         },
       );
@@ -513,6 +531,24 @@ export function DataRecordForm({
   return (
     <form className="form data-record-form" onSubmit={(event) => void save(event)} noValidate>
       {error !== null ? <p className="alert error">{error}</p> : null}
+      {model.retrieval?.mode === "search_v4" ? (
+        <label className="field">
+          Classe
+          <select
+            value={classeId}
+            disabled={pending || uploading !== null}
+            onChange={(event) => setClasseId(event.target.value)}
+          >
+            <option value="">Non classée (classification IA à l’enregistrement)</option>
+            {classes.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.label}
+              </option>
+            ))}
+          </select>
+          <span className="hint">Champ classe Search V4 : une seule classe courte par fiche.</span>
+        </label>
+      ) : null}
       <RecordFields
         schema={schema}
         schemas={fiche === undefined ? schemas : undefined}
