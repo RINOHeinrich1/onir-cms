@@ -48,8 +48,11 @@ export function buildSearchV4Prompt(
   repair?: SearchV4RepairRequest,
 ): string | null {
   const classes = context.classes ?? [];
-  const filterFields = [...observeSearchCatalog(context.catalog)];
-  if (filterFields.length === 0) return null;
+  const allFields = [...observeSearchCatalog(context.catalog)];
+  const filterFields = allFields.filter(
+    (field) => field.type === "number" || field.type === "date",
+  );
+  if (allFields.length === 0) return null;
   return JSON.stringify({
     question,
     classes: classes.map((entry) => ({
@@ -59,7 +62,12 @@ export function buildSearchV4Prompt(
       description: entry.description,
     })),
     filterFields,
-    projectionFields: filterFields.map((field) => ({
+    projectionFields: allFields.map((field) => ({
+      alias: field.alias,
+      label: field.label,
+      type: field.type,
+    })),
+    keywordFields: allFields.map((field) => ({
       alias: field.alias,
       label: field.label,
       type: field.type,

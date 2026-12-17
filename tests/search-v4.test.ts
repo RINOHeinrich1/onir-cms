@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { TemplateField } from "@/domain/entities/chat-template";
 import { buildSearchCatalog, type SearchScope } from "@/domain/search-v2/search-catalog";
-import { validateSearchV4Intent } from "@/domain/search-v4/search-intent";
+import { validateSearchV4Intent, withoutSearchV4Filters } from "@/domain/search-v4/search-intent";
 import { compileSearchV4Intent } from "@/infrastructure/db/search-v2/compile-search-plan";
 
 const fields: TemplateField[] = [
   { name: "nom", label: "Nom", type: "text", required: true },
   { name: "prix", label: "Prix", type: "number", required: false },
+  { name: "date", label: "Date", type: "date", required: false },
 ];
-const catalog = buildSearchCatalog(fields, [{ name: "nom" }, { name: "prix" }], {
+const catalog = buildSearchCatalog(fields, [{ name: "nom" }, { name: "prix" }, { name: "date" }], {
   enabled: true,
   mode: "all",
   ficheIds: [],
@@ -121,5 +122,62 @@ describe("Search V4 — intention", () => {
       classes,
     );
     expect(checked.ok).toBe(true);
+  });
+});
+
+describe("Search V4 — filtres numériques/dates et repli classe seule", () => {
+  it("refuse les filtres textuels et oriente vers keywords", () => {
+    const checked = validateSearchV4Intent(
+      JSON.stringify({
+        version: 1,
+        classes: [classes[0]?.id],
+        filters: [{ field: "f1", op: "eq", value: "iPhone" }],
+        keywords: [],
+        projection: ["f1"],
+      }),
+      catalog,
+      classes,
+    );
+    expect(checked.ok).toBe(false);
+    if (!checked.ok) {
+      expect(checked.errors[0]?.code).toBe("UNSUPPORTED_FILTER_FIELD");
+      expect(checked.errors[0]?.message).toContain("keywords");
+    }
+  });
+
+  it("accepte un filtre date et permet le repli sans filtres", () => {
+    const checked = validateSearchV4Intent(
+      JSON.stringify({
+        version: 1,
+        classes: [classes[0]?.id],
+        filters: [{ field: "f3", op: "gte", value: "2026-01-01" }],
+        keywords: [{ text: "escarpin", fields: ["f1"], synonyms: [] }],
+        projection: ["f1", "f3"],
+      }),
+      catalog,
+      classes,
+    );
+    expect(checked.ok).toBe(true);
+    if (!checked.ok) return;
+    const compiled = compileSearchV4Intent({
+      intent: checked.intent,
+      catalog,
+      scope,
+      maxCandidates: 40,
+    });
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+    expect(compiled.queries[0]?.values).toContain("2026-01-01");
+    const fallback = withoutSearchV4Filters(checked.intent);
+    expect(fallback.filters).toEqual([]);
+    expect(fallback.classes).toEqual(checked.intent.classes);
+    expect(fallback.keywords).toEqual(checked.intent.keywords);
+    const compiledFallback = compileSearchV4Intent({
+      intent: fallback,
+      catalog,
+      scope,
+      maxCandidates: 40,
+    });
+    expect(compiledFallback.ok).toBe(true);
   });
 });

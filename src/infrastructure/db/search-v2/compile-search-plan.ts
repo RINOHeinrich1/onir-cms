@@ -158,6 +158,7 @@ function compileCondition(
   const json = `(fiches.data -> ${key})`;
   const text = `(fiches.data ->> ${key})`;
   const numeric = field.type === "number";
+  const isDate = field.type === "date";
   const isMulti = field.type === "multi";
 
   if (isMulti) {
@@ -187,9 +188,11 @@ function compileCondition(
   // Objects, arrays, booleans and old stringified numbers never get coerced.
   const value = numeric
     ? `(CASE WHEN jsonb_typeof(${json}) = 'number' THEN ${text}::numeric ELSE NULL END)`
-    : `(CASE WHEN jsonb_typeof(${json}) = 'string' THEN NULLIF(${text} COLLATE "C", '') ELSE NULL END)`;
-  const cast = numeric ? "numeric" : "text";
-  const exactValue = numeric ? value : `(${value} COLLATE "C")`;
+    : isDate
+      ? `(CASE WHEN jsonb_typeof(${json}) = 'string' AND ${text} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN ${text}::date ELSE NULL END)`
+      : `(CASE WHEN jsonb_typeof(${json}) = 'string' THEN NULLIF(${text} COLLATE "C", '') ELSE NULL END)`;
+  const cast = numeric ? "numeric" : isDate ? "date" : "text";
+  const exactValue = numeric || isDate ? value : `(${value} COLLATE "C")`;
   switch (condition.op) {
     case "exists":
       return `${value} IS NOT NULL`;
@@ -208,15 +211,15 @@ function compileCondition(
       return `(${value} COLLATE "default") ~* ${params.add(pattern)}::text`;
     }
     case "gt":
-      return `${value} > ${params.add(condition.value)}::numeric`;
+      return `${value} > ${params.add(condition.value)}::${cast}`;
     case "gte":
-      return `${value} >= ${params.add(condition.value)}::numeric`;
+      return `${value} >= ${params.add(condition.value)}::${cast}`;
     case "lt":
-      return `${value} < ${params.add(condition.value)}::numeric`;
+      return `${value} < ${params.add(condition.value)}::${cast}`;
     case "lte":
-      return `${value} <= ${params.add(condition.value)}::numeric`;
+      return `${value} <= ${params.add(condition.value)}::${cast}`;
     case "between":
-      return `${value} BETWEEN ${params.add(condition.min)}::numeric AND ${params.add(condition.max)}::numeric`;
+      return `${value} BETWEEN ${params.add(condition.min)}::${cast} AND ${params.add(condition.max)}::${cast}`;
     default:
       throw new Error("COMPILATION_ERROR");
   }

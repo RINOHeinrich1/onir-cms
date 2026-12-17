@@ -39,6 +39,21 @@ export function isValidatedV4ForCatalog(
   return validatedCatalogs.get(intent) === catalog;
 }
 
+/** Plan de repli : mêmes classes, mots-clés et projection, sans filtres IA. */
+export function withoutSearchV4Filters(intent: ValidatedSearchV4Intent): ValidatedSearchV4Intent {
+  const catalog = validatedCatalogs.get(intent);
+  if (catalog === undefined) throw new Error("INVALID_INTENT");
+  const fallback = Object.freeze({
+    version: 1 as const,
+    classes: intent.classes,
+    filters: Object.freeze([] as SearchCondition[]),
+    keywords: intent.keywords,
+    projection: intent.projection,
+  });
+  validatedCatalogs.set(fallback, catalog);
+  return fallback;
+}
+
 function fail(
   code: string,
   message: string,
@@ -184,6 +199,25 @@ export function validateSearchV4Intent(
       catalog,
     );
     if (!v3.ok) return { ok: false, errors: mapV3Errors(v3.errors) };
+    for (const [index, filter] of v3.intent.filters.entries()) {
+      const field = catalog.find((entry) => entry.alias === filter.field);
+      if (field !== undefined && field.type !== "number" && field.type !== "date") {
+        return {
+          ok: false,
+          errors: [
+            {
+              code: "UNSUPPORTED_FILTER_FIELD",
+              section: "filters",
+              conditionIndex: index,
+              message:
+                "Search V4 n'autorise les filtres que sur les champs number et date. Toute correspondance textuelle doit passer par keywords.",
+              expected: "champ de type number ou date",
+              received: `${field.alias} (${field.label}, type ${field.type})`,
+            },
+          ],
+        };
+      }
+    }
     const intent = Object.freeze({
       version: 1 as const,
       classes: Object.freeze([...raw.classes] as string[]),
