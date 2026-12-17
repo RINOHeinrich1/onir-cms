@@ -22,12 +22,6 @@ export const CHATBOT_STEPS = [
     description: "Choisir les sources que le chatbot consulte et les contenus qu’il peut utiliser.",
   },
   {
-    title: "Publication",
-    short: "Publication",
-    sidebar: "Canaux et apparence",
-    description: "Choisir les canaux et l’apparence une fois le contenu défini.",
-  },
-  {
     title: "IA & secours",
     short: "IA & secours",
     sidebar: "Modèles et repli",

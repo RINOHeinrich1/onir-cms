@@ -13199,6 +13199,18 @@ a.subtab {
   text-transform: uppercase;
 }
 
+.action-menu-subheading {
+  display: block;
+  padding: 0.45rem 0.65rem 0.15rem;
+  color: #3d514a;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.action-menu-panel .action-menu-subentry {
+  padding-left: 1.1rem;
+}
+
 .action-menu-panel .action-menu-entry {
   display: flex;
   align-items: center;

@@ -216,15 +216,7 @@ export function ChatbotEditForm({
         if (!hasSource) return "Activez au moins une source d’information pour cette opération.";
       }
     }
-    if (index === 3) {
-      if (!channels.page.enabled && !channels.widget.enabled) {
-        return "Activez au moins un canal de publication.";
-      }
-      if (channels.widget.enabled && widgetDisplay === null) {
-        return "Choisissez un template visuel compatible avec le widget.";
-      }
-    }
-    if (index === 4 && config !== null) {
+    if (index === 3 && config !== null) {
       if (
         config.fallback.enabled &&
         config.fallback.questions.length === 0 &&
@@ -475,6 +467,7 @@ export function ChatbotEditForm({
                 <ChatbotBehaviorFields value={config} onChange={setConfig} />
               </>
             ) : null}
+            <UserStateField value={userStateEnabled} onChange={setUserStateEnabled} />
           </section>
         ) : null}
 
@@ -537,84 +530,6 @@ export function ChatbotEditForm({
         {step === 3 ? (
           <section className="chatbot-step-panel" aria-label={CHATBOT_STEPS[3].title}>
             <div className="chatbot-step-head">
-              <h4>Publication</h4>
-              <p className="hint">Canaux, apparence et données dynamiques du template.</p>
-            </div>
-            <div className="link-config-tabs" role="tablist" aria-label="Type de configuration">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={configTab === "static"}
-                className={`link-config-tab${configTab === "static" ? " is-active" : ""}`}
-                onClick={() => setConfigTab("static")}
-              >
-                Configuration statique
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={configTab === "dynamic"}
-                className={`link-config-tab${configTab === "dynamic" ? " is-active" : ""}`}
-                onClick={() => setConfigTab("dynamic")}
-              >
-                Configuration dynamique
-              </button>
-            </div>
-            <div hidden={configTab !== "static"}>
-              <LinkChannelsFields
-                value={channels}
-                onChange={setChannels}
-                active={activeChannel}
-                onActiveChange={setActiveChannel}
-                type={link.type}
-                visualTemplates={visualTemplates}
-                confidentialites={confidentialites}
-                registrationRequiresApproval={registrationRequiresApproval}
-                registrationTwoFactorRequired={registrationTwoFactorRequired}
-                profileModelId={profileModelId}
-                onProfileModelChange={setProfileModelId}
-                onRegistrationSettingsChange={(next) => {
-                  setRegistrationRequiresApproval(next.registrationRequiresApproval);
-                  setRegistrationTwoFactorRequired(next.registrationTwoFactorRequired);
-                }}
-              />
-              <InternalChatAccessField
-                linkId={link.id}
-                active={
-                  channelsForLink(link).page.enabled &&
-                  channelsForLink(link).page.identificationMode === "internal"
-                }
-                draftActive={
-                  channels.page.enabled && channels.page.identificationMode === "internal"
-                }
-              />
-              <UserStateField value={userStateEnabled} onChange={setUserStateEnabled} />
-            </div>
-            <div hidden={configTab !== "dynamic"}>
-              <p className="hint">
-                Les paramètres dynamiques s’appliquent au canal actif (
-                {activeChannel === "page" ? "page publique" : "widget"}) et au template sélectionné
-                dans la configuration statique.
-              </p>
-              {activeTemplate.id === null || activeTemplate.version === null ? (
-                <p className="hint">
-                  Choisissez d’abord un template visuel dans « Configuration statique ».
-                </p>
-              ) : (
-                <LinkDataBindingsField
-                  templateId={activeTemplate.id}
-                  templateVersion={activeTemplate.version}
-                  linkId={link.id}
-                  surface={activeChannel}
-                />
-              )}
-            </div>
-          </section>
-        ) : null}
-
-        {step === 4 ? (
-          <section className="chatbot-step-panel" aria-label={CHATBOT_STEPS[4].title}>
-            <div className="chatbot-step-head">
               <h4>IA & secours</h4>
               <p className="hint">
                 Choisissez les modèles IA et le comportement de secours si l’IA ne répond pas.
@@ -638,8 +553,8 @@ export function ChatbotEditForm({
           </section>
         ) : null}
 
-        {step === 5 ? (
-          <section className="chatbot-step-panel" aria-label={CHATBOT_STEPS[5].title}>
+        {step === 4 ? (
+          <section className="chatbot-step-panel" aria-label={CHATBOT_STEPS[4].title}>
             <div className="chatbot-step-head">
               <h4>Restrictions et quotas</h4>
               <p className="hint">Définissez les limites d’usage et l’expiration du chatbot.</p>
@@ -675,8 +590,8 @@ export function ChatbotEditForm({
           </section>
         ) : null}
 
-        {step === 6 ? (
-          <section className="chatbot-step-panel" aria-label={CHATBOT_STEPS[6].title}>
+        {step === 5 ? (
+          <section className="chatbot-step-panel" aria-label={CHATBOT_STEPS[5].title}>
             <div className="chatbot-step-head">
               <h4>Validation</h4>
               <p className="hint">Vérifiez le récapitulatif puis enregistrez les modifications.</p>

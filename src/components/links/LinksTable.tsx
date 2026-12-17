@@ -959,16 +959,40 @@ export function LinksTable({
                         </span>
                         <span aria-hidden="true">›</span>
                       </button>
+                      <span className="action-menu-subheading">Utilisateurs</span>
                       <button
                         type="button"
-                        className="action-menu-entry"
+                        className="action-menu-entry action-menu-subentry"
                         onClick={() => router.push(usersHrefFor(link))}
                       >
                         <span>
-                          <strong>Utilisateurs</strong>
+                          <strong>Gérer les utilisateurs</strong>
                         </span>
                         <span aria-hidden="true">›</span>
                       </button>
+                      <button
+                        type="button"
+                        className="action-menu-entry action-menu-subentry"
+                        onClick={() => router.push(`/liens/${link.id}/identification`)}
+                      >
+                        <span>
+                          <strong>Méthode d’identification</strong>
+                        </span>
+                        <span aria-hidden="true">›</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="action-menu-entry"
+                        onClick={() => router.push(`/liens/${link.id}/confidentialite`)}
+                      >
+                        <span>
+                          <strong>Confidentialité</strong>
+                        </span>
+                        <span aria-hidden="true">›</span>
+                      </button>
+                    </div>
+                    <div className="action-menu-section">
+                      <span className="action-menu-heading">Suivi</span>
                       <button
                         type="button"
                         className="action-menu-entry"
