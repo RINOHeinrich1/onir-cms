@@ -13150,15 +13150,16 @@ a.subtab {
 
 .action-menu-group > summary::after,
 .action-menu-subgroup > summary::after {
-  content: "▾";
+  content: "+";
   color: #1e5f4a;
-  font-size: 0.75rem;
-  transition: transform 0.15s ease;
+  font-size: 0.9rem;
+  font-weight: 500;
+  line-height: 1;
 }
 
-.action-menu-group:not([open]) > summary::after,
-.action-menu-subgroup:not([open]) > summary::after {
-  transform: rotate(-90deg);
+.action-menu-group[open] > summary::after,
+.action-menu-subgroup[open] > summary::after {
+  content: "−";
 }
 
 .action-menu-group + .action-menu-group {
@@ -13240,4 +13241,51 @@ a.subtab {
   color: #1e5f4a;
   font-size: 1rem;
   line-height: 1;
+}
+
+.confidentiality-choice.is-selected {
+  border-color: rgb(30 95 74 / 0.55);
+  box-shadow:
+    0 0 0 1px rgb(30 95 74 / 0.18),
+    var(--sh-card);
+}
+
+.confidentiality-choice-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  cursor: pointer;
+}
+
+.confidentiality-choice-head input {
+  margin-top: 0.2rem;
+  accent-color: #1e5f4a;
+}
+
+.confidentiality-choice-head > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.confidentiality-choice-head strong {
+  margin-right: 0.2rem;
+  font-size: 0.94rem;
+}
+
+.confidentiality-preview {
+  border: 1px solid var(--border);
+  box-shadow: none;
+}
+
+@media (max-width: 640px) {
+  .confidentialite-card {
+    grid-template-columns: 1fr;
+  }
+
+  .confidentialite-card-actions {
+    justify-content: flex-start;
+  }
 }

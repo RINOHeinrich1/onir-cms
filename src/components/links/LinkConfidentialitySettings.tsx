@@ -6,7 +6,6 @@ import { channelApiPayload } from "@/components/links/LinkChannelsFields";
 import { channelDraftsFromLink } from "@/components/links/link-channel-drafts";
 import type { ChatLinkRow } from "@/components/links/types";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
-import { UiSelect } from "@/components/ui/UiSelect";
 
 type Policy = { id: string; titre: string; texte: string; lien: string; actif: boolean };
 
@@ -22,9 +21,12 @@ export function LinkConfidentialitySettings({
   const router = useRouter();
   const toast = useToast();
   const initialDrafts = useMemo(() => channelDraftsFromLink(link), [link]);
-  const [selected, setSelected] = useState(initialDrafts.page.confidentialiteId);
+  const initialSelected = initialDrafts.page.confidentialiteId;
+  const [savedId, setSavedId] = useState(initialSelected);
+  const [selected, setSelected] = useState(initialSelected);
   const [items, setItems] = useState<Policy[]>([...policies]);
   const [importOpen, setImportOpen] = useState(false);
+  const [replaceTarget, setReplaceTarget] = useState<Policy | null>(null);
   const [importTitle, setImportTitle] = useState("");
   const [importText, setImportText] = useState("");
   const [pending, setPending] = useState(false);
@@ -33,7 +35,7 @@ export function LinkConfidentialitySettings({
   const current = items.find((entry) => entry.id === selected) ?? null;
   const pageEnabled = initialDrafts.page.enabled;
 
-  async function save(selectedId = selected): Promise<void> {
+  async function save(selectedId: string): Promise<void> {
     setPending(true);
     setError(null);
     try {
@@ -50,6 +52,8 @@ export function LinkConfidentialitySettings({
       });
       const json = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(json.error ?? "Enregistrement impossible");
+      setSavedId(selectedId);
+      setSelected(selectedId);
       toast.success("Politique de confidentialité enregistrée.");
       router.refresh();
     } catch (cause) {
@@ -57,6 +61,13 @@ export function LinkConfidentialitySettings({
     } finally {
       setPending(false);
     }
+  }
+
+  function openImport(target: Policy | null): void {
+    setReplaceTarget(target);
+    setImportTitle(target === null ? "" : `${target.titre} — nouvelle version`);
+    setImportText(target?.texte ?? "");
+    setImportOpen(true);
   }
 
   async function importPolicy(): Promise<void> {
@@ -83,6 +94,7 @@ export function LinkConfidentialitySettings({
       setImportOpen(false);
       setImportTitle("");
       setImportText("");
+      setReplaceTarget(null);
       await save(created.id);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Import impossible");
@@ -102,7 +114,8 @@ export function LinkConfidentialitySettings({
       <div>
         <h1 className="text-title">Confidentialité</h1>
         <p className="hint">
-          Politique affichée sur la page publique du lien. Le widget n’affiche pas de politique.
+          Choisissez la politique affichée sur la page publique du lien. Le widget n’affiche pas de
+          politique de confidentialité.
         </p>
       </div>
       {error !== null ? <p className="alert error">{error}</p> : null}
@@ -113,75 +126,94 @@ export function LinkConfidentialitySettings({
         </p>
       ) : (
         <>
-          <div style={{ display: "grid", gap: "0.5rem" }}>
-            <label className="field">
-              Politique de confidentialité
-              <UiSelect
-                value={selected}
-                disabled={!canWrite || pending}
-                onChange={(event) => setSelected(event.target.value)}
-              >
-                <option value="">— Aucune politique —</option>
-                {items.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.titre}
-                    {item.actif ? "" : " (inactive)"}
-                  </option>
-                ))}
-              </UiSelect>
-            </label>
-            <div className="tools" style={{ flexWrap: "wrap" }}>
-              <button
-                type="button"
-                className="btn"
-                disabled={!canWrite || pending}
-                onClick={() => void save()}
-              >
-                {pending ? "Enregistrement…" : "Utiliser cette politique"}
-              </button>
-              {current !== null ? (
-                <button
-                  type="button"
-                  className="btn ghost"
-                  onClick={() =>
-                    router.push(`/confidentialites?politique=${encodeURIComponent(current.id)}`)
-                  }
-                >
-                  Ouvrir la politique
-                </button>
-              ) : null}
+          {items.length === 0 ? (
+            <div className="card" style={{ display: "grid", gap: "0.75rem" }}>
+              <p className="hint">Aucune politique de confidentialité n’existe encore.</p>
               {canWrite ? (
-                <button
-                  type="button"
-                  className="btn ghost"
-                  disabled={pending}
-                  onClick={() => setImportOpen((open) => !open)}
-                >
-                  Importer une politique
-                </button>
+                <div>
+                  <button type="button" className="btn" onClick={() => openImport(null)}>
+                    Importer une politique
+                  </button>
+                </div>
               ) : null}
             </div>
-          </div>
+          ) : (
+            <ul className="confidentialites-list">
+              {items.map((policy) => (
+                <li
+                  key={policy.id}
+                  className={`confidentialite-card confidentiality-choice${selected === policy.id ? " is-selected" : ""}`}
+                >
+                  <div className="confidentialite-card-body">
+                    <label className="confidentiality-choice-head">
+                      <input
+                        type="radio"
+                        name="confidentialite"
+                        checked={selected === policy.id}
+                        disabled={!canWrite || pending}
+                        onChange={() => setSelected(policy.id)}
+                      />
+                      <span>
+                        <strong>{policy.titre}</strong>
+                        <span className={`badge ${policy.actif ? "" : "muted"}`}>
+                          {policy.actif ? "Active" : "Inactive"}
+                        </span>
+                        {savedId === policy.id ? <span className="badge">Sélectionnée</span> : null}
+                      </span>
+                    </label>
+                    <p className="confidentialite-card-excerpt">{policy.texte}</p>
+                  </div>
+                  <div className="confidentialite-card-actions">
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      onClick={() =>
+                        router.push(`/confidentialites?politique=${encodeURIComponent(policy.id)}`)
+                      }
+                    >
+                      Ouvrir
+                    </button>
+                    <button
+                      type="button"
+                      className="btn small"
+                      disabled={!canWrite || pending || savedId === policy.id}
+                      onClick={() => void save(policy.id)}
+                    >
+                      {savedId === policy.id ? "Sélectionnée" : "Sélectionner"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      disabled={!canWrite || pending}
+                      onClick={() => openImport(policy)}
+                    >
+                      Remplacer
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
 
-          <div className="card" style={{ background: "var(--surface-2, #f7f9fc)" }}>
-            {current === null ? (
-              <p className="hint">Sélectionnez une politique pour afficher son aperçu.</p>
-            ) : (
-              <>
-                <h2 style={{ marginTop: 0 }}>{current.titre}</h2>
-                <p style={{ whiteSpace: "pre-wrap" }}>{current.texte}</p>
-                {current.lien !== "" ? (
-                  <a href={current.lien} target="_blank" rel="noopener noreferrer">
-                    {current.lien}
-                  </a>
-                ) : null}
-              </>
-            )}
-          </div>
+          {current !== null ? (
+            <div className="card confidentiality-preview">
+              <h2 style={{ marginTop: 0 }}>{current.titre}</h2>
+              <p style={{ whiteSpace: "pre-wrap" }}>{current.texte}</p>
+              {current.lien !== "" ? (
+                <a href={current.lien} target="_blank" rel="noopener noreferrer">
+                  {current.lien}
+                </a>
+              ) : null}
+            </div>
+          ) : null}
 
           {importOpen ? (
             <div className="card" style={{ display: "grid", gap: "0.75rem" }}>
-              <h3 style={{ margin: 0 }}>Importer une politique</h3>
+              <h3 style={{ margin: 0 }}>
+                {replaceTarget === null
+                  ? "Importer une politique"
+                  : `Remplacer « ${replaceTarget.titre} » par une nouvelle politique`}
+              </h3>
               <label className="field">
                 Fichier texte / Markdown / HTML
                 <input
@@ -214,9 +246,20 @@ export function LinkConfidentialitySettings({
                   disabled={pending || importTitle.trim() === "" || importText.trim() === ""}
                   onClick={() => void importPolicy()}
                 >
-                  {pending ? "Import…" : "Importer et utiliser"}
+                  {pending
+                    ? "Import…"
+                    : replaceTarget === null
+                      ? "Importer et sélectionner"
+                      : "Importer et remplacer"}
                 </button>
-                <button type="button" className="btn ghost" onClick={() => setImportOpen(false)}>
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={() => {
+                    setImportOpen(false);
+                    setReplaceTarget(null);
+                  }}
+                >
                   Annuler
                 </button>
               </div>
