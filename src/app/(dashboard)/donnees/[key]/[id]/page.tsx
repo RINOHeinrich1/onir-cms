@@ -5,8 +5,10 @@ import { actorCan } from "@/application/actor";
 import { getFiche } from "@/application/use-cases/fiche/manage-fiches";
 import { DataFicheSheet } from "@/components/fiches/DataFicheSheet";
 import { DataRecordDialog } from "@/components/fiches/DataRecordDialog";
+import { FicheClassificationPanel } from "@/components/fiches/FicheClassificationPanel";
 import type { FicheAttachment } from "@/domain/entities/attachment";
 import { pgAttachmentRepository } from "@/infrastructure/db/attachment-repository";
+import { pgClassificationRepository } from "@/infrastructure/db/classification-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { getPool } from "@/infrastructure/db/pool";
@@ -55,10 +57,12 @@ export default async function DataFicheDetailPage({ params }: PageProps) {
     120,
     `Fiche du ${new Date(fiche.createdAt).toLocaleDateString("fr-FR")}`,
   );
-  const attachments = await pgAttachmentRepository(pool).listByFiche(
-    context.actor.organizationId,
-    fiche.id,
-  );
+  const [attachments, classes] = await Promise.all([
+    pgAttachmentRepository(pool).listByFiche(context.actor.organizationId, fiche.id),
+    model.retrieval?.mode === "search_v4"
+      ? pgClassificationRepository(pool).list(context.actor.organizationId)
+      : Promise.resolve([]),
+  ]);
   const attachmentsByField = new Map<string, FicheAttachment[]>();
   for (const attachment of attachments) {
     const current = attachmentsByField.get(attachment.fieldName) ?? [];
@@ -97,6 +101,19 @@ export default async function DataFicheDetailPage({ params }: PageProps) {
           {canWrite ? <DataRecordDialog model={model} fiche={fiche} /> : null}
         </div>
       </div>
+
+      {model.retrieval?.mode === "search_v4" ? (
+        <FicheClassificationPanel
+          ficheId={fiche.id}
+          classes={classes.map((entry) => ({
+            id: entry.id,
+            label: entry.label,
+            description: entry.description,
+          }))}
+          currentClassId={fiche.classeId ?? null}
+          canWrite={canWrite}
+        />
+      ) : null}
 
       <DataFicheSheet
         title={title}

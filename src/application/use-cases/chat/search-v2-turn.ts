@@ -6,6 +6,7 @@ import {
   type SearchV2Result,
 } from "@/application/use-cases/fiches/retrieval/search-v2/execute-search-v2";
 import { executeSearchV3 } from "@/application/use-cases/fiches/retrieval/search-v3/execute-search-v3";
+import { executeSearchV4 } from "@/application/use-cases/fiches/retrieval/search-v4/execute-search-v4";
 import type { Conversation } from "@/domain/entities/chat";
 import type { ChatbotDataSource } from "@/domain/entities/chatbot-information";
 import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
@@ -42,12 +43,58 @@ export function createSearchV2Turn(input: {
         conversation.interventionMode !== "ai" ||
         (channelId !== "page" && channelId !== "widget") ||
         model.organizationId !== conversation.organizationId ||
-        (model.retrieval?.mode !== "search_v2" && model.retrieval?.mode !== "search_v3") ||
+        (model.retrieval?.mode !== "search_v2" &&
+          model.retrieval?.mode !== "search_v3" &&
+          model.retrieval?.mode !== "search_v4") ||
         !source.enabled
       )
         return { status: "failed", records: [], aiCalls: 0, code: "UNAUTHORIZED" };
       claimed = true;
       const retrievalConfig = model.retrieval;
+      if (model.retrieval?.mode === "search_v4") {
+        return executeSearchV4(
+          {
+            ai: input.ai,
+            createReader: input.createReader,
+            onPhase: (trace) =>
+              traceDataSource({
+                organizationId: conversation.organizationId,
+                linkId: conversation.linkId,
+                configId: input.configId,
+                conversationId: conversation.id,
+                modelKey: model.key,
+                phase: "immediate",
+                strategy: "search_v4",
+                stage: `search_v4_${trace.phase}`,
+                durationMs: trace.durationMs,
+                status: trace.status,
+              }),
+            onUsage: async (operation, usage) => {
+              try {
+                await input.recordUsage(operation, usage);
+              } catch {
+                console.error("[searchV4] usage not recorded");
+              }
+            },
+          },
+          {
+            identity: {
+              organizationId: conversation.organizationId,
+              linkId: conversation.linkId,
+              conversationId: conversation.id,
+              configId: input.configId,
+              channelId,
+              modelId: model.id,
+              expectedModelVersion: model.version,
+              expectedSource: structuredClone(source),
+            },
+            question: input.question,
+            plannerMaxTokens: normalizeSearchV2PlannerMaxTokens(retrievalConfig?.plannerMaxTokens),
+            plannerTimeoutMs: normalizeSearchV2PlannerTimeoutMs(retrievalConfig?.plannerTimeoutMs),
+            ...(input.signal === undefined ? {} : { signal: input.signal }),
+          },
+        );
+      }
       if (model.retrieval?.mode === "search_v3") {
         return executeSearchV3(
           {

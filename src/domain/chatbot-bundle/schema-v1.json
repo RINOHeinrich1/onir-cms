@@ -322,7 +322,7 @@
       "type": "object",
       "properties": {
         "mode": {
-          "enum": ["index", "search", "hybrid", "search_v2", "search_v3"]
+          "enum": ["index", "search", "hybrid", "search_v2", "search_v3", "search_v4"]
         },
         "indexFields": {
           "type": "array",

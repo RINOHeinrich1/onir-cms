@@ -15,6 +15,10 @@ import {
   isValidatedV3ForCatalog,
   type ValidatedSearchV3Intent,
 } from "@/domain/search-v3/search-intent";
+import {
+  isValidatedV4ForCatalog,
+  type ValidatedSearchV4Intent,
+} from "@/domain/search-v4/search-intent";
 import { FICHE_RUNTIME_SCOPE_SQL } from "@/infrastructure/db/fiche-runtime-scope";
 import { buildSearchTextPattern } from "./build-text-pattern";
 
@@ -558,4 +562,102 @@ export function compileSearchV3Hydration(
       FROM projected CROSS JOIN bounded`,
     values: params.values,
   };
+}
+
+/** Search V4 : filtre principal par classe, filtres V3, mots-clés de précision optionnels. */
+export function compileSearchV4Intent(
+  input: Readonly<{
+    intent: ValidatedSearchV4Intent;
+    catalog: SearchCatalog;
+    scope: SearchScope;
+    maxCandidates: number;
+  }>,
+): SearchCompilation {
+  const { intent, catalog, scope, maxCandidates } = input;
+  if (
+    !isBuiltSearchCatalog(catalog) ||
+    !isValidatedV4ForCatalog(intent, catalog) ||
+    !validScope(scope) ||
+    !Number.isInteger(maxCandidates) ||
+    maxCandidates < 1 ||
+    maxCandidates > SEARCH_V2_LIMITS.maxCandidates
+  )
+    return fail();
+  try {
+    const params = new Parameters(scope, maxCandidates);
+    const scores = intent.keywords.map((keyword) => v3KeywordExpression(keyword, catalog, params));
+    const scoreSql = scores.length === 0 ? "0" : `(${scores.join(" + ")})`;
+    const filters = compileAll(intent.filters, catalog, params);
+    const classesParam = params.add(intent.classes);
+    const text = `WITH scored AS (
+ SELECT fiches.id AS record_id,
+   (CASE WHEN ${scoreSql} > 0 THEN ${scoreSql} + 1 ELSE 1 END) AS score
+ ${SCOPED_FROM}
+   AND fiches.classe_id = ANY(${classesParam}::uuid[])
+   AND (${filters})
+)
+SELECT record_id, score FROM scored
+ ORDER BY score DESC, record_id ASC
+ LIMIT $6::integer`;
+    return { ok: true, mode: "combined", queries: [{ text, values: params.values }] };
+  } catch {
+    return fail();
+  }
+}
+
+/** Hydratation V4 : réappliquer classe + filtres et projeter uniquement les champs demandés. */
+export function compileSearchV4Hydration(
+  input: Readonly<{
+    intent: ValidatedSearchV4Intent;
+    catalog: SearchCatalog;
+    scope: SearchScope;
+    ids: readonly string[];
+    fields: readonly string[];
+    maxBytes: number;
+  }>,
+): CompiledSearchQuery | null {
+  const { intent, catalog, scope, ids, fields, maxBytes } = input;
+  if (
+    !isBuiltSearchCatalog(catalog) ||
+    !isValidatedV4ForCatalog(intent, catalog) ||
+    !validScope(scope) ||
+    ids.length < 1 ||
+    ids.length > SEARCH_V2_LIMITS.maxCandidates ||
+    !Number.isSafeInteger(maxBytes) ||
+    maxBytes < 1 ||
+    maxBytes > 1024 * 1024
+  )
+    return null;
+  try {
+    const params = new Parameters(scope, ids.length);
+    const filterSql = compileAll(intent.filters, catalog, params);
+    const classesParam = params.add(intent.classes);
+    const canonical = params.add([...ids]);
+    const keys = params.add([...fields]);
+    const bytes = params.add(maxBytes);
+    return {
+      text: `WITH projected AS MATERIALIZED (
+      SELECT fiches.id, fiches.organization_id, fiches.fiche_collecte_id,
+             fiches.legacy_id, fiches.legacy_kind, fiches.created_at,
+             fiches.conversation_id, fiches.app_user_id, fiches.created_by,
+             COALESCE((SELECT jsonb_object_agg(e.key, e.value)
+               FROM jsonb_each(CASE WHEN jsonb_typeof(fiches.data) = 'object' THEN fiches.data ELSE '{}'::jsonb END) e
+               WHERE e.key = ANY(${keys}::text[])), '{}'::jsonb) AS data
+      ${SCOPED_FROM}
+       AND fiches.classe_id = ANY(${classesParam}::uuid[])
+       AND fiches.id = ANY(${canonical}::uuid[])
+       AND (${filterSql})
+      LIMIT $6::integer
+    ), bounded AS (
+      SELECT COALESCE(sum(octet_length(data::text)), 0) > ${bytes}::integer AS oversized FROM projected
+    )
+    SELECT id, organization_id, fiche_collecte_id, legacy_id, legacy_kind, created_at,
+           conversation_id, app_user_id, created_by, oversized,
+           CASE WHEN oversized THEN NULL ELSE data END AS data
+      FROM projected CROSS JOIN bounded`,
+      values: params.values,
+    };
+  } catch {
+    return null;
+  }
 }

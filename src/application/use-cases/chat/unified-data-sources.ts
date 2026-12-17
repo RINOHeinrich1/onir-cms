@@ -278,7 +278,11 @@ export async function executeUnifiedDataSources(input: UnifiedInput): Promise<Re
       continue;
     }
     let useful: readonly Fiche[];
-    if (retrieval.mode === "search_v2" || retrieval.mode === "search_v3") {
+    if (
+      retrieval.mode === "search_v2" ||
+      retrieval.mode === "search_v3" ||
+      retrieval.mode === "search_v4"
+    ) {
       // No global listing, including failures or disabled pilot.
       if (input.searchV2Turn === undefined || retrieval.indexFields.length === 0) {
         degraded = true;

@@ -9,6 +9,7 @@ import { DataRecordDialog } from "@/components/fiches/DataRecordDialog";
 import { FicheArchiveButton } from "@/components/fiches/FicheArchiveButton";
 import { NewBadge } from "@/components/ui/NewBadge";
 import { UiSelect } from "@/components/ui/UiSelect";
+import { pgClassificationRepository } from "@/infrastructure/db/classification-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { ficheInLinkScope, loadChatLinkDataScope } from "@/infrastructure/db/link-data-scope";
@@ -119,6 +120,11 @@ export default async function DataModelPage({ params, searchParams }: PageProps)
           ).includes(needle),
         );
   const canWrite = actorCan(context.actor, "project:write");
+  const classes =
+    model.retrieval?.mode === "search_v4"
+      ? await pgClassificationRepository(pool).list(context.actor.organizationId)
+      : [];
+  const classLabels = new Map(classes.map((entry) => [entry.id, entry.label]));
 
   return (
     <section>
@@ -226,6 +232,13 @@ export default async function DataModelPage({ params, searchParams }: PageProps)
                       <div className="data-fiche-badges">
                         <span className="badge muted">{model.label}</span>
                         <span className="badge muted">{scopeLabel(fiche.scopeMode)}</span>
+                        {model.retrieval?.mode === "search_v4" ? (
+                          <span className={`badge ${fiche.classeId ? "" : "muted"}`}>
+                            {fiche.classeId
+                              ? (classLabels.get(fiche.classeId) ?? "Classe")
+                              : "Non classée"}
+                          </span>
+                        ) : null}
                       </div>
                     </div>
                     <p className="data-fiche-excerpt" title={excerpt(fiche.data)}>

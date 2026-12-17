@@ -177,3 +177,4 @@ ADR qui remplace la précédente.
 | [0183](./0183-search-v2-echantillons-obligatoires-et-options-completes.md) | Search V2 : échantillons systématiques et options de champs exhaustives | Accepté — implémenté |
 | [0184](./0184-search-v2-budgets-planificateur-par-modele.md) | Search V2 : budgets du planificateur IA paramétrables par modèle de fiches | Accepté — implémenté |
 | [0185](./0185-search-v3-extraction-intention-et-moteur-deterministe.md) | Search V3 : extraction d’intention IA et moteur de matching déterministe | Accepté — implémenté |
+| [0186](./0186-search-v4-classification-fonctionnelle.md) | Search V4 : champ classe dynamique, sélection IA et recherche hybride | Proposé |
