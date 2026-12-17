@@ -11223,9 +11223,15 @@ a.subtab {
   top: calc(100% + 0.4rem);
   right: 0;
   left: auto;
-  max-height: var(--action-menu-max-height, min(70dvh, 24rem));
+  max-height: var(--action-menu-max-height, min(80dvh, 32rem));
   overflow-x: hidden;
   overflow-y: auto;
+}
+
+@media (min-width: 721px) {
+  .links-admin .chatbot-card--links .action-menu-panel {
+    min-height: 13rem;
+  }
 }
 
 .links-admin .chatbot-card-body {
