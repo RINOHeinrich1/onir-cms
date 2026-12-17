@@ -270,7 +270,9 @@ export function LinksTable({
     };
     const onClick = (event: MouseEvent): void => {
       if (!(event.target instanceof Element)) return;
-      if (event.target.closest(".action-menu-panel") !== null) closeMenus();
+      if (event.target.closest(".action-menu-panel button, .action-menu-panel a") !== null) {
+        closeMenus();
+      }
     };
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === "Escape") closeMenus();
@@ -818,7 +820,6 @@ export function LinksTable({
                           <span>
                             <strong>Intelligence artificielle</strong>
                           </span>
-                          <span aria-hidden="true">›</span>
                         </button>
                         <button
                           type="button"
@@ -828,7 +829,6 @@ export function LinksTable({
                           <span>
                             <strong>Données associées</strong>
                           </span>
-                          <span aria-hidden="true">›</span>
                         </button>
                         <button
                           type="button"
@@ -838,7 +838,6 @@ export function LinksTable({
                           <span>
                             <strong>Paramètres d’affichage</strong>
                           </span>
-                          <span aria-hidden="true">›</span>
                         </button>
                         <details className="action-menu-subgroup">
                           <summary className="action-menu-subheading">Utilisateurs</summary>
@@ -851,7 +850,6 @@ export function LinksTable({
                               <span>
                                 <strong>Gérer les utilisateurs</strong>
                               </span>
-                              <span aria-hidden="true">›</span>
                             </button>
                             <button
                               type="button"
@@ -861,7 +859,6 @@ export function LinksTable({
                               <span>
                                 <strong>Méthode d’identification</strong>
                               </span>
-                              <span aria-hidden="true">›</span>
                             </button>
                           </div>
                         </details>
@@ -873,7 +870,6 @@ export function LinksTable({
                           <span>
                             <strong>Confidentialité</strong>
                           </span>
-                          <span aria-hidden="true">›</span>
                         </button>
                       </div>
                     </details>
@@ -890,7 +886,6 @@ export function LinksTable({
                           <span>
                             <strong>Conversations</strong>
                           </span>
-                          <span aria-hidden="true">›</span>
                         </button>
                       </div>
                     </details>
