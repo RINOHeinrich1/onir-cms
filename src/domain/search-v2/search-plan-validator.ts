@@ -63,6 +63,14 @@ function boundedText(value: unknown): value is string {
   );
 }
 
+function boundedIsoDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  return (
+    !Number.isNaN(new Date(`${value}T00:00:00.000Z`).getTime()) &&
+    new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) === value
+  );
+}
+
 function boundedNumber(value: unknown): value is number {
   return (
     typeof value === "number" &&
@@ -190,16 +198,21 @@ function condition(raw: unknown, catalog: SearchCatalog): ConditionResult {
   }
   const base = { field: field.alias };
   const isNumber = field.type === "number";
-  const scalar = isNumber ? boundedNumber : boundedText;
+  const isDate = field.type === "date";
+  const scalar = isNumber ? boundedNumber : isDate ? boundedIsoDate : boundedText;
   const scalarExpected = isNumber
     ? "value nombre JSON (ex: 100000), jamais une chaîne"
-    : `value chaîne non vide (max ${limits.termCharacters} caractères)`;
+    : isDate
+      ? "value date ISO YYYY-MM-DD"
+      : `value chaîne non vide (max ${limits.termCharacters} caractères)`;
   const invalidScalar = (value: unknown) =>
     failure(
       "INVALID_VALUE",
       isNumber
         ? "Pour un champ number, 'value' doit être un nombre JSON (ex: 100000), pas une chaîne ni un booléen."
-        : "Pour un champ texte, 'value' doit être une chaîne non vide.",
+        : isDate
+          ? "Pour un champ date, 'value' doit être une date ISO YYYY-MM-DD."
+          : "Pour un champ texte, 'value' doit être une chaîne non vide.",
       scalarExpected,
       typeof value,
     );
@@ -292,10 +305,14 @@ function condition(raw: unknown, catalog: SearchCatalog): ConditionResult {
     case "lte": {
       const keys = keyMismatch(raw, ["field", "op", "value"], raw.op);
       if (keys) return keys;
-      if (!boundedNumber(raw.value)) {
+      if (!scalar(raw.value)) {
         return failure(
           "INVALID_VALUE",
-          `Pour l'opérateur '${raw.op}', 'value' doit être un nombre JSON (ex: 100000), pas une chaîne.`,
+          isNumber
+            ? `Pour l'opérateur '${raw.op}', 'value' doit être un nombre JSON (ex: 100000), pas une chaîne.`
+            : isDate
+              ? `Pour l'opérateur '${raw.op}', 'value' doit être une date ISO YYYY-MM-DD.`
+              : `Pour l'opérateur '${raw.op}', 'value' doit être une chaîne non vide.`,
           scalarExpected,
           typeof raw.value,
         );
@@ -305,11 +322,15 @@ function condition(raw: unknown, catalog: SearchCatalog): ConditionResult {
     case "between": {
       const keys = keyMismatch(raw, ["field", "op", "min", "max"], "between");
       if (keys) return keys;
-      if (!boundedNumber(raw.min) || !boundedNumber(raw.max) || raw.min > raw.max) {
+      if (!scalar(raw.min) || !scalar(raw.max) || String(raw.min) > String(raw.max)) {
         return failure(
           "INVALID_VALUE",
-          "L'opérateur 'between' attend 'min' et 'max' comme nombres JSON avec min <= max.",
-          "min et max: nombres JSON, min <= max",
+          isDate
+            ? "L'opérateur 'between' attend 'min' et 'max' comme dates ISO YYYY-MM-DD avec min <= max."
+            : "L'opérateur 'between' attend 'min' et 'max' comme nombres JSON avec min <= max.",
+          isDate
+            ? "min et max: dates ISO YYYY-MM-DD, min <= max"
+            : "min et max: nombres JSON, min <= max",
           `min=${typeof raw.min}, max=${typeof raw.max}`,
         );
       }

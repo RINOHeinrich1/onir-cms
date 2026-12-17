@@ -16,6 +16,7 @@ import {
   isValidatedV4ForCatalog,
   type ValidatedSearchV4Intent,
   validateSearchV4Intent,
+  withoutSearchV4Filters,
 } from "@/domain/search-v4/search-intent";
 import {
   buildSearchV4Prompt,
@@ -229,9 +230,16 @@ export async function executeSearchV4(
     }
 
     if (reader.searchV4 === undefined) return failed("AI_FAILED");
-    const searched = await reader.searchV4(context, intent);
+    let searched = await reader.searchV4(context, intent);
     check();
     if (!searched.ok) return failed(searched.code);
+    if (searched.value.candidates.length === 0 && intent.filters.length > 0) {
+      const fallbackIntent = withoutSearchV4Filters(intent);
+      const fallbackSearched = await reader.searchV4(context, fallbackIntent);
+      check();
+      if (!fallbackSearched.ok) return failed(fallbackSearched.code);
+      searched = fallbackSearched;
+    }
     const selected = selectIds(
       searched.value.candidates,
       intent.keywords.length,

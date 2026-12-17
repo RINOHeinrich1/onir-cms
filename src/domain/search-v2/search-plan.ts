@@ -7,8 +7,8 @@ export type SearchCondition = Readonly<
     | { op: "in"; values: readonly SearchScalar[] }
     | { op: "match"; mode: SearchMatchMode; terms: readonly string[] }
     | { op: "exists" }
-    | { op: "gt" | "gte" | "lt" | "lte"; value: number }
-    | { op: "between"; min: number; max: number }
+    | { op: "gt" | "gte" | "lt" | "lte"; value: SearchScalar }
+    | { op: "between"; min: SearchScalar; max: SearchScalar }
   )
 >;
 
