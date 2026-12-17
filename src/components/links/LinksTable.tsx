@@ -807,245 +807,168 @@ export function LinksTable({
                     }}
                   />
                   <div className="action-menu-panel chatbot-card-menu-panel">
-                    <div className="action-menu-section">
-                      <span className="action-menu-heading">Actions rapides</span>
-                      <div className="action-menu-quick-row">
+                    <details className="action-menu-group">
+                      <summary className="action-menu-heading">Configuration</summary>
+                      <div className="action-menu-group-body">
+                        <button
+                          type="button"
+                          className="action-menu-entry"
+                          onClick={() => router.push(`/liens/${link.id}/modifier?section=ia`)}
+                        >
+                          <span>
+                            <strong>Intelligence artificielle</strong>
+                          </span>
+                          <span aria-hidden="true">›</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="action-menu-entry"
+                          onClick={() => router.push(`/liens/${link.id}/modifier?section=donnees`)}
+                        >
+                          <span>
+                            <strong>Données associées</strong>
+                          </span>
+                          <span aria-hidden="true">›</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="action-menu-entry"
+                          onClick={() => router.push(displaySettingsHref)}
+                        >
+                          <span>
+                            <strong>Paramètres d’affichage</strong>
+                          </span>
+                          <span aria-hidden="true">›</span>
+                        </button>
+                        <details className="action-menu-subgroup">
+                          <summary className="action-menu-subheading">Utilisateurs</summary>
+                          <div className="action-menu-subgroup-body">
+                            <button
+                              type="button"
+                              className="action-menu-entry"
+                              onClick={() => router.push(usersHrefFor(link))}
+                            >
+                              <span>
+                                <strong>Gérer les utilisateurs</strong>
+                              </span>
+                              <span aria-hidden="true">›</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="action-menu-entry"
+                              onClick={() => router.push(`/liens/${link.id}/identification`)}
+                            >
+                              <span>
+                                <strong>Méthode d’identification</strong>
+                              </span>
+                              <span aria-hidden="true">›</span>
+                            </button>
+                          </div>
+                        </details>
+                        <button
+                          type="button"
+                          className="action-menu-entry"
+                          onClick={() => router.push(`/liens/${link.id}/confidentialite`)}
+                        >
+                          <span>
+                            <strong>Confidentialité</strong>
+                          </span>
+                          <span aria-hidden="true">›</span>
+                        </button>
+                      </div>
+                    </details>
+                    <details className="action-menu-group">
+                      <summary className="action-menu-heading">Suivi</summary>
+                      <div className="action-menu-group-body">
+                        <button
+                          type="button"
+                          className="action-menu-entry"
+                          onClick={() =>
+                            router.push(chatbotContentHref("/conversations", link.label))
+                          }
+                        >
+                          <span>
+                            <strong>Conversations</strong>
+                          </span>
+                          <span aria-hidden="true">›</span>
+                        </button>
+                      </div>
+                    </details>
+                    <details className="action-menu-group">
+                      <summary className="action-menu-heading">Actions</summary>
+                      <div className="action-menu-group-body">
                         {internal ? (
                           <a
-                            className="action-menu-quick-icon"
                             href={`/assistants/${link.id}`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            title="Ouvrir l’assistant IA"
                           >
-                            <svg
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="1.8"
-                              aria-hidden="true"
-                            >
-                              <path
-                                d="M14 4h6v6M20 4l-9 9M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              />
-                            </svg>
-                            <span className="sr-only">Ouvrir l’assistant IA</span>
+                            Ouvrir l’assistant IA
                           </a>
                         ) : link.url !== null ? (
-                          <a
-                            className="action-menu-quick-icon"
-                            href={link.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title="Ouvrir l’assistant IA"
-                          >
-                            <svg
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="1.8"
-                              aria-hidden="true"
-                            >
-                              <path
-                                d="M14 4h6v6M20 4l-9 9M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              />
-                            </svg>
-                            <span className="sr-only">Ouvrir l’assistant IA</span>
+                          <a href={link.url} target="_blank" rel="noopener noreferrer">
+                            Ouvrir l’assistant IA
                           </a>
                         ) : (
-                          <button
-                            type="button"
-                            className="action-menu-quick-icon"
-                            disabled
-                            title="Lien non généré"
-                          >
-                            <svg
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="1.8"
-                              aria-hidden="true"
-                            >
-                              <path
-                                d="M14 4h6v6M20 4l-9 9M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              />
-                            </svg>
-                            <span className="sr-only">Ouvrir l’assistant IA</span>
+                          <button type="button" disabled>
+                            Ouvrir l’assistant IA
                           </button>
                         )}
                         <button
                           type="button"
-                          className="action-menu-quick-icon"
                           disabled={link.url === null}
                           onClick={() => void doCopy(link)}
-                          title={link.url === null ? "Lien non généré" : "Copier le lien"}
                         >
-                          <svg
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.8"
-                            aria-hidden="true"
-                          >
-                            <path
-                              d="M10 13a5 5 0 0 0 7.07 0l2.12-2.12a5 5 0 0 0-7.07-7.07L10.9 5.03M14 11a5 5 0 0 0-7.07 0L4.81 13.12a5 5 0 0 0 7.07 7.07l1.22-1.22"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            />
-                          </svg>
-                          <span className="sr-only">Copier le lien</span>
+                          Copier le lien
                         </button>
                         {widgetEnabled ? (
                           <button
                             type="button"
-                            className="action-menu-quick-icon"
                             disabled={loadingWidgetId === link.id}
                             onClick={() => void openWidgetCode(link)}
-                            title="Copier le code widget"
                           >
-                            <svg
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="1.8"
-                              aria-hidden="true"
-                            >
-                              <path
-                                d="m8 9-3 3 3 3M16 9l3 3-3 3M14 5l-4 14"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              />
-                            </svg>
-                            <span className="sr-only">Copier le code widget</span>
+                            {loadingWidgetId === link.id ? "Chargement…" : "Copier le code widget"}
                           </button>
                         ) : null}
+                        {!internal && link.url === null ? (
+                          <button
+                            type="button"
+                            disabled={generatingId === link.id}
+                            onClick={() => void doRegenerate(link)}
+                          >
+                            {generatingId === link.id ? "Génération…" : "Générer le lien"}
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => router.push(`/liens/${link.id}/deploiement-standalone`)}
+                        >
+                          Déploiement standalone
+                        </button>
+                        {canExport ? (
+                          <button
+                            type="button"
+                            onClick={() => router.push(`/liens/${link.id}/exporter`)}
+                          >
+                            Exporter le JSON
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          disabled={activationPendingId !== null}
+                          onClick={() => void toggleActivation(link)}
+                        >
+                          {activationPendingId === link.id
+                            ? "Mise à jour…"
+                            : link.actif
+                              ? "Désactiver"
+                              : "Activer"}
+                        </button>
+                        <button type="button" className="danger" onClick={() => void remove(link)}>
+                          Supprimer
+                        </button>
                       </div>
-                    </div>
-                    <div className="action-menu-section">
-                      <span className="action-menu-heading">Configuration</span>
-                      <button
-                        type="button"
-                        className="action-menu-entry"
-                        onClick={() => router.push(`/liens/${link.id}/modifier?section=ia`)}
-                      >
-                        <span>
-                          <strong>Intelligence artificielle</strong>
-                        </span>
-                        <span aria-hidden="true">›</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="action-menu-entry"
-                        onClick={() => router.push(`/liens/${link.id}/modifier?section=donnees`)}
-                      >
-                        <span>
-                          <strong>Données associées</strong>
-                        </span>
-                        <span aria-hidden="true">›</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="action-menu-entry"
-                        onClick={() => router.push(displaySettingsHref)}
-                      >
-                        <span>
-                          <strong>Paramètres d’affichage</strong>
-                        </span>
-                        <span aria-hidden="true">›</span>
-                      </button>
-                      <span className="action-menu-subheading">Utilisateurs</span>
-                      <button
-                        type="button"
-                        className="action-menu-entry action-menu-subentry"
-                        onClick={() => router.push(usersHrefFor(link))}
-                      >
-                        <span>
-                          <strong>Gérer les utilisateurs</strong>
-                        </span>
-                        <span aria-hidden="true">›</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="action-menu-entry action-menu-subentry"
-                        onClick={() => router.push(`/liens/${link.id}/identification`)}
-                      >
-                        <span>
-                          <strong>Méthode d’identification</strong>
-                        </span>
-                        <span aria-hidden="true">›</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="action-menu-entry"
-                        onClick={() => router.push(`/liens/${link.id}/confidentialite`)}
-                      >
-                        <span>
-                          <strong>Confidentialité</strong>
-                        </span>
-                        <span aria-hidden="true">›</span>
-                      </button>
-                    </div>
-                    <div className="action-menu-section">
-                      <span className="action-menu-heading">Suivi</span>
-                      <button
-                        type="button"
-                        className="action-menu-entry"
-                        onClick={() =>
-                          router.push(chatbotContentHref("/conversations", link.label))
-                        }
-                      >
-                        <span>
-                          <strong>Conversations</strong>
-                        </span>
-                        <span aria-hidden="true">›</span>
-                      </button>
-                    </div>
-                    <div className="action-menu-section">
-                      <span className="action-menu-heading">Actions</span>
-                      {!internal && link.url === null ? (
-                        <button
-                          type="button"
-                          disabled={generatingId === link.id}
-                          onClick={() => void doRegenerate(link)}
-                        >
-                          {generatingId === link.id ? "Génération…" : "Générer le lien"}
-                        </button>
-                      ) : null}
-                      <button
-                        type="button"
-                        onClick={() => router.push(`/liens/${link.id}/deploiement-standalone`)}
-                      >
-                        Déploiement standalone
-                      </button>
-                      {canExport ? (
-                        <button
-                          type="button"
-                          onClick={() => router.push(`/liens/${link.id}/exporter`)}
-                        >
-                          Exporter le JSON
-                        </button>
-                      ) : null}
-                      <button
-                        type="button"
-                        disabled={activationPendingId !== null}
-                        onClick={() => void toggleActivation(link)}
-                      >
-                        {activationPendingId === link.id
-                          ? "Mise à jour…"
-                          : link.actif
-                            ? "Désactiver"
-                            : "Activer"}
-                      </button>
-                      <button type="button" className="danger" onClick={() => void remove(link)}>
-                        Supprimer
-                      </button>
-                    </div>
+                    </details>
                   </div>
                 </details>
               </div>
