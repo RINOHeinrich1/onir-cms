@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { FicheCollecteDto } from "@/components/fiches-collecte/types";
+import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/ToastProvider";
 import { UiSelect } from "@/components/ui/UiSelect";
 import type {
@@ -601,6 +602,8 @@ function FicheBindingEditor({
   );
   const toast = useToast();
   const [preview, setPreview] = useState<string | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [pending, setPending] = useState(false);
   const model = models.find((entry) => entry.id === modelId);
@@ -662,6 +665,7 @@ function FicheBindingEditor({
       const json = (await response.json()) as { data?: unknown; error?: string };
       if (!response.ok) throw new Error(json.error ?? "Aperçu impossible");
       setPreview(JSON.stringify(json, null, 2));
+      setPreviewOpen(true);
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : "Aperçu impossible");
     } finally {
@@ -732,204 +736,276 @@ function FicheBindingEditor({
     !pending && (!enabled || (model !== undefined && mapping !== null && !conditionsIncomplete));
 
   return (
-    <section className="card" style={{ marginTop: "0.75rem" }}>
-      <div className="data-binding-head">
-        <div>
-          <h4 style={{ margin: 0 }}>{contract.label}</h4>
-          <p className="hint">
-            Le template attend une liste d’éléments (<code>{collection.name}</code>). Associez un
-            modèle de données et les champs à afficher.
-          </p>
-        </div>
-        <div className="data-binding-status">
+    <>
+      <div className="card data-binding-row">
+        <button type="button" className="data-binding-row-main" onClick={() => setModalOpen(true)}>
+          <span>
+            <strong>{contract.label}</strong>
+            <small>
+              {model === undefined
+                ? "Aucun modèle sélectionné"
+                : `${model.label} · v${model.version}`}
+            </small>
+          </span>
           <span className={status.className}>{status.label}</span>
-          {dirty ? <span className="badge warn">Modifications non enregistrées</span> : null}
+        </button>
+        <div className="data-binding-row-actions">
+          <button
+            type="button"
+            className="icon-button"
+            title="Aperçu JSON"
+            aria-label="Aperçu JSON"
+            disabled={model === undefined || pending || conditionsIncomplete || mapping === null}
+            onClick={() => void previewData()}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              aria-hidden="true"
+            >
+              <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z" />
+              <circle cx="12" cy="12" r="2.5" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            title="Enregistrer"
+            aria-label="Enregistrer"
+            disabled={!canSave}
+            onClick={() => void publish(enabled ? "fiche_model" : "disabled")}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              aria-hidden="true"
+            >
+              <path
+                d="M5 3h11l3 3v15H5V3Zm3 0v6h8V3M8 21v-7h8v7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            title="Effacer le mappage"
+            aria-label="Effacer le mappage"
+            disabled={pending || (binding === undefined && !dirty)}
+            onClick={() => void publish("disabled")}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              aria-hidden="true"
+            >
+              <path
+                d="M4 7h16M9 7V4h6v3m-8 0 1 14h8l1-14M10 11v6m4-6v6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
         </div>
       </div>
-      <label className="check data-binding-toggle">
-        <input
-          type="checkbox"
-          checked={enabled}
-          onChange={(event) => {
-            setEnabled(event.target.checked);
-            setDirty(true);
-          }}
-          disabled={pending}
-        />
-        <span>
-          <strong>Activer ce paramètre dynamique</strong>
-          <small>
-            {enabled
-              ? inherited
-                ? "Une configuration par défaut existe pour ce template. Enregistrer créera une configuration propre à cet assistant."
-                : "Le template recevra les données de ce modèle lorsqu’il les demandera."
-              : "Le template ne recevra plus ces données. La configuration active sera retirée pour cet assistant."}
-          </small>
-        </span>
-      </label>
-      {enabled ? (
-        <>
-          <label className="field">
-            Modèle de données
-            <UiSelect
-              value={modelId}
-              onChange={(event) => selectModel(event.target.value)}
-              disabled={pending}
-            >
-              <option value="">— Choisir un modèle —</option>
-              {models.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.label} (v{entry.version})
-                </option>
-              ))}
-            </UiSelect>
-          </label>
-          {model !== undefined && mapping !== null ? (
-            <>
-              <label className="field">
-                Nombre maximum d’éléments
-                <input
-                  type="number"
-                  min={1}
-                  max={1000}
-                  value={maxRows}
-                  onChange={(event) => {
-                    setMaxRows(Number(event.target.value));
-                    setDirty(true);
-                  }}
-                  disabled={pending}
-                />
-              </label>
-              {Object.keys(contract.schema.properties ?? {}).length > 1 ? (
-                <div className="data-mapping-constants">
-                  {Object.entries(contract.schema.properties ?? {})
-                    .filter(
-                      ([key]) => key !== collection.name && contract.schema.required?.includes(key),
-                    )
-                    .map(([key, node]) => (
-                      <label className="field" key={key}>
-                        {key} (constante)
-                        <input
-                          type={node.type === "number" ? "number" : "text"}
-                          value={String(mapping.constants?.[key] ?? "")}
+      {modalOpen ? (
+        <Modal title={contract.label} onClose={() => setModalOpen(false)}>
+          <div className="data-binding-editor">
+            <p className="hint">
+              Le template attend une liste d’éléments (<code>{collection.name}</code>).
+              {dirty ? " Modifications non enregistrées." : ""}
+            </p>
+            <label className="check data-binding-toggle">
+              <input
+                type="checkbox"
+                checked={enabled}
+                onChange={(event) => {
+                  setEnabled(event.target.checked);
+                  setDirty(true);
+                }}
+                disabled={pending}
+              />
+              <span>
+                <strong>Activer ce paramètre dynamique</strong>
+                <small>
+                  {enabled
+                    ? inherited
+                      ? "Une configuration par défaut existe pour ce template. Enregistrer créera une configuration propre à cet assistant."
+                      : "Le template recevra les données de ce modèle lorsqu’il les demandera."
+                    : "Le template ne recevra plus ces données. La configuration active sera retirée pour cet assistant."}
+                </small>
+              </span>
+            </label>
+            {enabled ? (
+              <>
+                <label className="field">
+                  Modèle de données
+                  <UiSelect
+                    value={modelId}
+                    onChange={(event) => selectModel(event.target.value)}
+                    disabled={pending}
+                  >
+                    <option value="">— Choisir un modèle —</option>
+                    {models.map((entry) => (
+                      <option key={entry.id} value={entry.id}>
+                        {entry.label} (v{entry.version})
+                      </option>
+                    ))}
+                  </UiSelect>
+                </label>
+                {model !== undefined && mapping !== null ? (
+                  <>
+                    <label className="field">
+                      Nombre maximum d’éléments
+                      <input
+                        type="number"
+                        min={1}
+                        max={1000}
+                        value={maxRows}
+                        onChange={(event) => {
+                          setMaxRows(Number(event.target.value));
+                          setDirty(true);
+                        }}
+                        disabled={pending}
+                      />
+                    </label>
+                    {Object.keys(contract.schema.properties ?? {}).length > 1 ? (
+                      <div className="data-mapping-constants">
+                        {Object.entries(contract.schema.properties ?? {})
+                          .filter(
+                            ([key]) =>
+                              key !== collection.name && contract.schema.required?.includes(key),
+                          )
+                          .map(([key, node]) => (
+                            <label className="field" key={key}>
+                              {key} (constante)
+                              <input
+                                type={node.type === "number" ? "number" : "text"}
+                                value={String(mapping.constants?.[key] ?? "")}
+                                onChange={(event) => {
+                                  const raw = event.target.value;
+                                  const value = node.type === "number" ? Number(raw) : raw;
+                                  updateMapping({
+                                    ...mapping,
+                                    constants: { ...mapping.constants, [key]: value },
+                                  });
+                                }}
+                                disabled={pending}
+                              />
+                            </label>
+                          ))}
+                      </div>
+                    ) : null}
+                    <FicheConditionBuilder
+                      model={model}
+                      conditions={conditions}
+                      disabled={pending}
+                      onChange={(next) => {
+                        setConditions(next);
+                        setDirty(true);
+                      }}
+                    />
+                    {conditionsIncomplete ? (
+                      <p className="hint">
+                        Complétez chaque condition avant de prévisualiser ou d’enregistrer.
+                      </p>
+                    ) : null}
+                    {advanced ? (
+                      <label className="field">
+                        Configuration JSON
+                        <textarea
+                          rows={10}
+                          value={advancedText}
                           onChange={(event) => {
-                            const raw = event.target.value;
-                            const value = node.type === "number" ? Number(raw) : raw;
-                            updateMapping({
-                              ...mapping,
-                              constants: { ...mapping.constants, [key]: value },
-                            });
+                            setAdvancedText(event.target.value);
+                            setDirty(true);
                           }}
                           disabled={pending}
                         />
                       </label>
-                    ))}
-                </div>
-              ) : null}
-              <FicheConditionBuilder
-                model={model}
-                conditions={conditions}
-                disabled={pending}
-                onChange={(next) => {
-                  setConditions(next);
-                  setDirty(true);
+                    ) : (
+                      <MappingItemEditor
+                        target={collection.item}
+                        model={model}
+                        models={models}
+                        item={mapping.item}
+                        onChange={(item) => updateMapping({ ...mapping, item })}
+                      />
+                    )}
+                  </>
+                ) : null}
+              </>
+            ) : (
+              <p className="hint">
+                Aucune donnée ne sera transmise au template pour ce paramètre. Pour le réactiver,
+                activez le paramètre puis choisissez à nouveau un modèle de données.
+              </p>
+            )}
+            <div className="actions">
+              <button
+                type="button"
+                className="btn small"
+                onClick={() => {
+                  void publish(enabled ? "fiche_model" : "disabled");
+                  setModalOpen(false);
                 }}
-              />
-              {conditionsIncomplete ? (
-                <p className="hint">
-                  Complétez chaque condition avant de prévisualiser ou d’enregistrer.
-                </p>
-              ) : null}
-              {advanced ? (
-                <label className="field">
-                  Configuration JSON
-                  <textarea
-                    rows={10}
-                    value={advancedText}
-                    onChange={(event) => {
-                      setAdvancedText(event.target.value);
-                      setDirty(true);
-                    }}
+                disabled={!canSave}
+              >
+                {pending ? "Enregistrement…" : "Enregistrer"}
+              </button>
+              {enabled ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    onClick={() => void previewData()}
+                    disabled={
+                      model === undefined || pending || conditionsIncomplete || mapping === null
+                    }
+                  >
+                    Prévisualiser les données
+                  </button>
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    onClick={() => setAdvanced(!advanced)}
                     disabled={pending}
-                  />
-                </label>
-              ) : (
-                <MappingItemEditor
-                  target={collection.item}
-                  model={model}
-                  models={models}
-                  item={mapping.item}
-                  onChange={(item) => updateMapping({ ...mapping, item })}
-                />
-              )}
-            </>
-          ) : null}
-        </>
-      ) : (
-        <p className="hint">
-          Aucune donnée ne sera transmise au template pour ce paramètre. Pour le réactiver, activez
-          le paramètre puis choisissez à nouveau un modèle de données.
-        </p>
-      )}
-      <div className="actions">
-        <button
-          type="button"
-          className="btn small"
-          onClick={() => void publish(enabled ? "fiche_model" : "disabled")}
-          disabled={!canSave}
-        >
-          {pending ? "Enregistrement…" : "Enregistrer"}
-        </button>
-        {enabled ? (
-          <>
-            <button
-              type="button"
-              className="btn ghost small"
-              onClick={() => void previewData()}
-              disabled={model === undefined || pending || conditionsIncomplete || mapping === null}
-            >
-              Prévisualiser les données
-            </button>
-            <button
-              type="button"
-              className="btn ghost small"
-              onClick={() => setAdvanced(!advanced)}
-              disabled={pending}
-            >
-              {advanced ? "Masquer les options avancées" : "Options avancées"}
-            </button>
-            <button
-              type="button"
-              className="btn ghost small"
-              onClick={() => {
-                setMapping(null);
-                setDirty(true);
-              }}
-              disabled={pending || model === undefined}
-            >
-              Effacer le mappage
-            </button>
-          </>
-        ) : null}
-      </div>
-      {conflict ? (
-        <div className="alert error">
-          Cette configuration a été modifiée entre-temps.{" "}
-          <button
-            type="button"
-            className="btn ghost small"
-            onClick={() => window.location.reload()}
-          >
-            Recharger la configuration
-          </button>
-        </div>
+                  >
+                    {advanced ? "Masquer les options avancées" : "Options avancées"}
+                  </button>
+                </>
+              ) : null}
+              <button type="button" className="btn ghost small" onClick={() => setModalOpen(false)}>
+                Fermer
+              </button>
+            </div>
+            {conflict ? (
+              <div className="alert error">
+                Cette configuration a été modifiée entre-temps.{" "}
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  onClick={() => window.location.reload()}
+                >
+                  Recharger la configuration
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </Modal>
       ) : null}
-      {preview === null ? null : (
-        <details>
-          <summary className="hint">Aperçu des données</summary>
-          <pre className="data-mapping-preview">{preview}</pre>
-        </details>
-      )}
-    </section>
+      {previewOpen ? (
+        <Modal title="Aperçu JSON" onClose={() => setPreviewOpen(false)}>
+          <pre className="data-mapping-preview">{preview ?? "Aucune donnée à afficher."}</pre>
+        </Modal>
+      ) : null}
+    </>
   );
 }

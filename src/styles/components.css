@@ -13295,3 +13295,84 @@ a.subtab {
     justify-content: flex-start;
   }
 }
+
+.data-binding-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+  padding: 0.65rem 0.75rem;
+  box-shadow: none;
+}
+
+.data-binding-row-main {
+  display: grid;
+  gap: 0.2rem;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.data-binding-row-main > span:first-child {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.data-binding-row-main strong {
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+.data-binding-row-main small {
+  color: var(--fg-muted);
+  font-size: 0.74rem;
+}
+
+.data-binding-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex: none;
+}
+
+.icon-button {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface-raised);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.icon-button:hover:not(:disabled) {
+  background: var(--surface-2, #f2f5f4);
+}
+
+.icon-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.icon-button svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.data-binding-editor {
+  display: grid;
+  gap: 0.75rem;
+  max-height: min(68dvh, 38rem);
+  overflow-y: auto;
+  padding-right: 0.15rem;
+}
