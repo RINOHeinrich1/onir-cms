@@ -84,6 +84,7 @@ export function ChatbotEditForm({
   canAssignAi,
   onSaved,
   onCancel,
+  initialStep = 0,
 }: {
   link: ChatLinkRow;
   confidentialites: ConfidentialiteOption[];
@@ -92,6 +93,7 @@ export function ChatbotEditForm({
   canAssignAi: boolean;
   onSaved: (updated: ChatLinkRow) => void;
   onCancel: () => void;
+  initialStep?: number;
 }) {
   const initialChannels = channelsForLink(link);
   const initialQuota = chatLinkQuota(link);
@@ -138,7 +140,7 @@ export function ChatbotEditForm({
   const toast = useToast();
   useToastOnMessage(error);
   const [pending, setPending] = useState(false);
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(initialStep);
   const [stepError, setStepError] = useState<string | null>(null);
   useToastOnMessage(stepError);
   const activeTemplate = parseVisualTemplateSelection(channels[activeChannel].visualTemplate);
