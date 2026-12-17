@@ -13437,3 +13437,20 @@ a.subtab {
 .action-menu-group-body > button.danger .action-menu-entry-icon {
   color: #b42318;
 }
+
+.action-menu-panel .action-menu-entry > .action-menu-entry-label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.action-menu-entry-icon {
+  display: block;
+}
+
+.action-menu-entry-label strong {
+  min-width: 0;
+  line-height: 1.3;
+}
