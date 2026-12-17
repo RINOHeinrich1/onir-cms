@@ -8,9 +8,11 @@ import type { ChatbotFormOptions, ChatLinkRow } from "./types";
 export function ChatbotEditPage({
   link,
   options,
+  initialStep = 0,
 }: {
   link: ChatLinkRow;
   options: ChatbotFormOptions;
+  initialStep?: number;
 }) {
   const router = useRouter();
   const goBack = (): void => {
@@ -26,6 +28,7 @@ export function ChatbotEditPage({
         visualTemplates={options.visualTemplates}
         aiProviders={options.aiProviders}
         canAssignAi={options.canAssignAi}
+        initialStep={initialStep}
         onSaved={() => {
           // Navigation document complète : les canaux viennent d'être modifiés
           // et la liste doit relire l'état serveur (libellé du menu inclus).

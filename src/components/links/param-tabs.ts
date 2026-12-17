@@ -1,6 +1,6 @@
 import type { TemplateParamSchema } from "@/domain/template-params";
 
-export type ParamTab = "all" | "content" | "colors" | "images" | "advanced";
+export type ParamTab = "all" | "content" | "colors" | "images" | "advanced" | "dynamic";
 
 export type ParamTabOption = { id: ParamTab; label: string };
 
@@ -27,6 +27,8 @@ export function paramsForTab(
         return param.type === "image";
       case "advanced":
         return ["number", "boolean", "object", "array"].includes(param.type);
+      case "dynamic":
+        return false;
       default:
         return true;
     }

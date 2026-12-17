@@ -12,7 +12,13 @@ import { loadChatbotFormOptions } from "../../chatbot-form-options";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Modifier le chatbot" };
 
-export default async function EditChatbotPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function EditChatbotPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const context = await getSessionContext();
   if (context === null) redirect("/login");
   if (!actorCan(context.actor, "links:update")) redirect("/liens");
@@ -24,5 +30,14 @@ export default async function EditChatbotPage({ params }: { params: Promise<{ id
   const [row] = await linkListItems(pgChatLinkRepository(pool), [link]);
   if (row === undefined) notFound();
   const options = await loadChatbotFormOptions(context.actor);
-  return <ChatbotEditPage link={{ ...row, createdByLabel: null }} options={options} />;
+  const query = await searchParams;
+  const section = typeof query.section === "string" ? query.section : "";
+  const initialStep = section === "ia" ? 3 : section === "donnees" ? 2 : 0;
+  return (
+    <ChatbotEditPage
+      link={{ ...row, createdByLabel: null }}
+      options={options}
+      initialStep={initialStep}
+    />
+  );
 }

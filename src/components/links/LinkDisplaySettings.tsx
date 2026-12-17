@@ -37,6 +37,7 @@ import {
 import { latestTemplateVersion } from "@/domain/template-version";
 import { WIDGET_POSITIONS, type WidgetPosition } from "@/domain/widget";
 import { type ChannelDraft, type ChannelDrafts, channelApiPayload } from "./LinkChannelsFields";
+import { LinkDataBindingsField } from "./LinkDataBindingsField";
 import { type ParamTab, paramsForTab, paramTabsForSchema } from "./param-tabs";
 import { TemplateParamsFields } from "./TemplateParamsFields";
 import type { VisualTemplateOption } from "./types";
@@ -319,7 +320,12 @@ export function LinkDisplaySettings({
   const selected = splitSelection(draft.visualTemplate);
   const selectedTemplate = visualTemplates.find((template) => template.id === selected.id) ?? null;
   const paramTabs = useMemo(() => paramTabsForSchema(paramsSchema), [paramsSchema]);
-  const activeParamTab: ParamTab = paramTabs.some((tab) => tab.id === paramTab) ? paramTab : "all";
+  const activeParamTab: ParamTab =
+    paramTab === "dynamic"
+      ? "dynamic"
+      : paramTabs.some((tab) => tab.id === paramTab)
+        ? paramTab
+        : "all";
   const selectedEditor = editorForSelection(visualTemplates, draft.visualTemplate);
   const selectedCollections =
     selectedEditor?.version === 2 ? selectedEditor.collections : undefined;
@@ -512,7 +518,7 @@ export function LinkDisplaySettings({
   const zoom = zoomMode === "fit" ? fitZoom : customZoom / 100;
 
   useEffect(() => {
-    if (!paramTabs.some((tab) => tab.id === paramTab)) setParamTab("all");
+    if (paramTab !== "dynamic" && !paramTabs.some((tab) => tab.id === paramTab)) setParamTab("all");
   }, [paramTab, paramTabs]);
 
   const [previewToken, setPreviewToken] = useState<string | null>(null);
@@ -1568,58 +1574,84 @@ export function LinkDisplaySettings({
                           {searchActive ? (searchPaths?.size ?? 0) : filteredParams.length}
                         </span>
                       </div>
-                      {paramTabs.length === 0 ? null : (
-                        <div className="display-studio-param-tabs">
-                          {paramTabs.map((tab) => {
-                            const count = paramsForTab(paramsSchema, tab.id, "").length;
-                            return (
-                              <button
-                                key={tab.id}
-                                type="button"
-                                className={`display-studio-param-tab${activeParamTab === tab.id ? " is-active" : ""}`}
-                                title={
-                                  tab.id === "advanced"
-                                    ? "Nombres, booléens, objets et listes"
-                                    : undefined
-                                }
-                                onClick={() => setParamTab(tab.id)}
-                              >
-                                {tab.label} <span>{count}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                      <label className="display-studio-search display-studio-search--params">
-                        <span aria-hidden="true">⌕</span>
-                        <input
-                          type="search"
-                          value={paramSearch}
-                          placeholder="Rechercher un contenu ou un paramètre…"
-                          onChange={(event) => setParamSearch(event.target.value)}
-                        />
-                      </label>
-                      {searchEmpty || filteredParams.length === 0 ? (
-                        <p className="hint">
-                          {paramsSchema.length === 0
-                            ? "Cette version ne déclare aucun paramètre personnalisable."
-                            : searchEmpty
-                              ? "Aucun contenu ne correspond à cette recherche."
-                              : "Aucun paramètre ne correspond à ce filtre."}
-                        </p>
+                      <div className="display-studio-param-tabs">
+                        {paramTabs.map((tab) => {
+                          const count = paramsForTab(paramsSchema, tab.id, "").length;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              className={`display-studio-param-tab${activeParamTab === tab.id ? " is-active" : ""}`}
+                              title={
+                                tab.id === "advanced"
+                                  ? "Nombres, booléens, objets et listes"
+                                  : undefined
+                              }
+                              onClick={() => setParamTab(tab.id)}
+                            >
+                              {tab.label} <span>{count}</span>
+                            </button>
+                          );
+                        })}
+                        <button
+                          type="button"
+                          className={`display-studio-param-tab${activeParamTab === "dynamic" ? " is-active" : ""}`}
+                          onClick={() => {
+                            setParamTab("dynamic");
+                            setSelectedRegion(null);
+                          }}
+                        >
+                          Dynamique
+                        </button>
+                      </div>
+                      {activeParamTab === "dynamic" ? (
+                        selected.id === null || selected.version === null ? (
+                          <p className="hint">
+                            Choisissez d’abord un template visuel pour configurer le mapping
+                            dynamique.
+                          </p>
+                        ) : (
+                          <LinkDataBindingsField
+                            templateId={selected.id}
+                            templateVersion={selected.version}
+                            linkId={link.id}
+                            surface={surface}
+                          />
+                        )
                       ) : (
-                        <TemplateParamsFields
-                          schema={filteredParams}
-                          values={draft.params as TemplateParamValues}
-                          collections={selectedCollections}
-                          references={selectedReferences}
-                          groups={selectedGroups}
-                          fields={selectedFieldRules}
-                          valueLabels={selectedValueLabels}
-                          collectionFocus={collectionFocus}
-                          visiblePaths={visibleSearchPaths}
-                          onChange={recordParams}
-                        />
+                        <>
+                          <label className="display-studio-search display-studio-search--params">
+                            <span aria-hidden="true">⌕</span>
+                            <input
+                              type="search"
+                              value={paramSearch}
+                              placeholder="Rechercher un contenu ou un paramètre…"
+                              onChange={(event) => setParamSearch(event.target.value)}
+                            />
+                          </label>
+                          {searchEmpty || filteredParams.length === 0 ? (
+                            <p className="hint">
+                              {paramsSchema.length === 0
+                                ? "Cette version ne déclare aucun paramètre personnalisable."
+                                : searchEmpty
+                                  ? "Aucun contenu ne correspond à cette recherche."
+                                  : "Aucun paramètre ne correspond à ce filtre."}
+                            </p>
+                          ) : (
+                            <TemplateParamsFields
+                              schema={filteredParams}
+                              values={draft.params as TemplateParamValues}
+                              collections={selectedCollections}
+                              references={selectedReferences}
+                              groups={selectedGroups}
+                              fields={selectedFieldRules}
+                              valueLabels={selectedValueLabels}
+                              collectionFocus={collectionFocus}
+                              visiblePaths={visibleSearchPaths}
+                              onChange={recordParams}
+                            />
+                          )}
+                        </>
                       )}
                     </section>
                   )}

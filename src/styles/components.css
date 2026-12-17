@@ -11223,9 +11223,15 @@ a.subtab {
   top: calc(100% + 0.4rem);
   right: 0;
   left: auto;
-  max-height: var(--action-menu-max-height, min(70dvh, 24rem));
+  max-height: var(--action-menu-max-height, min(80dvh, 32rem));
   overflow-x: hidden;
   overflow-y: auto;
+}
+
+@media (min-width: 721px) {
+  .links-admin .chatbot-card--links .action-menu-panel {
+    min-height: 13rem;
+  }
 }
 
 .links-admin .chatbot-card-body {
@@ -13132,4 +13138,319 @@ a.subtab {
   .link-config-tabs {
     flex-direction: column;
   }
+}
+
+.action-menu-group > summary,
+.action-menu-subgroup > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.action-menu-group > summary::-webkit-details-marker,
+.action-menu-subgroup > summary::-webkit-details-marker {
+  display: none;
+}
+
+.action-menu-group > summary::after,
+.action-menu-subgroup > summary::after {
+  content: "+";
+  color: #1e5f4a;
+  font-size: 0.9rem;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.action-menu-group[open] > summary::after,
+.action-menu-subgroup[open] > summary::after {
+  content: "−";
+}
+
+.action-menu-group + .action-menu-group {
+  border-top: 1px solid rgb(30 95 74 / 0.14);
+}
+
+.action-menu-group-body {
+  padding-bottom: 0.3rem;
+}
+
+.action-menu-subgroup {
+  margin: 0.1rem 0;
+}
+
+.action-menu-subgroup > summary {
+  padding-left: 1rem;
+}
+
+.action-menu-subgroup-body {
+  padding-left: 0.85rem;
+}
+
+.action-menu-subgroup-body .action-menu-entry strong {
+  font-weight: 550;
+}
+
+.chatbot-card-menu-panel {
+  min-width: 17.5rem;
+}
+
+.action-menu-section + .action-menu-section {
+  margin-top: 0.35rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid rgb(30 95 74 / 0.14);
+}
+
+.action-menu-heading {
+  display: block;
+  padding: 0.3rem 0.65rem;
+  color: #65736e;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.action-menu-subheading {
+  display: block;
+  padding: 0.45rem 0.65rem 0.15rem;
+  color: #3d514a;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.action-menu-panel .action-menu-subentry {
+  padding-left: 1.1rem;
+}
+
+.action-menu-panel .action-menu-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  text-align: left;
+}
+
+.action-menu-entry > span:first-child {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.action-menu-entry strong {
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+.action-menu-entry > span:last-child {
+  color: #1e5f4a;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.confidentiality-choice.is-selected {
+  border-color: rgb(30 95 74 / 0.55);
+  box-shadow:
+    0 0 0 1px rgb(30 95 74 / 0.18),
+    var(--sh-card);
+}
+
+.confidentiality-choice-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  cursor: pointer;
+}
+
+.confidentiality-choice-head input {
+  margin-top: 0.2rem;
+  accent-color: #1e5f4a;
+}
+
+.confidentiality-choice-head > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.confidentiality-choice-head strong {
+  margin-right: 0.2rem;
+  font-size: 0.94rem;
+}
+
+.confidentiality-preview {
+  border: 1px solid var(--border);
+  box-shadow: none;
+}
+
+@media (max-width: 640px) {
+  .confidentialite-card {
+    grid-template-columns: 1fr;
+  }
+
+  .confidentialite-card-actions {
+    justify-content: flex-start;
+  }
+}
+
+.data-binding-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+  padding: 0.65rem 0.75rem;
+  box-shadow: none;
+}
+
+.data-binding-row-main {
+  display: grid;
+  gap: 0.2rem;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.data-binding-row-main > span:first-child {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.data-binding-row-main strong {
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+.data-binding-row-main small {
+  color: var(--fg-muted);
+  font-size: 0.74rem;
+}
+
+.data-binding-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex: none;
+}
+
+.icon-button {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface-raised);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.icon-button:hover:not(:disabled) {
+  background: var(--surface-2, #f2f5f4);
+}
+
+.icon-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.icon-button svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.data-binding-editor {
+  display: grid;
+  gap: 0.75rem;
+  max-height: min(68dvh, 38rem);
+  overflow-y: auto;
+  padding-right: 0.15rem;
+}
+
+.action-menu-entry-label {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.action-menu-entry-icon {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: #1e5f4a;
+}
+
+.action-menu-group-body > button,
+.action-menu-group-body > a {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.action-menu-group-body > a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.action-menu-group-body > button,
+.action-menu-group-body > a,
+.action-menu-group-body .action-menu-entry {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.5rem 0.65rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.82rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.action-menu-group-body > button:hover:not(:disabled),
+.action-menu-group-body > a:hover,
+.action-menu-group-body .action-menu-entry:hover:not(:disabled) {
+  background: rgb(30 95 74 / 0.07);
+}
+
+.action-menu-group-body > button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.action-menu-group-body > button.danger {
+  color: #b42318;
+}
+
+.action-menu-group-body > button.danger .action-menu-entry-icon {
+  color: #b42318;
+}
+
+.action-menu-panel .action-menu-entry > .action-menu-entry-label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.action-menu-entry-icon {
+  display: block;
+}
+
+.action-menu-entry-label strong {
+  min-width: 0;
+  line-height: 1.3;
 }
