@@ -178,3 +178,5 @@ ADR qui remplace la précédente.
 | [0184](./0184-search-v2-budgets-planificateur-par-modele.md) | Search V2 : budgets du planificateur IA paramétrables par modèle de fiches | Accepté — implémenté |
 | [0185](./0185-search-v3-extraction-intention-et-moteur-deterministe.md) | Search V3 : extraction d’intention IA et moteur de matching déterministe | Accepté — implémenté |
 | [0186](./0186-search-v4-classification-fonctionnelle.md) | Search V4 : champ classe dynamique, sélection IA et recherche hybride | Proposé |
+| [0187](./0187-vues-metier-assistees-par-ia.md) | Vues métier assistées par IA : DSL de calcul, compilation SQL, JSONB et multi-tenant | Proposé |
+| [0188](./0188-compilateur-dsl-sql-observabilite.md) | Compilateur DSL vers SQL : architecture, fidélité, observabilité et audit | Proposé |

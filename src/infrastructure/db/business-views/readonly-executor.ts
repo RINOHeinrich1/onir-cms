@@ -1,0 +1,121 @@
+import { randomUUID } from "node:crypto";
+import type { Pool, PoolClient } from "pg";
+import type {
+  BusinessViewExecutionOutcome,
+  BusinessViewExecutor,
+  ExecuteBusinessViewInput,
+} from "@/application/ports/business-view-executor";
+
+const FORBIDDEN_SQL =
+  /\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|REVOKE|COPY|CALL|DO|VACUUM|ANALYZE|REINDEX|CLUSTER|SET|RESET|LISTEN|NOTIFY|PREPARE|EXECUTE|DEALLOCATE)\b/i;
+
+function safeCode(error: unknown): "EXECUTION_TIMEOUT" | "EXECUTION_FAILED" {
+  if (typeof error === "object" && error !== null && "code" in error && error.code === "57014")
+    return "EXECUTION_TIMEOUT";
+  return "EXECUTION_FAILED";
+}
+
+function isReadOnlySelect(sql: string): boolean {
+  const trimmed = sql.trim();
+  if (!/^(SELECT|WITH)\b/i.test(trimmed)) return false;
+  if (trimmed.includes(";")) return false;
+  return !FORBIDDEN_SQL.test(trimmed);
+}
+
+function normalizeCell(value: unknown): unknown {
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === "bigint") return value.toString();
+  if (Array.isArray(value)) return value.map(normalizeCell);
+  if (value !== null && typeof value === "object") return value;
+  return value;
+}
+
+export function pgBusinessViewExecutor(pool: Pool): BusinessViewExecutor {
+  return {
+    async execute(input: ExecuteBusinessViewInput): Promise<BusinessViewExecutionOutcome> {
+      const executionId = randomUUID();
+      const executedAt = new Date().toISOString();
+      if (!isReadOnlySelect(input.sql)) {
+        return {
+          executionId,
+          status: "error",
+          executedAt,
+          code: "SQL_FORBIDDEN",
+          message: "Le SQL compilé n'est pas une requête SELECT en lecture seule.",
+          ...(input.traceId === undefined ? {} : { traceId: input.traceId }),
+        };
+      }
+      if (!Number.isInteger(input.maxRows) || input.maxRows < 1 || input.maxRows > 10000) {
+        return {
+          executionId,
+          status: "error",
+          executedAt,
+          code: "INVALID_REQUEST",
+          message: "Limite de lignes invalide.",
+          ...(input.traceId === undefined ? {} : { traceId: input.traceId }),
+        };
+      }
+      const statementTimeoutMs = Math.max(100, Math.min(input.statementTimeoutMs ?? 15000, 60000));
+      const lockTimeoutMs = Math.max(100, Math.min(input.lockTimeoutMs ?? 2000, 10000));
+      let client: PoolClient | null = null;
+      const started = performance.now();
+      try {
+        client = await pool.connect();
+        await client.query("BEGIN TRANSACTION READ ONLY");
+        await client.query("SET LOCAL statement_timeout = $1", [`${statementTimeoutMs}ms`]);
+        await client.query("SET LOCAL lock_timeout = $1", [`${lockTimeoutMs}ms`]);
+        await client.query("SELECT set_config('app.organization_id', $1, true)", [
+          input.organizationId,
+        ]);
+        const values = input.compiled.params.map((param) => param.value);
+        const result = await client.query({
+          text: input.sql,
+          values,
+          rowMode: "array",
+        });
+        await client.query("COMMIT");
+        const rows = (result.rows as unknown[][]).map((row) => row.map(normalizeCell));
+        const clipped = rows.slice(0, input.maxRows);
+        const truncated = rows.length > input.maxRows;
+        return {
+          executionId,
+          status: clipped.length === 0 ? "empty" : "ok",
+          executedAt,
+          planHash: input.compiled.planHash,
+          sqlHash: input.compiled.sqlHash,
+          compilerVersion: input.compiled.compilerVersion,
+          dslVersion: input.compiled.dslVersion,
+          parameters: input.parameters,
+          columns: input.compiled.outputColumns.map((column) => ({
+            key: column.alias,
+            type: column.type,
+          })),
+          rows: clipped,
+          rowCount: clipped.length,
+          truncated,
+          emptyResult: clipped.length === 0,
+          warnings: [],
+        };
+      } catch (error) {
+        if (client !== null) {
+          await client.query("ROLLBACK").catch(() => undefined);
+        }
+        void started;
+        const code = safeCode(error);
+        return {
+          executionId,
+          status: "error",
+          executedAt,
+          code,
+          message:
+            code === "EXECUTION_TIMEOUT"
+              ? "Le calcul a dépassé le temps d'exécution autorisé."
+              : "Le calcul n'a pas pu être exécuté.",
+          ...(input.traceId === undefined ? {} : { traceId: input.traceId }),
+        };
+      } finally {
+        client?.release();
+      }
+    },
+  };
+}

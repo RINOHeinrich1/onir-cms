@@ -1,0 +1,415 @@
+"use client";
+
+import { useState } from "react";
+
+type ModelOption = { id: string; label: string; version: number };
+type ProjectOption = { id: string; label: string; modelIds: string[] };
+type ViewDto = {
+  id: string;
+  title: string;
+  question: string;
+  status: string;
+  updatedAt: string;
+  lastExecutedAt: string | null;
+};
+type Execution = {
+  status: "ok" | "empty";
+  columns: { key: string; type: string }[];
+  rows: unknown[][];
+  rowCount: number;
+  truncated: boolean;
+  emptyResult: boolean;
+  executedAt: string;
+};
+type Explanation = {
+  planSummary: string;
+  modelsUsed: { modelId: string; label?: string; version?: number }[];
+  columnsUsed: { field: string; label?: string; role?: string }[];
+  selectionCriteria: string[];
+  testPerformed: {
+    data: Record<string, unknown>;
+    executed: boolean;
+    rowCount: number;
+    emptyResult: boolean;
+  };
+  answersQuestion: boolean;
+  confirmation: string;
+  whyItAnswers: string;
+  assumptions: string[];
+  limitations: string[];
+};
+type DisplayResult =
+  | { kind: "plan"; view: ViewDto; execution: Execution; explanation: Explanation }
+  | { kind: "clarification"; question: string; reasons: string[] }
+  | { kind: "impossible"; reason: string; missingFields?: string[] }
+  | { kind: "error"; errors: { path?: string; message: string }[] };
+
+function cell(value: unknown): string {
+  if (value === null || value === undefined) return "—";
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+function ResultBlock({ result }: { result: DisplayResult }) {
+  if (result.kind === "clarification") {
+    return (
+      <section className="card" style={{ marginTop: "1rem" }}>
+        <h3>Une précision est nécessaire</h3>
+        <p>{result.question}</p>
+        <ul>
+          {result.reasons.map((reason) => (
+            <li key={reason}>{reason}</li>
+          ))}
+        </ul>
+      </section>
+    );
+  }
+  if (result.kind === "impossible") {
+    return (
+      <section className="card" style={{ marginTop: "1rem" }}>
+        <h3>Impossible avec les données sélectionnées</h3>
+        <p>{result.reason}</p>
+        {result.missingFields?.length ? (
+          <p className="hint">Champs manquants : {result.missingFields.join(", ")}</p>
+        ) : null}
+      </section>
+    );
+  }
+  if (result.kind === "error") {
+    return (
+      <section className="card" style={{ marginTop: "1rem" }}>
+        <h3>Le calcul n’a pas pu être préparé</h3>
+        <ul>
+          {result.errors.map((error) => (
+            <li key={`${error.path ?? ""}:${error.message}`}>
+              {error.message} {error.path ? <code>{error.path}</code> : null}
+            </li>
+          ))}
+        </ul>
+      </section>
+    );
+  }
+  return (
+    <section className="card" style={{ marginTop: "1rem" }}>
+      <h3>{result.view.title}</h3>
+      <p className="hint">
+        {result.execution.rowCount} ligne(s) · exécuté{" "}
+        {new Date(result.execution.executedAt).toLocaleString("fr-FR")}
+        {result.execution.truncated ? " · résultat tronqué" : ""}
+      </p>
+      {result.execution.emptyResult ? (
+        <p className="hint">Aucune ligne ne correspond à ce calcul.</p>
+      ) : (
+        <div className="table-scroll">
+          <table className="table">
+            <thead>
+              <tr>
+                {result.execution.columns.map((column) => (
+                  <th key={column.key}>{column.key}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {result.execution.rows.map((row) => (
+                <tr key={row.map((value) => cell(value)).join("|")}>
+                  {row.map((value, cellIndex) => (
+                    <td key={result.execution.columns[cellIndex]?.key ?? String(cellIndex)}>
+                      {cell(value)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div style={{ marginTop: "1rem", display: "grid", gap: "0.4rem" }}>
+        <h4 style={{ margin: 0 }}>Comprendre ce résultat</h4>
+        <p>{result.explanation.planSummary}</p>
+        <p>
+          <strong>Modèles utilisés :</strong>{" "}
+          {result.explanation.modelsUsed.map((model) => model.label ?? model.modelId).join(", ")}
+        </p>
+        <p>
+          <strong>Colonnes utilisées :</strong>{" "}
+          {result.explanation.columnsUsed
+            .map((column) => `${column.label ?? column.field} (${column.role ?? "colonne"})`)
+            .join(", ")}
+        </p>
+        {result.explanation.selectionCriteria.length ? (
+          <p>
+            <strong>Critères :</strong> {result.explanation.selectionCriteria.join(" · ")}
+          </p>
+        ) : null}
+        <p>
+          <strong>Test effectué :</strong> données factices{" "}
+          {JSON.stringify(result.explanation.testPerformed.data)} ·{" "}
+          {result.explanation.testPerformed.rowCount} ligne(s) ·{" "}
+          {result.explanation.testPerformed.executed ? "exécuté" : "non exécuté"}
+        </p>
+        <p>
+          <strong>Confirmation :</strong> {result.explanation.confirmation}
+        </p>
+        <p>
+          <strong>Pourquoi ce résultat répond :</strong> {result.explanation.whyItAnswers}
+        </p>
+      </div>
+    </section>
+  );
+}
+
+export function BusinessViewsPanel({
+  initialViews,
+  models,
+  projects,
+  canWrite,
+}: {
+  initialViews: ViewDto[];
+  models: ModelOption[];
+  projects: ProjectOption[];
+  canWrite: boolean;
+}) {
+  const [views, setViews] = useState(initialViews);
+  const [question, setQuestion] = useState("");
+  const [scopeType, setScopeType] = useState<"projects" | "models">(
+    projects.length > 0 ? "projects" : "models",
+  );
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [pending, setPending] = useState(false);
+  const [runningId, setRunningId] = useState<string | null>(null);
+  const [result, setResult] = useState<DisplayResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const options =
+    scopeType === "projects"
+      ? projects
+      : models.map((m) => ({ id: m.id, label: `${m.label} (v${m.version})`, modelIds: [m.id] }));
+
+  function toggle(id: string): void {
+    setSelectedIds((current) =>
+      current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id],
+    );
+  }
+
+  async function generate(): Promise<void> {
+    setPending(true);
+    setError(null);
+    setResult(null);
+    try {
+      const response = await fetch("/api/business-views", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question: question.trim(),
+          scope: { type: scopeType, ids: selectedIds },
+        }),
+      });
+      const json = (await response.json()) as Record<string, unknown> & { error?: string };
+      if (!response.ok) {
+        if (json.kind === "error" && Array.isArray(json.errors)) {
+          setResult({ kind: "error", errors: json.errors as { path?: string; message: string }[] });
+          return;
+        }
+        throw new Error(json.error ?? "Génération impossible");
+      }
+      if (json.kind === "clarification") {
+        const r = json.response as { question?: string; reasons?: string[] };
+        setResult({ kind: "clarification", question: r.question ?? "", reasons: r.reasons ?? [] });
+      } else if (json.kind === "impossible") {
+        const r = json.response as { reason?: string; missingFields?: string[] };
+        setResult({
+          kind: "impossible",
+          reason: r.reason ?? "Impossible avec les données disponibles.",
+          ...(r.missingFields === undefined ? {} : { missingFields: r.missingFields }),
+        });
+      } else if (json.kind === "plan" && json.view !== undefined) {
+        const view = json.view as ViewDto;
+        setViews((current) => [view, ...current.filter((entry) => entry.id !== view.id)]);
+        setResult({
+          kind: "plan",
+          view,
+          execution: json.execution as Execution,
+          explanation: json.explanation as Explanation,
+        });
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Génération impossible");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function execute(view: ViewDto): Promise<void> {
+    setRunningId(view.id);
+    setError(null);
+    setResult(null);
+    try {
+      const response = await fetch(`/api/business-views/${view.id}/execute`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const json = (await response.json()) as {
+        result?: Execution | { status: "error"; code: string; message: string };
+        error?: string;
+      };
+      if (!response.ok) throw new Error(json.error ?? "Exécution impossible");
+      const exec = json.result;
+      if (exec === undefined) throw new Error("Résultat absent");
+      if (exec.status === "error") {
+        setResult({ kind: "error", errors: [{ message: `${exec.code}: ${exec.message}` }] });
+      } else {
+        setResult({
+          kind: "plan",
+          view,
+          execution: exec,
+          explanation: (json as unknown as { explanation?: Explanation }).explanation ?? {
+            planSummary: "",
+            modelsUsed: [],
+            columnsUsed: [],
+            selectionCriteria: [],
+            testPerformed: {
+              data: {},
+              executed: true,
+              rowCount: exec.rowCount,
+              emptyResult: exec.emptyResult,
+            },
+            answersQuestion: true,
+            confirmation: "",
+            whyItAnswers: "",
+            assumptions: [],
+            limitations: [],
+          },
+        });
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Exécution impossible");
+    } finally {
+      setRunningId(null);
+    }
+  }
+
+  return (
+    <div style={{ display: "grid", gap: "1rem" }}>
+      {canWrite ? (
+        <section className="card" style={{ display: "grid", gap: "0.75rem" }}>
+          <h2 style={{ margin: 0 }}>Nouvelle vue métier</h2>
+          <p className="hint">
+            Posez une question sur vos données ; le moteur prépare, teste et sauvegarde le calcul.
+          </p>
+          <label className="field">
+            Question
+            <textarea
+              rows={3}
+              value={question}
+              placeholder="Ex. Combien de commandes par mois cette année ?"
+              onChange={(event) => setQuestion(event.target.value)}
+            />
+          </label>
+          <fieldset className="field">
+            <legend>Données à utiliser</legend>
+            <label className="check">
+              <input
+                type="radio"
+                checked={scopeType === "projects"}
+                disabled={projects.length === 0}
+                onChange={() => {
+                  setScopeType("projects");
+                  setSelectedIds([]);
+                }}
+              />{" "}
+              Par projet IA
+            </label>
+            <label className="check">
+              <input
+                type="radio"
+                checked={scopeType === "models"}
+                onChange={() => {
+                  setScopeType("models");
+                  setSelectedIds([]);
+                }}
+              />{" "}
+              Choisir des modèles de fiches
+            </label>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginTop: "0.5rem" }}>
+              {options.map((option) => (
+                <label key={option.id} className="check">
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.includes(option.id)}
+                    onChange={() => toggle(option.id)}
+                  />{" "}
+                  {option.label}
+                </label>
+              ))}
+            </div>
+            {options.length === 0 ? (
+              <p className="hint">Aucun élément disponible dans ce périmètre.</p>
+            ) : null}
+          </fieldset>
+          {error !== null ? <p className="alert error">{error}</p> : null}
+          <div className="tools">
+            <button
+              type="button"
+              className="btn"
+              disabled={pending || question.trim() === "" || selectedIds.length === 0}
+              onClick={() => void generate()}
+            >
+              {pending ? "Préparation du calcul…" : "Préparer la réponse"}
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {result !== null ? <ResultBlock result={result} /> : null}
+
+      <section className="card">
+        <h2 style={{ marginTop: 0 }}>Vues métier</h2>
+        {views.length === 0 ? (
+          <p className="hint">Aucune vue métier enregistrée pour le moment.</p>
+        ) : (
+          <div className="table-scroll">
+            <table className="table table-cards">
+              <thead>
+                <tr>
+                  <th>Vue</th>
+                  <th>Statut</th>
+                  <th>Dernière exécution</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {views.map((view) => (
+                  <tr key={view.id}>
+                    <td>
+                      <strong>{view.title}</strong>
+                      <br />
+                      <span className="hint">{view.question}</span>
+                    </td>
+                    <td>
+                      <span className="badge">{view.status}</span>
+                    </td>
+                    <td>
+                      {view.lastExecutedAt
+                        ? new Date(view.lastExecutedAt).toLocaleString("fr-FR")
+                        : "—"}
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="btn small"
+                        disabled={!canWrite || runningId !== null}
+                        onClick={() => void execute(view)}
+                      >
+                        {runningId === view.id ? "Exécution…" : "Exécuter"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

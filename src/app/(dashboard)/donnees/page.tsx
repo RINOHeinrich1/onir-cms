@@ -3,11 +3,13 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { actorCan } from "@/application/actor";
 import { listFiches } from "@/application/use-cases/fiche/manage-fiches";
+import { BusinessViewsPanel } from "@/components/business-views/BusinessViewsPanel";
 import { DataGroupToggle } from "@/components/fiches/DataGroupToggle";
 import { DataModelBulkToolbar } from "@/components/fiches/DataModelBulkToolbar";
 import { DataModelCard } from "@/components/fiches/DataModelCard";
 import { ImportModelDialog } from "@/components/fiches/ImportModelDialog";
 import { NewBadge } from "@/components/ui/NewBadge";
+import { pgBusinessViewRepository } from "@/infrastructure/db/business-views/business-view-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import {
@@ -21,10 +23,30 @@ import { getSessionContext } from "@/infrastructure/session/current-user";
 export const metadata: Metadata = { title: "Données" };
 export const dynamic = "force-dynamic";
 
+function DataTabs({ active }: { active: "modeles" | "vues" }) {
+  return (
+    <nav className="chatbot-data-tabs" aria-label="Sections des données">
+      <Link className={`chatbot-data-tab${active === "modeles" ? " active" : ""}`} href="/donnees">
+        Modèles de fiches
+      </Link>
+      <Link
+        className={`chatbot-data-tab${active === "vues" ? " active" : ""}`}
+        href="/donnees?onglet=vues"
+      >
+        Vues métier
+      </Link>
+    </nav>
+  );
+}
+
 export default async function DataPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ lien?: string | string[]; grouper?: string }>;
+  searchParams?: Promise<{
+    lien?: string | string[];
+    grouper?: string;
+    onglet?: string | string[];
+  }>;
 }) {
   const context = await getSessionContext();
   if (context === null) redirect("/login");
@@ -34,6 +56,49 @@ export default async function DataPage({
   const pool = getPool();
   const filters = await searchParams;
   const rawLink = Array.isArray(filters?.lien) ? filters.lien[0] : filters?.lien;
+  const onglet = Array.isArray(filters?.onglet) ? filters.onglet[0] : filters?.onglet;
+  if (onglet === "vues") {
+    const [views, models, projects] = await Promise.all([
+      pgBusinessViewRepository(pool).list(context.actor.organizationId),
+      pgFicheCollecteRepository(pool).list(context.actor.organizationId),
+      loadDataChatbotGroups(pool, context.actor.organizationId),
+    ]);
+    return (
+      <section className="data-page">
+        <DataTabs active="vues" />
+        <div className="page-head">
+          <div>
+            <span className="eyebrow">Données</span>
+            <h1 className="text-title">Vues métier</h1>
+            <p className="muted-text">
+              Posez des questions sur vos données et sauvegardez les calculs.
+            </p>
+          </div>
+        </div>
+        <BusinessViewsPanel
+          initialViews={views.map((view) => ({
+            id: view.id,
+            title: view.title,
+            question: view.question,
+            status: view.status,
+            updatedAt: view.updatedAt,
+            lastExecutedAt: view.lastExecutedAt,
+          }))}
+          models={models.map((model) => ({
+            id: model.id,
+            label: model.label,
+            version: model.version,
+          }))}
+          projects={projects.map((group) => ({
+            id: group.id,
+            label: group.label,
+            modelIds: [...group.modelIds],
+          }))}
+          canWrite={actorCan(context.actor, "project:write")}
+        />
+      </section>
+    );
+  }
   const scope =
     rawLink === undefined
       ? null
@@ -119,6 +184,7 @@ export default async function DataPage({
         ) : null}
       </div>
 
+      <DataTabs active="modeles" />
       {scope !== null ? (
         <p className="hint">
           Vue filtrée sur ce chatbot. <Link href="/donnees">Voir toutes les données</Link>
