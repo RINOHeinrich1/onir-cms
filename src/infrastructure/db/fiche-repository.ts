@@ -22,6 +22,7 @@ type FicheRow = {
   config_id: string | null;
   fiche_key: string | null;
   fiche_collecte_id: string | null;
+  classe_id: string | null;
   legacy_id: string | null;
   legacy_kind: string | null;
   scope_mode: string;
@@ -35,7 +36,7 @@ type FicheRow = {
 };
 
 const FICHE_COLUMNS =
-  "id, organization_id, conversation_id, app_user_id, created_by, definition, data, archivee, config_id, fiche_key, fiche_collecte_id, legacy_id, legacy_kind, scope_mode, fiche_instance_key, conversation_fiche_instance_id, qualification_status_key, qualification_status_updated_at, qualification_status_updated_by, created_at";
+  "id, organization_id, conversation_id, app_user_id, created_by, definition, data, archivee, config_id, fiche_key, fiche_collecte_id, legacy_id, legacy_kind, scope_mode, fiche_instance_key, conversation_fiche_instance_id, qualification_status_key, qualification_status_updated_at, qualification_status_updated_by, classe_id, created_at";
 const RELATION_COLUMNS =
   "(SELECT COALESCE(array_agg(fcl.chat_link_id ORDER BY fcl.created_at), '{}'::uuid[]) FROM fiche_chat_links fcl WHERE fcl.fiche_id = fiches.id) AS chat_link_ids";
 const COLUMNS = `${FICHE_COLUMNS}, ${RELATION_COLUMNS}`;
@@ -69,6 +70,7 @@ function toEntity(row: FicheRow): Fiche {
     configId: row.config_id,
     ficheKey: row.fiche_key,
     ficheCollecteId: row.fiche_collecte_id,
+    classeId: row.classe_id ?? null,
     legacyId: row.legacy_id,
     legacyKind: row.legacy_kind,
     scopeMode: row.scope_mode as NonNullable<Fiche["scopeMode"]>,
