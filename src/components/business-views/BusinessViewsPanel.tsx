@@ -295,6 +295,7 @@ export function BusinessViewsPanel({
   const [pending, setPending] = useState(false);
   const [runningId, setRunningId] = useState<string | null>(null);
   const [result, setResult] = useState<DisplayResult | null>(null);
+  const [liveTrace, setLiveTrace] = useState<TraceEvent[]>([]);
   const [error, setError] = useState<string | null>(null);
   const options =
     scopeType === "projects"
@@ -311,46 +312,97 @@ export function BusinessViewsPanel({
     setPending(true);
     setError(null);
     setResult(null);
+    setLiveTrace([]);
     try {
-      const response = await fetch("/api/business-views", {
+      const response = await fetch("/api/business-views/stream", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
         body: JSON.stringify({
           question: question.trim(),
           scope: { type: scopeType, ids: selectedIds },
         }),
       });
-      const json = (await response.json()) as Record<string, unknown> & { error?: string };
-      if (!response.ok) {
-        if (json.kind === "error" && Array.isArray(json.errors)) {
-          setResult({ kind: "error", errors: json.errors as { path?: string; message: string }[] });
-          return;
-        }
+      if (!response.ok || response.body === null) {
+        const json = (await response.json().catch(() => ({}))) as { error?: string };
         throw new Error(json.error ?? "Génération impossible");
       }
-      if (json.kind === "clarification") {
-        const r = json.response as { question?: string; reasons?: string[] };
-        setResult({ kind: "clarification", question: r.question ?? "", reasons: r.reasons ?? [] });
-      } else if (json.kind === "impossible") {
-        const r = json.response as { reason?: string; missingFields?: string[] };
-        setResult({
-          kind: "impossible",
-          reason: r.reason ?? "Impossible avec les données disponibles.",
-          ...(r.missingFields === undefined ? {} : { missingFields: r.missingFields }),
-        });
-      } else if (json.kind === "plan" && json.view !== undefined) {
-        const view = json.view as ViewDto;
-        setViews((current) => [view, ...current.filter((entry) => entry.id !== view.id)]);
-        setResult({
-          kind: "plan",
-          view,
-          execution: json.execution as Execution,
-          explanation: json.explanation as Explanation,
-          ...(Array.isArray(json.trace) ? { trace: json.trace as TraceEvent[] } : {}),
-          ...(Array.isArray(json.attemptLogs)
-            ? { attemptLogs: json.attemptLogs as AttemptLog[] }
-            : {}),
-        });
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let finalTrace: TraceEvent[] | undefined;
+      let finalAttemptLogs: AttemptLog[] | undefined;
+      const applyResult = (json: Record<string, unknown>, trace: TraceEvent[]): void => {
+        finalTrace = Array.isArray(json.trace) ? (json.trace as TraceEvent[]) : trace;
+        finalAttemptLogs = Array.isArray(json.attemptLogs)
+          ? (json.attemptLogs as AttemptLog[])
+          : undefined;
+        if (json.kind === "clarification") {
+          const r = json.response as { question?: string; reasons?: string[] };
+          setResult({
+            kind: "clarification",
+            question: r.question ?? "",
+            reasons: r.reasons ?? [],
+          });
+        } else if (json.kind === "impossible") {
+          const r = json.response as { reason?: string; missingFields?: string[] };
+          setResult({
+            kind: "impossible",
+            reason: r.reason ?? "Impossible avec les données disponibles.",
+            ...(r.missingFields === undefined ? {} : { missingFields: r.missingFields }),
+          });
+        } else if (json.kind === "error") {
+          setResult({
+            kind: "error",
+            errors: (json.errors as { path?: string; message: string }[]) ?? [
+              { message: "Erreur inconnue" },
+            ],
+            ...(finalTrace === undefined ? {} : { trace: finalTrace }),
+            ...(finalAttemptLogs === undefined ? {} : { attemptLogs: finalAttemptLogs }),
+          });
+        } else if (json.kind === "plan" && json.view !== undefined) {
+          const view = json.view as ViewDto;
+          setViews((current) => [view, ...current.filter((entry) => entry.id !== view.id)]);
+          setResult({
+            kind: "plan",
+            view,
+            execution: json.execution as Execution,
+            explanation: json.explanation as Explanation,
+            ...(finalTrace === undefined ? {} : { trace: finalTrace }),
+            ...(finalAttemptLogs === undefined ? {} : { attemptLogs: finalAttemptLogs }),
+          });
+        }
+      };
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const blocks = buffer.split("\n\n");
+        buffer = blocks.pop() ?? "";
+        for (const block of blocks) {
+          let event = "message";
+          let data = "";
+          for (const line of block.split("\n")) {
+            if (line.startsWith("event:")) event = line.slice(6).trim();
+            if (line.startsWith("data:")) data += line.slice(5).trim();
+          }
+          if (data === "") continue;
+          const payload: unknown = JSON.parse(data);
+          if (event === "trace") {
+            const traceEvent = payload as TraceEvent;
+            setLiveTrace((current) => [...current, traceEvent]);
+          } else if (event === "result") {
+            applyResult(payload as Record<string, unknown>, finalTrace ?? liveTrace);
+            const parsed = payload as Record<string, unknown>;
+            if (Array.isArray(parsed.trace)) finalTrace = parsed.trace as TraceEvent[];
+            if (Array.isArray(parsed.attemptLogs))
+              finalAttemptLogs = parsed.attemptLogs as AttemptLog[];
+            if (finalTrace !== undefined) setLiveTrace(finalTrace);
+            if (finalAttemptLogs !== undefined && finalTrace !== undefined) {
+              // le résultat final porte déjà les traces ; la timeline détaillée les relit
+              setLiveTrace(finalTrace);
+            }
+          }
+        }
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Génération impossible");
