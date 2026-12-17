@@ -780,103 +780,6 @@ export function LinksTable({
                     {status.label}
                   </span>
                 )}
-                <div className="chatbot-card-quick-actions">
-                  {internal ? (
-                    <a
-                      className="chatbot-card-quick-action"
-                      href={`/assistants/${link.id}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label="Ouvrir l’assistant IA dans un nouvel onglet"
-                      title="Ouvrir l’assistant IA"
-                    >
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.8"
-                        aria-hidden="true"
-                      >
-                        <path
-                          d="M14 4h6v6M20 4l-9 9M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                      <span className="sr-only">Ouvrir l’assistant IA</span>
-                    </a>
-                  ) : link.url !== null ? (
-                    <a
-                      className="chatbot-card-quick-action"
-                      href={link.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label="Ouvrir l’assistant IA dans un nouvel onglet"
-                      title="Ouvrir l’assistant IA"
-                    >
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.8"
-                        aria-hidden="true"
-                      >
-                        <path
-                          d="M14 4h6v6M20 4l-9 9M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                      <span className="sr-only">Ouvrir l’assistant IA</span>
-                    </a>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="chatbot-card-quick-action"
-                    disabled={link.url === null}
-                    onClick={() => void doCopy(link)}
-                    aria-label="Copier le lien"
-                    title={link.url === null ? "Lien non généré" : "Copier le lien"}
-                  >
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                      aria-hidden="true"
-                    >
-                      <path
-                        d="M10 13a5 5 0 0 0 7.07 0l2.12-2.12a5 5 0 0 0-7.07-7.07L10.9 5.03M14 11a5 5 0 0 0-7.07 0L4.81 13.12a5 5 0 0 0 7.07 7.07l1.22-1.22"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                  </button>
-                  {widgetEnabled ? (
-                    <button
-                      type="button"
-                      className="chatbot-card-quick-action"
-                      disabled={loadingWidgetId === link.id}
-                      onClick={() => void openWidgetCode(link)}
-                      aria-label="Copier le code widget"
-                      title="Copier le code widget"
-                    >
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.8"
-                        aria-hidden="true"
-                      >
-                        <path
-                          d="m8 9-3 3 3 3M16 9l3 3-3 3M14 5l-4 14"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                    </button>
-                  ) : null}
-                </div>
                 <details
                   className="action-menu chatbot-card-menu"
                   onToggle={(event) => {
@@ -905,6 +808,126 @@ export function LinksTable({
                   />
                   <div className="action-menu-panel chatbot-card-menu-panel">
                     <div className="action-menu-section">
+                      <span className="action-menu-heading">Actions rapides</span>
+                      <div className="action-menu-quick-row">
+                        {internal ? (
+                          <a
+                            className="action-menu-quick-icon"
+                            href={`/assistants/${link.id}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Ouvrir l’assistant IA"
+                          >
+                            <svg
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.8"
+                              aria-hidden="true"
+                            >
+                              <path
+                                d="M14 4h6v6M20 4l-9 9M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            </svg>
+                            <span className="sr-only">Ouvrir l’assistant IA</span>
+                          </a>
+                        ) : link.url !== null ? (
+                          <a
+                            className="action-menu-quick-icon"
+                            href={link.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Ouvrir l’assistant IA"
+                          >
+                            <svg
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.8"
+                              aria-hidden="true"
+                            >
+                              <path
+                                d="M14 4h6v6M20 4l-9 9M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            </svg>
+                            <span className="sr-only">Ouvrir l’assistant IA</span>
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            className="action-menu-quick-icon"
+                            disabled
+                            title="Lien non généré"
+                          >
+                            <svg
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.8"
+                              aria-hidden="true"
+                            >
+                              <path
+                                d="M14 4h6v6M20 4l-9 9M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            </svg>
+                            <span className="sr-only">Ouvrir l’assistant IA</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="action-menu-quick-icon"
+                          disabled={link.url === null}
+                          onClick={() => void doCopy(link)}
+                          title={link.url === null ? "Lien non généré" : "Copier le lien"}
+                        >
+                          <svg
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.8"
+                            aria-hidden="true"
+                          >
+                            <path
+                              d="M10 13a5 5 0 0 0 7.07 0l2.12-2.12a5 5 0 0 0-7.07-7.07L10.9 5.03M14 11a5 5 0 0 0-7.07 0L4.81 13.12a5 5 0 0 0 7.07 7.07l1.22-1.22"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                          <span className="sr-only">Copier le lien</span>
+                        </button>
+                        {widgetEnabled ? (
+                          <button
+                            type="button"
+                            className="action-menu-quick-icon"
+                            disabled={loadingWidgetId === link.id}
+                            onClick={() => void openWidgetCode(link)}
+                            title="Copier le code widget"
+                          >
+                            <svg
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.8"
+                              aria-hidden="true"
+                            >
+                              <path
+                                d="m8 9-3 3 3 3M16 9l3 3-3 3M14 5l-4 14"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            </svg>
+                            <span className="sr-only">Copier le code widget</span>
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                    <div className="action-menu-section">
                       <span className="action-menu-heading">Configuration</span>
                       <button
                         type="button"
@@ -913,7 +936,6 @@ export function LinksTable({
                       >
                         <span>
                           <strong>Intelligence artificielle</strong>
-                          <small>Cadrage, mission, IA et restrictions</small>
                         </span>
                         <span aria-hidden="true">›</span>
                       </button>
@@ -924,7 +946,6 @@ export function LinksTable({
                       >
                         <span>
                           <strong>Données associées</strong>
-                          <small>Fiches, sources et contenus</small>
                         </span>
                         <span aria-hidden="true">›</span>
                       </button>
@@ -935,7 +956,6 @@ export function LinksTable({
                       >
                         <span>
                           <strong>Paramètres d’affichage</strong>
-                          <small>Template, apparence et mapping des données</small>
                         </span>
                         <span aria-hidden="true">›</span>
                       </button>
@@ -946,7 +966,6 @@ export function LinksTable({
                       >
                         <span>
                           <strong>Utilisateurs</strong>
-                          <small>Utilisateurs et visiteurs du lien</small>
                         </span>
                         <span aria-hidden="true">›</span>
                       </button>
@@ -959,7 +978,6 @@ export function LinksTable({
                       >
                         <span>
                           <strong>Conversations</strong>
-                          <small>Historique et suivi</small>
                         </span>
                         <span aria-hidden="true">›</span>
                       </button>
