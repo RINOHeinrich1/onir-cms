@@ -211,15 +211,20 @@ function placeActionMenu(details: HTMLDetailsElement): void {
 
   panel.style.removeProperty("--action-menu-max-height");
   const rect = summary.getBoundingClientRect();
-  const { placement, maxHeight } = resolveActionMenuPlacement({
+  const { placement } = resolveActionMenuPlacement({
     top: rect.top,
     bottom: rect.bottom,
     panelHeight: panel.scrollHeight,
     viewportHeight: window.innerHeight,
   });
+  const available =
+    placement === "top"
+      ? Math.max(0, rect.top - 12)
+      : Math.max(0, window.innerHeight - rect.bottom - 12);
+  const maxDesktopHeight = Math.min(512, available);
 
   details.dataset.placement = placement;
-  panel.style.setProperty("--action-menu-max-height", `${maxHeight}px`);
+  panel.style.setProperty("--action-menu-max-height", `${maxDesktopHeight}px`);
 }
 
 /** Table des liens de chat : création, URL copiable, édition, suppression (US-LIENS-001). */
