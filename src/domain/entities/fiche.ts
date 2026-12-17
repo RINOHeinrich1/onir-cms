@@ -87,6 +87,8 @@ export type Fiche = {
   /** Fiche de collecte source (config-only). */
   ficheKey?: string | null;
   ficheCollecteId?: string | null;
+  /** Classe Search V4 (champ classe dynamique, mono-valué). */
+  classeId?: string | null;
   legacyId?: string | null;
   legacyKind?: string | null;
   scopeMode?: "inherit" | "global" | "restricted" | "none";

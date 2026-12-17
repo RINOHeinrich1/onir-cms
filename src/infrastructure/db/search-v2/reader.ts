@@ -30,12 +30,15 @@ import {
 import type { ValidatedSearchPlan } from "@/domain/search-v2/search-plan";
 import { searchFilterKey } from "@/domain/search-v2/search-plan-validator";
 import type { ValidatedSearchV3Intent } from "@/domain/search-v3/search-intent";
+import type { ValidatedSearchV4Intent } from "@/domain/search-v4/search-intent";
 import {
   compileSearchHydration,
   compileSearchPlan,
   compileSearchSamples,
   compileSearchV3Hydration,
   compileSearchV3Intent,
+  compileSearchV4Hydration,
+  compileSearchV4Intent,
 } from "./compile-search-plan";
 import {
   SEARCH_READ_LIMITS,
@@ -163,7 +166,7 @@ async function authorize(
     throw new SearchReadError("UNAUTHORIZED");
   const fields = row.fields as TemplateField[];
   const raw = record(row.retrieval);
-  if (raw?.mode !== "search_v2" && raw?.mode !== "search_v3") {
+  if (raw?.mode !== "search_v2" && raw?.mode !== "search_v3" && raw?.mode !== "search_v4") {
     throw new SearchReadError("UNAUTHORIZED");
   }
   const retrieval = parseRetrieval(raw);
@@ -245,6 +248,34 @@ async function sample(
   return [...samples].map(([field, values]) => ({ field, values: [...values] }));
 }
 
+async function loadClasses(
+  tx: SearchReadTransaction,
+  organizationId: string,
+): Promise<
+  readonly { id: string; label: string; aliases: readonly string[]; description: string }[]
+> {
+  const { rows } = await tx.query<{
+    id: string;
+    label: string;
+    aliases: unknown;
+    description: string;
+  }>(
+    `SELECT id, label, aliases, description
+       FROM classification_classes
+      WHERE organization_id = $1 AND status = 'active'
+      ORDER BY canonical_key ASC`,
+    [organizationId],
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    label: row.label,
+    aliases: Array.isArray(row.aliases)
+      ? row.aliases.filter((entry): entry is string => typeof entry === "string")
+      : [],
+    description: row.description,
+  }));
+}
+
 type CandidateRow = { record_id: string; score: number };
 type HydratedRow = {
   id: string;
@@ -277,6 +308,7 @@ export function pgSearchV2Reader(pool: Pool, signal?: AbortSignal): SearchV2Read
   let terminal = false;
   const issued = new WeakMap<SearchCandidateBatch, ValidatedSearchPlan>();
   const issuedV3 = new WeakMap<SearchCandidateBatch, ValidatedSearchV3Intent>();
+  const issuedV4 = new WeakMap<SearchCandidateBatch, ValidatedSearchV4Intent>();
   const read = <T>(
     identity: SearchTurnIdentity,
     deadline: number,
@@ -304,10 +336,14 @@ export function pgSearchV2Reader(pool: Pool, signal?: AbortSignal): SearchV2Read
         return { ok: false, code: "UNAUTHORIZED" };
       const trusted = Object.freeze({ ...identity });
       try {
-        const { auth, samples } = await budget.phase(0, (deadline) =>
+        const { auth, samples, classes } = await budget.phase(0, (deadline) =>
           read(trusted, deadline, async (tx) => {
             const auth = await authorize(tx, trusted);
-            return { auth, samples: await sample(tx, auth) };
+            return {
+              auth,
+              samples: await sample(tx, auth),
+              classes: await loadClasses(tx, trusted.organizationId),
+            };
           }),
         );
         const context: SearchReadContext = Object.freeze({
@@ -315,6 +351,11 @@ export function pgSearchV2Reader(pool: Pool, signal?: AbortSignal): SearchV2Read
           observation: Object.freeze({ ...auth.observation, samples }),
           maxCandidates: auth.observation.maxCandidates,
           maxResults: auth.maxResults,
+          classes: Object.freeze(
+            classes.map((entry) =>
+              Object.freeze({ ...entry, aliases: Object.freeze([...entry.aliases]) }),
+            ),
+          ),
         });
         state = { identity: trusted, auth, context };
         return { ok: true, value: context };
@@ -428,6 +469,51 @@ export function pgSearchV2Reader(pool: Pool, signal?: AbortSignal): SearchV2Read
         return failure(error);
       }
     },
+    async searchV4(context, intent) {
+      try {
+        const { identity, auth } = getState(context);
+        if (calls >= 2) throw new SearchReadError("INVALID_BUDGET");
+        calls++;
+        const compiled = compileSearchV4Intent({
+          intent,
+          catalog: auth.catalog,
+          scope: auth.scope,
+          maxCandidates: context.maxCandidates,
+        });
+        if (!compiled.ok) return { ok: false, code: "INVALID_PLAN", errors: compiled.errors };
+        const query = compiled.queries[0];
+        if (!query) throw new SearchReadError("INVALID_CANDIDATES");
+        const candidates = await budget.phase(1, (deadline) =>
+          read(identity, deadline, async (tx) => {
+            await reauthorize(tx, identity, auth);
+            const { rows } = await tx.query<CandidateRow>(query.text, query.values);
+            const maxScore = Math.max(1, intent.keywords.length * 10) + 1;
+            if (
+              rows.length > context.maxCandidates ||
+              new Set(rows.map((row) => row.record_id)).size !== rows.length ||
+              rows.some(
+                (row) =>
+                  !validId(row.record_id) ||
+                  !Number.isInteger(row.score) ||
+                  row.score < 1 ||
+                  row.score > maxScore,
+              )
+            ) {
+              throw new SearchReadError("INVALID_CANDIDATES");
+            }
+            return rows.map((row) => ({ recordId: row.record_id, score: row.score }));
+          }),
+        );
+        const batch = Object.freeze({
+          candidates: Object.freeze(candidates.map((candidate) => Object.freeze(candidate))),
+        });
+        issuedV4.set(batch, intent);
+        return { ok: true, value: batch };
+      } catch (error) {
+        terminal = true;
+        return failure(error);
+      }
+    },
     pauseBudget() {
       budget.pause();
     },
@@ -478,7 +564,12 @@ export function pgSearchV2Reader(pool: Pool, signal?: AbortSignal): SearchV2Read
         return failure(error);
       }
     },
-    async hydrate(context, batches, ids): Promise<SearchReadResult<readonly Fiche[]>> {
+    async hydrate(
+      context,
+      batches,
+      ids,
+      projectionFields,
+    ): Promise<SearchReadResult<readonly Fiche[]>> {
       try {
         const { identity, auth } = getState(context);
         hydrated = true;
@@ -497,6 +588,60 @@ export function pgSearchV2Reader(pool: Pool, signal?: AbortSignal): SearchV2Read
         const plan = plans[0];
         const onlyBatch = batches[0];
         if (plan === undefined && batches.length === 1 && onlyBatch !== undefined) {
+          const intentV4 = issuedV4.get(onlyBatch);
+          if (intentV4 !== undefined) {
+            const allowedIdsV4 = new Set(onlyBatch.candidates.map((c) => c.recordId));
+            if (!ids.every((id) => allowedIdsV4.has(id)))
+              throw new SearchReadError("INVALID_CANDIDATES");
+            if (!ids.length) return { ok: true, value: [] };
+            const queryV4 = compileSearchV4Hydration({
+              intent: intentV4,
+              catalog: auth.catalog,
+              scope: auth.scope,
+              ids,
+              fields: projectionFields ?? auth.allowedFields,
+              maxBytes: SEARCH_READ_LIMITS.hydratedBytes,
+            });
+            if (!queryV4) throw new SearchReadError("INVALID_CANDIDATES");
+            const valueV4 = await budget.phase(0, (deadline) =>
+              read(identity, deadline, async (tx) => {
+                await reauthorize(tx, identity, auth);
+                const { rows } = await tx.query<HydratedRow>(queryV4.text, queryV4.values);
+                if (rows.some((row) => row.oversized))
+                  throw new SearchReadError("HYDRATION_TOO_LARGE");
+                const byId = new Map<string, Fiche>();
+                const allowed = projectionFields ?? auth.allowedFields;
+                for (const row of rows) {
+                  const data = record(row.data);
+                  if (
+                    !data ||
+                    row.organization_id !== identity.organizationId ||
+                    row.fiche_collecte_id !== identity.modelId ||
+                    !ids.includes(row.id) ||
+                    byId.has(row.id) ||
+                    Object.keys(data).some((key) => !allowed.includes(key))
+                  ) {
+                    throw new SearchReadError("INVALID_CANDIDATES");
+                  }
+                  byId.set(row.id, {
+                    id: row.id,
+                    organizationId: row.organization_id,
+                    ficheCollecteId: row.fiche_collecte_id,
+                    legacyId: row.legacy_id,
+                    legacyKind: row.legacy_kind,
+                    createdAt: row.created_at.toISOString(),
+                    conversationId: row.conversation_id,
+                    appUserId: row.app_user_id,
+                    createdBy: row.created_by,
+                    archivee: false,
+                    data,
+                  } as Fiche);
+                }
+                return ids.flatMap((id) => byId.get(id) ?? []);
+              }),
+            );
+            return { ok: true, value: valueV4 };
+          }
           const intent = issuedV3.get(onlyBatch);
           if (intent === undefined) throw new SearchReadError("INVALID_CANDIDATES");
           const allowedIdsV3 = new Set(onlyBatch.candidates.map((c) => c.recordId));
@@ -508,7 +653,7 @@ export function pgSearchV2Reader(pool: Pool, signal?: AbortSignal): SearchV2Read
             catalog: auth.catalog,
             scope: auth.scope,
             ids,
-            fields: auth.allowedFields,
+            fields: projectionFields ?? auth.allowedFields,
             maxBytes: SEARCH_READ_LIMITS.hydratedBytes,
           });
           if (!queryV3) throw new SearchReadError("INVALID_CANDIDATES");
@@ -527,7 +672,9 @@ export function pgSearchV2Reader(pool: Pool, signal?: AbortSignal): SearchV2Read
                   row.fiche_collecte_id !== identity.modelId ||
                   !ids.includes(row.id) ||
                   byId.has(row.id) ||
-                  Object.keys(data).some((key) => !auth.allowedFields.includes(key))
+                  Object.keys(data).some(
+                    (key) => !(projectionFields ?? auth.allowedFields).includes(key),
+                  )
                 ) {
                   throw new SearchReadError("INVALID_CANDIDATES");
                 }

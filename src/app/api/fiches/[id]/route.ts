@@ -1,10 +1,18 @@
 import { NextResponse } from "next/server";
 import { ficheResourceMetadata } from "@/app/api/_lib/fiche-resource-metadata";
 import {
+  assignFicheClass,
+  classifyFicheWithAi,
+  resolveClassificationAiClient,
+} from "@/application/use-cases/classification/manage-classification";
+import {
   deleteTemporaryFiche,
   setFicheArchivee,
   updateFiche,
 } from "@/application/use-cases/fiche/manage-fiches";
+import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
+import { pgClassificationRepository } from "@/infrastructure/db/classification-repository";
+import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { errorResponse } from "../../_lib/errors";
@@ -39,9 +47,10 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Ne
       return NextResponse.json({ fiche });
     }
     const pool = getPool();
-    const fiche = await updateFiche(
+    const fiches = pgFicheRepository(pool);
+    let fiche = await updateFiche(
       {
-        fiches: pgFicheRepository(pool),
+        fiches,
         ...(actor.organizationId === null
           ? {}
           : { readResourceMetadata: ficheResourceMetadata(pool, actor.organizationId) }),
@@ -50,6 +59,50 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Ne
       id,
       body,
     );
+    const manualClassId = typeof body.classeId === "string" ? body.classeId.trim() : "";
+    if (actor.organizationId !== null && manualClassId !== "") {
+      await assignFicheClass(
+        { fiches, classes: pgClassificationRepository(pool) },
+        actor.organizationId,
+        fiche.id,
+        manualClassId,
+        "user",
+      );
+      fiche = (await fiches.findById(actor.organizationId, fiche.id)) ?? fiche;
+    } else if (
+      actor.organizationId !== null &&
+      body.data !== undefined &&
+      fiche.classeId === null &&
+      fiche.ficheCollecteId !== undefined &&
+      fiche.ficheCollecteId !== null
+    ) {
+      const model = await pgFicheCollecteRepository(pool).findById(
+        actor.organizationId,
+        fiche.ficheCollecteId,
+      );
+      if (model?.retrieval?.mode === "search_v4") {
+        try {
+          await classifyFicheWithAi(
+            {
+              fiches,
+              classes: pgClassificationRepository(pool),
+              ai: await resolveClassificationAiClient(
+                pgAiClientFactory(pool),
+                actor.organizationId,
+              ),
+            },
+            actor.organizationId,
+            fiche.id,
+          );
+          fiche = (await fiches.findById(actor.organizationId, fiche.id)) ?? fiche;
+        } catch (error) {
+          console.error(
+            "[classification] échec à la modification",
+            error instanceof Error ? error.message : error,
+          );
+        }
+      }
+    }
     return NextResponse.json({ fiche });
   } catch (error) {
     return errorResponse(error);

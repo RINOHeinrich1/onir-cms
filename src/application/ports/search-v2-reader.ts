@@ -53,11 +53,18 @@ export type SearchObservation = Readonly<{
   samples: readonly SearchSample[];
   maxCandidates: number;
 }>;
+export type SearchReadContextClass = Readonly<{
+  id: string;
+  label: string;
+  aliases: readonly string[];
+  description: string;
+}>;
 export type SearchReadContext = Readonly<{
   catalog: SearchCatalog;
   observation: SearchObservation;
   maxCandidates: number;
   maxResults: number;
+  classes?: readonly SearchReadContextClass[];
 }>;
 export type SearchCandidateBatch = Readonly<{ candidates: readonly SearchCandidate[] }>;
 export type SearchExecutionResult =
@@ -81,11 +88,16 @@ export interface SearchV2Reader {
     context: SearchReadContext,
     intent: import("@/domain/search-v3/search-intent").ValidatedSearchV3Intent,
   ): Promise<SearchExecutionResult>;
+  searchV4?(
+    context: SearchReadContext,
+    intent: import("@/domain/search-v4/search-intent").ValidatedSearchV4Intent,
+  ): Promise<SearchExecutionResult>;
   pauseBudget?(): void;
   resumeBudget?(): void;
   hydrate(
     context: SearchReadContext,
     batches: readonly SearchCandidateBatch[],
     ids: readonly string[],
+    fields?: readonly string[],
   ): Promise<SearchReadResult<readonly Fiche[]>>;
 }

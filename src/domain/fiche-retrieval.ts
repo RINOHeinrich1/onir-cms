@@ -7,6 +7,7 @@ export const FICHE_RETRIEVAL_MODES = [
   "hybrid",
   "search_v2",
   "search_v3",
+  "search_v4",
 ] as const;
 export type FicheRetrievalMode = (typeof FICHE_RETRIEVAL_MODES)[number];
 
