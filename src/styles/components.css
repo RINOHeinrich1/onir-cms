@@ -13133,3 +13133,94 @@ a.subtab {
     flex-direction: column;
   }
 }
+
+.links-admin .chatbot-card-quick-actions {
+  position: absolute;
+  top: 0.65rem;
+  right: 3.15rem;
+  z-index: 4;
+  display: flex;
+  gap: 0.35rem;
+}
+
+.chatbot-card-quick-action {
+  display: grid;
+  place-items: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 0.5);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.92);
+  color: #1e5f4a;
+  text-decoration: none;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgb(0 40 30 / 0.12);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.chatbot-card-quick-action:hover {
+  background: #fff;
+}
+
+.chatbot-card-quick-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.chatbot-card-quick-action svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+.chatbot-card-menu-panel {
+  min-width: 17.5rem;
+}
+
+.action-menu-section + .action-menu-section {
+  margin-top: 0.35rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid rgb(30 95 74 / 0.14);
+}
+
+.action-menu-heading {
+  display: block;
+  padding: 0.3rem 0.65rem;
+  color: #65736e;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.action-menu-panel .action-menu-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  text-align: left;
+}
+
+.action-menu-entry > span:first-child {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.action-menu-entry strong {
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+.action-menu-entry small {
+  color: #65736e;
+  font-size: 0.7rem;
+  line-height: 1.25;
+}
+
+.action-menu-entry > span:last-child {
+  color: #1e5f4a;
+  font-size: 1rem;
+  line-height: 1;
+}
