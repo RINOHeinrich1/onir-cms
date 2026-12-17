@@ -1,4 +1,5 @@
 import type { AiClient } from "@/application/ports/ai-client";
+import type { AiClientFactory } from "@/application/ports/ai-client-factory";
 import type { ClassificationRepository } from "@/application/ports/classification-repository";
 import type { FicheRepository } from "@/application/ports/fiche-repository";
 import {
@@ -16,6 +17,23 @@ Tu ne crées une nouvelle classe que si aucune classe existante ne convient.
 Une classe est un texte court (ex: "smartphone", "tâche", "contrat"), pas une phrase ni une marque.
 Réponds uniquement en JSON: {"classId":"<id existant ou null>","newClass":{"label":"...","description":"..."}|null}.
 Si tu choisis un classId existant, newClass doit être null. Si tu proposes une nouvelle classe, classId doit être null.`;
+
+/** Résout le client IA de classification : usage « extraction » puis défaut org. */
+export async function resolveClassificationAiClient(
+  factory: AiClientFactory,
+  organizationId: string,
+): Promise<AiClient | null> {
+  const target = { organizationId, aiProviderId: null, aiModel: null };
+  if (factory.forUsage !== undefined) {
+    try {
+      const chain = await factory.forUsage(target, "extraction");
+      if (chain[0] !== undefined) return chain[0].client;
+    } catch {
+      // Repli sur la cible par défaut ci-dessous.
+    }
+  }
+  return factory.optionalTarget(target);
+}
 
 export type ProcessClassificationDependencies = {
   fiches: FicheRepository;
@@ -177,4 +195,48 @@ export async function classifyFicheWithAi(
     ficheRevision: `${fiche.id}:${fiche.createdAt}:${normalizeClassificationLabel(selected.label)}`,
   });
   return selected;
+}
+
+export type BackfillClassificationStats = {
+  total: number;
+  unclassified: number;
+  classified: number;
+  failed: number;
+  errors: { ficheId: string; message: string }[];
+};
+
+export async function classifyUnclassifiedFichesForModel(
+  deps: ProcessClassificationDependencies,
+  organizationId: string,
+  modelId: string,
+  options: { limit?: number; signal?: AbortSignal } = {},
+): Promise<BackfillClassificationStats> {
+  const all = await deps.fiches.list(organizationId, "toutes");
+  const candidates = all.filter(
+    (fiche) => fiche.ficheCollecteId === modelId && (fiche.classeId ?? null) === null,
+  );
+  const slice =
+    options.limit === undefined ? candidates : candidates.slice(0, Math.max(0, options.limit));
+  const stats: BackfillClassificationStats = {
+    total: all.filter((fiche) => fiche.ficheCollecteId === modelId).length,
+    unclassified: candidates.length,
+    classified: 0,
+    failed: 0,
+    errors: [],
+  };
+  for (const fiche of slice) {
+    try {
+      await classifyFicheWithAi(deps, organizationId, fiche.id, {
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+      });
+      stats.classified++;
+    } catch (error) {
+      stats.failed++;
+      stats.errors.push({
+        ficheId: fiche.id,
+        message: error instanceof Error ? error.message : "Classification impossible",
+      });
+    }
+  }
+  return stats;
 }

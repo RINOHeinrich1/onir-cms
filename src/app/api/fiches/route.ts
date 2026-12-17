@@ -3,6 +3,7 @@ import { ficheResourceMetadata } from "@/app/api/_lib/fiche-resource-metadata";
 import {
   assignFicheClass,
   classifyFicheWithAi,
+  resolveClassificationAiClient,
 } from "@/application/use-cases/classification/manage-classification";
 import { createFiche, listFiches } from "@/application/use-cases/fiche/manage-fiches";
 import { parseFicheArchiveFilter } from "@/domain/entities/fiche";
@@ -92,11 +93,10 @@ export async function POST(request: Request): Promise<NextResponse> {
               {
                 fiches,
                 classes,
-                ai: await pgAiClientFactory(pool).optionalTarget({
-                  organizationId: actor.organizationId,
-                  aiProviderId: null,
-                  aiModel: null,
-                }),
+                ai: await resolveClassificationAiClient(
+                  pgAiClientFactory(pool),
+                  actor.organizationId,
+                ),
               },
               actor.organizationId,
               fiche.id,
