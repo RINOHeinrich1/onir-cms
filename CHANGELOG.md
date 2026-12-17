@@ -5,6 +5,13 @@ Toutes les évolutions notables de ce projet sont documentées dans ce fichier.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 versionnement suit [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [0.55.0](https://github.com/RINOHeinrich1/onir-cms/compare/v0.54.1...v0.55.0) (2026-12-17)
+
+
+### Features
+
+* **search-v4:** classification dynamique, UI classe et recherche hybride ([#375](https://github.com/RINOHeinrich1/onir-cms/issues/375)) ([7f2673f](https://github.com/RINOHeinrich1/onir-cms/commit/7f2673f31decc42b7022cc1aa7f156536e99a346))
+
 ## [0.54.1](https://github.com/RINOHeinrich1/onir-cms/compare/v0.54.0...v0.54.1) (2026-12-16)
 
 
