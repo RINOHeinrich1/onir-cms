@@ -195,6 +195,31 @@ expected
 received
 ```
 
+### 7 bis. Diagnostic structuré avant réparation
+
+La boucle de réparation ne transmet pas seulement des erreurs brutes. Chaque échec produit un **diagnostic structuré** exploité par l’IA et par l’UI :
+
+```json
+{
+  "attempt": 1,
+  "stage": "validation",
+  "category": "schema_shape",
+  "rootCause": "Les éléments de select utilisent une forme libre au lieu de {alias, expr}.",
+  "violatedRule": "Un élément de select doit contenir exactement alias et expr.",
+  "evidence": [
+    { "path": "plan.select[0]", "expectedKeys": ["alias", "expr"], "receivedKeys": ["field"] }
+  ],
+  "repairInstruction": {
+    "mustDo": ["Réécrire select sous la forme [{alias, expr}]."],
+    "mustNotDo": ["Ne pas utiliser plan.fields ni plan.sort.", "Ne pas modifier les filtres valides."]
+  }
+}
+```
+
+Le diagnostic est **déterministe d’abord** : le moteur classe les erreurs de schéma, champ, type, paramètre, compilation ou exécution sans appel IA. Un diagnostic IA complémentaire n’est appelé que pour les erreurs ambiguës, multiples ou sémantiques. Le diagnostic IA doit référencer des `code` et `path` réellement présents dans les erreurs.
+
+Le prompt de réparation reçoit : plan précédent, erreurs, diagnostic, `mustDo`, `mustNotDo` et exemple minimal. Les composants valides du plan sont verrouillés et la réparation est bornée.
+
 ### 8. Relecture et validation du résultat
 
 Le test vérifie :

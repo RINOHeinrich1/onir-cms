@@ -1094,8 +1094,9 @@ export function validateBusinessViewPlan(
           errors,
           "INVALID_PLAN",
           `plan.select[${index}]`,
-          "Colonne de sélection invalide.",
+          "Colonne de sélection invalide : chaque élément doit contenir exactement alias et expr.",
           '{"alias":"...","expr":...}',
+          isObject(item) ? Object.keys(item).join(", ") : typeof item,
         );
         continue;
       }
@@ -1263,7 +1264,7 @@ export function validateBusinessViewPlan(
             errors,
             "INVALID_ORDER",
             `plan.orderBy[${index}]`,
-            "Tri invalide.",
+            "Tri invalide : chaque élément doit contenir exactement target et direction.",
             '{"target":"alias","direction":"asc|desc"}',
           );
           continue;

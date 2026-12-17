@@ -4,7 +4,7 @@ import type {
   BusinessViewExecutor,
 } from "@/application/ports/business-view-executor";
 import type { BusinessViewCatalog, BusinessViewError } from "@/domain/business-views/catalog";
-import type { BusinessViewPlan } from "@/domain/business-views/dsl";
+import { BUSINESS_VIEW_PLAN_JSON_SCHEMA, type BusinessViewPlan } from "@/domain/business-views/dsl";
 import {
   type ValidatedBusinessViewPlan,
   validateBusinessViewResponse,
@@ -13,6 +13,7 @@ import {
   type CompiledBusinessView,
   compileBusinessViewPlan,
 } from "@/infrastructure/db/business-views/compile-business-view";
+import { type BusinessViewDiagnosis, diagnoseBusinessViewErrors } from "./business-view-diagnosis";
 import {
   BUSINESS_VIEW_SYSTEM,
   buildBusinessViewExplanationPrompt,
@@ -36,6 +37,23 @@ export type BusinessViewExplanation = {
   assumptions: string[];
   limitations: string[];
 };
+export type BusinessViewTraceEvent = {
+  seq: number;
+  attempt: number;
+  stage: string;
+  status: "running" | "ok" | "warning" | "error";
+  message: string;
+  durationMs: number;
+  errors?: readonly BusinessViewError[];
+  diagnosis?: BusinessViewDiagnosis;
+};
+export type BusinessViewAttemptLog = {
+  attempt: number;
+  planRaw: string | null;
+  errors: readonly BusinessViewError[];
+  diagnosis?: BusinessViewDiagnosis;
+  durationMs: number;
+};
 export type GenerateBusinessViewInput = {
   organizationId: string;
   question: string;
@@ -45,19 +63,27 @@ export type GenerateBusinessViewInput = {
   traceId?: string;
   signal?: AbortSignal;
 };
-export type GenerateBusinessViewDependencies = { ai: AiClient; executor: BusinessViewExecutor };
+export type GenerateBusinessViewDependencies = {
+  ai: AiClient;
+  executor: BusinessViewExecutor;
+  onEvent?: (event: BusinessViewTraceEvent) => void | Promise<void>;
+};
+type CommonResult = {
+  attempts: number;
+  trace: readonly BusinessViewTraceEvent[];
+  attemptLogs: readonly BusinessViewAttemptLog[];
+};
 export type GenerateBusinessViewResult =
-  | {
+  | ({
       ok: true;
       kind: "plan";
       plan: ValidatedBusinessViewPlan;
       compiled: CompiledBusinessView;
       execution: Extract<BusinessViewExecutionOutcome, { status: "ok" | "empty" }>;
       explanation: BusinessViewExplanation;
-      attempts: number;
-    }
-  | { ok: true; kind: "clarification" | "impossible"; response: unknown; attempts: number }
-  | { ok: false; kind: "error"; errors: readonly BusinessViewError[]; attempts: number };
+    } & CommonResult)
+  | ({ ok: true; kind: "clarification" | "impossible"; response: unknown } & CommonResult)
+  | ({ ok: false; kind: "error"; errors: readonly BusinessViewError[] } & CommonResult);
 
 function parseObject(raw: string): Record<string, unknown> | null {
   try {
@@ -112,44 +138,202 @@ export async function generateBusinessView(
   input: GenerateBusinessViewInput,
 ): Promise<GenerateBusinessViewResult> {
   const maxRepairs = Math.max(0, Math.min(input.maxRepairs ?? 2, 2));
+  const trace: BusinessViewTraceEvent[] = [];
+  const attemptLogs: BusinessViewAttemptLog[] = [];
+  let seq = 0;
+  const emit = async (event: Omit<BusinessViewTraceEvent, "seq">): Promise<void> => {
+    const full: BusinessViewTraceEvent = { ...event, seq: ++seq };
+    trace.push(full);
+    if (deps.onEvent !== undefined) await deps.onEvent(full);
+  };
+  await emit({
+    attempt: 0,
+    stage: "scope.resolved",
+    status: "ok",
+    message: "Périmètre et catalogue prêts",
+    durationMs: 0,
+  });
   let attempts = 0;
-  let repair: { previousPlan: string; errors: readonly unknown[] } | undefined;
+  let repair:
+    | { previousPlan: string; errors: readonly unknown[]; diagnosis?: BusinessViewDiagnosis }
+    | undefined;
   let errors: BusinessViewError[] = [];
   while (attempts <= maxRepairs) {
     attempts++;
-    const raw = await deps.ai.complete({
+    const started = performance.now();
+    await emit({
+      attempt: attempts,
+      stage: "ai.plan.started",
+      status: "running",
+      message: "Génération du plan par l’IA",
+      durationMs: 0,
+    });
+    const planPrompt = buildBusinessViewPrompt(input.catalog, input.question, repair);
+    const planInput = {
       system: BUSINESS_VIEW_SYSTEM,
-      messages: [
-        { role: "user", content: buildBusinessViewPrompt(input.catalog, input.question, repair) },
-      ],
+      messages: [{ role: "user" as const, content: planPrompt }],
       structured: true,
-      reasoning: "disabled",
+      reasoning: "disabled" as const,
       maxTokens: 4000,
       singleAttempt: true,
       usageOperation: "business_view_plan",
       ...(input.signal === undefined ? {} : { signal: input.signal }),
+    };
+    let raw: string;
+    if (deps.ai.completeWithTools !== undefined) {
+      const toolResult = await deps.ai.completeWithTools({
+        ...planInput,
+        tools: [
+          {
+            name: "submit_business_view_plan",
+            description: "Soumettre un plan DSL v1 strict pour une vue métier.",
+            parameters: BUSINESS_VIEW_PLAN_JSON_SCHEMA as unknown as Record<string, unknown>,
+          },
+        ],
+        toolChoice: "auto",
+      });
+      const call = toolResult.toolCalls.find((entry) => entry.name === "submit_business_view_plan");
+      raw = call?.arguments ?? toolResult.content;
+    } else {
+      raw = await deps.ai.complete(planInput);
+    }
+    const planMs = Math.round(performance.now() - started);
+    await emit({
+      attempt: attempts,
+      stage: "ai.plan.completed",
+      status: "ok",
+      message: "Plan IA reçu",
+      durationMs: planMs,
+    });
+    const validationStarted = performance.now();
+    await emit({
+      attempt: attempts,
+      stage: "validation.started",
+      status: "running",
+      message: "Validation du plan",
+      durationMs: 0,
     });
     const response = validateBusinessViewResponse(raw, input.catalog);
+    const validationMs = Math.round(performance.now() - validationStarted);
     if (response.ok && "response" in response) {
-      return { ok: true, kind: response.kind, response: response.response, attempts };
+      await emit({
+        attempt: attempts,
+        stage: "validation.completed",
+        status: "warning",
+        message: `Réponse IA : ${response.kind}`,
+        durationMs: validationMs,
+      });
+      return {
+        ok: true,
+        kind: response.kind,
+        response: response.response,
+        attempts,
+        trace,
+        attemptLogs,
+      };
     }
     if (!response.ok || !("value" in response)) {
-      errors = [...response.errors];
-      repair = { previousPlan: raw.slice(0, 24000), errors };
+      errors = response.ok
+        ? [{ code: "INVALID_PLAN", path: "$", message: "Réponse IA invalide" }]
+        : [...response.errors];
+      const diagnosis = diagnoseBusinessViewErrors(errors, "validation");
+      attemptLogs.push({
+        attempt: attempts,
+        planRaw: raw.slice(0, 24000),
+        errors,
+        diagnosis,
+        durationMs: planMs + validationMs,
+      });
+      await emit({
+        attempt: attempts,
+        stage: "validation.completed",
+        status: "error",
+        message: diagnosis.rootCause,
+        durationMs: validationMs,
+        errors,
+        diagnosis,
+      });
+      await emit({
+        attempt: attempts,
+        stage: "diagnostic.created",
+        status: "warning",
+        message: diagnosis.violatedRule,
+        durationMs: 0,
+        errors,
+        diagnosis,
+      });
+      repair = { previousPlan: raw.slice(0, 24000), errors, diagnosis };
       continue;
     }
     const validated: ValidatedBusinessViewPlan = response.value;
+    await emit({
+      attempt: attempts,
+      stage: "validation.completed",
+      status: "ok",
+      message: "Plan conforme au DSL v1",
+      durationMs: validationMs,
+    });
+    const compilationStarted = performance.now();
+    await emit({
+      attempt: attempts,
+      stage: "compile.started",
+      status: "running",
+      message: "Compilation SQL déterministe",
+      durationMs: 0,
+    });
     const compiled = compileBusinessViewPlan({
       plan: validated as BusinessViewPlan,
       catalog: input.catalog,
       organizationId: input.organizationId,
       parameterValues: validated.testVariables,
     });
+    const compilationMs = Math.round(performance.now() - compilationStarted);
     if (!compiled.ok) {
       errors = [...compiled.errors];
-      repair = { previousPlan: raw.slice(0, 24000), errors: compiled.errors };
+      const diagnosis = diagnoseBusinessViewErrors(errors, "compilation");
+      attemptLogs.push({
+        attempt: attempts,
+        planRaw: raw.slice(0, 24000),
+        errors,
+        diagnosis,
+        durationMs: planMs + validationMs + compilationMs,
+      });
+      await emit({
+        attempt: attempts,
+        stage: "compile.completed",
+        status: "error",
+        message: diagnosis.rootCause,
+        durationMs: compilationMs,
+        errors,
+        diagnosis,
+      });
+      await emit({
+        attempt: attempts,
+        stage: "diagnostic.created",
+        status: "warning",
+        message: diagnosis.violatedRule,
+        durationMs: 0,
+        errors,
+        diagnosis,
+      });
+      repair = { previousPlan: raw.slice(0, 24000), errors, diagnosis };
       continue;
     }
+    await emit({
+      attempt: attempts,
+      stage: "compile.completed",
+      status: "ok",
+      message: "SQL compilé et vérifié",
+      durationMs: compilationMs,
+    });
+    const testStarted = performance.now();
+    await emit({
+      attempt: attempts,
+      stage: "test.started",
+      status: "running",
+      message: "Exécution automatique du test avec données factices",
+      durationMs: 0,
+    });
     const execution = await deps.executor.execute({
       organizationId: input.organizationId,
       sql: compiled.value.sql,
@@ -158,6 +342,7 @@ export async function generateBusinessView(
       maxRows: input.maxRows ?? Math.min(100, input.catalog.maxLimit),
       ...(input.traceId === undefined ? {} : { traceId: input.traceId }),
     });
+    const testMs = Math.round(performance.now() - testStarted);
     if (execution.status === "error") {
       errors = [
         {
@@ -166,9 +351,50 @@ export async function generateBusinessView(
           message: `${execution.code}: ${execution.message}`,
         },
       ];
-      repair = { previousPlan: raw.slice(0, 24000), errors };
+      const diagnosis = diagnoseBusinessViewErrors(errors, "execution");
+      attemptLogs.push({
+        attempt: attempts,
+        planRaw: raw.slice(0, 24000),
+        errors,
+        diagnosis,
+        durationMs: planMs + validationMs + compilationMs + testMs,
+      });
+      await emit({
+        attempt: attempts,
+        stage: "test.completed",
+        status: "error",
+        message: execution.message,
+        durationMs: testMs,
+        errors,
+        diagnosis,
+      });
+      await emit({
+        attempt: attempts,
+        stage: "diagnostic.created",
+        status: "warning",
+        message: diagnosis.violatedRule,
+        durationMs: 0,
+        errors,
+        diagnosis,
+      });
+      repair = { previousPlan: raw.slice(0, 24000), errors, diagnosis };
       continue;
     }
+    await emit({
+      attempt: attempts,
+      stage: "test.completed",
+      status: "ok",
+      message: `${execution.rowCount} ligne(s) au test`,
+      durationMs: testMs,
+    });
+    const confirmStarted = performance.now();
+    await emit({
+      attempt: attempts,
+      stage: "ai.confirmation.started",
+      status: "running",
+      message: "L’IA confirme-t-elle que le résultat répond à la question ?",
+      durationMs: 0,
+    });
     const explanationRaw = await deps.ai.complete({
       system: BUSINESS_VIEW_SYSTEM,
       messages: [
@@ -195,25 +421,71 @@ export async function generateBusinessView(
       usageOperation: "business_view_explanation",
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
+    const confirmMs = Math.round(performance.now() - confirmStarted);
     const explanation = parseExplanation(explanationRaw);
-    if (explanation === null) {
-      errors = [
-        { code: "COMPILATION_FAILED", path: "$explanation", message: "Explication IA invalide" },
-      ];
-      repair = { previousPlan: raw.slice(0, 24000), errors };
-      continue;
-    }
-    if (!explanation.answersQuestion) {
+    if (explanation === null || !explanation.answersQuestion) {
       errors = [
         {
           code: "COMPILATION_FAILED",
           path: "$confirmation",
-          message: explanation.confirmation || "Le calcul ne répond pas à la question.",
+          message:
+            explanation === null
+              ? "Explication IA invalide"
+              : explanation.confirmation || "Le calcul ne répond pas à la question.",
         },
       ];
-      repair = { previousPlan: raw.slice(0, 24000), errors };
+      const diagnosis = diagnoseBusinessViewErrors(
+        errors,
+        explanation === null ? "compilation" : "confirmation",
+      );
+      attemptLogs.push({
+        attempt: attempts,
+        planRaw: raw.slice(0, 24000),
+        errors,
+        diagnosis,
+        durationMs: planMs + validationMs + compilationMs + testMs + confirmMs,
+      });
+      await emit({
+        attempt: attempts,
+        stage: "ai.confirmation.completed",
+        status: "error",
+        message: errors[0]?.message ?? "Confirmation refusée",
+        durationMs: confirmMs,
+        errors,
+        diagnosis,
+      });
+      await emit({
+        attempt: attempts,
+        stage: "diagnostic.created",
+        status: "warning",
+        message: diagnosis.violatedRule,
+        durationMs: 0,
+        errors,
+        diagnosis,
+      });
+      repair = { previousPlan: raw.slice(0, 24000), errors, diagnosis };
       continue;
     }
+    await emit({
+      attempt: attempts,
+      stage: "ai.confirmation.completed",
+      status: "ok",
+      message: explanation.confirmation,
+      durationMs: confirmMs,
+    });
+    await emit({
+      attempt: attempts,
+      stage: "explanation.completed",
+      status: "ok",
+      message: "Explication générée",
+      durationMs: 0,
+    });
+    attemptLogs.push({
+      attempt: attempts,
+      planRaw: raw.slice(0, 24000),
+      errors: [],
+      durationMs: planMs + validationMs + compilationMs + testMs + confirmMs,
+    });
     return {
       ok: true,
       kind: "plan",
@@ -222,7 +494,17 @@ export async function generateBusinessView(
       execution,
       explanation,
       attempts,
+      trace,
+      attemptLogs,
     };
   }
-  return { ok: false, kind: "error", errors, attempts };
+  await emit({
+    attempt: attempts,
+    stage: "run.failed",
+    status: "error",
+    message: "Le plan n’a pas pu être validé après toutes les tentatives.",
+    durationMs: 0,
+    errors,
+  });
+  return { ok: false, kind: "error", errors, attempts, trace, attemptLogs };
 }

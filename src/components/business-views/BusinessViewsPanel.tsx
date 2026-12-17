@@ -38,16 +38,133 @@ type Explanation = {
   assumptions: string[];
   limitations: string[];
 };
+type TraceEvent = {
+  seq: number;
+  attempt: number;
+  stage: string;
+  status: "running" | "ok" | "warning" | "error";
+  message: string;
+  durationMs: number;
+  errors?: { code: string; path: string; message: string; expected?: string; received?: string }[];
+  diagnosis?: {
+    category: string;
+    rootCause: string;
+    violatedRule: string;
+    evidence: {
+      code: string;
+      path: string;
+      message: string;
+      expected?: string;
+      received?: string;
+    }[];
+    repairInstruction: { mustDo: string[]; mustNotDo: string[] };
+  };
+};
+type AttemptLog = {
+  attempt: number;
+  planRaw: string | null;
+  errors: { code: string; path: string; message: string; expected?: string; received?: string }[];
+  diagnosis?: TraceEvent["diagnosis"];
+  durationMs: number;
+};
 type DisplayResult =
-  | { kind: "plan"; view: ViewDto; execution: Execution; explanation: Explanation }
+  | {
+      kind: "plan";
+      view: ViewDto;
+      execution: Execution;
+      explanation: Explanation;
+      trace?: TraceEvent[];
+      attemptLogs?: AttemptLog[];
+    }
   | { kind: "clarification"; question: string; reasons: string[] }
   | { kind: "impossible"; reason: string; missingFields?: string[] }
-  | { kind: "error"; errors: { path?: string; message: string }[] };
+  | {
+      kind: "error";
+      errors: { path?: string; message: string }[];
+      trace?: TraceEvent[];
+      attemptLogs?: AttemptLog[];
+    };
 
 function cell(value: unknown): string {
   if (value === null || value === undefined) return "—";
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
+}
+
+function TraceTimeline({
+  trace,
+  attemptLogs,
+}: {
+  trace?: TraceEvent[];
+  attemptLogs?: AttemptLog[];
+}) {
+  if ((trace?.length ?? 0) === 0 && (attemptLogs?.length ?? 0) === 0) return null;
+  const color = (status: string) =>
+    status === "ok"
+      ? "#1e5f4a"
+      : status === "error"
+        ? "#b42318"
+        : status === "warning"
+          ? "#a15c00"
+          : "#1d4ed8";
+  return (
+    <section className="card" style={{ marginTop: "1rem", display: "grid", gap: "0.6rem" }}>
+      <h3 style={{ margin: 0 }}>Construction du plan</h3>
+      {(attemptLogs ?? []).map((log) => (
+        <div
+          key={`attempt-${log.attempt}`}
+          style={{
+            display: "grid",
+            gap: "0.35rem",
+            paddingLeft: "0.75rem",
+            borderLeft: `3px solid ${log.errors.length ? color("error") : color("ok")}`,
+          }}
+        >
+          <strong>
+            Tentative {log.attempt} · {log.errors.length ? "Plan non conforme" : "Plan accepté"} ·{" "}
+            {log.durationMs} ms
+          </strong>
+          {log.errors.map((error) => (
+            <span
+              key={`${log.attempt}-${error.path}-${error.code}`}
+              style={{ color: color("error"), fontSize: "0.82rem" }}
+            >
+              {error.code} — {error.path} : {error.message}
+              {error.expected ? ` · attendu: ${error.expected}` : ""}
+              {error.received ? ` · reçu: ${error.received}` : ""}
+            </span>
+          ))}
+          {log.diagnosis ? (
+            <details style={{ fontSize: "0.82rem" }}>
+              <summary style={{ cursor: "pointer" }}>
+                Diagnostic et instruction de réparation
+              </summary>
+              <p>
+                <strong>Cause :</strong> {log.diagnosis.rootCause}
+              </p>
+              <p>
+                <strong>Règle :</strong> {log.diagnosis.violatedRule}
+              </p>
+              <p>
+                <strong>À faire :</strong> {log.diagnosis.repairInstruction.mustDo.join(" ")}
+              </p>
+              <p>
+                <strong>À éviter :</strong> {log.diagnosis.repairInstruction.mustNotDo.join(" ")}
+              </p>
+            </details>
+          ) : null}
+        </div>
+      ))}
+      {(trace ?? [])
+        .filter((event) => event.status === "running" || event.stage === "run.failed")
+        .map((event) => (
+          <span key={event.seq} style={{ color: color(event.status), fontSize: "0.8rem" }}>
+            {event.attempt > 0 ? `Tentative ${event.attempt} · ` : ""}
+            {event.message}
+          </span>
+        ))}
+    </section>
+  );
 }
 
 function ResultBlock({ result }: { result: DisplayResult }) {
@@ -229,6 +346,10 @@ export function BusinessViewsPanel({
           view,
           execution: json.execution as Execution,
           explanation: json.explanation as Explanation,
+          ...(Array.isArray(json.trace) ? { trace: json.trace as TraceEvent[] } : {}),
+          ...(Array.isArray(json.attemptLogs)
+            ? { attemptLogs: json.attemptLogs as AttemptLog[] }
+            : {}),
         });
       }
     } catch (cause) {
@@ -360,7 +481,17 @@ export function BusinessViewsPanel({
         </section>
       ) : null}
 
-      {result !== null ? <ResultBlock result={result} /> : null}
+      {result !== null ? (
+        <>
+          <ResultBlock result={result} />
+          <TraceTimeline
+            {...("trace" in result && result.trace !== undefined ? { trace: result.trace } : {})}
+            {...("attemptLogs" in result && result.attemptLogs !== undefined
+              ? { attemptLogs: result.attemptLogs }
+              : {})}
+          />
+        </>
+      ) : null}
 
       <section className="card">
         <h2 style={{ marginTop: 0 }}>Vues métier</h2>

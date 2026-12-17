@@ -40,7 +40,7 @@ function catalogForPrompt(catalog: BusinessViewCatalog): unknown {
 export function buildBusinessViewPrompt(
   catalog: BusinessViewCatalog,
   question: string,
-  repair?: { previousPlan: string; errors: readonly unknown[] },
+  repair?: { previousPlan: string; errors: readonly unknown[]; diagnosis?: unknown },
 ): string {
   return JSON.stringify({
     task: "Générer une vue métier depuis la question et le catalogue.",

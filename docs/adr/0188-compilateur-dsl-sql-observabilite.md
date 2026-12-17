@@ -383,6 +383,31 @@ compilerVersion
 modelVersions
 ```
 
+#### 7.1 bis. Événements temps réel de construction de plan
+
+La construction d’une vue métier émet un flux d’événements ordonnés (`runId`, `seq`, `attempt`, `stage`, `status`, `durationMs`, `errors`, `diagnosis`) consommable en temps réel (SSE) et persistable pour audit :
+
+```text
+run.started
+scope.resolved
+catalog.loaded
+ai.plan.started
+ai.plan.completed
+validation.completed
+diagnostic.created
+repair.started
+ai.repair.completed
+compile.completed
+test.started
+test.completed
+ai.confirmation.completed
+explanation.completed
+view.saved
+run.failed
+```
+
+Chaque tentative est tracée séparément avec son plan brut (détail technique), ses erreurs, son diagnostic et l’instruction de réparation. Aucune donnée sensible n’est exposée dans le flux.
+
 #### 7.2 Trace d’étapes
 
 Chaque compilation/exécution journalise des événements structurés par étape :
