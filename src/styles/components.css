@@ -13376,3 +13376,64 @@ a.subtab {
   overflow-y: auto;
   padding-right: 0.15rem;
 }
+
+.action-menu-entry-label {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.action-menu-entry-icon {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: #1e5f4a;
+}
+
+.action-menu-group-body > button,
+.action-menu-group-body > a {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.action-menu-group-body > a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.action-menu-group-body > button,
+.action-menu-group-body > a,
+.action-menu-group-body .action-menu-entry {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.5rem 0.65rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.82rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.action-menu-group-body > button:hover:not(:disabled),
+.action-menu-group-body > a:hover,
+.action-menu-group-body .action-menu-entry:hover:not(:disabled) {
+  background: rgb(30 95 74 / 0.07);
+}
+
+.action-menu-group-body > button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.action-menu-group-body > button.danger {
+  color: #b42318;
+}
+
+.action-menu-group-body > button.danger .action-menu-entry-icon {
+  color: #b42318;
+}
