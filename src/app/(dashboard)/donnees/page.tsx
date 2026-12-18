@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { actorCan } from "@/application/actor";
 import { listFiches } from "@/application/use-cases/fiche/manage-fiches";
-import { BusinessViewsPanel } from "@/components/business-views/BusinessViewsPanel";
+import { BusinessViewsList } from "@/components/business-views/BusinessViewsList";
 import { DataGroupToggle } from "@/components/fiches/DataGroupToggle";
 import { DataModelBulkToolbar } from "@/components/fiches/DataModelBulkToolbar";
 import { DataModelCard } from "@/components/fiches/DataModelCard";
@@ -75,26 +75,22 @@ export default async function DataPage({
             </p>
           </div>
         </div>
-        <BusinessViewsPanel
-          initialViews={views.map((view) => ({
+        {actorCan(context.actor, "project:write") ? (
+          <Link className="btn" href="/donnees/vues-metier/nouvelle">
+            Nouvelle vue métier
+          </Link>
+        ) : null}
+        <BusinessViewsList
+          canWrite={actorCan(context.actor, "project:write")}
+          views={views.map((view) => ({
             id: view.id,
             title: view.title,
             question: view.question,
             status: view.status,
+            scope: view.scope,
             updatedAt: view.updatedAt,
             lastExecutedAt: view.lastExecutedAt,
           }))}
-          models={models.map((model) => ({
-            id: model.id,
-            label: model.label,
-            version: model.version,
-          }))}
-          projects={projects.map((group) => ({
-            id: group.id,
-            label: group.label,
-            modelIds: [...group.modelIds],
-          }))}
-          canWrite={actorCan(context.actor, "project:write")}
         />
       </section>
     );

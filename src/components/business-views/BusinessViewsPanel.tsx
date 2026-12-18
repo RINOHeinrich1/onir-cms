@@ -240,7 +240,19 @@ function ResultBlock({ result }: { result: DisplayResult }) {
   }
   return (
     <section className="card" style={{ marginTop: "1rem" }}>
-      <h3>{result.view.title}</h3>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "0.75rem",
+        }}
+      >
+        <h3 style={{ margin: 0 }}>{result.view.title}</h3>
+        <a className="btn ghost small" href={`/donnees/vues-metier/${result.view.id}`}>
+          Ouvrir la vue
+        </a>
+      </div>
       <p className="hint">
         {result.execution.rowCount} ligne(s) · exécuté{" "}
         {new Date(result.execution.executedAt).toLocaleString("fr-FR")}
@@ -312,11 +324,13 @@ export function BusinessViewsPanel({
   models,
   projects,
   canWrite,
+  hideList = false,
 }: {
   initialViews: ViewDto[];
   models: ModelOption[];
   projects: ProjectOption[];
   canWrite: boolean;
+  hideList?: boolean;
 }) {
   const [views, setViews] = useState(initialViews);
   const [question, setQuestion] = useState("");
@@ -690,70 +704,72 @@ export function BusinessViewsPanel({
         </>
       ) : null}
 
-      <section className="card">
-        <h2 style={{ marginTop: 0 }}>Vues métier</h2>
-        {views.length === 0 ? (
-          <p className="hint">Aucune vue métier enregistrée pour le moment.</p>
-        ) : (
-          <div className="table-scroll">
-            <table className="table table-cards">
-              <thead>
-                <tr>
-                  <th>Vue</th>
-                  <th>Statut</th>
-                  <th>Dernière exécution</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {views.map((view) => (
-                  <tr key={view.id}>
-                    <td>
-                      <strong>{view.title}</strong>
-                      <br />
-                      <span className="hint">{view.question}</span>
-                    </td>
-                    <td>
-                      <span className="badge">{view.status}</span>
-                    </td>
-                    <td>
-                      {view.lastExecutedAt
-                        ? new Date(view.lastExecutedAt).toLocaleString("fr-FR")
-                        : "—"}
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="btn ghost small"
-                        disabled={detailLoadingId === view.id}
-                        onClick={() => void openDetails(view)}
-                      >
-                        {detailLoadingId === view.id ? "Chargement…" : "Détails"}
-                      </button>{" "}
-                      <button
-                        type="button"
-                        className="btn small"
-                        disabled={!canWrite || runningId !== null}
-                        onClick={() => void execute(view)}
-                      >
-                        {runningId === view.id ? "Exécution…" : "Exécuter"}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn ghost small"
-                        disabled={!canWrite}
-                        onClick={() => void remove(view)}
-                      >
-                        Supprimer
-                      </button>
-                    </td>
+      {hideList ? null : (
+        <section className="card">
+          <h2 style={{ marginTop: 0 }}>Vues métier</h2>
+          {views.length === 0 ? (
+            <p className="hint">Aucune vue métier enregistrée pour le moment.</p>
+          ) : (
+            <div className="table-scroll">
+              <table className="table table-cards">
+                <thead>
+                  <tr>
+                    <th>Vue</th>
+                    <th>Statut</th>
+                    <th>Dernière exécution</th>
+                    <th>Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+                </thead>
+                <tbody>
+                  {views.map((view) => (
+                    <tr key={view.id}>
+                      <td>
+                        <strong>{view.title}</strong>
+                        <br />
+                        <span className="hint">{view.question}</span>
+                      </td>
+                      <td>
+                        <span className="badge">{view.status}</span>
+                      </td>
+                      <td>
+                        {view.lastExecutedAt
+                          ? new Date(view.lastExecutedAt).toLocaleString("fr-FR")
+                          : "—"}
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn ghost small"
+                          disabled={detailLoadingId === view.id}
+                          onClick={() => void openDetails(view)}
+                        >
+                          {detailLoadingId === view.id ? "Chargement…" : "Détails"}
+                        </button>{" "}
+                        <button
+                          type="button"
+                          className="btn small"
+                          disabled={!canWrite || runningId !== null}
+                          onClick={() => void execute(view)}
+                        >
+                          {runningId === view.id ? "Exécution…" : "Exécuter"}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn ghost small"
+                          disabled={!canWrite}
+                          onClick={() => void remove(view)}
+                        >
+                          Supprimer
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
       {detail !== null ? (
         <Modal title={`Détails — ${detail.view.title}`} onClose={() => setDetail(null)} wide>
           <div style={{ display: "grid", gap: "1rem" }}>
