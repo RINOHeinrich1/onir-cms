@@ -46,6 +46,8 @@ export type BusinessViewTraceEvent = {
   durationMs: number;
   errors?: readonly BusinessViewError[];
   diagnosis?: BusinessViewDiagnosis;
+  sql?: string;
+  sqlHash?: string;
 };
 export type BusinessViewAttemptLog = {
   attempt: number;
@@ -346,7 +348,7 @@ export async function generateBusinessView(
     if (execution.status === "error") {
       errors = [
         {
-          code: "COMPILATION_FAILED",
+          code: "EXECUTION_FAILED",
           path: "$execution",
           message: `${execution.code}: ${execution.message}${execution.dbCode ? ` (${execution.dbCode})` : ""}`,
           ...(execution.dbCode === undefined

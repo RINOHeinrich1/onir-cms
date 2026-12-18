@@ -789,7 +789,7 @@ function parseParameters(raw: unknown, scope: Scope): Map<string, BusinessViewPa
         "INVALID_PLAN",
         `plan.parameters[${index}]`,
         "Définition de paramètre invalide.",
-        '{"name":"...","type":"string|number|boolean|date"}',
+        '{"name":"...","type":"string|number|boolean|date","required?":true,"label?":"..."}',
         JSON.stringify(entry),
       );
       continue;
@@ -802,6 +802,27 @@ function parseParameters(raw: unknown, scope: Scope): Map<string, BusinessViewPa
         "Nom de paramètre dupliqué.",
         "nom unique",
         entry.name,
+      );
+      continue;
+    }
+    if (
+      entry.label !== undefined &&
+      (typeof entry.label !== "string" || entry.label.length > 160)
+    ) {
+      err(
+        scope.errors,
+        "INVALID_PLAN",
+        `plan.parameters[${index}].label`,
+        "label doit être une chaîne de 160 caractères maximum.",
+      );
+      continue;
+    }
+    if (entry.description !== undefined && typeof entry.description !== "string") {
+      err(
+        scope.errors,
+        "INVALID_PLAN",
+        `plan.parameters[${index}].description`,
+        "description doit être une chaîne.",
       );
       continue;
     }

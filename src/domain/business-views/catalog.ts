@@ -58,7 +58,8 @@ export type BusinessViewErrorCode =
   | "INVALID_ORDER"
   | "PLAN_TOO_COMPLEX"
   | "FORBIDDEN_FIELD"
-  | "COMPILATION_FAILED";
+  | "COMPILATION_FAILED"
+  | "EXECUTION_FAILED";
 
 export type BusinessViewError = Readonly<{
   code: BusinessViewErrorCode;

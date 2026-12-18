@@ -548,6 +548,8 @@ Les essais sur PostgreSQL réel ont mis en évidence quatre invariants obligatoi
 2. **Paramètres d’organisation** : un seul cast `::uuid` par placeholder ; pas de `$1::uuid::uuid`.
 3. **Alias d’ordre** : `orderBy.target` peut référencer soit un alias de sortie, soit un champ sélectionné/groupé ; le compilateur le normalise vers l’alias de sortie. Un champ sélectionné sous plusieurs alias exige l’alias explicite.
 4. **Erreurs d’exécution exploitables** : l’exécuteur expose `code`, `dbCode` et un message assaini dans l’erreur structurée et le diagnostic, afin que la réparation IA dispose de la cause réelle. Le message utilisateur reste neutre.
+5. **Schéma et validateur alignés** : le JSON Schema des expressions énumère chaque nœud (`field`, `literal`, `param`, `compare`, `logical`, `not`, `arithmetic`, `case`, `call`) ; les métadonnées de paramètre (`label`, `description`) sont autorisées et validées de la même manière côté schéma et côté serveur.
+6. **Séparation plan / compilation / exécution** : une erreur PostgreSQL est classée `execution_error`, pas `COMPILATION_FAILED` ; le SQL compilé, son hash et `dbCode/dbMessage` sont tracés dans l’événement d’échec sans exposer les valeurs sensibles.
 
 Ces invariants sont couverts par des tests d’intégration PostgreSQL exécutant réellement les plans sur les types `number`, `date`, `boolean`, `select` et `multi`.
 

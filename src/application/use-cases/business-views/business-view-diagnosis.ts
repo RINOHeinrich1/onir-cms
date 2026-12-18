@@ -33,6 +33,7 @@ function categoryFor(code: string): BusinessViewDiagnosisCategory {
   if (["MISSING_TEST_VARIABLE", "INVALID_TEST_VARIABLE", "UNKNOWN_PARAMETER"].includes(code))
     return "parameter";
   if (["COMPILATION_FAILED"].includes(code)) return "compilation";
+  if (["EXECUTION_FAILED"].includes(code)) return "execution";
   if (
     [
       "DSL_VERSION_UNSUPPORTED",
@@ -97,6 +98,18 @@ export function diagnoseBusinessViewErrors(
   if (category === "semantic_type") {
     mustDo.push("Respecter le type du champ et les opérateurs autorisés pour ce champ.");
     mustNotDo.push("Ne pas utiliser un opérateur incompatible avec le type.");
+  }
+  if (category === "compilation") {
+    mustDo.push(
+      "Identifier le sous-arbre DSL à l’origine de l’erreur de compilation et vérifier le SQL compilé.",
+    );
+    mustNotDo.push("Ne pas réécrire arbitrairement les composants valides du plan.");
+  }
+  if (category === "execution") {
+    mustDo.push(
+      "Lire l’erreur PostgreSQL (dbCode/dbMessage), vérifier le SQL compilé et corriger le plan ou signaler un bug compilateur.",
+    );
+    mustNotDo.push("Ne pas ignorer l’erreur SQL ni régénérer un plan sans rapport avec l’erreur.");
   }
   if (category === "confirmation") {
     mustDo.push(

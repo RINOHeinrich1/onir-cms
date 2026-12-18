@@ -59,6 +59,8 @@ type TraceEvent = {
     }[];
     repairInstruction: { mustDo: string[]; mustNotDo: string[] };
   };
+  sql?: string;
+  sqlHash?: string;
 };
 type AttemptLog = {
   attempt: number;
@@ -125,6 +127,12 @@ function TraceTimeline({ trace }: { trace?: TraceEvent[] }) {
               <div>Règle : {event.diagnosis.violatedRule}</div>
               <div>À faire : {event.diagnosis.repairInstruction.mustDo.join(" ")}</div>
               <div>À éviter : {event.diagnosis.repairInstruction.mustNotDo.join(" ")}</div>
+              {event.sql ? (
+                <details>
+                  <summary>SQL compilé ({event.sqlHash ?? "hash inconnu"})</summary>
+                  <pre style={{ whiteSpace: "pre-wrap", margin: "0.25rem 0" }}>{event.sql}</pre>
+                </details>
+              ) : null}
             </div>
           ) : null}
         </div>
