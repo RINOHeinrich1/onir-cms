@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Modal } from "@/components/ui/Modal";
 
 type ModelOption = { id: string; label: string; version: number };
 type ProjectOption = { id: string; label: string; modelIds: string[] };
@@ -302,6 +303,13 @@ export function BusinessViewsPanel({
   const [runningId, setRunningId] = useState<string | null>(null);
   const [result, setResult] = useState<DisplayResult | null>(null);
   const [liveTrace, setLiveTrace] = useState<TraceEvent[]>([]);
+  const [detail, setDetail] = useState<{
+    view: ViewDto;
+    sql: string;
+    plan: unknown;
+    testVariables: Record<string, unknown>;
+  } | null>(null);
+  const [detailLoadingId, setDetailLoadingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const options =
     scopeType === "projects"
@@ -467,6 +475,48 @@ export function BusinessViewsPanel({
     }
   }
 
+  async function openDetails(view: ViewDto): Promise<void> {
+    setDetailLoadingId(view.id);
+    setError(null);
+    try {
+      const response = await fetch(`/api/business-views/${view.id}`);
+      const json = (await response.json().catch(() => ({}))) as {
+        view?: {
+          id: string;
+          title: string;
+          question: string;
+          status: string;
+          updatedAt: string;
+          lastExecutedAt: string | null;
+          compiledSql?: string;
+          plan?: unknown;
+          testVariables?: Record<string, unknown>;
+        };
+        error?: string;
+      };
+      if (!response.ok || json.view === undefined) {
+        throw new Error(json.error ?? "Détails indisponibles");
+      }
+      setDetail({
+        view: {
+          id: json.view.id,
+          title: json.view.title,
+          question: json.view.question,
+          status: json.view.status,
+          updatedAt: json.view.updatedAt,
+          lastExecutedAt: json.view.lastExecutedAt,
+        },
+        sql: json.view.compiledSql ?? "",
+        plan: json.view.plan ?? null,
+        testVariables: json.view.testVariables ?? {},
+      });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Détails indisponibles");
+    } finally {
+      setDetailLoadingId(null);
+    }
+  }
+
   async function remove(view: ViewDto): Promise<void> {
     if (!window.confirm(`Supprimer la vue métier « ${view.title} » ?`)) return;
     setError(null);
@@ -601,6 +651,14 @@ export function BusinessViewsPanel({
                     <td>
                       <button
                         type="button"
+                        className="btn ghost small"
+                        disabled={detailLoadingId === view.id}
+                        onClick={() => void openDetails(view)}
+                      >
+                        {detailLoadingId === view.id ? "Chargement…" : "Détails"}
+                      </button>{" "}
+                      <button
+                        type="button"
                         className="btn small"
                         disabled={!canWrite || runningId !== null}
                         onClick={() => void execute(view)}
@@ -623,6 +681,42 @@ export function BusinessViewsPanel({
           </div>
         )}
       </section>
+      {detail !== null ? (
+        <Modal title={`Détails — ${detail.view.title}`} onClose={() => setDetail(null)} wide>
+          <div style={{ display: "grid", gap: "1rem" }}>
+            <p className="hint" style={{ margin: 0 }}>
+              {detail.view.question}
+            </p>
+            <div>
+              <h4 style={{ margin: "0 0 0.4rem" }}>Requête SQL</h4>
+              <pre
+                className="data-mapping-preview"
+                style={{ whiteSpace: "pre-wrap", overflowX: "auto" }}
+              >
+                {detail.sql || "Aucune requête enregistrée."}
+              </pre>
+            </div>
+            <div>
+              <h4 style={{ margin: "0 0 0.4rem" }}>Plan DSL</h4>
+              <pre
+                className="data-mapping-preview"
+                style={{ whiteSpace: "pre-wrap", overflowX: "auto" }}
+              >
+                {JSON.stringify(detail.plan, null, 2)}
+              </pre>
+            </div>
+            <div>
+              <h4 style={{ margin: "0 0 0.4rem" }}>Variables de test</h4>
+              <pre
+                className="data-mapping-preview"
+                style={{ whiteSpace: "pre-wrap", overflowX: "auto" }}
+              >
+                {JSON.stringify(detail.testVariables, null, 2)}
+              </pre>
+            </div>
+          </div>
+        </Modal>
+      ) : null}
     </div>
   );
 }
