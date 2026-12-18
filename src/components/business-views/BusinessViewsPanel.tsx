@@ -553,6 +553,7 @@ export function BusinessViewsPanel({
         </section>
       ) : null}
 
+      {error !== null && !canWrite ? <p className="alert error">{error}</p> : null}
       {pending && liveTrace.length > 0 ? <TraceTimeline trace={liveTrace} /> : null}
       {result !== null ? (
         <>

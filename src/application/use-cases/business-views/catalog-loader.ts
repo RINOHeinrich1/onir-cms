@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import { AppError } from "@/application/errors";
 import type {
   BusinessViewCatalog as Catalog,
   SemanticField,
@@ -27,7 +28,13 @@ export async function resolveBusinessViewScope(
   organizationId: string,
   scope: BusinessViewScopeInput,
 ): Promise<{ modelIds: string[]; projectIds: string[] }> {
-  if (scope.ids.length === 0) throw new Error("Sélectionnez au moins un projet ou modèle.");
+  if (scope.ids.length === 0) {
+    throw new AppError(
+      "Sélectionnez au moins un projet IA ou un modèle de fiches.",
+      400,
+      "EMPTY_SCOPE",
+    );
+  }
   const unique = [...new Set(scope.ids)];
   if (scope.type === "models") return { modelIds: unique, projectIds: [] };
   const groups = await loadDataChatbotGroups(pool, organizationId);
@@ -35,7 +42,20 @@ export async function resolveBusinessViewScope(
   const modelIds = new Set<string>();
   for (const id of unique) {
     const group = byId.get(id);
-    if (group === undefined) throw new Error("Projet IA introuvable.");
+    if (group === undefined) {
+      throw new AppError(
+        "Projet IA introuvable dans cette organisation.",
+        404,
+        "PROJECT_NOT_FOUND",
+      );
+    }
+    if (group.modelIds.size === 0) {
+      throw new AppError(
+        `Le projet IA « ${group.label} » ne contient aucun modèle de fiches associé. Associez-lui un modèle de fiches dans ses données associées, puis réessayez.`,
+        422,
+        "EMPTY_PROJECT_SCOPE",
+      );
+    }
     for (const modelId of group.modelIds) modelIds.add(modelId);
   }
   return { modelIds: [...modelIds], projectIds: unique };
@@ -47,7 +67,13 @@ export async function loadBusinessViewCatalog(
   scope: BusinessViewScopeInput,
 ): Promise<{ catalog: Catalog; modelIds: string[]; projectIds: string[] }> {
   const resolved = await resolveBusinessViewScope(pool, organizationId, scope);
-  if (resolved.modelIds.length === 0) throw new Error("Aucun modèle de fiches dans ce périmètre.");
+  if (resolved.modelIds.length === 0) {
+    throw new AppError(
+      "Le périmètre sélectionné ne contient aucun modèle de fiches.",
+      422,
+      "EMPTY_MODEL_SCOPE",
+    );
+  }
   const allModels = await pgFicheCollecteRepository(pool).list(organizationId);
   const selected = allModels.filter((model) => resolved.modelIds.includes(model.id));
   if (selected.length === 0)
