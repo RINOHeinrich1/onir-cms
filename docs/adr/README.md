@@ -181,3 +181,4 @@ ADR qui remplace la précédente.
 | [0187](./0187-vues-metier-assistees-par-ia.md) | Vues métier assistées par IA : DSL de calcul, compilation SQL, JSONB et multi-tenant | Proposé |
 | [0188](./0188-compilateur-dsl-sql-observabilite.md) | Compilateur DSL vers SQL : architecture, fidélité, observabilité et audit | Proposé |
 | [0189](./0189-valeurs-par-defaut-et-auto-generation-des-champs.md) | Valeurs par défaut et politiques d’auto-génération des champs de fiches | Proposé |
+| [0190](./0190-tentatives-reessai-analyse-ia-echec-vues-metier.md) | Vues métier : tentatives configurables, analyse IA des échecs et réessai guidé | Proposé |

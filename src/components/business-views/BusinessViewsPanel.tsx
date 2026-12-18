@@ -70,6 +70,17 @@ type AttemptLog = {
   diagnosis?: TraceEvent["diagnosis"];
   durationMs: number;
 };
+type FailureAnalysis = {
+  summary: string;
+  rootCauses: { category: string; cause: string; evidenceAttempts: number[] }[];
+  attemptedFixes: string[];
+  remainingBlockers: string[];
+  mustDoOnRetry: string[];
+  mustNotDoOnRetry: string[];
+  retryable: boolean;
+  confidence: number;
+};
+type RetryGuidance = { rootCauses: string[]; mustDo: string[]; mustNotDo: string[] };
 type DisplayResult =
   | {
       kind: "plan";
@@ -98,6 +109,8 @@ type DisplayResult =
       errors: { path?: string; message: string }[];
       trace?: TraceEvent[];
       attemptLogs?: AttemptLog[];
+      failureAnalysis?: FailureAnalysis;
+      retryable?: boolean;
     };
 
 function cell(value: unknown): string {
@@ -322,6 +335,7 @@ export function BusinessViewsPanel({
     testVariables: Record<string, unknown>;
   } | null>(null);
   const [detailLoadingId, setDetailLoadingId] = useState<string | null>(null);
+  const [maxAttempts, setMaxAttempts] = useState(3);
   const [error, setError] = useState<string | null>(null);
   const options =
     scopeType === "projects"
@@ -334,7 +348,7 @@ export function BusinessViewsPanel({
     );
   }
 
-  async function generate(): Promise<void> {
+  async function generate(guidance?: RetryGuidance): Promise<void> {
     setPending(true);
     setError(null);
     setResult(null);
@@ -384,6 +398,10 @@ export function BusinessViewsPanel({
             ],
             ...(finalTrace === undefined ? {} : { trace: finalTrace }),
             ...(finalAttemptLogs === undefined ? {} : { attemptLogs: finalAttemptLogs }),
+            ...(json.failureAnalysis !== undefined && json.failureAnalysis !== null
+              ? { failureAnalysis: json.failureAnalysis as FailureAnalysis }
+              : {}),
+            ...(typeof json.retryable === "boolean" ? { retryable: json.retryable } : {}),
           });
         } else if (json.kind === "plan" && json.view !== undefined) {
           const view = json.view as ViewDto;
@@ -602,6 +620,18 @@ export function BusinessViewsPanel({
             ) : null}
           </fieldset>
           {error !== null ? <p className="alert error">{error}</p> : null}
+          <label className="field" style={{ maxWidth: "16rem" }}>
+            Tentatives maximales
+            <select
+              value={maxAttempts}
+              disabled={pending}
+              onChange={(event) => setMaxAttempts(Number(event.target.value))}
+            >
+              <option value={3}>3 — rapide</option>
+              <option value={5}>5 — équilibré</option>
+              <option value={8}>8 — approfondi</option>
+            </select>
+          </label>
           <div className="tools">
             <button
               type="button"
@@ -620,6 +650,42 @@ export function BusinessViewsPanel({
       {result !== null ? (
         <>
           <ResultBlock result={result} />
+          {result.kind === "error" && result.failureAnalysis !== undefined ? (
+            <section style={{ marginTop: "1rem", display: "grid", gap: "0.35rem" }}>
+              <h3 style={{ margin: "0 0 0.25rem" }}>Analyse de l’échec</h3>
+              <p>{result.failureAnalysis.summary}</p>
+              {result.failureAnalysis.rootCauses.map((cause) => (
+                <p key={`${cause.category}:${cause.cause}`}>
+                  <strong>{cause.category} :</strong> {cause.cause}
+                </p>
+              ))}
+              <p>
+                <strong>À faire au prochain essai :</strong>{" "}
+                {result.failureAnalysis.mustDoOnRetry.join(" ")}
+              </p>
+              <p>
+                <strong>À éviter :</strong> {result.failureAnalysis.mustNotDoOnRetry.join(" ")}
+              </p>
+              {result.failureAnalysis.retryable && result.retryable !== false ? (
+                <div>
+                  <button
+                    type="button"
+                    className="btn small"
+                    disabled={pending}
+                    onClick={() =>
+                      void generate({
+                        rootCauses: result.failureAnalysis!.rootCauses.map((entry) => entry.cause),
+                        mustDo: result.failureAnalysis!.mustDoOnRetry,
+                        mustNotDo: result.failureAnalysis!.mustNotDoOnRetry,
+                      })
+                    }
+                  >
+                    Réessayer en tenant compte de l’analyse
+                  </button>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
           <TraceTimeline
             {...("trace" in result && result.trace !== undefined ? { trace: result.trace } : {})}
             {...("attemptLogs" in result && result.attemptLogs !== undefined

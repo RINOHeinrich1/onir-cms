@@ -16,6 +16,12 @@ import {
 } from "@/infrastructure/db/business-views/compile-business-view";
 import { type BusinessViewDiagnosis, diagnoseBusinessViewErrors } from "./business-view-diagnosis";
 import {
+  analyzeBusinessViewFailure,
+  type BusinessViewFailureAnalysis,
+  type BusinessViewRetryGuidance,
+  deterministicFailureAnalysis,
+} from "./business-view-failure-analysis";
+import {
   BUSINESS_VIEW_SYSTEM,
   buildBusinessViewExplanationPrompt,
   buildBusinessViewPrompt,
@@ -62,6 +68,8 @@ export type GenerateBusinessViewInput = {
   question: string;
   catalog: BusinessViewCatalog;
   maxRepairs?: number;
+  maxAttempts?: number;
+  retryGuidance?: BusinessViewRetryGuidance;
   maxRows?: number;
   traceId?: string;
   signal?: AbortSignal;
@@ -86,7 +94,13 @@ export type GenerateBusinessViewResult =
       explanation: BusinessViewExplanation;
     } & CommonResult)
   | ({ ok: true; kind: "clarification" | "impossible"; response: unknown } & CommonResult)
-  | ({ ok: false; kind: "error"; errors: readonly BusinessViewError[] } & CommonResult);
+  | ({
+      ok: false;
+      kind: "error";
+      errors: readonly BusinessViewError[];
+      failureAnalysis?: BusinessViewFailureAnalysis;
+      retryable?: boolean;
+    } & CommonResult);
 
 function parseObject(raw: string): Record<string, unknown> | null {
   try {
@@ -193,7 +207,14 @@ export async function generateBusinessView(
   deps: GenerateBusinessViewDependencies,
   input: GenerateBusinessViewInput,
 ): Promise<GenerateBusinessViewResult> {
-  const maxRepairs = Math.max(0, Math.min(input.maxRepairs ?? 2, 2));
+  const maxRepairs = Math.max(
+    0,
+    Math.min(
+      input.maxRepairs ??
+        (input.maxAttempts === undefined ? 2 : Math.max(0, input.maxAttempts - 1)),
+      7,
+    ),
+  );
   const trace: BusinessViewTraceEvent[] = [];
   const attemptLogs: BusinessViewAttemptLog[] = [];
   let seq = 0;
@@ -229,7 +250,12 @@ export async function generateBusinessView(
       message: "Génération du plan par l’IA",
       durationMs: 0,
     });
-    const planPrompt = buildBusinessViewPrompt(input.catalog, input.question, repair);
+    const planPrompt = buildBusinessViewPrompt(
+      input.catalog,
+      input.question,
+      repair,
+      input.retryGuidance,
+    );
     const planInput = {
       system: BUSINESS_VIEW_SYSTEM,
       messages: [{ role: "user" as const, content: planPrompt }],
@@ -563,7 +589,21 @@ export async function generateBusinessView(
           sql: compiled.value.sql,
           sqlHash: compiled.value.sqlHash,
         });
-        return { ok: false, kind: "error", errors, attempts, trace, attemptLogs };
+        const failureAnalysis = await analyzeBusinessViewFailure(
+          deps.ai,
+          input.question,
+          attemptLogs,
+        );
+        return {
+          ok: false,
+          kind: "error",
+          errors,
+          failureAnalysis,
+          retryable: failureAnalysis.retryable,
+          attempts,
+          trace,
+          attemptLogs,
+        };
       }
       repair = {
         previousPlan: effectiveRaw.slice(0, 24000),
@@ -708,9 +748,38 @@ export async function generateBusinessView(
     attempt: attempts,
     stage: "run.failed",
     status: "error",
-    message: "Le plan n’a pas pu être validé après toutes les tentatives.",
+    message: `Le plan n’a pas pu être validé après ${attempts} tentative(s).`,
     durationMs: 0,
     errors,
   });
-  return { ok: false, kind: "error", errors, attempts, trace, attemptLogs };
+  let failureAnalysis: BusinessViewFailureAnalysis;
+  try {
+    await emit({
+      attempt: attempts,
+      stage: "analyze.failure.started",
+      status: "running",
+      message: "Analyse IA des échecs",
+      durationMs: 0,
+    });
+    failureAnalysis = await analyzeBusinessViewFailure(deps.ai, input.question, attemptLogs);
+    await emit({
+      attempt: attempts,
+      stage: "analyze.failure.completed",
+      status: "warning",
+      message: failureAnalysis.summary,
+      durationMs: 0,
+    });
+  } catch {
+    failureAnalysis = deterministicFailureAnalysis(attemptLogs);
+  }
+  return {
+    ok: false,
+    kind: "error",
+    errors,
+    failureAnalysis,
+    retryable: failureAnalysis.retryable,
+    attempts,
+    trace,
+    attemptLogs,
+  };
 }

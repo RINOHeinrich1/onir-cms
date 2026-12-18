@@ -58,6 +58,31 @@ export async function POST(request: Request): Promise<Response> {
         };
         void (async () => {
           try {
+            const maxAttempts =
+              typeof body?.maxAttempts === "number" && Number.isInteger(body.maxAttempts)
+                ? Math.max(1, Math.min(8, body.maxAttempts))
+                : 3;
+            const rawGuidance = body?.retryGuidance;
+            const retryGuidance =
+              rawGuidance !== null && typeof rawGuidance === "object" && !Array.isArray(rawGuidance)
+                ? {
+                    rootCauses: Array.isArray((rawGuidance as Record<string, unknown>).rootCauses)
+                      ? ((rawGuidance as Record<string, unknown>).rootCauses as unknown[])
+                          .filter((v): v is string => typeof v === "string")
+                          .slice(0, 20)
+                      : [],
+                    mustDo: Array.isArray((rawGuidance as Record<string, unknown>).mustDo)
+                      ? ((rawGuidance as Record<string, unknown>).mustDo as unknown[])
+                          .filter((v): v is string => typeof v === "string")
+                          .slice(0, 20)
+                      : [],
+                    mustNotDo: Array.isArray((rawGuidance as Record<string, unknown>).mustNotDo)
+                      ? ((rawGuidance as Record<string, unknown>).mustNotDo as unknown[])
+                          .filter((v): v is string => typeof v === "string")
+                          .slice(0, 20)
+                      : [],
+                  }
+                : undefined;
             const result = await generateBusinessView(
               {
                 ai,
@@ -66,7 +91,13 @@ export async function POST(request: Request): Promise<Response> {
                   send("trace", event);
                 },
               },
-              { organizationId, question, catalog: loaded.catalog },
+              {
+                organizationId,
+                question,
+                catalog: loaded.catalog,
+                maxAttempts,
+                ...(retryGuidance === undefined ? {} : { retryGuidance }),
+              },
             );
             if (!result.ok) {
               send("result", {
@@ -75,6 +106,8 @@ export async function POST(request: Request): Promise<Response> {
                 attempts: result.attempts,
                 trace: result.trace,
                 attemptLogs: result.attemptLogs,
+                failureAnalysis: result.failureAnalysis,
+                retryable: result.retryable,
               });
               return;
             }

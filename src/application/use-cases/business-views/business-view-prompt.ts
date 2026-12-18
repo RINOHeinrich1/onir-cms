@@ -46,6 +46,7 @@ export function buildBusinessViewPrompt(
     diagnosis?: unknown;
     lockedSections?: Record<string, string>;
   },
+  retryGuidance?: unknown,
 ): string {
   return JSON.stringify({
     task: "Générer une vue métier depuis la question et le catalogue.",
@@ -54,6 +55,8 @@ export function buildBusinessViewPrompt(
     question,
     catalog: catalogForPrompt(catalog),
     outputRules: {
+      retryGuidanceRule:
+        "Si retryGuidance est fourni, respecte mustDo et mustNotDo issus de l'analyse des tentatives précédentes.",
       requiredEnvelope:
         'Toute réponse doit commencer par dslVersion:1 et kind:"plan"|"clarification"|"impossible". Ne jamais omettre dslVersion.',
       planKind: '{"dslVersion":1,"kind":"plan","plan":{...},"testVariables":{...}}',
@@ -67,6 +70,7 @@ export function buildBusinessViewPrompt(
         '{"kind":"compare","op":"gte","left":{"kind":"field","field":"alias"},"right":{"kind":"param","name":"dateDebut"}}',
     },
     ...(repair === undefined ? {} : { repair }),
+    ...(retryGuidance === undefined ? {} : { retryGuidance }),
   });
 }
 
