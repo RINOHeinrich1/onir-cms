@@ -80,7 +80,6 @@ type FailureAnalysis = {
   retryable: boolean;
   confidence: number;
 };
-type RetryGuidance = { rootCauses: string[]; mustDo: string[]; mustNotDo: string[] };
 type DisplayResult =
   | {
       kind: "plan";
@@ -111,6 +110,7 @@ type DisplayResult =
       attemptLogs?: AttemptLog[];
       failureAnalysis?: FailureAnalysis;
       retryable?: boolean;
+      runId?: string;
     };
 
 function cell(value: unknown): string {
@@ -348,7 +348,7 @@ export function BusinessViewsPanel({
     );
   }
 
-  async function generate(guidance?: RetryGuidance): Promise<void> {
+  async function generate(retryOfRunId?: string): Promise<void> {
     setPending(true);
     setError(null);
     setResult(null);
@@ -402,6 +402,7 @@ export function BusinessViewsPanel({
               ? { failureAnalysis: json.failureAnalysis as FailureAnalysis }
               : {}),
             ...(typeof json.retryable === "boolean" ? { retryable: json.retryable } : {}),
+            ...(typeof json.runId === "string" ? { runId: json.runId } : {}),
           });
         } else if (json.kind === "plan" && json.view !== undefined) {
           const view = json.view as ViewDto;
@@ -671,14 +672,8 @@ export function BusinessViewsPanel({
                   <button
                     type="button"
                     className="btn small"
-                    disabled={pending}
-                    onClick={() =>
-                      void generate({
-                        rootCauses: result.failureAnalysis!.rootCauses.map((entry) => entry.cause),
-                        mustDo: result.failureAnalysis!.mustDoOnRetry,
-                        mustNotDo: result.failureAnalysis!.mustNotDoOnRetry,
-                      })
-                    }
+                    disabled={pending || result.runId === undefined}
+                    onClick={() => void generate(result.runId)}
                   >
                     Réessayer en tenant compte de l’analyse
                   </button>

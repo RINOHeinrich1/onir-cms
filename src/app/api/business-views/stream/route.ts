@@ -6,6 +6,10 @@ import {
 import { generateBusinessView } from "@/application/use-cases/business-views/generate-business-view";
 import { resolveBusinessViewAiClient } from "@/application/use-cases/business-views/resolve-business-view-ai";
 import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
+import {
+  findBuildRun,
+  saveFailedBuildRun,
+} from "@/infrastructure/db/business-views/build-run-repository";
 import { pgBusinessViewRepository } from "@/infrastructure/db/business-views/business-view-repository";
 import { pgBusinessViewExecutor } from "@/infrastructure/db/business-views/readonly-executor";
 import { getPool } from "@/infrastructure/db/pool";
@@ -48,6 +52,22 @@ export async function POST(request: Request): Promise<Response> {
     const ai = await resolveBusinessViewAiClient(pgAiClientFactory(pool), organizationId);
     if (ai === null)
       return NextResponse.json({ error: "Service IA indisponible." }, { status: 503 });
+    const retryOfRunId =
+      typeof body?.retryOfRunId === "string" && body.retryOfRunId.trim() !== ""
+        ? body.retryOfRunId.trim()
+        : null;
+    let retryGuidance: { rootCauses: string[]; mustDo: string[]; mustNotDo: string[] } | undefined;
+    if (retryOfRunId !== null) {
+      const previous = await findBuildRun(pool, organizationId, retryOfRunId);
+      if (previous === null || previous.failureAnalysis === null) {
+        return NextResponse.json({ error: "Essai précédent introuvable." }, { status: 404 });
+      }
+      retryGuidance = {
+        rootCauses: previous.failureAnalysis.rootCauses.map((entry) => entry.cause),
+        mustDo: [...previous.failureAnalysis.mustDoOnRetry],
+        mustNotDo: [...previous.failureAnalysis.mustNotDoOnRetry],
+      };
+    }
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -62,27 +82,6 @@ export async function POST(request: Request): Promise<Response> {
               typeof body?.maxAttempts === "number" && Number.isInteger(body.maxAttempts)
                 ? Math.max(1, Math.min(8, body.maxAttempts))
                 : 3;
-            const rawGuidance = body?.retryGuidance;
-            const retryGuidance =
-              rawGuidance !== null && typeof rawGuidance === "object" && !Array.isArray(rawGuidance)
-                ? {
-                    rootCauses: Array.isArray((rawGuidance as Record<string, unknown>).rootCauses)
-                      ? ((rawGuidance as Record<string, unknown>).rootCauses as unknown[])
-                          .filter((v): v is string => typeof v === "string")
-                          .slice(0, 20)
-                      : [],
-                    mustDo: Array.isArray((rawGuidance as Record<string, unknown>).mustDo)
-                      ? ((rawGuidance as Record<string, unknown>).mustDo as unknown[])
-                          .filter((v): v is string => typeof v === "string")
-                          .slice(0, 20)
-                      : [],
-                    mustNotDo: Array.isArray((rawGuidance as Record<string, unknown>).mustNotDo)
-                      ? ((rawGuidance as Record<string, unknown>).mustNotDo as unknown[])
-                          .filter((v): v is string => typeof v === "string")
-                          .slice(0, 20)
-                      : [],
-                  }
-                : undefined;
             const result = await generateBusinessView(
               {
                 ai,
@@ -100,6 +99,18 @@ export async function POST(request: Request): Promise<Response> {
               },
             );
             if (!result.ok) {
+              let runId: string | null = null;
+              if (result.failureAnalysis !== undefined) {
+                runId = await saveFailedBuildRun(pool, {
+                  organizationId,
+                  createdBy: actor.id,
+                  question,
+                  scope,
+                  maxAttempts,
+                  attempts: result.attemptLogs,
+                  failureAnalysis: result.failureAnalysis,
+                });
+              }
               send("result", {
                 kind: "error",
                 errors: result.errors,
@@ -108,6 +119,7 @@ export async function POST(request: Request): Promise<Response> {
                 attemptLogs: result.attemptLogs,
                 failureAnalysis: result.failureAnalysis,
                 retryable: result.retryable,
+                ...(runId === null ? {} : { runId }),
               });
               return;
             }
