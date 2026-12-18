@@ -23,6 +23,8 @@ export type BusinessViewExecutionError = Readonly<{
   executedAt: string;
   code: "EXECUTION_TIMEOUT" | "EXECUTION_FAILED" | "SQL_FORBIDDEN" | "INVALID_REQUEST";
   message: string;
+  dbCode?: string;
+  dbMessage?: string;
   traceId?: string;
 }>;
 

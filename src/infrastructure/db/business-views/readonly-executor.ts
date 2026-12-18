@@ -102,6 +102,14 @@ export function pgBusinessViewExecutor(pool: Pool): BusinessViewExecutor {
         }
         void started;
         const code = safeCode(error);
+        const dbCode =
+          typeof error === "object" &&
+          error !== null &&
+          "code" in error &&
+          typeof error.code === "string"
+            ? error.code
+            : undefined;
+        const dbMessage = error instanceof Error ? error.message.slice(0, 400) : undefined;
         return {
           executionId,
           status: "error",
@@ -110,7 +118,11 @@ export function pgBusinessViewExecutor(pool: Pool): BusinessViewExecutor {
           message:
             code === "EXECUTION_TIMEOUT"
               ? "Le calcul a dépassé le temps d'exécution autorisé."
-              : "Le calcul n'a pas pu être exécuté.",
+              : dbMessage !== undefined
+                ? dbMessage
+                : "Le calcul n'a pas pu être exécuté.",
+          ...(dbCode === undefined ? {} : { dbCode }),
+          ...(dbMessage === undefined ? {} : { dbMessage }),
           ...(input.traceId === undefined ? {} : { traceId: input.traceId }),
         };
       } finally {

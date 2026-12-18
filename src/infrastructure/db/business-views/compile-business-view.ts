@@ -63,6 +63,7 @@ type CompilerContext = {
   sourceModelId: string;
   modelParamNames: Map<string, string>;
   outputAliases: Map<string, string>;
+  orderTargets: Map<string, string>;
   metricExpressions: Map<string, string>;
   sourceModes: Set<"sql_view" | "jsonb">;
   sourceSqlWhere?: string[];
@@ -166,7 +167,7 @@ function fieldSql(
   }
   if (field.type === "date") {
     return {
-      sql: `(CASE WHEN jsonb_typeof(${json}) = 'string' AND ${text} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN ${text}::date ELSE NULL END)`,
+      sql: `(CASE WHEN jsonb_typeof(${json}) = 'string' AND (${text}) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN (${text})::date ELSE NULL END)`,
       type: field.type,
       field,
       model,
@@ -354,7 +355,7 @@ function sourceSql(
   const modelParamKey = `__model_${model.modelId}`;
   const modelPlaceholder = castParam(addParam(ctx, modelParamKey, "uuid", model.modelId), "uuid");
   ctx.modelParamNames.set(model.modelId, modelParamKey);
-  const from = `(SELECT * FROM fiches AS _fiches WHERE _fiches.organization_id = ${orgParam}::uuid AND _fiches.fiche_collecte_id = ${modelPlaceholder}) AS ${alias}`;
+  const from = `(SELECT * FROM fiches AS _fiches WHERE _fiches.organization_id = ${orgParam} AND _fiches.fiche_collecte_id = ${modelPlaceholder}) AS ${alias}`;
   return { from, joinOrg: `${alias}.organization_id = ${orgParam}` };
 }
 
@@ -420,6 +421,7 @@ export function compileBusinessViewPlan(
     sourceModelId: plan.plan.source.modelId,
     modelParamNames: new Map(),
     outputAliases: new Map(),
+    orderTargets: new Map(),
     metricExpressions: new Map(),
     sourceModes: new Set(),
   };
@@ -438,6 +440,7 @@ export function compileBusinessViewPlan(
         selectParts.push(`${expr.sql} AS ${quoteIdent(item.alias)}`);
         outputColumns.push({ alias: item.alias, type: expr.type });
         ctx.outputAliases.set(item.alias, quoteIdent(item.alias));
+        if (item.expr.kind === "field") ctx.orderTargets.set(item.expr.field, item.alias);
       }
     } else {
       for (const item of plan.plan.groupBy ?? []) {
@@ -449,6 +452,7 @@ export function compileBusinessViewPlan(
         selectParts.push(`${expr.sql} AS ${quoteIdent(alias)}`);
         outputColumns.push({ alias, type: expr.type });
         ctx.outputAliases.set(alias, quoteIdent(alias));
+        ctx.orderTargets.set(resolved.field.alias, alias);
       }
       for (const metric of plan.plan.metrics ?? []) {
         const expr = compileMetric(ctx, metric);
@@ -474,7 +478,12 @@ export function compileBusinessViewPlan(
     if ((plan.plan.orderBy ?? []).length > 0) {
       clauses.push(
         `ORDER BY ${(plan.plan.orderBy ?? [])
-          .map((item) => `${quoteIdent(item.target)} ${item.direction === "desc" ? "DESC" : "ASC"}`)
+          .map((item) => {
+            const target = ctx.outputAliases.has(item.target)
+              ? item.target
+              : (ctx.orderTargets.get(item.target) ?? item.target);
+            return `${quoteIdent(target)} ${item.direction === "desc" ? "DESC" : "ASC"}`;
+          })
           .join(", ")}`,
       );
     }

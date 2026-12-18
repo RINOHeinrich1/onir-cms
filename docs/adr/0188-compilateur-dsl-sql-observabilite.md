@@ -538,6 +538,19 @@ business_view.stale
 business_view.recompiled
 ```
 
+### Invariants de robustesse issus des essais réels
+
+Les essais sur PostgreSQL réel ont mis en évidence quatre invariants obligatoires :
+
+1. **Précédence des casts JSONB** : toute extraction texte doit être parenthésée avant le cast :
+   `(data ->> 'prix')::numeric`, `(data ->> 'date')::date`, `(data ->> 'flag')::boolean`.
+   Ne jamais écrire `data ->> 'prix'::numeric` (PostgreSQL caste alors le littéral `'prix'`).
+2. **Paramètres d’organisation** : un seul cast `::uuid` par placeholder ; pas de `$1::uuid::uuid`.
+3. **Alias d’ordre** : `orderBy.target` peut référencer soit un alias de sortie, soit un champ sélectionné/groupé ; le compilateur le normalise vers l’alias de sortie. Un champ sélectionné sous plusieurs alias exige l’alias explicite.
+4. **Erreurs d’exécution exploitables** : l’exécuteur expose `code`, `dbCode` et un message assaini dans l’erreur structurée et le diagnostic, afin que la réparation IA dispose de la cause réelle. Le message utilisateur reste neutre.
+
+Ces invariants sont couverts par des tests d’intégration PostgreSQL exécutant réellement les plans sur les types `number`, `date`, `boolean`, `select` et `multi`.
+
 ## Plan d’implémentation
 
 1. **Contrats et AST** : types DSL, JSON Schema, type system, plan logique.

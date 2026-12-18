@@ -348,7 +348,11 @@ export async function generateBusinessView(
         {
           code: "COMPILATION_FAILED",
           path: "$execution",
-          message: `${execution.code}: ${execution.message}`,
+          message: `${execution.code}: ${execution.message}${execution.dbCode ? ` (${execution.dbCode})` : ""}`,
+          ...(execution.dbCode === undefined
+            ? {}
+            : { expected: `Code PostgreSQL ${execution.dbCode}` }),
+          ...(execution.dbMessage === undefined ? {} : { received: execution.dbMessage }),
         },
       ];
       const diagnosis = diagnoseBusinessViewErrors(errors, "execution");

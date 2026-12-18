@@ -1082,6 +1082,13 @@ export function validateBusinessViewPlan(
     err(errors, "PLAN_TOO_COMPLEX", "plan.metrics", "Trop de métriques (max 20).");
 
   const outputs = new Set<string>();
+  const fieldOutputAliases = new Map<string, string>();
+  const ambiguousFieldAliases = new Set<string>();
+  const mapFieldOutput = (fieldAlias: string, outputAlias: string): void => {
+    const existing = fieldOutputAliases.get(fieldAlias);
+    if (existing !== undefined && existing !== outputAlias) ambiguousFieldAliases.add(fieldAlias);
+    else fieldOutputAliases.set(fieldAlias, outputAlias);
+  };
   if (!aggregate) {
     for (const [index, item] of select.entries()) {
       if (
@@ -1112,7 +1119,10 @@ export function validateBusinessViewPlan(
         continue;
       }
       const result = validateExpr(item.expr, `plan.select[${index}].expr`, scope);
-      if (result !== null) outputs.add(item.alias);
+      if (result !== null) {
+        outputs.add(item.alias);
+        if (result.field !== undefined) mapFieldOutput(result.field.alias, item.alias);
+      }
     }
   } else {
     for (const [index, entry] of groupBy.entries()) {
@@ -1156,6 +1166,7 @@ export function validateBusinessViewPlan(
         continue;
       }
       outputs.add(result.field.alias);
+      mapFieldOutput(result.field.alias, result.field.alias);
     }
     const metricAliases = new Set<string>();
     for (const [index, entry] of metrics.entries()) {
@@ -1269,13 +1280,22 @@ export function validateBusinessViewPlan(
           );
           continue;
         }
-        if (!outputs.has(item.target)) {
+        if (!outputs.has(item.target) && !fieldOutputAliases.has(item.target)) {
           err(
             errors,
             "INVALID_ORDER",
             `plan.orderBy[${index}].target`,
-            `La cible '${item.target}' n'est pas une colonne de sortie.`,
-            [...outputs].join(", "),
+            `La cible '${item.target}' n'est ni un alias de sortie ni un champ sélectionné/groupé.`,
+            `alias de sortie (${[...outputs].join(", ")}) ou champ sélectionné`,
+            item.target,
+          );
+        } else if (ambiguousFieldAliases.has(item.target)) {
+          err(
+            errors,
+            "INVALID_ORDER",
+            `plan.orderBy[${index}].target`,
+            `Le champ '${item.target}' est sélectionné sous plusieurs alias ; utilisez l'alias de sortie explicite.`,
+            "alias de sortie",
             item.target,
           );
         }

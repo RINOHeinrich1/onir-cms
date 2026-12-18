@@ -396,6 +396,32 @@ describe("Business Views compiler — PostgreSQL", () => {
     expect(compiled.value.sourceMode).toBe("sql_view");
   });
 
+  it("résout orderBy par champ sélectionné vers l'alias de sortie", () => {
+    const plan: BusinessViewPlan = {
+      dslVersion: 1,
+      kind: "plan",
+      testVariables: {},
+      plan: {
+        source: { modelId: "mdl_produits" },
+        select: [
+          { alias: "prixUnitaire", expr: { kind: "field", field: "prix" } },
+          { alias: "nomProduit", expr: { kind: "field", field: "nom" } },
+        ],
+        orderBy: [{ target: "prix", direction: "asc" }],
+        limit: 3,
+      },
+    };
+    const compiled = compileBusinessViewPlan({
+      plan,
+      catalog,
+      organizationId: catalog.organizationId,
+    });
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+    expect(compiled.value.sql).toContain('ORDER BY "prixUnitaire" ASC');
+    expect(compiled.value.sql).not.toContain('ORDER BY "prix"');
+  });
+
   it("est déterministe : même plan = même SQL et même hash", () => {
     const first = compileBusinessViewPlan({
       plan: detailPlan(),
