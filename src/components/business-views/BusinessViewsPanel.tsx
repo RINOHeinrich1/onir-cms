@@ -333,6 +333,7 @@ export function BusinessViewsPanel({
   hideList?: boolean;
 }) {
   const [views, setViews] = useState(initialViews);
+  const [title, setTitle] = useState("");
   const [question, setQuestion] = useState("");
   const [scopeType, setScopeType] = useState<"projects" | "models">(
     projects.length > 0 ? "projects" : "models",
@@ -372,6 +373,7 @@ export function BusinessViewsPanel({
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
         body: JSON.stringify({
+          title: title.trim(),
           question: question.trim(),
           scope: { type: scopeType, ids: selectedIds },
         }),
@@ -651,7 +653,9 @@ export function BusinessViewsPanel({
             <button
               type="button"
               className="btn"
-              disabled={pending || question.trim() === "" || selectedIds.length === 0}
+              disabled={
+                pending || title.trim() === "" || question.trim() === "" || selectedIds.length === 0
+              }
               onClick={() => void generate()}
             >
               {pending ? "Préparation du calcul…" : "Préparer la réponse"}

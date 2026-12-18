@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { DeleteBusinessViewButton } from "./DeleteBusinessViewButton";
 
 type ViewCard = {
   id: string;
@@ -10,14 +11,25 @@ type ViewCard = {
   lastExecutedAt: string | null;
 };
 
-function scopeLabel(scope: unknown): string {
-  if (scope === null || typeof scope !== "object" || Array.isArray(scope))
-    return "Périmètre non défini";
-  const record = scope as { type?: unknown; ids?: unknown };
-  const count = Array.isArray(record.ids) ? record.ids.length : 0;
-  if (record.type === "projects") return `${count} projet(s) IA`;
-  if (record.type === "models") return `${count} modèle(s) de fiches`;
-  return "Périmètre";
+function EyeIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="22"
+      height="22"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      aria-hidden="true"
+    >
+      <path
+        d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="12" cy="12" r="2.5" />
+    </svg>
+  );
 }
 
 export function BusinessViewsList({ views, canWrite }: { views: ViewCard[]; canWrite: boolean }) {
@@ -37,51 +49,26 @@ export function BusinessViewsList({ views, canWrite }: { views: ViewCard[]; canW
     );
   }
   return (
-    <div className="business-views-grid">
+    <div className="data-models-grid">
       {views.map((view) => (
-        <article key={view.id} className="card business-view-card">
-          <div className="business-view-card-head">
-            <span className="business-view-icon" aria-hidden="true">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.7"
-                aria-hidden="true"
-              >
-                <path
-                  d="M4 19V5m0 14h16M8 15l3-4 3 2 4-6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
+        <article key={view.id} className="data-model-card">
+          <Link className="data-model-card-main" href={`/donnees/vues-metier/${view.id}`}>
+            <span className="data-model-icon">
+              <EyeIcon />
             </span>
-            <span className="business-view-eyebrow">Vue métier</span>
-            <span className={`badge ${view.status === "active" ? "" : "muted"}`}>
-              {view.status}
+            <span className="data-model-copy">
+              <strong>{view.title}</strong>
+              <span>{view.question}</span>
             </span>
-          </div>
-          <h3 className="business-view-title">{view.title}</h3>
-          <p className="business-view-question">{view.question}</p>
-          <dl className="business-view-meta">
-            <div>
-              <dt>Périmètre</dt>
-              <dd>{scopeLabel(view.scope)}</dd>
+          </Link>
+          <details className="data-model-menu">
+            <summary aria-label={`Actions pour ${view.title}`}>⋯</summary>
+            <div className="data-model-menu-panel">
+              <Link href={`/donnees/vues-metier/${view.id}`}>Ouvrir</Link>
+              <Link href={`/donnees/vues-metier/${view.id}#technique`}>Détails</Link>
+              {canWrite ? <DeleteBusinessViewButton viewId={view.id} title={view.title} /> : null}
             </div>
-            <div>
-              <dt>Dernière exécution</dt>
-              <dd>
-                {view.lastExecutedAt
-                  ? new Date(view.lastExecutedAt).toLocaleString("fr-FR")
-                  : "Jamais"}
-              </dd>
-            </div>
-          </dl>
-          <div className="business-view-card-foot">
-            <Link className="btn small" href={`/donnees/vues-metier/${view.id}`}>
-              Ouvrir
-            </Link>
-          </div>
+          </details>
         </article>
       ))}
     </div>

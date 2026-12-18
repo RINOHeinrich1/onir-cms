@@ -159,7 +159,7 @@ export function BusinessViewDetail({
           ) : null}
         </section>
       ) : null}
-      <details className="card">
+      <details id="technique" className="card">
         <summary style={{ cursor: "pointer", fontWeight: 600 }}>
           Détails techniques — SQL et plan DSL
         </summary>
