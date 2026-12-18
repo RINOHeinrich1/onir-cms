@@ -188,6 +188,7 @@ export async function POST(request: Request): Promise<Response> {
               view,
               execution: result.execution,
               explanation: result.explanation,
+              visualization: result.visualization,
               attempts: result.attempts,
               trace: result.trace,
               attemptLogs: result.attemptLogs,

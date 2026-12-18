@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { deriveBusinessViewTitle } from "@/domain/business-views/title";
+import { BusinessViewVisualization } from "./BusinessViewVisualization";
 
 type ModelOption = { id: string; label: string; version: number };
 type ProjectOption = { id: string; label: string; modelIds: string[] };
@@ -87,6 +88,15 @@ type DisplayResult =
       view: ViewDto;
       execution: Execution;
       explanation: Explanation;
+      visualization?: {
+        kind?: string;
+        x?: string;
+        y?: string;
+        value?: string;
+        title?: string;
+        unit?: string;
+        source?: string;
+      } | null;
       trace?: TraceEvent[];
       attemptLogs?: AttemptLog[];
     }
@@ -262,28 +272,11 @@ function ResultBlock({ result }: { result: DisplayResult }) {
       {result.execution.emptyResult ? (
         <p className="hint">Aucune ligne ne correspond à ce calcul.</p>
       ) : (
-        <div className="table-scroll">
-          <table className="table">
-            <thead>
-              <tr>
-                {result.execution.columns.map((column) => (
-                  <th key={column.key}>{column.key}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {result.execution.rows.map((row) => (
-                <tr key={row.map((value) => cell(value)).join("|")}>
-                  {row.map((value, cellIndex) => (
-                    <td key={result.execution.columns[cellIndex]?.key ?? String(cellIndex)}>
-                      {cell(value)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <BusinessViewVisualization
+          spec={result.visualization ?? null}
+          columns={result.execution.columns}
+          rows={result.execution.rows}
+        />
       )}
       <div style={{ marginTop: "1rem", display: "grid", gap: "0.4rem" }}>
         <h4 style={{ margin: 0 }}>Comprendre ce résultat</h4>
@@ -429,6 +422,19 @@ export function BusinessViewsPanel({
             view,
             execution: json.execution as Execution,
             explanation: json.explanation as Explanation,
+            ...(json.visualization !== undefined && json.visualization !== null
+              ? {
+                  visualization: json.visualization as {
+                    kind?: string;
+                    x?: string;
+                    y?: string;
+                    value?: string;
+                    title?: string;
+                    unit?: string;
+                    source?: string;
+                  },
+                }
+              : {}),
             ...(finalTrace === undefined ? {} : { trace: finalTrace }),
             ...(finalAttemptLogs === undefined ? {} : { attemptLogs: finalAttemptLogs }),
           });
