@@ -130,6 +130,7 @@ type Scope = {
   aliases: Map<string, SemanticModel>;
   sourceModelId: string;
   parameters: Map<string, BusinessViewParameterType>;
+  rejectedParameters: Set<string>;
   errors: BusinessViewError[];
 };
 
@@ -243,6 +244,9 @@ function validateExpr(
       return null;
     }
     const type = scope.parameters.get(raw.name);
+    if (type === undefined && scope.rejectedParameters.has(raw.name)) {
+      return { type: "string" };
+    }
     if (type === undefined) {
       err(
         scope.errors,
@@ -781,18 +785,20 @@ function parseParameters(raw: unknown, scope: Scope): Map<string, BusinessViewPa
   for (const [index, entry] of raw.entries()) {
     if (
       !isObject(entry) ||
-      !keysAllowed(entry, ["name", "type"], ["name", "type", "required"]) ||
+      !keysAllowed(entry, ["name", "type"], ["name", "type", "required", "label", "description"]) ||
       typeof entry.name !== "string" ||
       !IDENT.test(entry.name) ||
       typeof entry.type !== "string" ||
       !PARAM_TYPES.includes(entry.type as BusinessViewParameterType)
     ) {
+      if (isObject(entry) && typeof entry.name === "string")
+        scope.rejectedParameters.add(entry.name);
       err(
         scope.errors,
         "INVALID_PLAN",
         `plan.parameters[${index}]`,
         "Définition de paramètre invalide.",
-        '{"name":"...","type":"string|number|boolean|date","required?":true,"label?":"..."}',
+        '{"name":"...","type":"string|number|boolean|date","required?":true,"label?":"...","description?":"..."}',
         JSON.stringify(entry),
       );
       continue;
@@ -962,6 +968,7 @@ export function validateBusinessViewPlan(
     aliases: new Map(),
     sourceModelId: sourceModel.modelId,
     parameters: new Map(),
+    rejectedParameters: new Set(),
     errors,
   };
   scope.aliases.set(sourceModel.modelId, sourceModel);
@@ -1345,6 +1352,7 @@ export function validateBusinessViewPlan(
 
   for (const [index, [name, value]] of Object.entries(raw.testVariables).entries()) {
     const type = parameters.get(name);
+    if (type === undefined && scope.rejectedParameters.has(name)) continue;
     if (type === undefined) {
       err(
         errors,

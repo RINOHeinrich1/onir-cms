@@ -269,6 +269,37 @@ describe("Business Views DSL — validation", () => {
     expect(result.errors[0]?.code).toBe("MISSING_TEST_VARIABLE");
   });
 
+  it("accepte les métadonnées label/description d'un paramètre sans erreurs en cascade", () => {
+    const plan: BusinessViewPlan = {
+      dslVersion: 1,
+      kind: "plan",
+      testVariables: { prixMax: 100000 },
+      plan: {
+        source: { modelId: "mdl_produits" },
+        select: [{ alias: "nom", expr: { kind: "field", field: "nom" } }],
+        where: [
+          {
+            kind: "compare",
+            op: "lt",
+            left: { kind: "field", field: "prix" },
+            right: { kind: "param", name: "prixMax" },
+          },
+        ],
+        parameters: [
+          {
+            name: "prixMax",
+            type: "number",
+            required: true,
+            label: "Prix maximum",
+            description: "Seuil de prix",
+          },
+        ],
+      },
+    };
+    const result = validateBusinessViewPlan(JSON.stringify(plan), catalog);
+    expect(result.ok).toBe(true);
+  });
+
   it("refuse having qui référence autre chose qu'une métrique", () => {
     const invalid = aggregatePlan();
     const plan = {
