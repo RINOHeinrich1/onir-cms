@@ -36,6 +36,9 @@ type FieldDraft = {
   customExtensions: string;
   maxFiles: number;
   maxBytes: number;
+  defaultPolicyKind: "" | "literal" | "now" | "today" | "uuid" | "autoIncrement";
+  defaultValue: string;
+  autoUpdate: boolean;
 };
 
 // Conserver les formats initiaux historiques ; aucune extension implicite des droits.
@@ -104,6 +107,9 @@ function draftFromFiche(fiche: FicheCollecteDto | null): Draft {
           customExtensions: "",
           maxFiles: 1,
           maxBytes: ATTACHMENT_MAX_BYTES,
+          defaultPolicyKind: "",
+          defaultValue: "",
+          autoUpdate: false,
         },
       ],
       statuses: [],
@@ -138,6 +144,14 @@ function draftFromFiche(fiche: FicheCollecteDto | null): Draft {
         1,
         Math.min(ATTACHMENT_MAX_BYTES, field.file?.maxBytes ?? ATTACHMENT_MAX_BYTES),
       ),
+      defaultPolicyKind: field.defaultPolicy?.kind ?? "",
+      defaultValue:
+        field.defaultPolicy?.kind === "literal"
+          ? Array.isArray(field.defaultPolicy.value)
+            ? field.defaultPolicy.value.join(", ")
+            : String(field.defaultPolicy.value)
+          : "",
+      autoUpdate: field.autoUpdate === true,
     })),
   };
 }
@@ -192,6 +206,27 @@ function payload(draft: Draft): Record<string, unknown> {
         ...(field.example.trim() === "" ? {} : { example: field.example.trim() }),
         ...(field.type === "number" && field.unit.trim() !== "" ? { unit: field.unit.trim() } : {}),
         ...(isFicheReferenceFieldType(field.type) ? { ficheKey: field.ficheKey.trim() } : {}),
+        ...(field.defaultPolicyKind === ""
+          ? {}
+          : {
+              defaultPolicy:
+                field.defaultPolicyKind === "literal"
+                  ? {
+                      kind: "literal" as const,
+                      value:
+                        field.type === "number"
+                          ? Number(field.defaultValue)
+                          : field.type === "multi"
+                            ? field.defaultValue
+                                .split(",")
+                                .map((entry) => entry.trim())
+                                .filter(Boolean)
+                            : field.defaultValue,
+                    }
+                  : { kind: field.defaultPolicyKind },
+              applyOn: field.autoUpdate ? ("create_and_update" as const) : ("create" as const),
+              ...(field.autoUpdate ? { autoUpdate: true } : {}),
+            }),
         ...(field.type === "file"
           ? {
               file: {
@@ -507,6 +542,58 @@ export function FicheCollecteForm({
               />
             </label>
           ) : null}
+          <label className="field">
+            Valeur par défaut
+            <UiSelect
+              value={field.defaultPolicyKind}
+              onChange={(event) =>
+                updateField(index, {
+                  defaultPolicyKind: event.target.value as FieldDraft["defaultPolicyKind"],
+                  defaultValue: "",
+                  autoUpdate: false,
+                })
+              }
+            >
+              <option value="">Aucune</option>
+              <option value="literal">Valeur fixe</option>
+              {["text", "textarea", "url", "email"].includes(field.type) ? (
+                <>
+                  <option value="uuid">UUID aléatoire</option>
+                  <option value="now">Maintenant (ISO)</option>
+                </>
+              ) : null}
+              {field.type === "select" || field.type === "multi" || field.type === "date" ? (
+                <option value="literal">Valeur fixe</option>
+              ) : null}
+              {field.type === "number" ? (
+                <option value="autoIncrement">Auto-incrément</option>
+              ) : null}
+              {field.type === "date" ? <option value="today">Aujourd’hui</option> : null}
+            </UiSelect>
+          </label>
+          {field.defaultPolicyKind === "literal" ? (
+            <label className="field">
+              Valeur
+              <input
+                type="text"
+                value={field.defaultValue}
+                onChange={(event) => updateField(index, { defaultValue: event.target.value })}
+              />
+            </label>
+          ) : null}
+          {field.defaultPolicyKind === "now" || field.defaultPolicyKind === "today" ? (
+            <label className="field checkbox">
+              <input
+                type="checkbox"
+                checked={field.autoUpdate}
+                onChange={(event) => updateField(index, { autoUpdate: event.target.checked })}
+              />
+              Mettre à jour à chaque modification
+            </label>
+          ) : null}
+          {field.defaultPolicyKind === "uuid" || field.defaultPolicyKind === "autoIncrement" ? (
+            <p className="hint">Généré automatiquement par le serveur à la création.</p>
+          ) : null}
           {field.type === "file" ? (
             <>
               <fieldset className="field">
@@ -650,6 +737,9 @@ export function FicheCollecteForm({
                   customExtensions: "",
                   maxFiles: 1,
                   maxBytes: ATTACHMENT_MAX_BYTES,
+                  defaultPolicyKind: "",
+                  defaultValue: "",
+                  autoUpdate: false,
                 },
               ],
             })

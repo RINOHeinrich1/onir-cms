@@ -17,7 +17,11 @@ export function buildCollecteState(
     if (field.type === "multi") {
       const { invalid: bad } = canonicalMultiValue(field, data[field.name]);
       if (bad.length > 0) invalid.push(`${field.label} (${bad.join(", ")})`);
-      if (isFieldRequired(field, data) && isFieldEmpty(field, data[field.name])) {
+      if (
+        field.defaultPolicy === undefined &&
+        isFieldRequired(field, data) &&
+        isFieldEmpty(field, data[field.name])
+      ) {
         missing.push(field.label);
       }
       continue;
@@ -31,12 +35,20 @@ export function buildCollecteState(
       ) {
         invalid.push(`${field.label} (${value})`);
       }
-      if (isFieldRequired(field, data) && isFieldEmpty(field, value)) {
+      if (
+        field.defaultPolicy === undefined &&
+        isFieldRequired(field, data) &&
+        isFieldEmpty(field, value)
+      ) {
         missing.push(field.label);
       }
       continue;
     }
-    if (isFieldRequired(field, data) && isFieldEmpty(field, data[field.name])) {
+    if (
+      field.defaultPolicy === undefined &&
+      isFieldRequired(field, data) &&
+      isFieldEmpty(field, data[field.name])
+    ) {
       missing.push(field.label);
     }
   }
