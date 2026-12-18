@@ -550,6 +550,7 @@ Les essais sur PostgreSQL réel ont mis en évidence quatre invariants obligatoi
 4. **Erreurs d’exécution exploitables** : l’exécuteur expose `code`, `dbCode` et un message assaini dans l’erreur structurée et le diagnostic, afin que la réparation IA dispose de la cause réelle. Le message utilisateur reste neutre.
 5. **Schéma et validateur alignés** : le JSON Schema des expressions énumère chaque nœud (`field`, `literal`, `param`, `compare`, `logical`, `not`, `arithmetic`, `case`, `call`) ; les métadonnées de paramètre (`label`, `description`) sont autorisées et validées de la même manière côté schéma et côté serveur.
 6. **Séparation plan / compilation / exécution** : une erreur PostgreSQL est classée `execution_error`, pas `COMPILATION_FAILED` ; le SQL compilé, son hash et `dbCode/dbMessage` sont tracés dans l’événement d’échec sans exposer les valeurs sensibles.
+7. **Réparation par patch avec sections verrouillées** : les sections du plan non concernées par les erreurs sont verrouillées (`select`, `where`, `orderBy`, etc.) ; si la réparation IA les modifie, elle est rejetée avec `LOCKED_SECTION_MODIFIED` et l’instruction de réparation reprend les sections à préserver.
 
 Ces invariants sont couverts par des tests d’intégration PostgreSQL exécutant réellement les plans sur les types `number`, `date`, `boolean`, `select` et `multi`.
 

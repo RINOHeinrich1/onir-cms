@@ -40,7 +40,12 @@ function catalogForPrompt(catalog: BusinessViewCatalog): unknown {
 export function buildBusinessViewPrompt(
   catalog: BusinessViewCatalog,
   question: string,
-  repair?: { previousPlan: string; errors: readonly unknown[]; diagnosis?: unknown },
+  repair?: {
+    previousPlan: string;
+    errors: readonly unknown[];
+    diagnosis?: unknown;
+    lockedSections?: Record<string, string>;
+  },
 ): string {
   return JSON.stringify({
     task: "Générer une vue métier depuis la question et le catalogue.",
@@ -54,6 +59,8 @@ export function buildBusinessViewPrompt(
         '{"dslVersion":1,"kind":"clarification","question":"...","reasons":["..."]}',
       impossibleKind: '{"dslVersion":1,"kind":"impossible","reason":"...","missingFields":[]}',
       testVariables: "une valeur factice typée pour chaque paramètre déclaré",
+      lockedSectionsRule:
+        "Les sections listées dans repair.lockedSections sont déjà valides : ne les modifie pas, corrige uniquement les sections en erreur.",
       filterExample:
         '{"kind":"compare","op":"gte","left":{"kind":"field","field":"alias"},"right":{"kind":"param","name":"dateDebut"}}',
     },

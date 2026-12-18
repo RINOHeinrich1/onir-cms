@@ -135,6 +135,59 @@ function parseExplanation(raw: string): BusinessViewExplanation | null {
   };
 }
 
+function lockedSectionsFromRaw(
+  raw: string,
+  errors: readonly BusinessViewError[],
+): Record<string, string> {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const plan = (parsed as { plan?: unknown }).plan;
+    if (plan === null || typeof plan !== "object" || Array.isArray(plan)) return {};
+    const failing = new Set<string>();
+    for (const error of errors) {
+      const match = /^plan\.([A-Za-z]+)/.exec(error.path);
+      if (match?.[1] !== undefined) failing.add(match[1]);
+    }
+    const locked: Record<string, string> = {};
+    const sections = [
+      "source",
+      "joins",
+      "select",
+      "where",
+      "groupBy",
+      "metrics",
+      "having",
+      "orderBy",
+      "limit",
+      "parameters",
+    ];
+    for (const section of sections) {
+      if (failing.has(section)) continue;
+      const value = (plan as Record<string, unknown>)[section];
+      if (value !== undefined) locked[section] = JSON.stringify(value);
+    }
+    return locked;
+  } catch {
+    return {};
+  }
+}
+
+function verifyLockedSections(
+  validated: ValidatedBusinessViewPlan,
+  locked: Record<string, string> | undefined,
+): { section: string; expected: string; received: string } | null {
+  if (locked === undefined) return null;
+  const body = validated.plan as unknown as Record<string, unknown>;
+  for (const [section, expected] of Object.entries(locked)) {
+    const actual = body[section];
+    if (JSON.stringify(actual) !== expected) {
+      return { section, expected, received: JSON.stringify(actual) };
+    }
+  }
+  return null;
+}
+
 export async function generateBusinessView(
   deps: GenerateBusinessViewDependencies,
   input: GenerateBusinessViewInput,
@@ -157,7 +210,12 @@ export async function generateBusinessView(
   });
   let attempts = 0;
   let repair:
-    | { previousPlan: string; errors: readonly unknown[]; diagnosis?: BusinessViewDiagnosis }
+    | {
+        previousPlan: string;
+        errors: readonly unknown[];
+        diagnosis?: BusinessViewDiagnosis;
+        lockedSections?: Record<string, string>;
+      }
     | undefined;
   let errors: BusinessViewError[] = [];
   while (attempts <= maxRepairs) {
@@ -264,10 +322,39 @@ export async function generateBusinessView(
         errors,
         diagnosis,
       });
-      repair = { previousPlan: raw.slice(0, 24000), errors, diagnosis };
+      repair = {
+        previousPlan: raw.slice(0, 24000),
+        errors,
+        diagnosis,
+        lockedSections: lockedSectionsFromRaw(raw, errors),
+      };
       continue;
     }
     const validated: ValidatedBusinessViewPlan = response.value;
+    const lockedViolation = verifyLockedSections(validated, repair?.lockedSections);
+    if (lockedViolation !== null) {
+      errors = [
+        {
+          code: "LOCKED_SECTION_MODIFIED",
+          path: `plan.${lockedViolation.section}`,
+          message: `La section '${lockedViolation.section}' était valide et ne devait pas être modifiée par la réparation.`,
+          expected: lockedViolation.expected,
+          received: lockedViolation.received,
+        },
+      ];
+      const diagnosis = diagnoseBusinessViewErrors(errors, "validation");
+      repair = { previousPlan: raw.slice(0, 24000), errors, diagnosis };
+      await emit({
+        attempt: attempts,
+        stage: "validation.completed",
+        status: "error",
+        message: errors[0]?.message ?? "Section verrouillée modifiée",
+        durationMs: validationMs,
+        errors,
+        diagnosis,
+      });
+      continue;
+    }
     await emit({
       attempt: attempts,
       stage: "validation.completed",
@@ -318,7 +405,12 @@ export async function generateBusinessView(
         errors,
         diagnosis,
       });
-      repair = { previousPlan: raw.slice(0, 24000), errors, diagnosis };
+      repair = {
+        previousPlan: raw.slice(0, 24000),
+        errors,
+        diagnosis,
+        lockedSections: lockedSectionsFromRaw(raw, errors),
+      };
       continue;
     }
     await emit({
@@ -383,7 +475,12 @@ export async function generateBusinessView(
         errors,
         diagnosis,
       });
-      repair = { previousPlan: raw.slice(0, 24000), errors, diagnosis };
+      repair = {
+        previousPlan: raw.slice(0, 24000),
+        errors,
+        diagnosis,
+        lockedSections: lockedSectionsFromRaw(raw, errors),
+      };
       continue;
     }
     await emit({
@@ -469,7 +566,12 @@ export async function generateBusinessView(
         errors,
         diagnosis,
       });
-      repair = { previousPlan: raw.slice(0, 24000), errors, diagnosis };
+      repair = {
+        previousPlan: raw.slice(0, 24000),
+        errors,
+        diagnosis,
+        lockedSections: lockedSectionsFromRaw(raw, errors),
+      };
       continue;
     }
     await emit({

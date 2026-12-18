@@ -59,7 +59,8 @@ export type BusinessViewErrorCode =
   | "PLAN_TOO_COMPLEX"
   | "FORBIDDEN_FIELD"
   | "COMPILATION_FAILED"
-  | "EXECUTION_FAILED";
+  | "EXECUTION_FAILED"
+  | "LOCKED_SECTION_MODIFIED";
 
 export type BusinessViewError = Readonly<{
   code: BusinessViewErrorCode;
