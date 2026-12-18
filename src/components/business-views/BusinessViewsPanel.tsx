@@ -533,6 +533,7 @@ export function BusinessViewsPanel({
         </section>
       ) : null}
 
+      {pending && liveTrace.length > 0 ? <TraceTimeline trace={liveTrace} /> : null}
       {result !== null ? (
         <>
           <ResultBlock result={result} />
