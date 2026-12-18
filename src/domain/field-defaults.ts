@@ -112,3 +112,33 @@ export function shouldApplyDefault(field: TemplateField, mode: FieldDefaultMode)
   if (field.applyOn === "create_and_update") return true;
   return true;
 }
+
+/** Ajoute les champs système created_at / updated_at aux nouveaux modèles de fiche. */
+export function withSystemTimestampFields(definition: TemplateDefinition): TemplateDefinition {
+  const names = new Set(definition.fields.map((field) => field.name));
+  const extra: TemplateField[] = [];
+  if (!names.has("created_at")) {
+    extra.push({
+      name: "created_at",
+      label: "Créé le",
+      type: "datetime",
+      required: false,
+      defaultPolicy: { kind: "now" },
+      applyOn: "create",
+      autoUpdate: false,
+    });
+  }
+  if (!names.has("updated_at")) {
+    extra.push({
+      name: "updated_at",
+      label: "Mis à jour le",
+      type: "datetime",
+      required: false,
+      defaultPolicy: { kind: "now" },
+      applyOn: "create_and_update",
+      autoUpdate: true,
+    });
+  }
+  if (extra.length === 0) return definition;
+  return { ...definition, fields: [...definition.fields, ...extra] };
+}

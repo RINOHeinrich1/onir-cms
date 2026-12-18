@@ -27,11 +27,22 @@ function initialValues(
   fiche?: FicheDto,
 ): Record<string, unknown> {
   if (fiche !== undefined) return { ...fiche.data };
+  const now = new Date();
   return Object.fromEntries(
-    fields.map((field) => [
-      field.name,
-      field.type === "multi" || field.type === "tableau_de_fiches" ? [] : "",
-    ]),
+    fields.map((field) => {
+      const policy = field.defaultPolicy;
+      if (policy?.kind === "literal") return [field.name, policy.value];
+      if (policy?.kind === "now") return [field.name, now.toISOString()];
+      if (policy?.kind === "today") return [field.name, now.toISOString().slice(0, 10)];
+      if (
+        policy?.kind === "uuid" &&
+        typeof crypto !== "undefined" &&
+        typeof crypto.randomUUID === "function"
+      ) {
+        return [field.name, crypto.randomUUID()];
+      }
+      return [field.name, field.type === "multi" || field.type === "tableau_de_fiches" ? [] : ""];
+    }),
   );
 }
 

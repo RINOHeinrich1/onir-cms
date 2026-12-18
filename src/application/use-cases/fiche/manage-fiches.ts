@@ -16,6 +16,7 @@ import {
   MANUAL_FICHE_KEY,
 } from "@/domain/entities/fiche";
 import { type FicheCollecte, ficheToDefinitionSnapshot } from "@/domain/entities/fiche-collecte";
+import { withSystemTimestampFields } from "@/domain/field-defaults";
 import { validateTemplateData } from "@/domain/validate-template-data";
 import { applyFicheFieldDefaults } from "./fiche-field-defaults";
 
@@ -43,7 +44,8 @@ export async function createFiche(
     input !== null && typeof input === "object" && !Array.isArray(input)
       ? (input as Record<string, unknown>)
       : {};
-  const definition = await resolveFicheDefinition(deps, organizationId, source);
+  const baseDefinition = await resolveFicheDefinition(deps, organizationId, source);
+  const definition = withSystemTimestampFields(baseDefinition);
   const rawData =
     source.data !== null && typeof source.data === "object" && !Array.isArray(source.data)
       ? (source.data as Record<string, unknown>)
