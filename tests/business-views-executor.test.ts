@@ -49,6 +49,17 @@ describe("Business Views readonly executor", () => {
     expect(result.rows).toEqual([[42]]);
     expect(result.columns).toEqual([{ key: "total", type: "number" }]);
     expect(client.query.mock.calls[0]?.[0]).toBe("BEGIN TRANSACTION READ ONLY");
+    expect(client.query.mock.calls.some((call) => String(call[0]).startsWith("SET LOCAL"))).toBe(
+      false,
+    );
+    expect(
+      client.query.mock.calls.some((call) =>
+        String(call[0]).includes("set_config('statement_timeout'"),
+      ),
+    ).toBe(true);
+    expect(
+      client.query.mock.calls.some((call) => String(call[0]).includes("set_config('lock_timeout'")),
+    ).toBe(true);
     expect(client.query.mock.calls.some((call) => String(call[0]).includes("set_config"))).toBe(
       true,
     );

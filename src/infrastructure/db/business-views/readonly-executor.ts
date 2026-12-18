@@ -62,8 +62,10 @@ export function pgBusinessViewExecutor(pool: Pool): BusinessViewExecutor {
       try {
         client = await pool.connect();
         await client.query("BEGIN TRANSACTION READ ONLY");
-        await client.query("SET LOCAL statement_timeout = $1", [`${statementTimeoutMs}ms`]);
-        await client.query("SET LOCAL lock_timeout = $1", [`${lockTimeoutMs}ms`]);
+        await client.query("SELECT set_config('statement_timeout', $1, true)", [
+          `${statementTimeoutMs}ms`,
+        ]);
+        await client.query("SELECT set_config('lock_timeout', $1, true)", [`${lockTimeoutMs}ms`]);
         await client.query("SELECT set_config('app.organization_id', $1, true)", [
           input.organizationId,
         ]);
