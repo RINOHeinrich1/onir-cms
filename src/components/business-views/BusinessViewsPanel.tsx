@@ -93,9 +93,27 @@ function cell(value: unknown): string {
   return String(value);
 }
 
-function TraceTimeline({ trace }: { trace?: TraceEvent[] }) {
+function TraceTimeline({
+  trace,
+  attemptLogs,
+}: {
+  trace?: TraceEvent[];
+  attemptLogs?: AttemptLog[];
+}) {
   const events = trace ?? [];
-  if (events.length === 0) return null;
+  if (events.length === 0 && (attemptLogs?.length ?? 0) === 0) return null;
+  const [copied, setCopied] = useState(false);
+  async function copyLogs(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(
+        JSON.stringify({ trace: events, attemptLogs: attemptLogs ?? [] }, null, 2),
+      );
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  }
   const color = (status: string) =>
     status === "ok"
       ? "#1e5f4a"
@@ -106,7 +124,19 @@ function TraceTimeline({ trace }: { trace?: TraceEvent[] }) {
           : "#1d4ed8";
   return (
     <section style={{ marginTop: "1rem", display: "grid", gap: "0.2rem" }}>
-      <h3 style={{ margin: "0 0 0.25rem" }}>Construction du plan</h3>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "0.75rem",
+        }}
+      >
+        <h3 style={{ margin: "0 0 0.25rem" }}>Construction du plan</h3>
+        <button type="button" className="btn ghost small" onClick={() => void copyLogs()}>
+          {copied ? "Journal copié" : "Copier le journal"}
+        </button>
+      </div>
       {events.map((event) => (
         <div key={event.seq} style={{ fontSize: "0.82rem", color: color(event.status) }}>
           <div>
@@ -437,6 +467,20 @@ export function BusinessViewsPanel({
     }
   }
 
+  async function remove(view: ViewDto): Promise<void> {
+    if (!window.confirm(`Supprimer la vue métier « ${view.title} » ?`)) return;
+    setError(null);
+    try {
+      const response = await fetch(`/api/business-views/${view.id}`, { method: "DELETE" });
+      const json = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(json.error ?? "Suppression impossible");
+      setViews((current) => current.filter((entry) => entry.id !== view.id));
+      if (result !== null && "view" in result && result.view.id === view.id) setResult(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Suppression impossible");
+    }
+  }
+
   return (
     <div style={{ display: "grid", gap: "1rem" }}>
       {canWrite ? (
@@ -561,6 +605,14 @@ export function BusinessViewsPanel({
                         onClick={() => void execute(view)}
                       >
                         {runningId === view.id ? "Exécution…" : "Exécuter"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        disabled={!canWrite}
+                        onClick={() => void remove(view)}
+                      >
+                        Supprimer
                       </button>
                     </td>
                   </tr>

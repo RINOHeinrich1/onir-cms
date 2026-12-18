@@ -49,8 +49,22 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
         ? (body.parameters as Record<string, unknown>)
         : {}),
     };
+    const storedPlan = view.plan as Record<string, unknown>;
+    const isEnvelope =
+      storedPlan.dslVersion === 1 &&
+      storedPlan.kind === "plan" &&
+      storedPlan.plan !== null &&
+      typeof storedPlan.plan === "object";
+    const planToCompile: BusinessViewPlan = isEnvelope
+      ? (view.plan as BusinessViewPlan)
+      : {
+          dslVersion: 1,
+          kind: "plan",
+          plan: view.plan as BusinessViewPlan["plan"],
+          testVariables: view.testVariables,
+        };
     const compiled = compileBusinessViewPlan({
-      plan: view.plan as BusinessViewPlan,
+      plan: planToCompile,
       catalog: loaded.catalog,
       organizationId: actor.organizationId,
       parameterValues,

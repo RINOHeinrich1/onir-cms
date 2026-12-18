@@ -54,6 +54,8 @@ export function buildBusinessViewPrompt(
     question,
     catalog: catalogForPrompt(catalog),
     outputRules: {
+      requiredEnvelope:
+        'Toute réponse doit commencer par dslVersion:1 et kind:"plan"|"clarification"|"impossible". Ne jamais omettre dslVersion.',
       planKind: '{"dslVersion":1,"kind":"plan","plan":{...},"testVariables":{...}}',
       clarificationKind:
         '{"dslVersion":1,"kind":"clarification","question":"...","reasons":["..."]}',

@@ -100,7 +100,12 @@ export async function POST(request: Request): Promise<Response> {
               scope,
               scopeHash,
               dslVersion: result.plan.dslVersion,
-              plan: result.plan.plan,
+              plan: {
+                dslVersion: result.plan.dslVersion,
+                kind: "plan" as const,
+                plan: result.plan.plan,
+                testVariables: result.plan.testVariables,
+              },
               testVariables: result.plan.testVariables,
               compiledSql: result.compiled.sql,
               planHash: result.compiled.planHash,
