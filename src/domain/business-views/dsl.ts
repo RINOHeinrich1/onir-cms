@@ -1,6 +1,13 @@
 export const BUSINESS_VIEW_DSL_VERSION = 1 as const;
 
-export type BusinessViewFieldType = "string" | "number" | "boolean" | "date" | "select" | "multi";
+export type BusinessViewFieldType =
+  | "string"
+  | "number"
+  | "boolean"
+  | "date"
+  | "datetime"
+  | "select"
+  | "multi";
 
 export type BusinessViewParameterType = "string" | "number" | "boolean" | "date";
 

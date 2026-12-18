@@ -173,6 +173,14 @@ function fieldSql(
       model,
     };
   }
+  if (field.type === "datetime") {
+    return {
+      sql: `(CASE WHEN jsonb_typeof(${json}) = 'string' AND (${text}) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,3})?(Z|[+-][0-9]{2}:[0-9]{2})$' THEN (${text})::timestamptz ELSE NULL END)`,
+      type: field.type,
+      field,
+      model,
+    };
+  }
   if (field.type === "boolean") {
     return {
       sql: `(CASE WHEN jsonb_typeof(${json}) = 'boolean' THEN (${text})::boolean ELSE NULL END)`,

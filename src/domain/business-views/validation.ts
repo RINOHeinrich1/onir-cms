@@ -25,6 +25,7 @@ export type BusinessViewValidation =
 
 const IDENT = /^[a-zA-Z_][a-zA-Z0-9_]{0,79}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
 const FUNCTIONS: Record<FunctionName, { min: number; max: number }> = {
   round: { min: 1, max: 2 },
   abs: { min: 1, max: 1 },
@@ -115,7 +116,7 @@ function validDate(value: string): boolean {
 }
 
 function allowedFilterOps(type: BusinessViewFieldType): readonly CompareOp[] {
-  if (type === "number" || type === "date")
+  if (type === "number" || type === "date" || type === "datetime")
     return ["eq", "neq", "gt", "gte", "lt", "lte", "between", "in", "notIn", "isNull", "notNull"];
   if (type === "string")
     return ["eq", "neq", "in", "notIn", "contains", "startsWith", "endsWith", "isNull", "notNull"];
@@ -561,12 +562,14 @@ function validateExpr(
       const right = validateExpr(raw.right, `${path}.right`, scope, options);
       if (right === null) return null;
       const rightLiteralDate =
-        left.type === "date" &&
+        (left.type === "date" || left.type === "datetime") &&
         right.type === "string" &&
         isObject(raw.right) &&
         raw.right.kind === "literal" &&
         typeof raw.right.value === "string" &&
-        validDate(raw.right.value);
+        (left.type === "datetime"
+          ? DATETIME.test(raw.right.value) && !Number.isNaN(Date.parse(raw.right.value))
+          : validDate(raw.right.value));
       if (
         left.type !== right.type &&
         !rightLiteralDate &&

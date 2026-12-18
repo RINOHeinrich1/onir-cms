@@ -159,6 +159,7 @@ function compileCondition(
   const text = `(fiches.data ->> ${key})`;
   const numeric = field.type === "number";
   const isDate = field.type === "date";
+  const isDateTime = field.type === "datetime";
   const isMulti = field.type === "multi";
 
   if (isMulti) {

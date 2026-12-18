@@ -12,7 +12,14 @@ export const SEARCH_V2_LIMITS = Object.freeze({
   maxResults: 50,
 });
 
-export type SearchFieldType = "text" | "textarea" | "select" | "number" | "date" | "multi";
+export type SearchFieldType =
+  | "text"
+  | "textarea"
+  | "select"
+  | "number"
+  | "date"
+  | "datetime"
+  | "multi";
 export type SearchOperator =
   | "eq"
   | "in"
@@ -46,12 +53,13 @@ export function isSearchFieldType(type: string): type is SearchFieldType {
     type === "select" ||
     type === "number" ||
     type === "date" ||
+    type === "datetime" ||
     type === "multi"
   );
 }
 
 export function searchOperators(type: SearchFieldType): readonly SearchOperator[] {
-  return type === "number" || type === "date"
+  return type === "number" || type === "date" || type === "datetime"
     ? ["eq", "in", "exists", "gt", "gte", "lt", "lte", "between"]
     : ["eq", "in", "match", "exists"];
 }

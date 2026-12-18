@@ -15,7 +15,9 @@ export type BusinessViewScopeInput = {
 
 function mapFieldType(type: string): BusinessViewFieldType | null {
   if (type === "number") return "number";
+  if (type === "integer") return "number";
   if (type === "date") return "date";
+  if (type === "datetime") return "datetime";
   if (type === "select") return "select";
   if (type === "multi") return "multi";
   if (type === "boolean") return "boolean";

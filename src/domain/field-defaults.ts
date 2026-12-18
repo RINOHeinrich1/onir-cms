@@ -48,6 +48,12 @@ export function validateFieldDefaultPolicy(field: TemplateField): string[] {
     if (field.type === "number") {
       if (typeof value !== "number" || !Number.isFinite(value))
         errors.push(`« ${field.label} » : littéral numérique invalide`);
+    } else if (field.type === "integer") {
+      if (typeof value !== "number" || !Number.isInteger(value))
+        errors.push(`« ${field.label} » : littéral entier invalide`);
+    } else if (field.type === "datetime") {
+      if (typeof value !== "string" || !DATETIME.test(value) || Number.isNaN(Date.parse(value)))
+        errors.push(`« ${field.label} » : date/heure ISO invalide`);
     } else if (field.type === "select") {
       if (typeof value !== "string" || !(field.options ?? []).includes(value))
         errors.push(`« ${field.label} » : valeur select invalide`);

@@ -63,6 +63,15 @@ function boundedText(value: unknown): value is string {
   );
 }
 
+function boundedIsoDateTime(value: unknown): value is string {
+  if (
+    typeof value !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(value)
+  )
+    return false;
+  return !Number.isNaN(Date.parse(value));
+}
+
 function boundedIsoDate(value: unknown): value is string {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   return (
@@ -199,12 +208,21 @@ function condition(raw: unknown, catalog: SearchCatalog): ConditionResult {
   const base = { field: field.alias };
   const isNumber = field.type === "number";
   const isDate = field.type === "date";
-  const scalar = isNumber ? boundedNumber : isDate ? boundedIsoDate : boundedText;
+  const isDateTime = field.type === "datetime";
+  const scalar = isNumber
+    ? boundedNumber
+    : isDate
+      ? boundedIsoDate
+      : isDateTime
+        ? boundedIsoDateTime
+        : boundedText;
   const scalarExpected = isNumber
     ? "value nombre JSON (ex: 100000), jamais une chaîne"
     : isDate
       ? "value date ISO YYYY-MM-DD"
-      : `value chaîne non vide (max ${limits.termCharacters} caractères)`;
+      : isDateTime
+        ? "value datetime ISO 8601"
+        : `value chaîne non vide (max ${limits.termCharacters} caractères)`;
   const invalidScalar = (value: unknown) =>
     failure(
       "INVALID_VALUE",

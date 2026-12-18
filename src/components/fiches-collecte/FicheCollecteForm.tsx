@@ -58,7 +58,10 @@ const FORMAT_GROUPS: { key: FileFormatGroup; label: string }[] = [
 ];
 
 const FIELD_TYPE_OPTIONS: { value: TemplateFieldType; label: string }[] = [
-  ...TEMPLATE_FIELD_TYPES.map((type) => ({ value: type, label: type })),
+  ...TEMPLATE_FIELD_TYPES.map((type) => ({
+    value: type,
+    label: type === "integer" ? "Entier" : type === "datetime" ? "Date et heure" : type,
+  })),
   { value: "fiche", label: "Fiche liée (1..1)" },
   { value: "tableau_de_fiches", label: "Tableau de fiches (1..n)" },
 ];
@@ -214,7 +217,7 @@ function payload(draft: Draft): Record<string, unknown> {
                   ? {
                       kind: "literal" as const,
                       value:
-                        field.type === "number"
+                        field.type === "number" || field.type === "integer"
                           ? Number(field.defaultValue)
                           : field.type === "multi"
                             ? field.defaultValue
@@ -557,15 +560,13 @@ export function FicheCollecteForm({
               <option value="">Aucune</option>
               <option value="literal">Valeur fixe</option>
               {["text", "textarea", "url", "email"].includes(field.type) ? (
-                <>
-                  <option value="uuid">UUID aléatoire</option>
-                  <option value="now">Maintenant (ISO)</option>
-                </>
+                <option value="uuid">UUID aléatoire</option>
               ) : null}
+              {field.type === "datetime" ? <option value="now">Maintenant</option> : null}
               {field.type === "select" || field.type === "multi" || field.type === "date" ? (
                 <option value="literal">Valeur fixe</option>
               ) : null}
-              {field.type === "number" ? (
+              {field.type === "number" || field.type === "integer" ? (
                 <option value="autoIncrement">Auto-incrément</option>
               ) : null}
               {field.type === "date" ? <option value="today">Aujourd’hui</option> : null}

@@ -17,7 +17,9 @@ export const TEMPLATE_FIELD_TYPES = [
   "url",
   "email",
   "number",
+  "integer",
   "date",
+  "datetime",
   "image",
   "file",
 ] as const;

@@ -94,6 +94,16 @@ function checkType(
         : null;
     case "number":
       return numericValue(value) === null ? `« ${field.label} » doit être un nombre` : null;
+    case "integer": {
+      const parsed = numericValue(value);
+      return parsed === null || !Number.isInteger(parsed)
+        ? `« ${field.label} » doit être un entier`
+        : null;
+    }
+    case "datetime":
+      return typeof value === "string" && !Number.isNaN(Date.parse(value))
+        ? null
+        : `« ${field.label} » doit être une date/heure ISO valide`;
 
     case "date":
       return isoDate(value) === null ? `« ${field.label} » doit être une date YYYY-MM-DD` : null;
