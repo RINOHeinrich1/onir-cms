@@ -139,13 +139,13 @@ export function pgBusinessViewRepository(pool: Pool): BusinessViewRepository {
           input.explanation === undefined || input.explanation === null
             ? null
             : JSON.stringify(input.explanation),
-          JSON.stringify(input.modelVersions ?? {}),
-          input.status,
-          input.createdBy ?? null,
           input.visualization === undefined || input.visualization === null
             ? null
             : JSON.stringify(input.visualization),
           input.visualizationSource ?? "table",
+          JSON.stringify(input.modelVersions ?? {}),
+          input.status,
+          input.createdBy ?? null,
         ],
       );
       if (rows[0] === undefined) throw new Error("Création de la vue métier impossible");

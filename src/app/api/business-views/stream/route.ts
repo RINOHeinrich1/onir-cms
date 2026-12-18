@@ -73,6 +73,7 @@ export async function POST(request: Request): Promise<Response> {
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
         let closed = false;
+        const traceEvents: unknown[] = [];
         const send = (event: string, data: unknown): void => {
           if (closed) return;
           controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
@@ -88,6 +89,7 @@ export async function POST(request: Request): Promise<Response> {
                 ai,
                 executor: pgBusinessViewExecutor(pool),
                 onEvent: (event) => {
+                  traceEvents.push(event);
                   send("trace", event);
                 },
               },
@@ -200,6 +202,7 @@ export async function POST(request: Request): Promise<Response> {
                   message: error instanceof Error ? error.message : "Erreur interne",
                 },
               ],
+              trace: traceEvents,
             });
           } finally {
             if (!closed) {
