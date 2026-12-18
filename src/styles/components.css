@@ -13549,3 +13549,56 @@ a.subtab {
   margin-top: auto;
   padding-top: 0.35rem;
 }
+
+.business-view-metric {
+  display: grid;
+  gap: 0.25rem;
+  padding: 1rem 0;
+}
+.business-view-metric strong {
+  font-size: 2rem;
+  line-height: 1;
+}
+.business-view-bars {
+  display: grid;
+  gap: 0.45rem;
+}
+.business-view-bar-row {
+  display: grid;
+  grid-template-columns: minmax(6rem, 12rem) 1fr auto;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.8rem;
+}
+.business-view-bar-track {
+  height: 0.7rem;
+  border-radius: 999px;
+  background: rgb(30 95 74 / 0.12);
+  overflow: hidden;
+}
+.business-view-bar-track > div {
+  height: 100%;
+  border-radius: inherit;
+  background: #1e5f4a;
+}
+.business-view-line {
+  width: 100%;
+  max-height: 16rem;
+  color: #1e5f4a;
+}
+.business-view-pie {
+  width: 12rem;
+  height: 12rem;
+  border-radius: 50%;
+  margin: 0.5rem auto;
+}
+.business-view-pie.is-donut {
+  position: relative;
+}
+.business-view-pie.is-donut::after {
+  content: "";
+  position: absolute;
+  inset: 25%;
+  border-radius: 50%;
+  background: var(--surface-raised, #fff);
+}

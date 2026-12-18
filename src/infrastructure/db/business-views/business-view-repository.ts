@@ -22,6 +22,8 @@ type ViewRow = {
   sql_hash: string;
   compiler_version: string;
   explanation: unknown;
+  visualization: unknown;
+  visualization_source: string;
   model_versions: unknown;
   status: string;
   created_by: string | null;
@@ -48,7 +50,7 @@ type ExecutionRow = {
 };
 
 const VIEW_COLUMNS =
-  "id, organization_id, title, question, scope, scope_hash, dsl_version, plan, test_variables, compiled_sql, plan_hash, sql_hash, compiler_version, explanation, model_versions, status, created_by, created_at, updated_at, last_executed_at";
+  "id, organization_id, title, question, scope, scope_hash, dsl_version, plan, test_variables, compiled_sql, plan_hash, sql_hash, compiler_version, explanation, visualization, visualization_source, model_versions, status, created_by, created_at, updated_at, last_executed_at";
 
 const EXECUTION_COLUMNS =
   "id, organization_id, business_view_id, status, parameters, result, row_count, truncated, empty_result, duration_ms, error_code, error_message, trace_id, executed_at";
@@ -79,6 +81,8 @@ function toView(row: ViewRow): BusinessViewRecord {
     sqlHash: row.sql_hash,
     compilerVersion: row.compiler_version,
     explanation: row.explanation ?? null,
+    visualization: row.visualization ?? null,
+    visualizationSource: row.visualization_source ?? "table",
     modelVersions: record(row.model_versions) as Record<string, number>,
     status: row.status as BusinessViewRecord["status"],
     createdBy: row.created_by,
@@ -114,9 +118,9 @@ export function pgBusinessViewRepository(pool: Pool): BusinessViewRepository {
         `INSERT INTO business_views
            (id, organization_id, title, question, scope, scope_hash, dsl_version, plan,
             test_variables, compiled_sql, plan_hash, sql_hash, compiler_version, explanation,
-            model_versions, status, created_by)
+            visualization, visualization_source, model_versions, status, created_by)
          VALUES (COALESCE($1::uuid, gen_random_uuid()), $2, $3, $4, $5::jsonb, $6, $7, $8::jsonb,
-                 $9::jsonb, $10, $11, $12, $13, $14::jsonb, $15::jsonb, $16, $17)
+                 $9::jsonb, $10, $11, $12, $13, $14::jsonb, $15::jsonb, $16, $17::jsonb, $18, $19)
          RETURNING ${VIEW_COLUMNS}`,
         [
           input.id ?? null,
@@ -138,6 +142,10 @@ export function pgBusinessViewRepository(pool: Pool): BusinessViewRepository {
           JSON.stringify(input.modelVersions ?? {}),
           input.status,
           input.createdBy ?? null,
+          input.visualization === undefined || input.visualization === null
+            ? null
+            : JSON.stringify(input.visualization),
+          input.visualizationSource ?? "table",
         ],
       );
       if (rows[0] === undefined) throw new Error("Création de la vue métier impossible");

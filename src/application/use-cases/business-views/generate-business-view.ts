@@ -10,6 +10,7 @@ import {
   type ValidatedBusinessViewPlan,
   validateBusinessViewResponse,
 } from "@/domain/business-views/validation";
+import type { VisualizationSpec } from "@/domain/business-views/visualization";
 import {
   type CompiledBusinessView,
   compileBusinessViewPlan,
@@ -26,6 +27,7 @@ import {
   buildBusinessViewExplanationPrompt,
   buildBusinessViewPrompt,
 } from "./business-view-prompt";
+import { chooseBusinessViewVisualization } from "./choose-business-view-visualization";
 
 export type BusinessViewExplanation = {
   planSummary: string;
@@ -92,6 +94,7 @@ export type GenerateBusinessViewResult =
       compiled: CompiledBusinessView;
       execution: Extract<BusinessViewExecutionOutcome, { status: "ok" | "empty" }>;
       explanation: BusinessViewExplanation;
+      visualization: VisualizationSpec;
     } & CommonResult)
   | ({ ok: true; kind: "clarification" | "impossible"; response: unknown } & CommonResult)
   | ({
@@ -726,6 +729,19 @@ export async function generateBusinessView(
       message: "Explication générée",
       durationMs: 0,
     });
+    const visualization = await chooseBusinessViewVisualization(
+      deps.ai,
+      input.question,
+      execution.columns,
+      execution.rows,
+    );
+    await emit({
+      attempt: attempts,
+      stage: "visualization.completed",
+      status: "ok",
+      message: `Visualisation proposée : ${visualization.kind}`,
+      durationMs: 0,
+    });
     attemptLogs.push({
       attempt: attempts,
       planRaw: effectiveRaw.slice(0, 24000),
@@ -739,6 +755,7 @@ export async function generateBusinessView(
       compiled: compiled.value,
       execution,
       explanation,
+      visualization,
       attempts,
       trace,
       attemptLogs,

@@ -23,6 +23,8 @@ export type BusinessViewRecord = Readonly<{
   sqlHash: string;
   compilerVersion: string;
   explanation: unknown | null;
+  visualization: unknown | null;
+  visualizationSource: string;
   modelVersions: Record<string, number>;
   status: BusinessViewStatus;
   createdBy: string | null;
@@ -46,6 +48,8 @@ export type CreateBusinessViewInput = Readonly<{
   sqlHash: string;
   compilerVersion: string;
   explanation?: unknown | null;
+  visualization?: unknown | null;
+  visualizationSource?: string;
   modelVersions: Record<string, number>;
   status: BusinessViewStatus;
   createdBy?: string | null;

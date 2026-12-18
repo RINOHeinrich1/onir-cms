@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { BusinessViewVisualization } from "./BusinessViewVisualization";
 
 type Explanation = {
   planSummary?: string;
@@ -40,6 +41,15 @@ export function BusinessViewDetail({
     plan: unknown;
     testVariables: Record<string, unknown>;
     explanation: Explanation | null;
+    visualization: {
+      kind?: string;
+      x?: string;
+      y?: string;
+      value?: string;
+      title?: string;
+      unit?: string;
+      source?: string;
+    } | null;
   };
 }) {
   const router = useRouter();
@@ -117,28 +127,11 @@ export function BusinessViewDetail({
                   : ""}
                 {execution.truncated ? " · résultat tronqué" : ""}
               </p>
-              <div className="table-scroll">
-                <table className="table">
-                  <thead>
-                    <tr>
-                      {(execution.columns ?? []).map((column) => (
-                        <th key={column.key}>{column.key}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(execution.rows ?? []).map((row) => (
-                      <tr key={row.map((value) => cell(value)).join("|")}>
-                        {row.map((value, index) => (
-                          <td key={(execution.columns ?? [])[index]?.key ?? String(index)}>
-                            {cell(value)}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <BusinessViewVisualization
+                spec={view.visualization}
+                columns={execution.columns ?? []}
+                rows={execution.rows ?? []}
+              />
             </>
           )}
           {view.explanation !== null ? (

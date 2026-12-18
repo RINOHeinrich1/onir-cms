@@ -101,6 +101,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       sqlHash: result.compiled.sqlHash,
       compilerVersion: result.compiled.compilerVersion,
       explanation: result.explanation,
+      visualization: result.visualization,
+      visualizationSource: result.visualization.source ?? "ai",
       modelVersions: result.compiled.modelVersions,
       status: "active",
       createdBy: actor.id,
