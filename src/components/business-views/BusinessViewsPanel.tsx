@@ -101,8 +101,8 @@ function TraceTimeline({
   attemptLogs?: AttemptLog[];
 }) {
   const events = trace ?? [];
-  if (events.length === 0 && (attemptLogs?.length ?? 0) === 0) return null;
   const [copied, setCopied] = useState(false);
+  if (events.length === 0 && (attemptLogs?.length ?? 0) === 0) return null;
   async function copyLogs(): Promise<void> {
     try {
       await navigator.clipboard.writeText(
