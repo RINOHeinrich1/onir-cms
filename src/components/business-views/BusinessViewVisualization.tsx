@@ -1,12 +1,18 @@
 "use client";
 
 import { useState } from "react";
+import { prepareBarSeries, prepareHistogram } from "@/domain/business-views/visualization-data";
 
 type Spec = {
   version?: number;
   kind?: string;
   x?: string;
   y?: string;
+  series?: string | null;
+  stack?: string;
+  orientation?: string;
+  binCount?: number;
+  target?: number;
   value?: string;
   title?: string;
   unit?: string;
@@ -70,20 +76,92 @@ export function BusinessViewVisualization({
       </div>
     );
   } else if (kind === "bar" && spec?.x !== undefined) {
-    content = (
-      <div className="business-view-bars">
-        {numericRows.slice(0, 30).map((entry) => (
-          <div className="business-view-bar-row" key={`${fmt(entry.x)}:${entry.y}`}>
-            <span>{fmt(entry.x)}</span>
-            <div className="business-view-bar-track">
-              <div style={{ width: `${Math.max(0, Math.min(100, (entry.y / max) * 100))}%` }} />
+    const prepared = prepareBarSeries(spec, columns, rows);
+    const barMax = Math.max(1, ...prepared.series.flatMap((entry) => entry.values));
+    content =
+      prepared.labels.length === 0 ? (
+        table
+      ) : (
+        <div className="business-view-bars">
+          {prepared.labels.map((label, index) => (
+            <div className="business-view-bar-row" key={label}>
+              <span>{label}</span>
+              <div style={{ display: "grid", gap: "0.15rem" }}>
+                {prepared.series.map((entry) => (
+                  <div className="business-view-bar-track" key={entry.name} title={entry.name}>
+                    <div
+                      style={{
+                        width: `${Math.max(0, Math.min(100, ((entry.values[index] ?? 0) / barMax) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+              <strong>
+                {prepared.series.length === 1 ? fmt(prepared.series[0]?.values[index] ?? 0) : ""}
+                {spec.unit ? ` ${spec.unit}` : ""}
+              </strong>
             </div>
-            <strong>
-              {fmt(entry.y)}
-              {spec.unit ? ` ${spec.unit}` : ""}
-            </strong>
+          ))}
+        </div>
+      );
+  } else if (kind === "histogram" && rows.length > 0) {
+    const bins = prepareHistogram(spec ?? {}, columns, rows);
+    const hMax = Math.max(1, ...bins.map((bin) => bin.count));
+    content = (
+      <div className="business-view-histogram">
+        {bins.map((bin) => (
+          <div
+            key={bin.label}
+            className="business-view-histogram-column"
+            title={`${bin.label} : ${bin.count}`}
+          >
+            <div style={{ height: `${(bin.count / hMax) * 100}%` }} />
+            <span>{bin.count}</span>
           </div>
         ))}
+      </div>
+    );
+  } else if (kind === "scatter" && spec?.x !== undefined && spec?.y !== undefined) {
+    const xs = numericRows.map((entry) => Number(entry.x)).filter(Number.isFinite);
+    const ys = numericRows.map((entry) => entry.y).filter(Number.isFinite);
+    const xMin = Math.min(...xs),
+      xMax = Math.max(...xs),
+      yMin = Math.min(...ys),
+      yMax = Math.max(...ys);
+    content = (
+      <svg
+        className="business-view-line"
+        viewBox="0 0 100 100"
+        role="img"
+        aria-label={spec.title ?? "Nuage de points"}
+      >
+        {numericRows.slice(0, 200).map((entry) => {
+          const x = xMax === xMin ? 50 : ((Number(entry.x) - xMin) / (xMax - xMin)) * 90 + 5;
+          const y = yMax === yMin ? 50 : 95 - ((entry.y - yMin) / (yMax - yMin)) * 90;
+          return (
+            <circle
+              key={`${String(entry.x)}-${x}-${y}`}
+              cx={x}
+              cy={y}
+              r="1.8"
+              fill="currentColor"
+            />
+          );
+        })}
+      </svg>
+    );
+  } else if (kind === "gauge" && rows[0] !== undefined) {
+    const valueIndex = Math.max(0, index(spec?.value ?? spec?.y));
+    const value = Number(rows[0][valueIndex] ?? 0);
+    const bounded =
+      spec?.target !== undefined
+        ? Math.max(0, Math.min(100, (value / spec.target) * 100))
+        : Math.max(0, Math.min(100, value));
+    content = (
+      <div className="business-view-gauge">
+        <div style={{ width: `${bounded}%` }} />
+        <strong>{fmt(value)}</strong>
       </div>
     );
   } else if (kind === "line" && spec?.x !== undefined && rows.length > 1) {
@@ -153,6 +231,9 @@ export function BusinessViewVisualization({
           <option value="line">Ligne</option>
           <option value="pie">Camembert</option>
           <option value="donut">Donut</option>
+          <option value="scatter">Nuage de points</option>
+          <option value="histogram">Histogramme</option>
+          <option value="gauge">Gauge</option>
         </select>
       </div>
       {content}

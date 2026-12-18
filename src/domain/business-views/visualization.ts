@@ -10,17 +10,28 @@ export type VisualizationKind =
   | "gauge";
 
 export type VisualizationSpec = {
-  version: 1;
+  version: 1 | 2;
   kind: VisualizationKind;
   title?: string;
   x?: string;
   y?: string;
-  series?: string | null;
   value?: string;
   sort?: "asc" | "desc";
   unit?: string;
   format?: "number" | "integer" | "percent" | "currency";
   source?: "ai" | "user" | "table";
+  series?: string | null;
+  stack?: "grouped" | "stacked";
+  orientation?: "vertical" | "horizontal";
+  binCount?: number;
+  target?: number;
+  sparkline?: string;
+  pivot?: {
+    rows: string[];
+    columns: string[];
+    value: string;
+    aggregate: "sum" | "avg" | "count" | "min" | "max";
+  };
 };
 
 export type VisualizationColumn = { key: string; type: string };
@@ -86,13 +97,19 @@ export function validateVisualizationSpec(
     const y = col(columns, value.y);
     if (x === null || y === null || !["number", "integer"].includes(y.type))
       return { ok: false, fallback, reason: "bar exige x catégoriel et y numérique" };
+    const series = col(columns, value.series);
+    if (value.series !== undefined && value.series !== null && series === null)
+      return { ok: false, fallback, reason: "colonne de série inconnue" };
     return {
       ok: true,
       spec: {
-        version: 1,
+        version: 2,
         kind: "bar",
         x: x.key,
         y: y.key,
+        ...(series === null ? {} : { series: series.key }),
+        stack: value.stack === "stacked" ? "stacked" : "grouped",
+        orientation: value.orientation === "horizontal" ? "horizontal" : "vertical",
         sort: value.sort === "asc" ? "asc" : "desc",
         ...(typeof value.title === "string" ? { title: value.title } : {}),
         ...(typeof value.unit === "string" ? { unit: value.unit } : {}),
@@ -111,13 +128,17 @@ export function validateVisualizationSpec(
       rowCount < 2
     )
       return { ok: false, fallback, reason: "line exige date/datetime + numérique et ≥ 2 points" };
+    const series = col(columns, value.series);
+    if (value.series !== undefined && value.series !== null && series === null)
+      return { ok: false, fallback, reason: "colonne de série inconnue" };
     return {
       ok: true,
       spec: {
-        version: 1,
+        version: 2,
         kind: "line",
         x: x.key,
         y: y.key,
+        ...(series === null ? {} : { series: series.key }),
         ...(typeof value.title === "string" ? { title: value.title } : {}),
         ...(typeof value.unit === "string" ? { unit: value.unit } : {}),
         source: "ai",
