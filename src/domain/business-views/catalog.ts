@@ -60,7 +60,8 @@ export type BusinessViewErrorCode =
   | "FORBIDDEN_FIELD"
   | "COMPILATION_FAILED"
   | "EXECUTION_FAILED"
-  | "LOCKED_SECTION_MODIFIED";
+  | "LOCKED_SECTION_MODIFIED"
+  | "AI_FAILED";
 
 export type BusinessViewError = Readonly<{
   code: BusinessViewErrorCode;

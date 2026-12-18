@@ -144,6 +144,28 @@ describe("Business Views — orchestration IA", () => {
     expect(called).toBe(false);
   });
 
+  it("trace une erreur IA vide sans lever d'exception et garde le journal", async () => {
+    let calls = 0;
+    const result = await generateBusinessView(
+      {
+        ai: {
+          complete: async () => {
+            calls++;
+            throw new Error("Réponse IA vide");
+          },
+        },
+        executor: okExecutor,
+      },
+      { organizationId: "org-1", question: "Lister les produits", catalog, maxRepairs: 0 },
+    );
+    expect(calls).toBeGreaterThan(0);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.errors[0]?.code).toBe("AI_FAILED");
+    expect(result.trace.length).toBeGreaterThan(0);
+    expect(result.attemptLogs).toHaveLength(1);
+  });
+
   it("retente si l'explication refuse le résultat puis accepte", async () => {
     const rejected = JSON.stringify({
       ...JSON.parse(explanation),

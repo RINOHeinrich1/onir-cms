@@ -9,6 +9,7 @@ export type BusinessViewDiagnosisCategory =
   | "execution"
   | "compiler"
   | "confirmation"
+  | "ai"
   | "unknown";
 
 export type BusinessViewDiagnosis = Readonly<{
@@ -35,6 +36,7 @@ function categoryFor(code: string): BusinessViewDiagnosisCategory {
     return "parameter";
   if (["COMPILATION_FAILED"].includes(code)) return "compilation";
   if (["EXECUTION_FAILED"].includes(code)) return "execution";
+  if (["AI_FAILED"].includes(code)) return "ai";
   if (
     [
       "DSL_VERSION_UNSUPPORTED",
@@ -111,6 +113,12 @@ export function diagnoseBusinessViewErrors(
       "Lire l’erreur PostgreSQL (dbCode/dbMessage), vérifier le SQL compilé et corriger le plan ou signaler un bug compilateur.",
     );
     mustNotDo.push("Ne pas ignorer l’erreur SQL ni régénérer un plan sans rapport avec l’erreur.");
+  }
+  if (category === "ai") {
+    mustDo.push(
+      "Réessayer l’appel IA ; si la réponse reste vide, réduire la taille du contexte ou changer de modèle.",
+    );
+    mustNotDo.push("Ne pas modifier le plan tant qu’aucune réponse IA exploitable n’a été reçue.");
   }
   if (category === "confirmation") {
     mustDo.push(

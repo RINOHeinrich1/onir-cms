@@ -240,23 +240,64 @@ export async function generateBusinessView(
       usageOperation: "business_view_plan",
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     };
-    let raw: string;
-    if (deps.ai.completeWithTools !== undefined) {
-      const toolResult = await deps.ai.completeWithTools({
-        ...planInput,
-        tools: [
-          {
-            name: "submit_business_view_plan",
-            description: "Soumettre un plan DSL v1 strict pour une vue métier.",
-            parameters: BUSINESS_VIEW_PLAN_JSON_SCHEMA as unknown as Record<string, unknown>,
-          },
-        ],
-        toolChoice: "auto",
+    let raw = "";
+    try {
+      if (deps.ai.completeWithTools !== undefined) {
+        try {
+          const toolResult = await deps.ai.completeWithTools({
+            ...planInput,
+            tools: [
+              {
+                name: "submit_business_view_plan",
+                description: "Soumettre un plan DSL v1 strict pour une vue métier.",
+                parameters: BUSINESS_VIEW_PLAN_JSON_SCHEMA as unknown as Record<string, unknown>,
+              },
+            ],
+            toolChoice: "auto",
+          });
+          const call = toolResult.toolCalls.find(
+            (entry) => entry.name === "submit_business_view_plan",
+          );
+          raw = call?.arguments ?? toolResult.content;
+          if (raw.trim() !== "") raw = raw.trim();
+        } catch {
+          raw = "";
+        }
+      }
+      if (raw === "") raw = await deps.ai.complete(planInput);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Erreur IA inconnue";
+      errors = [
+        { code: "AI_FAILED", path: "$ai", message: `Réponse IA inexploitable : ${message}` },
+      ];
+      const diagnosis = diagnoseBusinessViewErrors(errors, "execution");
+      attemptLogs.push({
+        attempt: attempts,
+        planRaw: raw || null,
+        errors,
+        diagnosis,
+        durationMs: Math.round(performance.now() - started),
       });
-      const call = toolResult.toolCalls.find((entry) => entry.name === "submit_business_view_plan");
-      raw = call?.arguments ?? toolResult.content;
-    } else {
-      raw = await deps.ai.complete(planInput);
+      await emit({
+        attempt: attempts,
+        stage: "ai.plan.completed",
+        status: "error",
+        message: errors[0]?.message ?? "Erreur IA",
+        durationMs: Math.round(performance.now() - started),
+        errors,
+        diagnosis,
+      });
+      await emit({
+        attempt: attempts,
+        stage: "diagnostic.created",
+        status: "warning",
+        message: diagnosis.violatedRule,
+        durationMs: 0,
+        errors,
+        diagnosis,
+      });
+      repair = { previousPlan: "", errors, diagnosis };
+      continue;
     }
     const planMs = Math.round(performance.now() - started);
     await emit({
@@ -547,48 +588,56 @@ export async function generateBusinessView(
       message: "L’IA confirme-t-elle que le résultat répond à la question ?",
       durationMs: 0,
     });
-    const explanationRaw = await deps.ai.complete({
-      system: BUSINESS_VIEW_SYSTEM,
-      messages: [
-        {
-          role: "user",
-          content: buildBusinessViewExplanationPrompt(
-            input.question,
-            validated.plan,
-            validated.testVariables,
-            {
-              status: execution.status,
-              rowCount: execution.rowCount,
-              emptyResult: execution.emptyResult,
-              columns: execution.columns,
-              sampleRows: execution.rows.slice(0, 3),
-            },
-          ),
-        },
-      ],
-      structured: true,
-      reasoning: "disabled",
-      maxTokens: 2000,
-      singleAttempt: true,
-      usageOperation: "business_view_explanation",
-      ...(input.signal === undefined ? {} : { signal: input.signal }),
-    });
+    let explanationRaw = "";
+    try {
+      explanationRaw = await deps.ai.complete({
+        system: BUSINESS_VIEW_SYSTEM,
+        messages: [
+          {
+            role: "user",
+            content: buildBusinessViewExplanationPrompt(
+              input.question,
+              validated.plan,
+              validated.testVariables,
+              {
+                status: execution.status,
+                rowCount: execution.rowCount,
+                emptyResult: execution.emptyResult,
+                columns: execution.columns,
+                sampleRows: execution.rows.slice(0, 3),
+              },
+            ),
+          },
+        ],
+        structured: true,
+        reasoning: "disabled",
+        maxTokens: 2000,
+        singleAttempt: true,
+        usageOperation: "business_view_explanation",
+        ...(input.signal === undefined ? {} : { signal: input.signal }),
+      });
+    } catch (error) {
+      explanationRaw = "";
+      void error;
+    }
     const confirmMs = Math.round(performance.now() - confirmStarted);
     const explanation = parseExplanation(explanationRaw);
     if (explanation === null || !explanation.answersQuestion) {
+      const emptyAi = explanationRaw.trim() === "";
       errors = [
         {
-          code: "COMPILATION_FAILED",
-          path: "$confirmation",
-          message:
-            explanation === null
+          code: emptyAi ? "AI_FAILED" : "COMPILATION_FAILED",
+          path: emptyAi ? "$ai" : "$confirmation",
+          message: emptyAi
+            ? "Réponse IA inexploitable : explication vide"
+            : explanation === null
               ? "Explication IA invalide"
               : explanation.confirmation || "Le calcul ne répond pas à la question.",
         },
       ];
       const diagnosis = diagnoseBusinessViewErrors(
         errors,
-        explanation === null ? "compilation" : "confirmation",
+        emptyAi ? "execution" : explanation === null ? "compilation" : "confirmation",
       );
       attemptLogs.push({
         attempt: attempts,
