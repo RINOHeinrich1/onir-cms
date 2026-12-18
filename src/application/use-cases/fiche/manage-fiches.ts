@@ -2,6 +2,7 @@ import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { NotFoundError, ValidationError } from "@/application/errors";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
 import type { FicheRepository, UpdateFicheInput } from "@/application/ports/fiche-repository";
+import type { FieldDefaultRepository } from "@/application/ports/field-default-repository";
 import { defaultStatusKeyFor } from "@/application/use-cases/fiche/manage-fiche-status";
 import {
   type DataResourceMetadataReader,
@@ -16,11 +17,13 @@ import {
 } from "@/domain/entities/fiche";
 import { type FicheCollecte, ficheToDefinitionSnapshot } from "@/domain/entities/fiche-collecte";
 import { validateTemplateData } from "@/domain/validate-template-data";
+import { applyFicheFieldDefaults } from "./fiche-field-defaults";
 
 export type ManageFichesDependencies = {
   fiches: FicheRepository;
   ficheCollectes?: FicheCollecteRepository;
   readResourceMetadata?: DataResourceMetadataReader;
+  fieldDefaults?: FieldDefaultRepository;
 };
 
 export type ReadFichesDependencies = {
@@ -45,7 +48,19 @@ export async function createFiche(
     source.data !== null && typeof source.data === "object" && !Array.isArray(source.data)
       ? (source.data as Record<string, unknown>)
       : source;
-  const validated = validateTemplateData(definition, rawData, {}, true);
+  const rawCollecteId =
+    typeof source.ficheCollecteId === "string" && source.ficheCollecteId.trim() !== ""
+      ? source.ficheCollecteId.trim()
+      : "";
+  const defaulted = await applyFicheFieldDefaults({
+    definition,
+    data: rawData,
+    mode: "create",
+    organizationId,
+    ficheCollecteId: rawCollecteId,
+    ...(deps.fieldDefaults === undefined ? {} : { repository: deps.fieldDefaults }),
+  });
+  const validated = validateTemplateData(definition, defaulted.data, {}, true);
   if (!validated.ok) {
     throw new ValidationError(validated.errors.join(" ; "));
   }
@@ -132,7 +147,15 @@ export async function updateFiche(
         ? (source.data as Record<string, unknown>)
         : {};
     const definition = existing.definition ?? MANUAL_FICHE_DEFINITION;
-    const validated = validateTemplateData(definition, rawData, {}, true);
+    const defaulted = await applyFicheFieldDefaults({
+      definition,
+      data: rawData,
+      mode: "update",
+      organizationId,
+      ficheCollecteId: existing.ficheCollecteId ?? "",
+      ...(deps.fieldDefaults === undefined ? {} : { repository: deps.fieldDefaults }),
+    });
+    const validated = validateTemplateData(definition, defaulted.data, {}, true);
     if (!validated.ok) throw new ValidationError(validated.errors.join(" ; "));
     await validateDataResources(
       definition,

@@ -14,6 +14,7 @@ import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
 import { pgClassificationRepository } from "@/infrastructure/db/classification-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
+import { pgFieldDefaultRepository } from "@/infrastructure/db/field-default-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { errorResponse } from "../../_lib/errors";
 import { readJsonObject } from "../../_lib/http";
@@ -51,6 +52,7 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Ne
     let fiche = await updateFiche(
       {
         fiches,
+        fieldDefaults: pgFieldDefaultRepository(pool),
         ...(actor.organizationId === null
           ? {}
           : { readResourceMetadata: ficheResourceMetadata(pool, actor.organizationId) }),

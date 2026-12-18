@@ -58,7 +58,20 @@ export type TemplateField = {
   unit?: string;
   /** Fiche modèle d'un champ `fiche` ou `tableau_de_fiches` (ADR-0083). */
   ficheKey?: string;
+  /** Politique de valeur par défaut / auto-génération (ADR-0189). */
+  defaultPolicy?: FieldDefaultPolicy;
+  /** Moment d'application de la politique. */
+  applyOn?: "create" | "create_and_update";
+  /** Recalcul automatique à la mise à jour. */
+  autoUpdate?: boolean;
 };
+
+export type FieldDefaultPolicy =
+  | { kind: "literal"; value: string | number | boolean | string[] }
+  | { kind: "now" }
+  | { kind: "today" }
+  | { kind: "uuid" }
+  | { kind: "autoIncrement" };
 
 export type TemplateDefinition = {
   key: string;

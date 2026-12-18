@@ -94,6 +94,7 @@ function checkType(
         : null;
     case "number":
       return numericValue(value) === null ? `« ${field.label} » doit être un nombre` : null;
+
     case "date":
       return isoDate(value) === null ? `« ${field.label} » doit être une date YYYY-MM-DD` : null;
     case "select": {
