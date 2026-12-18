@@ -159,7 +159,7 @@ function fieldSql(
   const text = jsonbTextExpr(alias, field.path);
   if (field.type === "number") {
     return {
-      sql: `(CASE WHEN jsonb_typeof(${json}) = 'number' THEN ${text}::numeric ELSE NULL END)`,
+      sql: `(CASE WHEN jsonb_typeof(${json}) = 'number' THEN (${text})::numeric ELSE NULL END)`,
       type: field.type,
       field,
       model,
@@ -175,7 +175,7 @@ function fieldSql(
   }
   if (field.type === "boolean") {
     return {
-      sql: `(CASE WHEN jsonb_typeof(${json}) = 'boolean' THEN ${text}::boolean ELSE NULL END)`,
+      sql: `(CASE WHEN jsonb_typeof(${json}) = 'boolean' THEN (${text})::boolean ELSE NULL END)`,
       type: field.type,
       field,
       model,

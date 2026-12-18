@@ -127,13 +127,15 @@ function TraceTimeline({ trace }: { trace?: TraceEvent[] }) {
               <div>Règle : {event.diagnosis.violatedRule}</div>
               <div>À faire : {event.diagnosis.repairInstruction.mustDo.join(" ")}</div>
               <div>À éviter : {event.diagnosis.repairInstruction.mustNotDo.join(" ")}</div>
-              {event.sql ? (
-                <details>
-                  <summary>SQL compilé ({event.sqlHash ?? "hash inconnu"})</summary>
-                  <pre style={{ whiteSpace: "pre-wrap", margin: "0.25rem 0" }}>{event.sql}</pre>
-                </details>
-              ) : null}
             </div>
+          ) : null}
+          {event.sql ? (
+            <details style={{ marginLeft: "1rem" }}>
+              <summary style={{ cursor: "pointer" }}>
+                SQL généré ({event.sqlHash ?? "hash inconnu"})
+              </summary>
+              <pre style={{ whiteSpace: "pre-wrap", margin: "0.225rem 0" }}>{event.sql}</pre>
+            </details>
           ) : null}
         </div>
       ))}

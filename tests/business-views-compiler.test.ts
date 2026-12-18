@@ -306,6 +306,8 @@ describe("Business Views compiler — PostgreSQL", () => {
     expect(compiled.value.sql).toContain("_fiches.organization_id = $1::uuid");
     expect(compiled.value.sql).toContain("_fiches.fiche_collecte_id = $2::uuid");
     expect(compiled.value.sql).toContain("jsonb_typeof(");
+    expect(compiled.value.sql).toContain("(s0.data ->> 'prix')::numeric");
+    expect(compiled.value.sql).not.toContain("s0.data ->> 'prix'::numeric");
     expect(compiled.value.sql).toContain('ORDER BY "nom" ASC');
     expect(compiled.value.sql).toContain("LIMIT 50");
     expect(compiled.value.params[0]).toMatchObject({

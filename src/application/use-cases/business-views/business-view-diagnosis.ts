@@ -7,6 +7,7 @@ export type BusinessViewDiagnosisCategory =
   | "parameter"
   | "compilation"
   | "execution"
+  | "compiler"
   | "confirmation"
   | "unknown";
 

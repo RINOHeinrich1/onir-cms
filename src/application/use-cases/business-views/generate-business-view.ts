@@ -419,6 +419,8 @@ export async function generateBusinessView(
       status: "ok",
       message: "SQL compilé et vérifié",
       durationMs: compilationMs,
+      sql: compiled.value.sql,
+      sqlHash: compiled.value.sqlHash,
     });
     const testStarted = performance.now();
     await emit({
@@ -449,7 +451,24 @@ export async function generateBusinessView(
           ...(execution.dbMessage === undefined ? {} : { received: execution.dbMessage }),
         },
       ];
-      const diagnosis = diagnoseBusinessViewErrors(errors, "execution");
+      const baseDiagnosis = diagnoseBusinessViewErrors(errors, "execution");
+      const compilerBug = execution.dbCode === "42601" || execution.dbCode === "42P18";
+      const diagnosis: BusinessViewDiagnosis = compilerBug
+        ? {
+            ...baseDiagnosis,
+            category: "compiler",
+            rootCause: `SQL compilé invalide : ${execution.dbMessage ?? execution.message}`,
+            violatedRule:
+              "Le SQL généré par le compilateur doit être syntaxiquement valide pour PostgreSQL.",
+            repairInstruction: {
+              mustDo: [
+                "Conserver le plan tel quel.",
+                "Signaler le bug de compilation SQL avec le SQL généré, sqlHash et l’erreur PostgreSQL.",
+              ],
+              mustNotDo: ["Ne pas régénérer le plan.", "Ne pas modifier les composants valides."],
+            },
+          }
+        : baseDiagnosis;
       attemptLogs.push({
         attempt: attempts,
         planRaw: raw.slice(0, 24000),
@@ -465,6 +484,8 @@ export async function generateBusinessView(
         durationMs: testMs,
         errors,
         diagnosis,
+        sql: compiled.value.sql,
+        sqlHash: compiled.value.sqlHash,
       });
       await emit({
         attempt: attempts,
@@ -474,7 +495,23 @@ export async function generateBusinessView(
         durationMs: 0,
         errors,
         diagnosis,
+        sql: compiled.value.sql,
+        sqlHash: compiled.value.sqlHash,
       });
+      if (compilerBug) {
+        await emit({
+          attempt: attempts,
+          stage: "run.failed",
+          status: "error",
+          message: "Bug compilateur SQL détecté : réparation du plan non tentée.",
+          durationMs: 0,
+          errors,
+          diagnosis,
+          sql: compiled.value.sql,
+          sqlHash: compiled.value.sqlHash,
+        });
+        return { ok: false, kind: "error", errors, attempts, trace, attemptLogs };
+      }
       repair = {
         previousPlan: raw.slice(0, 24000),
         errors,
