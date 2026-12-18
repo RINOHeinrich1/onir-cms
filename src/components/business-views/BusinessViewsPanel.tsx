@@ -91,14 +91,9 @@ function cell(value: unknown): string {
   return String(value);
 }
 
-function TraceTimeline({
-  trace,
-  attemptLogs,
-}: {
-  trace?: TraceEvent[];
-  attemptLogs?: AttemptLog[];
-}) {
-  if ((trace?.length ?? 0) === 0 && (attemptLogs?.length ?? 0) === 0) return null;
+function TraceTimeline({ trace }: { trace?: TraceEvent[] }) {
+  const events = trace ?? [];
+  if (events.length === 0) return null;
   const color = (status: string) =>
     status === "ok"
       ? "#1e5f4a"
@@ -108,61 +103,32 @@ function TraceTimeline({
           ? "#a15c00"
           : "#1d4ed8";
   return (
-    <section className="card" style={{ marginTop: "1rem", display: "grid", gap: "0.6rem" }}>
-      <h3 style={{ margin: 0 }}>Construction du plan</h3>
-      {(attemptLogs ?? []).map((log) => (
-        <div
-          key={`attempt-${log.attempt}`}
-          style={{
-            display: "grid",
-            gap: "0.35rem",
-            paddingLeft: "0.75rem",
-            borderLeft: `3px solid ${log.errors.length ? color("error") : color("ok")}`,
-          }}
-        >
-          <strong>
-            Tentative {log.attempt} · {log.errors.length ? "Plan non conforme" : "Plan accepté"} ·{" "}
-            {log.durationMs} ms
-          </strong>
-          {log.errors.map((error) => (
-            <span
-              key={`${log.attempt}-${error.path}-${error.code}`}
-              style={{ color: color("error"), fontSize: "0.82rem" }}
-            >
-              {error.code} — {error.path} : {error.message}
-              {error.expected ? ` · attendu: ${error.expected}` : ""}
-              {error.received ? ` · reçu: ${error.received}` : ""}
-            </span>
-          ))}
-          {log.diagnosis ? (
-            <details style={{ fontSize: "0.82rem" }}>
-              <summary style={{ cursor: "pointer" }}>
-                Diagnostic et instruction de réparation
-              </summary>
-              <p>
-                <strong>Cause :</strong> {log.diagnosis.rootCause}
-              </p>
-              <p>
-                <strong>Règle :</strong> {log.diagnosis.violatedRule}
-              </p>
-              <p>
-                <strong>À faire :</strong> {log.diagnosis.repairInstruction.mustDo.join(" ")}
-              </p>
-              <p>
-                <strong>À éviter :</strong> {log.diagnosis.repairInstruction.mustNotDo.join(" ")}
-              </p>
-            </details>
+    <section style={{ marginTop: "1rem", display: "grid", gap: "0.2rem" }}>
+      <h3 style={{ margin: "0 0 0.25rem" }}>Construction du plan</h3>
+      {events.map((event) => (
+        <div key={event.seq} style={{ fontSize: "0.82rem", color: color(event.status) }}>
+          <div>
+            {event.attempt > 0 ? `Tentative ${event.attempt} · ` : ""}
+            {event.stage} — {event.message}
+            {event.durationMs > 0 ? ` (${event.durationMs} ms)` : ""}
+          </div>
+          {event.stage === "diagnostic.created" && event.diagnosis !== undefined ? (
+            <div style={{ marginLeft: "1rem" }}>
+              {event.errors?.map((error) => (
+                <div key={`${error.code}:${error.path}`}>
+                  {error.code} · {error.path} : {error.message}
+                  {error.expected ? ` · attendu: ${error.expected}` : ""}
+                  {error.received ? ` · reçu: ${error.received}` : ""}
+                </div>
+              ))}
+              <div>Cause : {event.diagnosis.rootCause}</div>
+              <div>Règle : {event.diagnosis.violatedRule}</div>
+              <div>À faire : {event.diagnosis.repairInstruction.mustDo.join(" ")}</div>
+              <div>À éviter : {event.diagnosis.repairInstruction.mustNotDo.join(" ")}</div>
+            </div>
           ) : null}
         </div>
       ))}
-      {(trace ?? [])
-        .filter((event) => event.status === "running" || event.stage === "run.failed")
-        .map((event) => (
-          <span key={event.seq} style={{ color: color(event.status), fontSize: "0.8rem" }}>
-            {event.attempt > 0 ? `Tentative ${event.attempt} · ` : ""}
-            {event.message}
-          </span>
-        ))}
     </section>
   );
 }
