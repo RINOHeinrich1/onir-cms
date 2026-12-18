@@ -5,6 +5,7 @@ import type {
 } from "@/application/ports/business-view-executor";
 import type { BusinessViewCatalog, BusinessViewError } from "@/domain/business-views/catalog";
 import { BUSINESS_VIEW_PLAN_JSON_SCHEMA, type BusinessViewPlan } from "@/domain/business-views/dsl";
+import { normalizeBusinessViewEnvelope } from "@/domain/business-views/normalize-envelope";
 import {
   type ValidatedBusinessViewPlan,
   validateBusinessViewResponse,
@@ -265,6 +266,17 @@ export async function generateBusinessView(
       message: "Plan IA reçu",
       durationMs: planMs,
     });
+    const normalization = normalizeBusinessViewEnvelope(raw);
+    if (normalization.changes.length > 0) {
+      await emit({
+        attempt: attempts,
+        stage: "normalize.completed",
+        status: "warning",
+        message: normalization.changes.join(" · "),
+        durationMs: 0,
+      });
+    }
+    const effectiveRaw = normalization.json;
     const validationStarted = performance.now();
     await emit({
       attempt: attempts,
@@ -273,7 +285,7 @@ export async function generateBusinessView(
       message: "Validation du plan",
       durationMs: 0,
     });
-    const response = validateBusinessViewResponse(raw, input.catalog);
+    const response = validateBusinessViewResponse(effectiveRaw, input.catalog);
     const validationMs = Math.round(performance.now() - validationStarted);
     if (response.ok && "response" in response) {
       await emit({
@@ -299,7 +311,7 @@ export async function generateBusinessView(
       const diagnosis = diagnoseBusinessViewErrors(errors, "validation");
       attemptLogs.push({
         attempt: attempts,
-        planRaw: raw.slice(0, 24000),
+        planRaw: effectiveRaw.slice(0, 24000),
         errors,
         diagnosis,
         durationMs: planMs + validationMs,
@@ -323,7 +335,7 @@ export async function generateBusinessView(
         diagnosis,
       });
       repair = {
-        previousPlan: raw.slice(0, 24000),
+        previousPlan: effectiveRaw.slice(0, 24000),
         errors,
         diagnosis,
         lockedSections: lockedSectionsFromRaw(raw, errors),
@@ -343,7 +355,7 @@ export async function generateBusinessView(
         },
       ];
       const diagnosis = diagnoseBusinessViewErrors(errors, "validation");
-      repair = { previousPlan: raw.slice(0, 24000), errors, diagnosis };
+      repair = { previousPlan: effectiveRaw.slice(0, 24000), errors, diagnosis };
       await emit({
         attempt: attempts,
         stage: "validation.completed",
@@ -382,7 +394,7 @@ export async function generateBusinessView(
       const diagnosis = diagnoseBusinessViewErrors(errors, "compilation");
       attemptLogs.push({
         attempt: attempts,
-        planRaw: raw.slice(0, 24000),
+        planRaw: effectiveRaw.slice(0, 24000),
         errors,
         diagnosis,
         durationMs: planMs + validationMs + compilationMs,
@@ -406,7 +418,7 @@ export async function generateBusinessView(
         diagnosis,
       });
       repair = {
-        previousPlan: raw.slice(0, 24000),
+        previousPlan: effectiveRaw.slice(0, 24000),
         errors,
         diagnosis,
         lockedSections: lockedSectionsFromRaw(raw, errors),
@@ -471,7 +483,7 @@ export async function generateBusinessView(
         : baseDiagnosis;
       attemptLogs.push({
         attempt: attempts,
-        planRaw: raw.slice(0, 24000),
+        planRaw: effectiveRaw.slice(0, 24000),
         errors,
         diagnosis,
         durationMs: planMs + validationMs + compilationMs + testMs,
@@ -513,7 +525,7 @@ export async function generateBusinessView(
         return { ok: false, kind: "error", errors, attempts, trace, attemptLogs };
       }
       repair = {
-        previousPlan: raw.slice(0, 24000),
+        previousPlan: effectiveRaw.slice(0, 24000),
         errors,
         diagnosis,
         lockedSections: lockedSectionsFromRaw(raw, errors),
@@ -580,7 +592,7 @@ export async function generateBusinessView(
       );
       attemptLogs.push({
         attempt: attempts,
-        planRaw: raw.slice(0, 24000),
+        planRaw: effectiveRaw.slice(0, 24000),
         errors,
         diagnosis,
         durationMs: planMs + validationMs + compilationMs + testMs + confirmMs,
@@ -604,7 +616,7 @@ export async function generateBusinessView(
         diagnosis,
       });
       repair = {
-        previousPlan: raw.slice(0, 24000),
+        previousPlan: effectiveRaw.slice(0, 24000),
         errors,
         diagnosis,
         lockedSections: lockedSectionsFromRaw(raw, errors),
@@ -627,7 +639,7 @@ export async function generateBusinessView(
     });
     attemptLogs.push({
       attempt: attempts,
-      planRaw: raw.slice(0, 24000),
+      planRaw: effectiveRaw.slice(0, 24000),
       errors: [],
       durationMs: planMs + validationMs + compilationMs + testMs + confirmMs,
     });
