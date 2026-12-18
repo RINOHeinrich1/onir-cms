@@ -79,8 +79,20 @@ type DisplayResult =
       trace?: TraceEvent[];
       attemptLogs?: AttemptLog[];
     }
-  | { kind: "clarification"; question: string; reasons: string[] }
-  | { kind: "impossible"; reason: string; missingFields?: string[] }
+  | {
+      kind: "clarification";
+      question: string;
+      reasons: string[];
+      trace?: TraceEvent[];
+      attemptLogs?: AttemptLog[];
+    }
+  | {
+      kind: "impossible";
+      reason: string;
+      missingFields?: string[];
+      trace?: TraceEvent[];
+      attemptLogs?: AttemptLog[];
+    }
   | {
       kind: "error";
       errors: { path?: string; message: string }[];
