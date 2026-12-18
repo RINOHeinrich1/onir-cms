@@ -1,9 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { prepareBarSeries, prepareHistogram } from "@/domain/business-views/visualization-data";
+import {
+  prepareBarSeries,
+  prepareHeatmap,
+  prepareHistogram,
+  preparePivot,
+  prepareTreemap,
+} from "@/domain/business-views/visualization-data";
 
 type Spec = {
+  pivot?: { rows: string[]; columns: string[]; value: string; aggregate: string };
   version?: number;
   kind?: string;
   x?: string;
@@ -164,6 +171,124 @@ export function BusinessViewVisualization({
         <strong>{fmt(value)}</strong>
       </div>
     );
+  } else if (kind === "pivot" && rows.length > 0) {
+    const pivot = preparePivot(spec ?? {}, columns, rows);
+    content = (
+      <div className="table-scroll">
+        <table className="table">
+          <thead>
+            <tr>
+              <th></th>
+              {pivot.colKeys.map((key) => (
+                <th key={key}>{key}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {pivot.rowKeys.map((key, i) => (
+              <tr key={key}>
+                <th>{key}</th>
+                {pivot.values[i]?.map((value, j) => (
+                  <td key={`${key}-${pivot.colKeys[j] ?? j}`}>{fmt(value)}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  } else if (kind === "heatmap" && rows.length > 0) {
+    const heat = prepareHeatmap(spec ?? {}, columns, rows);
+    const maxHeat = Math.max(1, ...heat.values.flat());
+    content = (
+      <div className="table-scroll">
+        <table className="table">
+          <thead>
+            <tr>
+              <th></th>
+              {heat.cols.map((key) => (
+                <th key={key}>{key}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {heat.rows.map((key, i) => (
+              <tr key={key}>
+                <th>{key}</th>
+                {heat.values[i]?.map((value, j) => (
+                  <td
+                    key={`${key}-${heat.cols[j] ?? j}`}
+                    style={{
+                      background: `rgb(30 95 74 / ${Math.round((value / maxHeat) * 0.55 * 100) / 100})`,
+                    }}
+                  >
+                    {fmt(value)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  } else if (kind === "treemap" && rows.length > 0) {
+    const items = prepareTreemap(spec ?? {}, columns, rows);
+    content = (
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
+        {items.map((item) => (
+          <div
+            key={item.label}
+            className="card"
+            style={{ flex: `${Math.max(1, item.value)} 1 8rem`, padding: "0.6rem" }}
+          >
+            <strong>{item.label}</strong>
+            <div>
+              {fmt(item.value)}
+              {spec?.unit ? ` ${spec.unit}` : ""}
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  } else if (
+    (kind === "area" || kind === "stacked_area") &&
+    spec?.x !== undefined &&
+    rows.length > 1
+  ) {
+    const points = numericRows
+      .map(
+        (entry, i) =>
+          `${(i / Math.max(1, numericRows.length - 1)) * 100},${100 - Math.max(0, Math.min(100, (entry.y / max) * 100))}`,
+      )
+      .join(" ");
+    content = (
+      <svg
+        className="business-view-line"
+        viewBox="0 0 100 100"
+        role="img"
+        aria-label={spec?.title ?? "Aire"}
+      >
+        <polygon
+          points={`0,100 ${points} 100,100`}
+          fill="rgb(30 95 74 / 0.2)"
+          stroke="#1e5f4a"
+          strokeWidth="1.2"
+        />
+      </svg>
+    );
+  } else if (kind === "bullet" && rows[0] !== undefined) {
+    const valueIndex = Math.max(0, index(spec?.value));
+    const value = Number(rows[0][valueIndex] ?? 0);
+    const target = spec?.target ?? Math.max(1, value);
+    const pct = Math.max(0, Math.min(100, (value / target) * 100));
+    content = (
+      <div className="business-view-gauge">
+        <div style={{ width: `${pct}%` }} />
+        <strong>
+          {fmt(value)} / cible {fmt(target)}
+        </strong>
+      </div>
+    );
   } else if (kind === "line" && spec?.x !== undefined && rows.length > 1) {
     const points = numericRows
       .map((entry, i) => {
@@ -234,6 +359,12 @@ export function BusinessViewVisualization({
           <option value="scatter">Nuage de points</option>
           <option value="histogram">Histogramme</option>
           <option value="gauge">Gauge</option>
+          <option value="area">Aire</option>
+          <option value="stacked_area">Aire empilée</option>
+          <option value="pivot">Tableau croisé</option>
+          <option value="heatmap">Carte de chaleur</option>
+          <option value="treemap">Treemap</option>
+          <option value="bullet">Bullet</option>
         </select>
       </div>
       {content}

@@ -7,7 +7,13 @@ export type VisualizationKind =
   | "donut"
   | "scatter"
   | "histogram"
-  | "gauge";
+  | "gauge"
+  | "area"
+  | "stacked_area"
+  | "heatmap"
+  | "treemap"
+  | "pivot"
+  | "bullet";
 
 export type VisualizationSpec = {
   version: 1 | 2;
@@ -46,6 +52,12 @@ const KINDS: readonly VisualizationKind[] = [
   "scatter",
   "histogram",
   "gauge",
+  "area",
+  "stacked_area",
+  "heatmap",
+  "treemap",
+  "pivot",
+  "bullet",
 ];
 
 function col(columns: readonly VisualizationColumn[], key: unknown): VisualizationColumn | null {
@@ -199,6 +211,127 @@ export function validateVisualizationSpec(
         version: 1,
         kind: "histogram",
         x: x.key,
+        ...(typeof value.title === "string" ? { title: value.title } : {}),
+        source: "ai",
+      },
+    };
+  }
+  if (typed === "area" || typed === "stacked_area") {
+    const x = col(columns, value.x);
+    const y = col(columns, value.y);
+    const series = col(columns, value.series);
+    if (
+      x === null ||
+      y === null ||
+      !["date", "datetime"].includes(x.type) ||
+      !["number", "integer"].includes(y.type) ||
+      rowCount < 2
+    )
+      return { ok: false, fallback, reason: "area exige date/datetime + numérique et ≥ 2 points" };
+    if (value.series !== undefined && value.series !== null && series === null)
+      return { ok: false, fallback, reason: "colonne de série inconnue" };
+    return {
+      ok: true,
+      spec: {
+        version: 2,
+        kind: typed,
+        x: x.key,
+        y: y.key,
+        ...(series === null ? {} : { series: series.key }),
+        ...(typeof value.title === "string" ? { title: value.title } : {}),
+        ...(typeof value.unit === "string" ? { unit: value.unit } : {}),
+        source: "ai",
+      },
+    };
+  }
+  if (typed === "heatmap") {
+    const x = col(columns, value.x);
+    const y = col(columns, value.y ?? value.series);
+    const v = col(columns, value.value ?? value.y);
+    if (
+      x === null ||
+      y === null ||
+      v === null ||
+      x.key === y.key ||
+      !["number", "integer"].includes(v.type) ||
+      rowCount < 2
+    )
+      return { ok: false, fallback, reason: "heatmap exige 2 dimensions et 1 mesure numérique" };
+    return {
+      ok: true,
+      spec: {
+        version: 2,
+        kind: "heatmap",
+        x: x.key,
+        y: y.key,
+        value: v.key,
+        ...(typeof value.title === "string" ? { title: value.title } : {}),
+        source: "ai",
+      },
+    };
+  }
+  if (typed === "treemap") {
+    const x = col(columns, value.x);
+    const v = col(columns, value.value ?? value.y);
+    if (x === null || v === null || !["number", "integer"].includes(v.type))
+      return { ok: false, fallback, reason: "treemap exige 1 dimension et 1 mesure numérique" };
+    return {
+      ok: true,
+      spec: {
+        version: 2,
+        kind: "treemap",
+        x: x.key,
+        value: v.key,
+        ...(typeof value.title === "string" ? { title: value.title } : {}),
+        ...(typeof value.unit === "string" ? { unit: value.unit } : {}),
+        source: "ai",
+      },
+    };
+  }
+  if (typed === "pivot") {
+    const pivot = value.pivot;
+    if (pivot === null || typeof pivot !== "object" || Array.isArray(pivot))
+      return { ok: false, fallback, reason: "pivot exige une configuration rows/columns/value" };
+    const p = pivot as Record<string, unknown>;
+    const rowKeys = Array.isArray(p.rows)
+      ? p.rows.filter((k): k is string => typeof k === "string" && col(columns, k) !== null)
+      : [];
+    const colKeys = Array.isArray(p.columns)
+      ? p.columns.filter((k): k is string => typeof k === "string" && col(columns, k) !== null)
+      : [];
+    const val = col(columns, p.value);
+    if (
+      rowKeys.length === 0 ||
+      colKeys.length === 0 ||
+      val === null ||
+      !["number", "integer"].includes(val.type)
+    )
+      return { ok: false, fallback, reason: "pivot exige dimensions valides et mesure numérique" };
+    const aggregate = ["sum", "avg", "count", "min", "max"].includes(String(p.aggregate))
+      ? (p.aggregate as "sum" | "avg" | "count" | "min" | "max")
+      : "sum";
+    return {
+      ok: true,
+      spec: {
+        version: 2,
+        kind: "pivot",
+        pivot: { rows: rowKeys, columns: colKeys, value: val.key, aggregate },
+        ...(typeof value.title === "string" ? { title: value.title } : {}),
+        source: "ai",
+      },
+    };
+  }
+  if (typed === "bullet") {
+    const v = col(columns, value.value ?? value.y);
+    if (v === null || !["number", "integer"].includes(v.type) || rowCount !== 1)
+      return { ok: false, fallback, reason: "bullet exige une valeur numérique unique" };
+    return {
+      ok: true,
+      spec: {
+        version: 2,
+        kind: "bullet",
+        value: v.key,
+        ...(typeof value.target === "number" ? { target: value.target } : {}),
         ...(typeof value.title === "string" ? { title: value.title } : {}),
         source: "ai",
       },
