@@ -5,6 +5,7 @@ import {
 } from "@/application/use-cases/business-views/catalog-loader";
 import { generateBusinessView } from "@/application/use-cases/business-views/generate-business-view";
 import { resolveBusinessViewAiClient } from "@/application/use-cases/business-views/resolve-business-view-ai";
+import { deriveBusinessViewTitle } from "@/domain/business-views/title";
 import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
 import {
   findBuildRun,
@@ -136,7 +137,7 @@ export async function POST(request: Request): Promise<Response> {
             const title =
               typeof body?.title === "string" && body.title.trim() !== ""
                 ? body.title.trim().slice(0, 160)
-                : question.slice(0, 160);
+                : deriveBusinessViewTitle(question);
             const scopeHash = JSON.stringify({ type: scope.type, ids: [...scope.ids].sort() });
             const view = await repo.create({
               organizationId,

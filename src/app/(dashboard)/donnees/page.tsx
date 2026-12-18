@@ -74,12 +74,14 @@ export default async function DataPage({
               Posez des questions sur vos données et sauvegardez les calculs.
             </p>
           </div>
+          {actorCan(context.actor, "project:write") ? (
+            <div className="actions">
+              <Link className="btn small" href="/donnees/vues-metier/nouvelle">
+                + Nouvelle vue métier
+              </Link>
+            </div>
+          ) : null}
         </div>
-        {actorCan(context.actor, "project:write") ? (
-          <Link className="btn" href="/donnees/vues-metier/nouvelle">
-            Nouvelle vue métier
-          </Link>
-        ) : null}
         <BusinessViewsList
           canWrite={actorCan(context.actor, "project:write")}
           views={views.map((view) => ({

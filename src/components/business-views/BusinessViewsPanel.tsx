@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Modal } from "@/components/ui/Modal";
+import { deriveBusinessViewTitle } from "@/domain/business-views/title";
 
 type ModelOption = { id: string; label: string; version: number };
 type ProjectOption = { id: string; label: string; modelIds: string[] };
@@ -587,7 +588,20 @@ export function BusinessViewsPanel({
             Posez une question sur vos données ; le moteur prépare, teste et sauvegarde le calcul.
           </p>
           <label className="field">
-            Question
+            Titre de la vue
+            <input
+              type="text"
+              maxLength={160}
+              value={title}
+              placeholder="Généré automatiquement à partir de la demande si vide"
+              onChange={(event) => setTitle(event.target.value)}
+            />
+            <span className="hint">
+              Titre proposé : {title.trim() || deriveBusinessViewTitle(question)}
+            </span>
+          </label>
+          <label className="field">
+            Demande à l’IA
             <textarea
               rows={3}
               value={question}
@@ -653,9 +667,7 @@ export function BusinessViewsPanel({
             <button
               type="button"
               className="btn"
-              disabled={
-                pending || title.trim() === "" || question.trim() === "" || selectedIds.length === 0
-              }
+              disabled={pending || question.trim() === "" || selectedIds.length === 0}
               onClick={() => void generate()}
             >
               {pending ? "Préparation du calcul…" : "Préparer la réponse"}

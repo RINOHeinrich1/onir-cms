@@ -847,6 +847,13 @@
   padding-block: 3rem 4rem;
 }
 
+.page-head .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .page-head {
   display: flex;
   flex-wrap: wrap;
