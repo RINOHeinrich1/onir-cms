@@ -14,7 +14,7 @@ import { hashPassword } from "@/domain/password";
 import { defaultAdmin } from "@/lib/env";
 import { pgMembershipRepository } from "./membership-repository";
 import { pgOrganizationRepository } from "./organization-repository";
-import { getPool } from "./pool";
+import { getMigrationPool } from "./pool";
 import { pgUserRepository } from "./user-repository";
 
 export type SeedAdminResult = {
@@ -25,7 +25,7 @@ export type SeedAdminResult = {
 export async function seedAdmin(): Promise<SeedAdminResult> {
   const { email, password } = defaultAdmin();
   const normalized = normalizeEmail(email);
-  const pool = getPool();
+  const pool = getMigrationPool();
   const users = pgUserRepository(pool);
 
   const existing = await users.findByEmail(normalized);

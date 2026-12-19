@@ -7,7 +7,7 @@
 
 import { backupDatabase } from "./backup-database";
 import { migrate } from "./migrate";
-import { getPool } from "./pool";
+import { getMigrationPool } from "./pool";
 import { resetChatbotTestData } from "./reset-chatbot-test-data";
 import { seedAdmin } from "./seed-admin";
 
@@ -31,7 +31,7 @@ function parseCommand(value: string | undefined): Command {
 
 async function main(): Promise<void> {
   const command = parseCommand(process.argv[2]);
-  const pool = getPool();
+  const pool = getMigrationPool();
 
   try {
     if (command === "backup") {
@@ -45,7 +45,7 @@ async function main(): Promise<void> {
     }
 
     if (command === "migrate" || command === "migrate-and-seed") {
-      const applied = await migrate();
+      const applied = await migrate(pool);
       const summary =
         applied.length > 0
           ? `Migrations appliquées : ${applied.join(", ")}`

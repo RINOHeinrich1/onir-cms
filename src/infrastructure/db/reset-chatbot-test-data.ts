@@ -1,6 +1,6 @@
 import { databaseUrl } from "@/lib/env";
 import { backupDatabase } from "./backup-database";
-import { getPool } from "./pool";
+import { getMigrationPool } from "./pool";
 
 /**
  * Réinitialisation explicite des données de test du domaine chatbot.
@@ -41,7 +41,7 @@ export async function resetChatbotTestData(execute: boolean): Promise<void> {
     );
   }
 
-  const pool = getPool();
+  const pool = getMigrationPool();
   const found: string[] = [];
   for (const table of TABLES) {
     const result = await pool.query<{ present: boolean }>(
