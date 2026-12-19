@@ -88,27 +88,6 @@ function personalOrganizationBaseName(name: string): string {
   return trimmed === "" ? "Nouvelle organisation" : trimmed.slice(0, 120);
 }
 
-async function insertPersonalOrganization(
-  client: import("pg").PoolClient,
-  baseName: string,
-  userId: string,
-): Promise<{ id: string; name: string }> {
-  for (let attempt = 1; attempt <= 50; attempt += 1) {
-    const suffix = attempt === 1 ? "" : ` (${attempt})`;
-    const candidate = `${baseName.slice(0, 120 - suffix.length)}${suffix}`;
-    const inserted = await client.query<{ id: string; name: string }>(
-      `INSERT INTO organizations (name, created_by)
-       VALUES ($1, $2)
-       ON CONFLICT DO NOTHING
-       RETURNING id, name`,
-      [candidate, userId],
-    );
-    const row = inserted.rows[0];
-    if (row !== undefined) return row;
-  }
-  throw new Error("Impossible de nommer l'organisation personnelle");
-}
-
 export function pgInvitationRepository(pool: Pool): InvitationRepository {
   return {
     async create(input: CreateInvitationInput): Promise<InvitationRecord> {
@@ -199,12 +178,7 @@ export function pgInvitationRepository(pool: Pool): InvitationRepository {
         await client.query("BEGIN");
 
         const invitationRows = await client.query<InvitationRow>(
-          `SELECT ${INVITATION_COLUMNS}
-             FROM organization_invitations i
-             LEFT JOIN organizations o ON o.id = i.organization_id
-             JOIN users u ON u.id = i.invited_by
-            WHERE i.token_hash = $1
-            FOR UPDATE OF i`,
+          "SELECT * FROM auth_lock_invitation_by_token_hash($1)",
           [input.tokenHash],
         );
         const invitation = invitationRows.rows[0];
@@ -227,8 +201,7 @@ export function pgInvitationRepository(pool: Pool): InvitationRepository {
 
         const email = normalizeEmail(input.email);
         const existing = await client.query<UserRow>(
-          `SELECT id, password_hash, role, is_super_admin, must_change_password, actif, name
-             FROM users WHERE lower(email) = lower($1) FOR UPDATE`,
+          "SELECT * FROM auth_find_user_for_update_by_email($1)",
           [email],
         );
         let userId: string;
@@ -247,17 +220,15 @@ export function pgInvitationRepository(pool: Pool): InvitationRepository {
           userId = found.id;
           mustChangePassword = found.must_change_password;
           if (found.name === null && input.name.trim() !== "") {
-            await client.query("UPDATE users SET name = $1, updated_at = now() WHERE id = $2", [
-              input.name.trim(),
+            await client.query("SELECT auth_update_user_name($1, $2)", [
               found.id,
+              input.name.trim(),
             ]);
           }
         } else {
           const created = await client.query<{ id: string }>(
-            `INSERT INTO users (email, password_hash, role, name, must_change_password, actif)
-             VALUES ($1, $2, $3, $4, false, true)
-             RETURNING id`,
-            [email, hashPassword(input.password), invitation.role, input.name.trim()],
+            "SELECT id FROM auth_create_user($1, $2, $3, $4, false, false, true)",
+            [email, input.name.trim(), hashPassword(input.password), invitation.role],
           );
           const row = created.rows[0];
           if (row === undefined) throw new Error("Échec de création du compte");
@@ -269,11 +240,13 @@ export function pgInvitationRepository(pool: Pool): InvitationRepository {
         let effectiveRole: Role;
 
         if (invitation.organization_id === null) {
-          const organization = await insertPersonalOrganization(
-            client,
-            personalOrganizationBaseName(input.name),
-            userId,
+          const organizationRows = await client.query<{ id: string; name: string }>(
+            "SELECT * FROM auth_create_personal_organization($1, $2)",
+            [personalOrganizationBaseName(input.name), userId],
           );
+          const organization = organizationRows.rows[0];
+          if (organization === undefined)
+            throw new Error("Échec de création de l'organisation personnelle");
           organizationId = organization.id;
           organizationName = organization.name;
           effectiveRole = "admin";
@@ -282,7 +255,7 @@ export function pgInvitationRepository(pool: Pool): InvitationRepository {
             id: string;
             name: string;
             suspended_at: Date | null;
-          }>("SELECT id, name, suspended_at FROM organizations WHERE id = $1 FOR UPDATE", [
+          }>("SELECT * FROM auth_find_organization_for_update_by_id($1)", [
             invitation.organization_id,
           ]);
           const organization = organizationRows.rows[0];
@@ -294,11 +267,11 @@ export function pgInvitationRepository(pool: Pool): InvitationRepository {
             await client.query("ROLLBACK");
             return { ok: false, reason: "organization_suspended" };
           }
-          const member = await client.query(
-            "SELECT 1 FROM organization_members WHERE organization_id = $1 AND user_id = $2",
+          const member = await client.query<{ exists: boolean }>(
+            "SELECT auth_check_membership_exists($1, $2) AS exists",
             [organization.id, userId],
           );
-          if ((member.rowCount ?? 0) > 0) {
+          if (member.rows[0]?.exists === true) {
             await client.query("ROLLBACK");
             return { ok: false, reason: "already_member" };
           }
@@ -307,11 +280,13 @@ export function pgInvitationRepository(pool: Pool): InvitationRepository {
           effectiveRole = parseRole(invitation.role);
         }
 
-        await client.query(
-          `INSERT INTO organization_members (organization_id, user_id, role, created_by)
-           VALUES ($1, $2, $3, $4)`,
-          [organizationId, userId, effectiveRole, invitation.invited_by],
-        );
+        await client.query("SELECT set_config('app.organization_id', $1, true)", [organizationId]);
+        await client.query("SELECT auth_insert_membership($1, $2, $3, $4)", [
+          organizationId,
+          userId,
+          effectiveRole,
+          invitation.invited_by,
+        ]);
 
         if (invitation.organization_id === null) {
           await provisionOrganizationDefaultsWithClient(client, organizationId);
@@ -336,19 +311,18 @@ export function pgInvitationRepository(pool: Pool): InvitationRepository {
           }
         }
 
-        await client.query(
-          `UPDATE users
-              SET role = $1, last_active_organization_id = $2, updated_at = now()
-            WHERE id = $3`,
-          [effectiveRole, organizationId, userId],
-        );
+        await client.query("SELECT auth_update_user_role_and_org($1, $2, $3)", [
+          userId,
+          effectiveRole,
+          organizationId,
+        ]);
 
-        await client.query(
-          `UPDATE organization_invitations
-              SET accepted_at = now(), accepted_by = $1, accepted_email = $2, accepted_name = $3
-            WHERE id = $4`,
-          [userId, email, input.name.trim(), invitation.id],
-        );
+        await client.query("SELECT auth_mark_invitation_accepted($1, $2, $3, $4)", [
+          invitation.id,
+          userId,
+          email,
+          input.name.trim(),
+        ]);
 
         await client.query("COMMIT");
         return {
