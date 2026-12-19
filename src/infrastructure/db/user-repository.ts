@@ -85,9 +85,7 @@ export function pgUserRepository(pool: Pool): UserRepository {
 
     async create(input: CreateUserInput): Promise<User> {
       const { rows } = await pool.query<UserRow>(
-        `INSERT INTO users (email, name, password_hash, role, is_super_admin, must_change_password, actif)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
-         RETURNING ${COLUMNS}`,
+        `SELECT * FROM auth_create_user($1, $2, $3, $4, $5, $6, $7)`,
         [
           input.email,
           input.name ?? null,
@@ -147,10 +145,7 @@ export function pgUserRepository(pool: Pool): UserRepository {
     },
 
     async updateLastOrganization(id, organizationId): Promise<void> {
-      await pool.query(
-        "UPDATE users SET last_active_organization_id = $1, updated_at = now() WHERE id = $2",
-        [organizationId, id],
-      );
+      await pool.query("SELECT auth_update_user_last_organization($1, $2)", [id, organizationId]);
     },
 
     async countSuperAdmins(): Promise<number> {

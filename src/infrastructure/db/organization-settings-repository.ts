@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import type { OrganizationSettingsRepository } from "@/application/ports/organization-settings-repository";
+import { tenantQuery } from "./tenant-transaction";
 
 export const DEFAULT_EXPIRATION_ALERT_DAYS = 7;
 
@@ -7,7 +8,9 @@ export const DEFAULT_EXPIRATION_ALERT_DAYS = 7;
 export function pgOrganizationSettingsRepository(pool: Pool): OrganizationSettingsRepository {
   return {
     async getExpirationAlertDays(organizationId): Promise<number> {
-      const { rows } = await pool.query<{ expiration_alert_days: number }>(
+      const { rows } = await tenantQuery<{ expiration_alert_days: number }>(
+        pool,
+        organizationId,
         `SELECT expiration_alert_days FROM organizations WHERE id = $1`,
         [organizationId],
       );
@@ -15,7 +18,9 @@ export function pgOrganizationSettingsRepository(pool: Pool): OrganizationSettin
     },
 
     async setExpirationAlertDays(organizationId, days): Promise<number> {
-      const { rows } = await pool.query<{ expiration_alert_days: number }>(
+      const { rows } = await tenantQuery<{ expiration_alert_days: number }>(
+        pool,
+        organizationId,
         `UPDATE organizations
             SET expiration_alert_days = $1,
                 updated_at = now()
