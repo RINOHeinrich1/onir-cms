@@ -93,11 +93,8 @@ function personalOrganizationBaseName(name: string): string {
 export function pgInvitationRepository(pool: Pool): InvitationRepository {
   return {
     async create(input: CreateInvitationInput): Promise<InvitationRecord> {
-      const { rows } = await pool.query<{ id: string }>(
-        `INSERT INTO organization_invitations
-           (token_hash, token_enc, organization_id, limit_profile_id, role, invited_by, expires_at, provisioning)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-         RETURNING id`,
+      const { rows } = await pool.query<{ auth_create_invitation: string }>(
+        `SELECT auth_create_invitation($1, $2, $3, $4, $5, $6, $7, $8) AS auth_create_invitation`,
         [
           input.tokenHash,
           input.tokenEnc,
@@ -113,18 +110,14 @@ export function pgInvitationRepository(pool: Pool): InvitationRepository {
       );
       const created = rows[0];
       if (created === undefined) throw new Error("Échec de création de l'invitation");
-      const record = await this.findById(created.id);
+      const record = await this.findById(created.auth_create_invitation);
       if (record === null) throw new Error("Invitation introuvable après création");
       return record;
     },
 
     async findById(id: string): Promise<InvitationRecord | null> {
       const { rows } = await pool.query<InvitationRow>(
-        `SELECT ${INVITATION_COLUMNS}
-           FROM organization_invitations i
-           LEFT JOIN organizations o ON o.id = i.organization_id
-           JOIN users u ON u.id = i.invited_by
-          WHERE i.id = $1`,
+        "SELECT * FROM auth_find_invitation_by_id_full($1)",
         [id],
       );
       const row = rows[0];

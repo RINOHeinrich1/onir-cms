@@ -4,6 +4,7 @@ import type {
   OrganizationRepository,
 } from "@/application/ports/organization-repository";
 import type { Organization } from "@/domain/entities/organization";
+import { getPlatformPool } from "./pool";
 import { provisionOrganizationDefaults } from "./tenant-provisioning";
 import { tenantQuery } from "./tenant-transaction";
 
@@ -64,10 +65,15 @@ export function pgOrganizationRepository(pool: Pool): OrganizationRepository {
     },
 
     async listAll(): Promise<Organization[]> {
-      const { rows } = await pool.query<Row>(
-        `SELECT ${COLUMNS} FROM organizations ORDER BY lower(name)`,
-      );
-      return rows.map(toEntity);
+      const platform = getPlatformPool();
+      try {
+        const { rows } = await platform.query<Row>(
+          `SELECT ${COLUMNS} FROM organizations ORDER BY lower(name)`,
+        );
+        return rows.map(toEntity);
+      } finally {
+        await platform.end();
+      }
     },
 
     async listForUser(userId): Promise<Organization[]> {
