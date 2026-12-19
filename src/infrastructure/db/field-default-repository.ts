@@ -1,10 +1,13 @@
 import type { Pool } from "pg";
 import type { FieldDefaultRepository } from "@/application/ports/field-default-repository";
+import { tenantQuery } from "@/infrastructure/db/tenant-transaction";
 
 export function pgFieldDefaultRepository(pool: Pool): FieldDefaultRepository {
   return {
     async nextAutoIncrement(organizationId, ficheCollecteId, fieldName) {
-      const { rows } = await pool.query<{ next_value: string }>(
+      const { rows } = await tenantQuery<{ next_value: string }>(
+        pool,
+        organizationId,
         `INSERT INTO fiche_field_counters
            (organization_id, fiche_collecte_id, field_name, next_value)
          VALUES ($1, $2, $3, 1)
@@ -18,7 +21,9 @@ export function pgFieldDefaultRepository(pool: Pool): FieldDefaultRepository {
       return Number(value);
     },
     async recordAudit(input) {
-      await pool.query(
+      await tenantQuery(
+        pool,
+        input.organizationId,
         `INSERT INTO fiche_field_audit
            (organization_id, fiche_id, field_name, policy_kind, policy_value)
          VALUES ($1, $2, $3, $4, $5::jsonb)`,

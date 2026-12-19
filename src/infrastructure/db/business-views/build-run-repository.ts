@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import type { BusinessViewFailureAnalysis } from "@/application/use-cases/business-views/business-view-failure-analysis";
+import { tenantQuery } from "@/infrastructure/db/tenant-transaction";
 
 export type BusinessViewBuildRun = {
   id: string;
@@ -24,7 +25,9 @@ export async function saveFailedBuildRun(
   },
 ): Promise<string> {
   const id = randomUUID();
-  await pool.query(
+  await tenantQuery(
+    pool,
+    input.organizationId,
     `INSERT INTO business_view_build_runs
        (id, organization_id, created_by, question, scope, max_attempts, status, attempts, failure_analysis)
      VALUES ($1, $2, $3, $4, $5::jsonb, $6, 'failed', $7::jsonb, $8::jsonb)`,
@@ -47,7 +50,7 @@ export async function findBuildRun(
   organizationId: string,
   runId: string,
 ): Promise<BusinessViewBuildRun | null> {
-  const { rows } = await pool.query<{
+  const { rows } = await tenantQuery<{
     id: string;
     organization_id: string;
     question: string;
@@ -55,6 +58,8 @@ export async function findBuildRun(
     attempts: unknown;
     failure_analysis: unknown;
   }>(
+    pool,
+    organizationId,
     `SELECT id, organization_id, question, max_attempts, attempts, failure_analysis
        FROM business_view_build_runs
       WHERE organization_id = $1 AND id = $2`,
