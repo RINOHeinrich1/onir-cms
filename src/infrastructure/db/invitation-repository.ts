@@ -11,8 +11,10 @@ import { normalizeEmail, parseRole, type Role } from "@/domain/entities/user";
 import { hashPassword, verifyPassword } from "@/domain/password";
 import { decryptLinkToken } from "@/lib/link-crypto";
 import { applyLimitProfileWithClient, loadLimitProfileWithClient } from "./limit-profile-sync";
+import { getPlatformPool } from "./pool";
 import { provisionInvitationAiWithClient } from "./tenant-ai-provisioning";
 import { provisionOrganizationDefaultsWithClient } from "./tenant-provisioning";
+import { tenantQuery } from "./tenant-transaction";
 
 type InvitationRow = {
   id: string;
@@ -139,33 +141,45 @@ export function pgInvitationRepository(pool: Pool): InvitationRepository {
     },
 
     async listForOrganization(organizationId: string): Promise<InvitationRecord[]> {
-      const { rows } = await pool.query<InvitationRow>(
+      const { rows } = await tenantQuery<InvitationRow>(
+        pool,
+        organizationId,
         `SELECT ${INVITATION_COLUMNS}
            FROM organization_invitations i
            LEFT JOIN organizations o ON o.id = i.organization_id
            JOIN users u ON u.id = i.invited_by
-          WHERE i.organization_id = $1
-          ORDER BY i.created_at DESC`,
+          WHERE i.organization_id = $1 ORDER BY i.created_at DESC`,
         [organizationId],
       );
       return rows.map(toRecord);
     },
 
     async listAll(): Promise<InvitationRecord[]> {
-      const { rows } = await pool.query<InvitationRow>(
-        `SELECT ${INVITATION_COLUMNS}
-           FROM organization_invitations i
-           LEFT JOIN organizations o ON o.id = i.organization_id
-           JOIN users u ON u.id = i.invited_by
-          ORDER BY i.created_at DESC`,
-      );
-      return rows.map(toRecord);
+      const platform = getPlatformPool();
+      try {
+        const { rows } = await platform.query<InvitationRow>(
+          `SELECT ${INVITATION_COLUMNS}
+             FROM organization_invitations i
+             LEFT JOIN organizations o ON o.id = i.organization_id
+             JOIN users u ON u.id = i.invited_by ORDER BY i.created_at DESC`,
+        );
+        return rows.map(toRecord);
+      } finally {
+        await platform.end();
+      }
     },
 
     async revoke(id: string): Promise<boolean> {
-      const result = await pool.query(
-        `UPDATE organization_invitations
-            SET revoked_at = now()
+      const { rows: orgRows } = await pool.query<{ organization_id: string | null }>(
+        "SELECT organization_id FROM auth_find_invitation_by_id($1)",
+        [id],
+      );
+      const orgId = orgRows[0]?.organization_id ?? null;
+      if (orgId === null) return false;
+      const result = await tenantQuery(
+        pool,
+        orgId,
+        `UPDATE organization_invitations SET revoked_at = now()
           WHERE id = $1 AND accepted_at IS NULL AND revoked_at IS NULL`,
         [id],
       );

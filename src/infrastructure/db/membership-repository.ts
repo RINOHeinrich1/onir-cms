@@ -5,6 +5,7 @@ import type {
 } from "@/application/ports/membership-repository";
 import type { Membership, MembershipRole } from "@/domain/entities/organization";
 import { parseRole } from "@/domain/entities/user";
+import { tenantQuery } from "./tenant-transaction";
 
 type Row = {
   organization_id: string;
@@ -41,9 +42,10 @@ export function pgMembershipRepository(pool: Pool): MembershipRepository {
     },
 
     async findByOrganizationAndUser(organizationId, userId): Promise<Membership | null> {
-      const { rows } = await pool.query<Row>(
-        `SELECT ${COLUMNS} FROM organization_members
-          WHERE organization_id = $1 AND user_id = $2`,
+      const { rows } = await tenantQuery<Row>(
+        pool,
+        organizationId,
+        `SELECT ${COLUMNS} FROM organization_members WHERE organization_id = $1 AND user_id = $2`,
         [organizationId, userId],
       );
       const row = rows[0];
@@ -58,16 +60,19 @@ export function pgMembershipRepository(pool: Pool): MembershipRepository {
     },
 
     async listForOrganization(organizationId): Promise<Membership[]> {
-      const { rows } = await pool.query<Row>(
-        `SELECT ${COLUMNS} FROM organization_members
-          WHERE organization_id = $1 ORDER BY created_at ASC`,
+      const { rows } = await tenantQuery<Row>(
+        pool,
+        organizationId,
+        `SELECT ${COLUMNS} FROM organization_members WHERE organization_id = $1 ORDER BY created_at ASC`,
         [organizationId],
       );
       return rows.map(toEntity);
     },
 
     async upsert(input: UpsertMembershipInput): Promise<Membership> {
-      const { rows } = await pool.query<Row>(
+      const { rows } = await tenantQuery<Row>(
+        pool,
+        input.organizationId,
         `INSERT INTO organization_members (organization_id, user_id, role, created_by)
          VALUES ($1, $2, $3, $4)
          ON CONFLICT (organization_id, user_id) DO UPDATE
@@ -81,10 +86,11 @@ export function pgMembershipRepository(pool: Pool): MembershipRepository {
     },
 
     async updateRole(organizationId, userId, role): Promise<Membership | null> {
-      const { rows } = await pool.query<Row>(
+      const { rows } = await tenantQuery<Row>(
+        pool,
+        organizationId,
         `UPDATE organization_members SET role = $1, updated_at = now()
-          WHERE organization_id = $2 AND user_id = $3
-          RETURNING ${COLUMNS}`,
+          WHERE organization_id = $2 AND user_id = $3 RETURNING ${COLUMNS}`,
         [role, organizationId, userId],
       );
       const row = rows[0];
@@ -92,7 +98,9 @@ export function pgMembershipRepository(pool: Pool): MembershipRepository {
     },
 
     async remove(organizationId, userId): Promise<boolean> {
-      const result = await pool.query(
+      const result = await tenantQuery(
+        pool,
+        organizationId,
         "DELETE FROM organization_members WHERE organization_id = $1 AND user_id = $2",
         [organizationId, userId],
       );
@@ -100,7 +108,9 @@ export function pgMembershipRepository(pool: Pool): MembershipRepository {
     },
 
     async countAdmins(organizationId): Promise<number> {
-      const { rows } = await pool.query<{ count: number }>(
+      const { rows } = await tenantQuery<{ count: number }>(
+        pool,
+        organizationId,
         "SELECT count(*)::int AS count FROM organization_members WHERE organization_id = $1 AND role = 'admin'",
         [organizationId],
       );
@@ -109,7 +119,7 @@ export function pgMembershipRepository(pool: Pool): MembershipRepository {
 
     async countForUser(userId): Promise<number> {
       const { rows } = await pool.query<{ count: number }>(
-        "SELECT count(*)::int AS count FROM organization_members WHERE user_id = $1",
+        "SELECT auth_count_memberships_for_user($1) AS count",
         [userId],
       );
       return rows[0]?.count ?? 0;

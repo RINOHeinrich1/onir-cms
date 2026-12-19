@@ -5,6 +5,7 @@ import type {
 } from "@/application/ports/organization-repository";
 import type { Organization } from "@/domain/entities/organization";
 import { provisionOrganizationDefaults } from "./tenant-provisioning";
+import { tenantQuery } from "./tenant-transaction";
 
 type Row = {
   id: string;
@@ -37,11 +38,10 @@ function toEntity(row: Row): Organization {
 export function pgOrganizationRepository(pool: Pool): OrganizationRepository {
   return {
     async create(input: CreateOrganizationInput): Promise<Organization> {
-      const { rows } = await pool.query<Row>(
-        `INSERT INTO organizations (name, created_by)
-         VALUES ($1, $2) RETURNING ${COLUMNS}`,
-        [input.name, input.createdBy],
-      );
+      const { rows } = await pool.query<Row>("SELECT * FROM auth_create_organization($1, $2)", [
+        input.name,
+        input.createdBy,
+      ]);
       const row = rows[0];
       if (!row) throw new Error("Échec de création de l'organisation");
       return toEntity(row);
@@ -78,9 +78,10 @@ export function pgOrganizationRepository(pool: Pool): OrganizationRepository {
     },
 
     async rename(id, name): Promise<Organization | null> {
-      const { rows } = await pool.query<Row>(
-        `UPDATE organizations SET name = $1, updated_at = now()
-          WHERE id = $2 RETURNING ${COLUMNS}`,
+      const { rows } = await tenantQuery<Row>(
+        pool,
+        id,
+        `UPDATE organizations SET name = $1, updated_at = now() WHERE id = $2 RETURNING ${COLUMNS}`,
         [name, id],
       );
       const row = rows[0];
@@ -88,10 +89,11 @@ export function pgOrganizationRepository(pool: Pool): OrganizationRepository {
     },
 
     async setSuspended(id, suspended): Promise<Organization | null> {
-      const { rows } = await pool.query<Row>(
+      const { rows } = await tenantQuery<Row>(
+        pool,
+        id,
         `UPDATE organizations
-            SET suspended_at = CASE WHEN $1 THEN now() ELSE NULL END,
-                updated_at = now()
+            SET suspended_at = CASE WHEN $1 THEN now() ELSE NULL END, updated_at = now()
           WHERE id = $2 RETURNING ${COLUMNS}`,
         [suspended, id],
       );

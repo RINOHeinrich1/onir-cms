@@ -6,6 +6,7 @@ import type {
   UserWithCredentials,
 } from "@/application/ports/user-repository";
 import { parseRole, type User } from "@/domain/entities/user";
+import { getPlatformPool } from "./pool";
 
 type UserRow = {
   id: string;
@@ -56,6 +57,16 @@ function toPublic(row: UserRow): User {
   };
 }
 
+async function withPlatform<T>(
+  fn: (pool: ReturnType<typeof getPlatformPool>) => Promise<T>,
+): Promise<T> {
+  const pool = getPlatformPool();
+  try {
+    return await fn(pool);
+  } finally {
+    await pool.end();
+  }
+}
 /** Adapter PostgreSQL du port `UserRepository` (A021, étendu ADR-0025). */
 export function pgUserRepository(pool: Pool): UserRepository {
   return {
@@ -74,13 +85,21 @@ export function pgUserRepository(pool: Pool): UserRepository {
     },
 
     async list(): Promise<User[]> {
-      const { rows } = await pool.query<UserRow>(`SELECT ${COLUMNS} FROM users ORDER BY email ASC`);
-      return rows.map((row) => toPublic(row));
+      return withPlatform(async (platform) => {
+        const { rows } = await platform.query<UserRow>(
+          `SELECT ${COLUMNS} FROM users ORDER BY email ASC`,
+        );
+        return rows.map((row) => toPublic(row));
+      });
     },
 
     async listAll(): Promise<User[]> {
-      const { rows } = await pool.query<UserRow>(`SELECT ${COLUMNS} FROM users ORDER BY email ASC`);
-      return rows.map((row) => toPublic(row));
+      return withPlatform(async (platform) => {
+        const { rows } = await platform.query<UserRow>(
+          `SELECT ${COLUMNS} FROM users ORDER BY email ASC`,
+        );
+        return rows.map((row) => toPublic(row));
+      });
     },
 
     async create(input: CreateUserInput): Promise<User> {
@@ -122,26 +141,28 @@ export function pgUserRepository(pool: Pool): UserRepository {
       }
 
       if (sets.length === 0) {
-        const { rows } = await pool.query<UserRow>(`SELECT ${COLUMNS} FROM users WHERE id = $1`, [
-          id,
-        ]);
+        const { rows } = await pool.query<UserRow>("SELECT * FROM auth_find_user_by_id($1)", [id]);
         const row = rows[0];
         return row ? toPublic(row) : null;
       }
 
       push("updated_at", new Date());
       values.push(id);
-      const { rows } = await pool.query<UserRow>(
-        `UPDATE users SET ${sets.join(", ")} WHERE id = $${values.length} RETURNING ${COLUMNS}`,
-        values,
-      );
-      const row = rows[0];
-      return row ? toPublic(row) : null;
+      return withPlatform(async (platform) => {
+        const { rows } = await platform.query<UserRow>(
+          `UPDATE users SET ${sets.join(", ")} WHERE id = $${values.length} RETURNING ${COLUMNS}`,
+          values,
+        );
+        const row = rows[0];
+        return row ? toPublic(row) : null;
+      });
     },
 
     async delete(id): Promise<boolean> {
-      const result = await pool.query("DELETE FROM users WHERE id = $1", [id]);
-      return (result.rowCount ?? 0) > 0;
+      return withPlatform(async (platform) => {
+        const result = await platform.query("DELETE FROM users WHERE id = $1", [id]);
+        return (result.rowCount ?? 0) > 0;
+      });
     },
 
     async updateLastOrganization(id, organizationId): Promise<void> {
@@ -149,10 +170,12 @@ export function pgUserRepository(pool: Pool): UserRepository {
     },
 
     async countSuperAdmins(): Promise<number> {
-      const { rows } = await pool.query<{ count: number }>(
-        "SELECT count(*)::int AS count FROM users WHERE is_super_admin = true",
-      );
-      return rows[0]?.count ?? 0;
+      return withPlatform(async (platform) => {
+        const { rows } = await platform.query<{ count: number }>(
+          "SELECT count(*)::int AS count FROM users WHERE is_super_admin = true",
+        );
+        return rows[0]?.count ?? 0;
+      });
     },
   };
 }
