@@ -56,10 +56,9 @@ export function pgOrganizationRepository(pool: Pool): OrganizationRepository {
     },
 
     async findByName(name): Promise<Organization | null> {
-      const { rows } = await pool.query<Row>(
-        `SELECT ${COLUMNS} FROM organizations WHERE lower(name) = lower($1)`,
-        [name],
-      );
+      const { rows } = await pool.query<Row>("SELECT * FROM auth_find_organization_by_name($1)", [
+        name,
+      ]);
       const row = rows[0];
       return row ? toEntity(row) : null;
     },

@@ -152,11 +152,7 @@ export function pgInvitationRepository(pool: Pool): InvitationRepository {
 
     async findByTokenHash(tokenHash: string): Promise<InvitationRecord | null> {
       const { rows } = await pool.query<InvitationRow>(
-        `SELECT ${INVITATION_COLUMNS}
-           FROM organization_invitations i
-           LEFT JOIN organizations o ON o.id = i.organization_id
-           JOIN users u ON u.id = i.invited_by
-          WHERE i.token_hash = $1`,
+        "SELECT * FROM auth_find_invitation_by_token_hash($1)",
         [tokenHash],
       );
       const row = rows[0];
