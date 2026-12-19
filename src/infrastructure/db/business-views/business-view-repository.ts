@@ -6,6 +6,7 @@ import type {
   CreateBusinessViewInput,
   RecordBusinessViewExecutionInput,
 } from "@/application/ports/business-view-repository";
+import { tenantQuery } from "@/infrastructure/db/tenant-transaction";
 
 type ViewRow = {
   id: string;
@@ -114,7 +115,9 @@ function toExecution(row: ExecutionRow): BusinessViewExecutionRecord {
 export function pgBusinessViewRepository(pool: Pool): BusinessViewRepository {
   return {
     async create(input: CreateBusinessViewInput) {
-      const { rows } = await pool.query<ViewRow>(
+      const { rows } = await tenantQuery<ViewRow>(
+        pool,
+        input.organizationId,
         `INSERT INTO business_views
            (id, organization_id, title, question, scope, scope_hash, dsl_version, plan,
             test_variables, compiled_sql, plan_hash, sql_hash, compiler_version, explanation,
@@ -152,21 +155,27 @@ export function pgBusinessViewRepository(pool: Pool): BusinessViewRepository {
       return toView(rows[0]);
     },
     async findById(organizationId, id) {
-      const { rows } = await pool.query<ViewRow>(
+      const { rows } = await tenantQuery<ViewRow>(
+        pool,
+        organizationId,
         `SELECT ${VIEW_COLUMNS} FROM business_views WHERE organization_id = $1 AND id = $2`,
         [organizationId, id],
       );
       return rows[0] === undefined ? null : toView(rows[0]);
     },
     async list(organizationId) {
-      const { rows } = await pool.query<ViewRow>(
+      const { rows } = await tenantQuery<ViewRow>(
+        pool,
+        organizationId,
         `SELECT ${VIEW_COLUMNS} FROM business_views WHERE organization_id = $1 ORDER BY updated_at DESC`,
         [organizationId],
       );
       return rows.map(toView);
     },
     async updateStatus(organizationId, id, status, explanation) {
-      const { rows } = await pool.query<ViewRow>(
+      const { rows } = await tenantQuery<ViewRow>(
+        pool,
+        organizationId,
         `UPDATE business_views
             SET status = $3, updated_at = now(),
                 explanation = CASE WHEN $4::boolean THEN $5::jsonb ELSE explanation END
@@ -183,7 +192,9 @@ export function pgBusinessViewRepository(pool: Pool): BusinessViewRepository {
       return rows[0] === undefined ? null : toView(rows[0]);
     },
     async recordExecution(input: RecordBusinessViewExecutionInput) {
-      const { rows } = await pool.query<ExecutionRow>(
+      const { rows } = await tenantQuery<ExecutionRow>(
+        pool,
+        input.organizationId,
         `INSERT INTO business_view_executions
            (id, organization_id, business_view_id, status, parameters, result,
             row_count, truncated, empty_result, duration_ms, error_code, error_message, trace_id, executed_at)
@@ -208,7 +219,9 @@ export function pgBusinessViewRepository(pool: Pool): BusinessViewRepository {
       );
       const row = rows[0];
       if (row === undefined) throw new Error("Enregistrement d'exécution impossible");
-      await pool.query(
+      await tenantQuery(
+        pool,
+        input.organizationId,
         `UPDATE business_views SET last_executed_at = $3, updated_at = now()
           WHERE organization_id = $1 AND id = $2`,
         [input.organizationId, input.businessViewId, input.executedAt ?? new Date().toISOString()],
@@ -217,7 +230,9 @@ export function pgBusinessViewRepository(pool: Pool): BusinessViewRepository {
     },
     async listExecutions(organizationId, businessViewId, limit = 20) {
       const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
-      const { rows } = await pool.query<ExecutionRow>(
+      const { rows } = await tenantQuery<ExecutionRow>(
+        pool,
+        organizationId,
         `SELECT ${EXECUTION_COLUMNS} FROM business_view_executions
           WHERE organization_id = $1 AND business_view_id = $2
           ORDER BY executed_at DESC LIMIT $3`,

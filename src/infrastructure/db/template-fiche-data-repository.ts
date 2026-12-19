@@ -8,6 +8,7 @@ import type { TemplateFicheCondition } from "@/domain/template-fiche-conditions"
 import type { TemplateFicheBinding, TemplateFicheBindingScope } from "@/domain/template-fiche-data";
 import { TEMPLATE_FICHE_LIMITS, TemplateFicheError } from "@/domain/template-fiche-mapping";
 import { FICHE_RUNTIME_SCOPE_SQL } from "@/infrastructure/db/fiche-runtime-scope";
+import { tenantQuery } from "@/infrastructure/db/tenant-transaction";
 
 type BindingRow = {
   id: string;
@@ -64,12 +65,14 @@ function toBinding(
   } as TemplateFicheBinding;
 }
 export function pgTemplateFicheBindingRepository(
-  pool: Pick<Pool, "query">,
+  pool: Pick<Pool, "connect">,
 ): TemplateFicheBindingRepository {
   return {
     async findPublished(scope: TemplateFicheBindingScope): Promise<TemplateFicheBinding | null> {
       // Ne pas masquer une ligne invalide par un JOIN : cela réactiverait SQL.
-      const { rows } = await pool.query<BindingRow>(
+      const { rows } = await tenantQuery<BindingRow>(
+        pool,
+        scope.organizationId,
         `SELECT b.id, b.revision, b.contract_key, b.chat_link_id, b.surface, b.mode, b.model_id, b.model_version, b.mapping, b.max_rows, coalesce(b.conditions, '[]'::jsonb) AS conditions,
           (EXISTS (SELECT 1 FROM visual_template_versions v JOIN organization_visual_templates o ON o.template_id = v.template_id
             WHERE v.id = b.template_version_id AND o.organization_id = b.organization_id)
@@ -99,7 +102,9 @@ export function pgTemplateFicheBindingRepository(
     },
 
     async listPublished(organizationId, templateVersionId, linkId, surface) {
-      const { rows } = await pool.query<BindingRow>(
+      const { rows } = await tenantQuery<BindingRow>(
+        pool,
+        organizationId,
         `SELECT b.id, b.revision, b.contract_key, b.chat_link_id, b.surface, b.mode, b.model_id, b.model_version, b.mapping, b.max_rows, coalesce(b.conditions, '[]'::jsonb) AS conditions,
           true AS valid_scope
            FROM template_fiche_data_bindings b
@@ -136,7 +141,9 @@ export function pgTemplateFicheBindingRepository(
       ];
       const returning = `RETURNING id, revision, contract_key, chat_link_id, surface,
         mode, model_id, model_version, mapping, max_rows, conditions, true AS valid_scope`;
-      const { rows } = await pool.query<BindingRow>(
+      const { rows } = await tenantQuery<BindingRow>(
+        pool,
+        input.scope.organizationId,
         expectedRevision === 0
           ? `INSERT INTO template_fiche_data_bindings
                (organization_id, template_version_id, contract_key, chat_link_id, surface,
@@ -219,6 +226,9 @@ export function pgTemplateFicheReader(pool: Pool): TemplateFicheReader {
       const client = await pool.connect();
       try {
         await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+        await client.query("SELECT set_config('app.organization_id', $1, true)", [
+          input.organizationId,
+        ]);
         await client.query("SET LOCAL statement_timeout = '2s'");
         const current = await client.query<{
           version: number;

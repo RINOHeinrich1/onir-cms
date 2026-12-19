@@ -20,11 +20,11 @@ function walk(dir: string): void {
     const rel = relative(root, path);
     if (EXCLUDED.has(rel)) continue;
     const content = readFileSync(path, "utf8");
-    if (
+    const tableSql =
       /(?:FROM|INTO|UPDATE|DELETE FROM)\s+(?:fiches|fiche_collectes|business_views)\b/i.test(
         content,
-      )
-    ) {
+      );
+    if (tableSql && /\bpool\.query\b/.test(content)) {
       hits.push(rel);
     }
   }

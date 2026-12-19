@@ -5,6 +5,7 @@ import type {
   StatisticsMetric,
   StatisticsRange,
 } from "@/application/ports/public-statistics-repository";
+import { tenantQuery } from "@/infrastructure/db/tenant-transaction";
 
 const TABLE_BY_METRIC: Record<StatisticsMetric, string> = {
   appUsers: "app_users",
@@ -45,11 +46,15 @@ export function pgPublicStatisticsRepository(pool: Pool): PublicStatisticsReposi
       const params: unknown[] = [organizationId];
       const clause = rangeClause(range, params, 2);
       const [appUsers, conversations, fiches] = await Promise.all([
-        pool.query<{ count: string }>(
+        tenantQuery<{ count: string }>(
+          pool,
+          organizationId,
           `SELECT count(*)::text AS count FROM app_users WHERE organization_id = $1 ${clause}`,
           params,
         ),
-        pool.query<{ total: string; active: string; finalised: string }>(
+        tenantQuery<{ total: string; active: string; finalised: string }>(
+          pool,
+          organizationId,
           `SELECT
              count(*)::text AS total,
              count(*) FILTER (WHERE statut = 'en_cours' AND archivee = false)::text AS active,
@@ -57,7 +62,9 @@ export function pgPublicStatisticsRepository(pool: Pool): PublicStatisticsReposi
            FROM conversations WHERE organization_id = $1 ${clause}`,
           params,
         ),
-        pool.query<{ count: string }>(
+        tenantQuery<{ count: string }>(
+          pool,
+          organizationId,
           `SELECT count(*)::text AS count FROM fiches WHERE organization_id = $1 ${clause}`,
           params,
         ),
@@ -76,7 +83,9 @@ export function pgPublicStatisticsRepository(pool: Pool): PublicStatisticsReposi
       const bucket = INTERVAL_SQL[interval];
       const params: unknown[] = [organizationId];
       const clause = rangeClause(range, params, 2);
-      const { rows } = await pool.query<{ bucket: Date; count: string }>(
+      const { rows } = await tenantQuery<{ bucket: Date; count: string }>(
+        pool,
+        organizationId,
         `SELECT date_trunc('${bucket}', created_at) AS bucket, count(*)::text AS count
            FROM ${table}
           WHERE organization_id = $1 ${clause}

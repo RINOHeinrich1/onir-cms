@@ -4,6 +4,7 @@ import type {
   ActivityLeadRecord,
   ActivityRepository,
 } from "@/application/ports/activity-repository";
+import { tenantQuery } from "@/infrastructure/db/tenant-transaction";
 
 function toStringValue(value: unknown): string {
   return typeof value === "string" ? value : "";
@@ -19,7 +20,9 @@ function toRecord(value: unknown): Record<string, unknown> {
 export function pgActivityRepository(pool: Pool): ActivityRepository {
   return {
     async ensureLastReadAt(organizationId, userId): Promise<string> {
-      const { rows } = await pool.query<{ last_read_at: Date }>(
+      const { rows } = await tenantQuery<{ last_read_at: Date }>(
+        pool,
+        organizationId,
         `INSERT INTO notification_states (organization_id, user_id, last_read_at)
          VALUES ($1, $2, now())
          ON CONFLICT (organization_id, user_id)
@@ -33,7 +36,9 @@ export function pgActivityRepository(pool: Pool): ActivityRepository {
     },
 
     async ensureAlertsReadAt(organizationId, userId): Promise<string | null> {
-      const { rows } = await pool.query<{ alerts_read_at: Date | null }>(
+      const { rows } = await tenantQuery<{ alerts_read_at: Date | null }>(
+        pool,
+        organizationId,
         `SELECT alerts_read_at
            FROM notification_states
           WHERE organization_id = $1 AND user_id = $2`,
@@ -44,7 +49,9 @@ export function pgActivityRepository(pool: Pool): ActivityRepository {
     },
 
     async markRead(organizationId, userId): Promise<string> {
-      const { rows } = await pool.query<{ last_read_at: Date }>(
+      const { rows } = await tenantQuery<{ last_read_at: Date }>(
+        pool,
+        organizationId,
         `INSERT INTO notification_states
            (organization_id, user_id, last_read_at, alerts_read_at)
          VALUES ($1, $2, now(), now())
@@ -72,13 +79,15 @@ export function pgActivityRepository(pool: Pool): ActivityRepository {
         params.push(allowedLinkIds);
         scopeClause = `AND cv.link_id = ANY($${params.length}::uuid[])`;
       }
-      const { rows } = await pool.query<{
+      const { rows } = await tenantQuery<{
         id: string;
         created_at: Date;
         visitor_nom: string;
         visitor_email: string;
         link_label: string;
       }>(
+        pool,
+        organizationId,
         `SELECT cv.id, cv.created_at, cv.visitor_nom, cv.visitor_email, l.label AS link_label
            FROM conversations cv
            JOIN chat_links l
@@ -99,7 +108,7 @@ export function pgActivityRepository(pool: Pool): ActivityRepository {
     },
 
     async listLatestLeads(organizationId, limit): Promise<ActivityLeadRecord[]> {
-      const { rows } = await pool.query<{
+      const { rows } = await tenantQuery<{
         id: string;
         created_at: Date;
         fiche_label: string;
@@ -108,6 +117,8 @@ export function pgActivityRepository(pool: Pool): ActivityRepository {
         app_user_nom: string | null;
         app_user_prenom: string | null;
       }>(
+        pool,
+        organizationId,
         `SELECT f.id, f.created_at, COALESCE(f.definition->>'label', 'Fiche') AS fiche_label,
                 COALESCE(
                   m.key,
@@ -145,7 +156,9 @@ export function pgActivityRepository(pool: Pool): ActivityRepository {
         params.push(allowedLinkIds);
         scopeClause = `AND cv.link_id = ANY($${params.length}::uuid[])`;
       }
-      const { rows } = await pool.query<{ count: number }>(
+      const { rows } = await tenantQuery<{ count: number }>(
+        pool,
+        organizationId,
         `SELECT count(*)::int AS count
            FROM conversations cv
           WHERE cv.organization_id = $1
@@ -157,7 +170,9 @@ export function pgActivityRepository(pool: Pool): ActivityRepository {
     },
 
     async countLeadsSince(organizationId, since): Promise<number> {
-      const { rows } = await pool.query<{ count: number }>(
+      const { rows } = await tenantQuery<{ count: number }>(
+        pool,
+        organizationId,
         `SELECT count(*)::int AS count
            FROM fiches f
           WHERE f.organization_id = $1

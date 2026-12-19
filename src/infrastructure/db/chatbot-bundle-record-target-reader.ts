@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import type { RecordImportReader } from "@/application/use-cases/chatbot-bundle/inspect-records";
+import { tenantQuery } from "@/infrastructure/db/tenant-transaction";
 
 /** Metadata-only, exact target lookup. A future link has no existing ACL entry:
  * only global or inherited-global records are eligible. Never change ACLs. */

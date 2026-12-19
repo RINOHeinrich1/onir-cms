@@ -6,6 +6,7 @@ import type {
 } from "@/application/ports/fiche-search-repository";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
 import type { Fiche } from "@/domain/entities/fiche";
+import { tenantQuery } from "@/infrastructure/db/tenant-transaction";
 
 type FicheRow = {
   id: string;
@@ -115,7 +116,9 @@ export function pgFicheSearchRepository(pool: Pool): FicheSearchRepository {
 
       const direction = criteria.sort === "desc" ? "DESC" : "ASC";
       const limit = add(criteria.limit + 1);
-      const { rows } = await pool.query<FicheRow>(
+      const { rows } = await tenantQuery<FicheRow>(
+        pool,
+        organizationId,
         `SELECT ${COLUMNS}
            FROM fiches f
           WHERE ${where.join(" AND ")}

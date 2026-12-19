@@ -9,6 +9,7 @@ import type { RecordExportReader } from "@/application/use-cases/chatbot-bundle/
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
 import type { Fiche, FicheArchiveFilter } from "@/domain/entities/fiche";
 import { FICHE_RUNTIME_SCOPE_SQL } from "@/infrastructure/db/fiche-runtime-scope";
+import { tenantQuery } from "@/infrastructure/db/tenant-transaction";
 
 type FicheRow = {
   id: string;
@@ -157,7 +158,9 @@ export async function insertFicheInTransaction(
 export function pgFicheRepository(pool: Pool): FicheRepository {
   return {
     async findById(organizationId, id): Promise<Fiche | null> {
-      const { rows } = await pool.query<FicheRow>(
+      const { rows } = await tenantQuery<FicheRow>(
+        pool,
+        organizationId,
         `SELECT ${COLUMNS} FROM fiches WHERE organization_id = $1 AND id = $2`,
         [organizationId, id],
       );
@@ -166,7 +169,9 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
     },
 
     async listByConversation(organizationId, conversationId): Promise<Fiche[]> {
-      const { rows } = await pool.query<FicheRow>(
+      const { rows } = await tenantQuery<FicheRow>(
+        pool,
+        organizationId,
         `SELECT ${COLUMNS} FROM fiches
           WHERE organization_id = $1 AND conversation_id = $2
           ORDER BY created_at DESC`,
@@ -221,7 +226,9 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
           ? ""
           : `AND qualification_status_key = ANY($${params.length + 1}::text[])`;
       if (normalizedStatuses !== null) params.push(normalizedStatuses);
-      const { rows } = await pool.query<FicheRow>(
+      const { rows } = await tenantQuery<FicheRow>(
+        pool,
+        organizationId,
         `SELECT ${COLUMNS} FROM fiches
           WHERE organization_id = $1 ${clause} ${linkClause} ${statusClause}
           ORDER BY created_at DESC`,
@@ -234,6 +241,7 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
+        await client.query("SELECT set_config('app.organization_id', $1, true)", [organizationId]);
         const fiche = await insertFicheInTransaction(client, organizationId, input);
         await client.query("COMMIT");
         return fiche;
@@ -249,6 +257,7 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
+        await client.query("SELECT set_config('app.organization_id', $1, true)", [organizationId]);
         const current = await client.query<{ id: string }>(
           `SELECT id FROM fiches WHERE organization_id = $1 AND id = $2 FOR UPDATE`,
           [organizationId, id],
@@ -316,7 +325,9 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
     },
 
     async listForModelRuntime(organizationId, chatLinkId, modelKey, ficheIds): Promise<Fiche[]> {
-      const { rows } = await pool.query<FicheRow>(
+      const { rows } = await tenantQuery<FicheRow>(
+        pool,
+        organizationId,
         `SELECT ${RUNTIME_COLUMNS}
            FROM fiches
            JOIN fiche_collectes m ON m.id = fiches.fiche_collecte_id
@@ -342,6 +353,7 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
+        await client.query("SELECT set_config('app.organization_id', $1, true)", [organizationId]);
         const existing = await client.query<{ id: string }>(
           `SELECT id FROM fiches WHERE organization_id = $1 AND id = ANY($2::uuid[]) FOR UPDATE`,
           [organizationId, unique],
@@ -395,7 +407,9 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
     },
 
     async findByInstance(organizationId, conversationFicheInstanceId): Promise<Fiche | null> {
-      const { rows } = await pool.query<FicheRow>(
+      const { rows } = await tenantQuery<FicheRow>(
+        pool,
+        organizationId,
         `SELECT ${COLUMNS} FROM fiches
           WHERE organization_id = $1 AND conversation_fiche_instance_id = $2`,
         [organizationId, conversationFicheInstanceId],
@@ -409,6 +423,7 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
+        await client.query("SELECT set_config('app.organization_id', $1, true)", [organizationId]);
         await client.query(
           "SELECT id FROM fiches WHERE organization_id = $1 AND id::text = $2 FOR UPDATE",
           [organizationId, id],
@@ -432,7 +447,9 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
     },
 
     async setArchivee(organizationId, id, archivee): Promise<Fiche | null> {
-      const { rows } = await pool.query<FicheRow>(
+      const { rows } = await tenantQuery<FicheRow>(
+        pool,
+        organizationId,
         `UPDATE fiches SET archivee = $1,
             draft_temporary = CASE WHEN $1 THEN draft_temporary ELSE false END
           WHERE organization_id = $2 AND id = $3
@@ -444,7 +461,9 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
     },
 
     async setQualificationStatus(organizationId, id, key, updatedBy): Promise<Fiche | null> {
-      const { rows } = await pool.query<FicheRow>(
+      const { rows } = await tenantQuery<FicheRow>(
+        pool,
+        organizationId,
         `UPDATE fiches SET
            qualification_status_key = $1,
            qualification_status_updated_at = CASE WHEN $1::text IS NULL THEN NULL ELSE now() END,

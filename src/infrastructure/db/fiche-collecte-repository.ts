@@ -12,6 +12,7 @@ import { parseFicheStatuses } from "@/domain/entities/fiche-status";
 import { getRuntimeCache } from "@/infrastructure/cache/runtime-cache";
 import { cachedFicheCollecteRepository } from "@/infrastructure/db/runtime-cache-repositories";
 import { pgRuntimeCacheRevisionReader } from "@/infrastructure/db/runtime-cache-revisions";
+import { tenantQuery } from "@/infrastructure/db/tenant-transaction";
 import { runtimeCacheConfig } from "@/lib/env";
 
 type Row = {
@@ -233,7 +234,9 @@ export function pgFicheCollecteRepository(
 ): FicheCollecteRepository & FicheModelBundleWriter {
   const base: FicheCollecteRepository & FicheModelBundleWriter = {
     async list(organizationId) {
-      const { rows } = await pool.query<Row>(
+      const { rows } = await tenantQuery<Row>(
+        pool,
+        organizationId,
         `SELECT ${COLUMNS} FROM fiche_collectes
           WHERE organization_id = $1
           ORDER BY lower(label), key`,
@@ -243,7 +246,9 @@ export function pgFicheCollecteRepository(
     },
 
     async findById(organizationId, id) {
-      const { rows } = await pool.query<Row>(
+      const { rows } = await tenantQuery<Row>(
+        pool,
+        organizationId,
         `SELECT ${COLUMNS} FROM fiche_collectes
           WHERE organization_id = $1 AND id = $2`,
         [organizationId, id],
@@ -259,6 +264,7 @@ export function pgFicheCollecteRepository(
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
+        await client.query("SELECT set_config('app.organization_id', $1, true)", [organizationId]);
         const row = await insertModel(client, organizationId, input, createdBy);
         await client.query("COMMIT");
         return toEntity(row);
@@ -274,6 +280,7 @@ export function pgFicheCollecteRepository(
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
+        await client.query("SELECT set_config('app.organization_id', $1, true)", [organizationId]);
         const created: FicheCollecte[] = [];
         for (const entry of entries) {
           const row = await insertModel(client, organizationId, entry.input, createdBy);
@@ -309,6 +316,7 @@ export function pgFicheCollecteRepository(
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
+        await client.query("SELECT set_config('app.organization_id', $1, true)", [organizationId]);
         const current = await client.query<{ version: number }>(
           `SELECT version FROM fiche_collectes
             WHERE organization_id = $1 AND id = $2 FOR UPDATE`,
@@ -354,7 +362,9 @@ export function pgFicheCollecteRepository(
     },
 
     async setRetrieval(organizationId, id, retrieval) {
-      const { rows } = await pool.query<Row>(
+      const { rows } = await tenantQuery<Row>(
+        pool,
+        organizationId,
         `UPDATE fiche_collectes
             SET retrieval = $3::jsonb, updated_at = now()
           WHERE organization_id = $1 AND id = $2
@@ -366,7 +376,9 @@ export function pgFicheCollecteRepository(
     },
 
     async setDefaultScope(organizationId, id, scopeMode, chatLinkIds) {
-      const { rows } = await pool.query<Row>(
+      const { rows } = await tenantQuery<Row>(
+        pool,
+        organizationId,
         `UPDATE fiche_collectes
             SET default_scope_mode = $3, default_chat_link_ids = $4::uuid[],
                 updated_at = now()
@@ -379,7 +391,9 @@ export function pgFicheCollecteRepository(
     },
 
     async listVersions(organizationId, id) {
-      const { rows } = await pool.query<VersionRow>(
+      const { rows } = await tenantQuery<VersionRow>(
+        pool,
+        organizationId,
         `SELECT v.id, v.fiche_collecte_id, v.version, v.key, v.label, v.description,
                 v.intent, v.fields, v.statuses, v.render_template, v.instructions,
                 v.created_by, v.created_at
@@ -393,7 +407,9 @@ export function pgFicheCollecteRepository(
     },
 
     async findVersion(organizationId, id, version) {
-      const { rows } = await pool.query<VersionRow>(
+      const { rows } = await tenantQuery<VersionRow>(
+        pool,
+        organizationId,
         `SELECT v.id, v.fiche_collecte_id, v.version, v.key, v.label, v.description,
                 v.intent, v.fields, v.statuses, v.render_template, v.instructions,
                 v.created_by, v.created_at
@@ -406,7 +422,9 @@ export function pgFicheCollecteRepository(
     },
 
     async delete(organizationId, id) {
-      const result = await pool.query(
+      const result = await tenantQuery(
+        pool,
+        organizationId,
         "DELETE FROM fiche_collectes WHERE organization_id = $1 AND id = $2",
         [organizationId, id],
       );

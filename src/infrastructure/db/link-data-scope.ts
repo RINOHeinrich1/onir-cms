@@ -1,6 +1,7 @@
 import type { Pool } from "pg";
 import type { Fiche } from "@/domain/entities/fiche";
 import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
+import { tenantQuery } from "@/infrastructure/db/tenant-transaction";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -16,13 +17,17 @@ export async function loadChatLinkDataScope(
   linkId: string | null | undefined,
 ): Promise<ChatLinkDataScope | null> {
   if (linkId === null || linkId === undefined || !UUID.test(linkId)) return null;
-  const link = await pool.query<{ id: string; label: string }>(
+  const link = await tenantQuery<{ id: string; label: string }>(
+    pool,
+    organizationId,
     "SELECT id, label FROM chat_links WHERE organization_id=$1 AND id=$2",
     [organizationId, linkId],
   );
   const row = link.rows[0];
   if (row === undefined) return null;
-  const models = await pool.query<{ model_id: string }>(
+  const models = await tenantQuery<{ model_id: string }>(
+    pool,
+    organizationId,
     `SELECT DISTINCT b.model_id
        FROM template_fiche_data_bindings b
       WHERE b.organization_id=$1
@@ -80,11 +85,15 @@ export async function loadDataChatbotGroups(
   organizationId: string,
 ): Promise<DataChatbotGroup[]> {
   const [links, bindings, restricted] = await Promise.all([
-    pool.query<{ id: string; label: string }>(
+    tenantQuery<{ id: string; label: string }>(
+      pool,
+      organizationId,
       "SELECT id, label FROM chat_links WHERE organization_id=$1 ORDER BY label, id",
       [organizationId],
     ),
-    pool.query<{ model_id: string; link_id: string }>(
+    tenantQuery<{ model_id: string; link_id: string }>(
+      pool,
+      organizationId,
       `SELECT DISTINCT b.model_id, l.id AS link_id
          FROM template_fiche_data_bindings b
          JOIN chat_links l ON l.organization_id=b.organization_id
@@ -104,7 +113,9 @@ export async function loadDataChatbotGroups(
         WHERE b.organization_id=$1 AND b.model_id IS NOT NULL`,
       [organizationId],
     ),
-    pool.query<{ model_id: string; link_id: string }>(
+    tenantQuery<{ model_id: string; link_id: string }>(
+      pool,
+      organizationId,
       `SELECT m.id AS model_id, l.id AS link_id
          FROM fiche_collectes m
          JOIN chat_links l ON l.organization_id=m.organization_id

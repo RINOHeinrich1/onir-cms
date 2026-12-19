@@ -10,6 +10,7 @@ import {
   normalizeClassificationLabel,
   validateClassificationLabel,
 } from "@/domain/classification/classification";
+import { tenantQuery } from "@/infrastructure/db/tenant-transaction";
 
 type ClassRow = {
   id: string;
@@ -49,7 +50,9 @@ const COLUMNS =
 export function pgClassificationRepository(pool: Pool): ClassificationRepository {
   return {
     async list(organizationId) {
-      const { rows } = await pool.query<ClassRow>(
+      const { rows } = await tenantQuery<ClassRow>(
+        pool,
+        organizationId,
         `SELECT ${COLUMNS} FROM classification_classes
           WHERE organization_id = $1 AND status = 'active'
           ORDER BY canonical_key ASC`,
@@ -58,7 +61,9 @@ export function pgClassificationRepository(pool: Pool): ClassificationRepository
       return rows.map(toClass);
     },
     async findById(organizationId, id) {
-      const { rows } = await pool.query<ClassRow>(
+      const { rows } = await tenantQuery<ClassRow>(
+        pool,
+        organizationId,
         `SELECT ${COLUMNS} FROM classification_classes
           WHERE organization_id = $1 AND id = $2 AND status = 'active'`,
         [organizationId, id],
@@ -68,7 +73,9 @@ export function pgClassificationRepository(pool: Pool): ClassificationRepository
     async findByLabelOrAlias(organizationId, label) {
       const key = normalizeClassificationLabel(label);
       if (key === "") return null;
-      const { rows } = await pool.query<ClassRow>(
+      const { rows } = await tenantQuery<ClassRow>(
+        pool,
+        organizationId,
         `SELECT ${COLUMNS} FROM classification_classes c
           WHERE c.organization_id = $1 AND c.status = 'active'
             AND (
@@ -90,7 +97,9 @@ export function pgClassificationRepository(pool: Pool): ClassificationRepository
       const canonicalKey = normalizeClassificationLabel(label);
       if (canonicalKey === "") throw new Error("Libellé de classe invalide");
       const aliases = normalizeClassificationAliases([label, ...(input.aliases ?? [])]);
-      const { rows } = await pool.query<ClassRow>(
+      const { rows } = await tenantQuery<ClassRow>(
+        pool,
+        organizationId,
         `INSERT INTO classification_classes
            (organization_id, canonical_key, label, aliases, description, status)
          VALUES ($1, $2, $3, $4::jsonb, $5, 'active')
@@ -119,6 +128,7 @@ export function pgClassificationRepository(pool: Pool): ClassificationRepository
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
+        await client.query("SELECT set_config('app.organization_id', $1, true)", [organizationId]);
         const current = await client.query<{ classe_id: string | null }>(
           "SELECT classe_id FROM fiches WHERE organization_id = $1 AND id = $2 FOR UPDATE",
           [organizationId, ficheId],

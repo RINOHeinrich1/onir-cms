@@ -1,4 +1,4 @@
-import type { Pool, PoolClient } from "pg";
+import type { Pool, PoolClient, QueryResult, QueryResultRow } from "pg";
 
 /**
  * Exécute `fn` dans une transaction avec le contexte tenant positionné
@@ -7,7 +7,7 @@ import type { Pool, PoolClient } from "pg";
  * s'appuient sur `current_org_id()` (ADR-0179).
  */
 export async function withTenantTransaction<T>(
-  pool: Pool,
+  pool: Pick<Pool, "connect">,
   organizationId: string,
   fn: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
@@ -27,3 +27,15 @@ export async function withTenantTransaction<T>(
 }
 
 export const withTenant = withTenantTransaction;
+
+/** Exécute une requête unique dans une transaction avec contexte tenant. */
+export async function tenantQuery<T extends QueryResultRow = QueryResultRow>(
+  pool: Pick<Pool, "connect">,
+  organizationId: string,
+  text: string,
+  values: readonly unknown[] = [],
+): Promise<QueryResult<T>> {
+  return withTenantTransaction(pool, organizationId, (client) =>
+    client.query<T>(text, [...values]),
+  );
+}
