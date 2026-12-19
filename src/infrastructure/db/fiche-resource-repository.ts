@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import { ficheResourceKeyInfo } from "@/domain/fiche-resource";
+import { tenantQuery } from "@/infrastructure/db/tenant-transaction";
 import { pgStorageQuotaRepository } from "./storage-quota-repository";
 
 export function pgFicheResourceRepository(pool: Pick<Pool, "query" | "connect">) {
@@ -8,7 +9,9 @@ export function pgFicheResourceRepository(pool: Pick<Pool, "query" | "connect">)
       organizationId: string,
       key: string,
     ): Promise<{ mime: string; sizeBytes: number } | null> {
-      const { rows } = await pool.query<{ mime: string; size_bytes: string }>(
+      const { rows } = await tenantQuery<{ mime: string; size_bytes: string }>(
+        pool,
+        organizationId,
         "SELECT mime, size_bytes FROM fiche_resources WHERE organization_id = $1 AND storage_key = $2",
         [organizationId, key],
       );
