@@ -85,9 +85,7 @@ export function pgSessionRepository(pool: Pool): SessionRepository {
   return {
     async create(input: CreateSessionInput): Promise<Session> {
       const { rows } = await pool.query<SessionRow>(
-        `INSERT INTO sessions (token_hash, user_id, active_organization_id, expires_at)
-         VALUES ($1, $2, $3, $4)
-         RETURNING id, token_hash, user_id, active_organization_id, expires_at, created_at`,
+        `SELECT * FROM auth_create_session($1, $2, $3, $4)`,
         [input.tokenHash, input.userId, input.activeOrganizationId, input.expiresAt],
       );
       const row = rows[0];
@@ -97,18 +95,7 @@ export function pgSessionRepository(pool: Pool): SessionRepository {
 
     async findByTokenHash(tokenHash): Promise<SessionWithUser | null> {
       const { rows } = await pool.query<SessionWithUserRow>(
-        `SELECT s.id AS session_id, s.token_hash, s.user_id, s.active_organization_id,
-                s.expires_at, s.created_at AS session_created_at,
-                u.email AS user_email, u.role, u.is_super_admin,
-                u.last_active_organization_id, u.must_change_password, u.actif,
-                u.created_at AS user_created_at, u.updated_at AS user_updated_at,
-                o.id AS org_id, o.name AS org_name, o.suspended_at AS org_suspended_at,
-                o.created_by AS org_created_by, o.created_at AS org_created_at,
-                o.updated_at AS org_updated_at
-         FROM sessions s
-         JOIN users u ON u.id = s.user_id
-         LEFT JOIN organizations o ON o.id = s.active_organization_id
-         WHERE s.token_hash = $1`,
+        `SELECT * FROM auth_find_session_with_user($1)`,
         [tokenHash],
       );
       const row = rows[0];
@@ -125,18 +112,15 @@ export function pgSessionRepository(pool: Pool): SessionRepository {
     },
 
     async setActiveOrganization(sessionId, organizationId): Promise<void> {
-      await pool.query("UPDATE sessions SET active_organization_id = $1 WHERE id = $2", [
-        organizationId,
-        sessionId,
-      ]);
+      await pool.query("SELECT auth_set_session_organization($1, $2)", [sessionId, organizationId]);
     },
 
     async delete(tokenHash): Promise<void> {
-      await pool.query("DELETE FROM sessions WHERE token_hash = $1", [tokenHash]);
+      await pool.query("SELECT auth_delete_session($1)", [tokenHash]);
     },
 
     async deleteByUser(userId): Promise<void> {
-      await pool.query("DELETE FROM sessions WHERE user_id = $1", [userId]);
+      await pool.query("SELECT auth_delete_user_sessions($1)", [userId]);
     },
   };
 }
