@@ -12,10 +12,7 @@ import { defaultOrganizationName } from "@/domain/entities/organization";
 import { normalizeEmail } from "@/domain/entities/user";
 import { hashPassword } from "@/domain/password";
 import { defaultAdmin } from "@/lib/env";
-import { pgMembershipRepository } from "./membership-repository";
-import { pgOrganizationRepository } from "./organization-repository";
 import { getMigrationPool } from "./pool";
-import { pgUserRepository } from "./user-repository";
 
 export type SeedAdminResult = {
   created: boolean;
@@ -25,51 +22,60 @@ export type SeedAdminResult = {
 export async function seedAdmin(): Promise<SeedAdminResult> {
   const { email, password } = defaultAdmin();
   const normalized = normalizeEmail(email);
-  const pool = getMigrationPool();
-  const users = pgUserRepository(pool);
-
-  const existing = await users.findByEmail(normalized);
-  if (existing !== null) {
-    return { created: false, email: normalized };
+  const client = await getMigrationPool().connect();
+  try {
+    await client.query("BEGIN");
+    const existing = await client.query<{ id: string }>("SELECT id FROM users WHERE email = $1", [
+      normalized,
+    ]);
+    if (existing.rows[0] !== undefined) {
+      await client.query("COMMIT");
+      return { created: false, email: normalized };
+    }
+    await client.query(
+      "INSERT INTO organizations (name, created_by) VALUES ('Onirtech', NULL) ON CONFLICT DO NOTHING",
+    );
+    const legacyRows = await client.query<{ id: string }>(
+      "SELECT id FROM organizations WHERE lower(name) = lower('Onirtech')",
+    );
+    const legacy = legacyRows.rows[0];
+    if (legacy === undefined) throw new Error("Organisation legacy introuvable");
+    const userRows = await client.query<{ id: string }>(
+      `INSERT INTO users (email, password_hash, role, must_change_password, actif, is_super_admin)
+       VALUES ($1, $2, 'admin', true, true, true) RETURNING id`,
+      [normalized, hashPassword(password)],
+    );
+    const user = userRows.rows[0];
+    if (user === undefined) throw new Error("Création super-admin échouée");
+    await client.query(
+      "INSERT INTO organization_members (organization_id, user_id, role, created_by) VALUES ($1, $2, 'admin', $3) ON CONFLICT (organization_id, user_id) DO UPDATE SET role = EXCLUDED.role, updated_at = now()",
+      [legacy.id, user.id, user.id],
+    );
+    const personalName = defaultOrganizationName(normalized);
+    await client.query(
+      "INSERT INTO organizations (name, created_by) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+      [personalName, user.id],
+    );
+    const personalRows = await client.query<{ id: string }>(
+      "SELECT id FROM organizations WHERE lower(name) = lower($1)",
+      [personalName],
+    );
+    const personal = personalRows.rows[0];
+    if (personal === undefined) throw new Error("Organisation personnelle introuvable");
+    await client.query(
+      "INSERT INTO organization_members (organization_id, user_id, role, created_by) VALUES ($1, $2, 'admin', $3) ON CONFLICT (organization_id, user_id) DO UPDATE SET role = EXCLUDED.role, updated_at = now()",
+      [personal.id, user.id, user.id],
+    );
+    await client.query(
+      "UPDATE users SET last_active_organization_id = $1, updated_at = now() WHERE id = $2",
+      [legacy.id, user.id],
+    );
+    await client.query("COMMIT");
+    return { created: true, email: normalized };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
   }
-
-  const organizations = pgOrganizationRepository(pool);
-  const memberships = pgMembershipRepository(pool);
-
-  const legacy =
-    (await organizations.findByName("Onirtech")) ??
-    (await organizations.create({ name: "Onirtech", createdBy: null }));
-
-  const user = await users.create({
-    email: normalized,
-    passwordHash: hashPassword(password),
-    role: "admin",
-    mustChangePassword: true,
-    actif: true,
-    isSuperAdmin: true,
-  });
-
-  await memberships.upsert({
-    organizationId: legacy.id,
-    userId: user.id,
-    role: "admin",
-    createdBy: user.id,
-  });
-
-  const personalName = defaultOrganizationName(normalized);
-  const personal =
-    (await organizations.findByName(personalName)) ??
-    (await organizations.create({ name: personalName, createdBy: user.id }));
-  if (personal.id !== legacy.id) {
-    await memberships.upsert({
-      organizationId: personal.id,
-      userId: user.id,
-      role: "admin",
-      createdBy: user.id,
-    });
-    await organizations.provisionDefaults(personal.id);
-  }
-
-  await users.updateLastOrganization(user.id, legacy.id);
-  return { created: true, email: normalized };
 }
