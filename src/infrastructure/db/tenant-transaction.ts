@@ -2,10 +2,9 @@ import type { Pool, PoolClient } from "pg";
 
 /**
  * Exécute `fn` dans une transaction avec le contexte tenant positionné
- * (`app.organization_id`). Aujourd'hui l'isolation est applicative explicite
- * (ADR-0025 §10) ; ce contexte est le point d'ancrage de la future RLS.
- * `set_config(..., true)` est local à la transaction (aucune fuite entre
- * connexions du pool).
+ * (`app.organization_id`). `set_config(..., true)` est local à la transaction
+ * (aucune fuite entre connexions du pool). Les politiques RLS fail-closed
+ * s'appuient sur `current_org_id()` (ADR-0179).
  */
 export async function withTenantTransaction<T>(
   pool: Pool,
@@ -20,9 +19,11 @@ export async function withTenantTransaction<T>(
     await client.query("COMMIT");
     return result;
   } catch (error) {
-    await client.query("ROLLBACK");
+    await client.query("ROLLBACK").catch(() => undefined);
     throw error;
   } finally {
     client.release();
   }
 }
+
+export const withTenant = withTenantTransaction;
