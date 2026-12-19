@@ -184,3 +184,4 @@ ADR qui remplace la précédente.
 | [0190](./0190-tentatives-reessai-analyse-ia-echec-vues-metier.md) | Vues métier : tentatives configurables, analyse IA des échecs et réessai guidé | Proposé |
 | [0191](./0191-visualisation-declarative-des-vues-metier.md) | Visualisation déclarative des vues métier | Proposé |
 | [0192](./0192-extensions-structures-visualisation-vues-metier.md) | Extensions des structures de visualisation des vues métier | Proposé |
+| [0193](./0193-exploitation-vues-metier-templates-assistants-ia.md) | Exploitation des vues métier dans les projets IA, templates et assistants IA | Proposé |
