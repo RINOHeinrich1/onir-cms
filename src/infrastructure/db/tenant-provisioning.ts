@@ -16,6 +16,7 @@ export async function provisionOrganizationDefaults(
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    await client.query("SELECT set_config('app.organization_id', $1, true)", [organizationId]);
     await provisionOrganizationDefaultsWithClient(client, organizationId);
     await client.query("COMMIT");
   } catch (error) {
@@ -31,6 +32,7 @@ export async function provisionOrganizationDefaultsWithClient(
   client: PoolClient,
   organizationId: string,
 ): Promise<void> {
+  await client.query("SELECT set_config('app.organization_id', $1, true)", [organizationId]);
   const target = await client.query("SELECT 1 FROM organizations WHERE id = $1", [organizationId]);
   if ((target.rowCount ?? 0) === 0) {
     throw new Error("Organisation introuvable pour le provisioning");
