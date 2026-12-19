@@ -1,5 +1,5 @@
 import { Pool } from "pg";
-import { databaseUrl, migrationDatabaseUrl } from "@/lib/env";
+import { databaseUrl, migrationDatabaseUrl, platformDatabaseUrl } from "@/lib/env";
 
 let pool: Pool | undefined;
 
@@ -18,6 +18,14 @@ export function getPool(): Pool {
 export function getMigrationPool(): Pool {
   return new Pool({
     connectionString: migrationDatabaseUrl(),
+    max: 2,
+  });
+}
+
+/** Pool plateforme réservé aux actions super-admin explicites et auditées. */
+export function getPlatformPool(): Pool {
+  return new Pool({
+    connectionString: platformDatabaseUrl(),
     max: 2,
   });
 }

@@ -160,6 +160,11 @@ export function migrationDatabaseUrl(): string {
   return env("MIGRATION_DATABASE_URL") ?? databaseUrl();
 }
 
+/** URL du rôle plateforme (BYPASSRLS), réservée aux actions super-admin explicites. */
+export function platformDatabaseUrl(): string {
+  return env("PLATFORM_DATABASE_URL") ?? databaseUrl();
+}
+
 /**
  * Connexion dédiée au rôle lecture seule des ressources de données (ADR-0026).
  * Optionnelle : à défaut, les identifiants gérés dans le panneau sont utilisés.
