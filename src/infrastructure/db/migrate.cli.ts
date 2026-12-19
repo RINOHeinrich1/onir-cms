@@ -1,7 +1,7 @@
 import { migrate } from "./migrate";
-import { getPool } from "./pool";
+import { getMigrationPool } from "./pool";
 
-const pool = getPool();
+const pool = getMigrationPool();
 
 migrate()
   .then((applied) => {

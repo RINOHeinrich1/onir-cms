@@ -155,6 +155,11 @@ export function databaseUrl(): string {
   return required("DATABASE_URL");
 }
 
+/** URL owner (migrations/DDL). Fallback sur DATABASE_URL pour compatibilité. */
+export function migrationDatabaseUrl(): string {
+  return env("MIGRATION_DATABASE_URL") ?? databaseUrl();
+}
+
 /**
  * Connexion dédiée au rôle lecture seule des ressources de données (ADR-0026).
  * Optionnelle : à défaut, les identifiants gérés dans le panneau sont utilisés.

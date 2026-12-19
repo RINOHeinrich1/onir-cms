@@ -8,7 +8,7 @@
 
 import { pathToFileURL } from "node:url";
 import type { Pool } from "pg";
-import { getPool } from "./pool";
+import { getMigrationPool, getPool } from "./pool";
 
 const TENANT_TABLES = [
   "app_users",
@@ -97,7 +97,7 @@ const isMain =
   process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (isMain) {
-  const pool = getPool();
+  const pool = getMigrationPool();
   verifyTenantIntegrity(pool)
     .then((report) => {
       process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);

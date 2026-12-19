@@ -1,5 +1,5 @@
 import { Pool } from "pg";
-import { databaseUrl } from "@/lib/env";
+import { databaseUrl, migrationDatabaseUrl } from "@/lib/env";
 
 let pool: Pool | undefined;
 
@@ -12,4 +12,12 @@ export function getPool(): Pool {
     });
   }
   return pool;
+}
+
+/** Pool owner dédié aux migrations et scripts d'administration. */
+export function getMigrationPool(): Pool {
+  return new Pool({
+    connectionString: migrationDatabaseUrl(),
+    max: 2,
+  });
 }

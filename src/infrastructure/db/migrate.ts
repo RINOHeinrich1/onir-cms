@@ -13,10 +13,10 @@ import { getPool } from "./pool";
 
 const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), "migrations");
 
-export async function migrate(): Promise<string[]> {
-  const pool = getPool();
+export async function migrate(pool = getPool()): Promise<string[]> {
+  const targetPool = pool;
 
-  await pool.query(
+  await targetPool.query(
     `CREATE TABLE IF NOT EXISTS schema_migrations (
        name text PRIMARY KEY,
        applied_at timestamptz NOT NULL DEFAULT now()
@@ -28,11 +28,13 @@ export async function migrate(): Promise<string[]> {
   const applied: string[] = [];
 
   for (const name of files) {
-    const already = await pool.query("SELECT 1 FROM schema_migrations WHERE name = $1", [name]);
+    const already = await targetPool.query("SELECT 1 FROM schema_migrations WHERE name = $1", [
+      name,
+    ]);
     if ((already.rowCount ?? 0) > 0) continue;
 
     const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
-    const client = await pool.connect();
+    const client = await targetPool.connect();
     try {
       await client.query("BEGIN");
       await client.query(sql);
