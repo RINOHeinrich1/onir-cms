@@ -60,15 +60,13 @@ function toPublic(row: UserRow): User {
 export function pgUserRepository(pool: Pool): UserRepository {
   return {
     async findById(id): Promise<UserWithCredentials | null> {
-      const { rows } = await pool.query<UserRow>(`SELECT ${COLUMNS} FROM users WHERE id = $1`, [
-        id,
-      ]);
+      const { rows } = await pool.query<UserRow>("SELECT * FROM auth_find_user_by_id($1)", [id]);
       const row = rows[0];
       return row ? toCredentials(row) : null;
     },
 
     async findByEmail(email): Promise<UserWithCredentials | null> {
-      const { rows } = await pool.query<UserRow>(`SELECT ${COLUMNS} FROM users WHERE email = $1`, [
+      const { rows } = await pool.query<UserRow>("SELECT * FROM auth_find_user_by_email($1)", [
         email,
       ]);
       const row = rows[0];

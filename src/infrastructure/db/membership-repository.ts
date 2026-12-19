@@ -32,12 +32,12 @@ function toEntity(row: Row): Membership {
 export function pgMembershipRepository(pool: Pool): MembershipRepository {
   return {
     async findRole(organizationId, userId): Promise<MembershipRole | null> {
-      const { rows } = await pool.query<{ role: string }>(
-        "SELECT role FROM organization_members WHERE organization_id = $1 AND user_id = $2",
+      const { rows } = await pool.query<{ auth_find_membership_role: string | null }>(
+        "SELECT auth_find_membership_role($1, $2) AS auth_find_membership_role",
         [organizationId, userId],
       );
-      const row = rows[0];
-      return row ? parseRole(row.role) : null;
+      const role = rows[0]?.auth_find_membership_role ?? null;
+      return role ? parseRole(role) : null;
     },
 
     async findByOrganizationAndUser(organizationId, userId): Promise<Membership | null> {
@@ -51,11 +51,9 @@ export function pgMembershipRepository(pool: Pool): MembershipRepository {
     },
 
     async listForUser(userId): Promise<Membership[]> {
-      const { rows } = await pool.query<Row>(
-        `SELECT ${COLUMNS} FROM organization_members
-          WHERE user_id = $1 ORDER BY created_at ASC`,
-        [userId],
-      );
+      const { rows } = await pool.query<Row>("SELECT * FROM auth_list_memberships_for_user($1)", [
+        userId,
+      ]);
       return rows.map(toEntity);
     },
 

@@ -48,7 +48,7 @@ export function pgOrganizationRepository(pool: Pool): OrganizationRepository {
     },
 
     async findById(id): Promise<Organization | null> {
-      const { rows } = await pool.query<Row>(`SELECT ${COLUMNS} FROM organizations WHERE id = $1`, [
+      const { rows } = await pool.query<Row>("SELECT * FROM auth_find_organization_by_id($1)", [
         id,
       ]);
       const row = rows[0];
@@ -72,16 +72,9 @@ export function pgOrganizationRepository(pool: Pool): OrganizationRepository {
     },
 
     async listForUser(userId): Promise<Organization[]> {
-      const { rows } = await pool.query<Row>(
-        `SELECT ${COLUMNS.split(", ")
-          .map((c) => `o.${c}`)
-          .join(", ")}
-           FROM organizations o
-           JOIN organization_members m ON m.organization_id = o.id
-          WHERE m.user_id = $1
-          ORDER BY lower(o.name)`,
-        [userId],
-      );
+      const { rows } = await pool.query<Row>("SELECT * FROM auth_list_organizations_for_user($1)", [
+        userId,
+      ]);
       return rows.map(toEntity);
     },
 
