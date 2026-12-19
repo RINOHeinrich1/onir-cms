@@ -33,6 +33,7 @@ export function pgFicheResourceRepository(pool: Pick<Pool, "query" | "connect">)
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
+        await client.query("SELECT set_config('app.organization_id', $1, true)", [organizationId]);
         await client.query("SELECT id FROM organizations WHERE id = $1 FOR UPDATE", [
           organizationId,
         ]);

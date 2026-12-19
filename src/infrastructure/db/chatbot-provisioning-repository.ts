@@ -300,6 +300,9 @@ export function pgChatbotProvisioningRepository(pool: Pool): ChatbotProvisioning
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
+        await client.query("SELECT set_config('app.organization_id', $1, true)", [
+          input.organizationId,
+        ]);
         const channels = input.link.channels;
         if (channels === undefined) throw new Error("Canaux du lien manquants");
         const linkId = await insertLink(client, input, channels);

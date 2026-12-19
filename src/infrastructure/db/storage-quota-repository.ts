@@ -1,12 +1,14 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { StorageQuotaExceededError } from "@/application/errors";
 import type { StorageQuotaRepository } from "@/application/ports/storage-quota-repository";
+import { tenantQuery } from "@/infrastructure/db/tenant-transaction";
 
-export function pgStorageQuotaRepository(pool: Pick<Pool, "query">): StorageQuotaRepository {
+type Queryable = Pick<Pool, "query"> | PoolClient;
+
+export function pgStorageQuotaRepository(provider: Queryable): StorageQuotaRepository {
   return {
     async assertCanStore(organizationId, incomingBytes): Promise<void> {
-      const { rows } = await pool.query<{ max_storage_bytes: string | null; used_bytes: string }>(
-        `SELECT o.max_storage_bytes,
+      const text = `SELECT o.max_storage_bytes,
                 (
                   COALESCE((SELECT sum(a.size_bytes) FROM conversation_attachments a WHERE a.organization_id = o.id), 0)
                   + COALESCE((SELECT sum(r.size_bytes) FROM fiche_resources r WHERE r.organization_id = o.id), 0)
@@ -18,9 +20,22 @@ export function pgStorageQuotaRepository(pool: Pick<Pool, "query">): StorageQuot
                                  AND (f.data->>'sizeBytes') ~ '^[0-9]+$'), 0)
                 )::text AS used_bytes
            FROM organizations o
-          WHERE o.id = $1`,
-        [organizationId],
-      );
+          WHERE o.id = $1`;
+      const rows =
+        "release" in provider
+          ? (
+              await (provider as PoolClient).query<{
+                max_storage_bytes: string | null;
+                used_bytes: string;
+              }>(text, [organizationId])
+            ).rows
+          : (
+              await tenantQuery<{ max_storage_bytes: string | null; used_bytes: string }>(
+                provider as unknown as Pick<Pool, "connect">,
+                organizationId,
+                text,
+              )
+            ).rows;
       const row = rows[0];
       if (row === undefined || row.max_storage_bytes === null) return;
       const max = Number(row.max_storage_bytes);
