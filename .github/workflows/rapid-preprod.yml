@@ -168,10 +168,12 @@ jobs:
         env:
           PLATFORM_API_KEY: ${{ secrets.PLATFORM_API_KEY }}
           PLATFORM_API_USER_ID: ${{ secrets.PLATFORM_API_USER_ID }}
+          PLATFORM_DATABASE_URL: ${{ secrets.PLATFORM_DATABASE_URL }}
         run: |
           set -euo pipefail
           [[ -n "${PLATFORM_API_KEY}" ]] || { echo "PLATFORM_API_KEY manquant"; exit 1; }
           [[ -n "${PLATFORM_API_USER_ID}" ]] || { echo "PLATFORM_API_USER_ID manquant"; exit 1; }
+          [[ -n "${PLATFORM_DATABASE_URL}" ]] || { echo "PLATFORM_DATABASE_URL manquant"; exit 1; }
           OVERRIDE=/opt/onir-cms-preprod/onir-platform-override.yml
           cat > "${OVERRIDE}" <<EOF
           services:
@@ -179,6 +181,7 @@ jobs:
               environment:
                 PLATFORM_API_KEY: "${PLATFORM_API_KEY}"
                 PLATFORM_API_USER_ID: "${PLATFORM_API_USER_ID}"
+                PLATFORM_DATABASE_URL: "${PLATFORM_DATABASE_URL}"
           EOF
           chmod 600 "${OVERRIDE}"
           docker compose --project-directory /opt/onir-cms-preprod \
