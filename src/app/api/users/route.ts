@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { ValidationError } from "@/application/errors";
 import { createUser } from "@/application/use-cases/users/create-user";
 import { listUsers } from "@/application/use-cases/users/list-users";
-import { isRole } from "@/domain/entities/user";
+import { isRole, type Role } from "@/domain/entities/user";
 import { pgChatOperatorScopeRepository } from "@/infrastructure/db/chat-operator-scope-repository";
 import { pgMembershipRepository } from "@/infrastructure/db/membership-repository";
 import { getPool } from "@/infrastructure/db/pool";
@@ -61,6 +61,21 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
 
     const actif = booleanField(body, "actif");
+    const membershipsRaw = body.memberships;
+    const memberships: { organizationId: string; role: Role }[] = [];
+    if (Array.isArray(membershipsRaw)) {
+      for (const item of membershipsRaw) {
+        if (typeof item !== "object" || item === null) continue;
+        const rec = item as Record<string, unknown>;
+        if (
+          typeof rec.organizationId !== "string" ||
+          typeof rec.role !== "string" ||
+          !isRole(rec.role)
+        )
+          continue;
+        memberships.push({ organizationId: rec.organizationId, role: rec.role });
+      }
+    }
     const pool = getPool();
     const user = await createUser(
       {
@@ -73,6 +88,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         password,
         role,
         ...(actif === undefined ? {} : { actif }),
+        ...(memberships.length > 0 ? { memberships } : {}),
       },
     );
     return NextResponse.json({ user }, { status: 201 });

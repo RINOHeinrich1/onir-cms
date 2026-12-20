@@ -13,6 +13,7 @@ export type CreateUserCommand = {
   password: string;
   role: Role;
   actif?: boolean;
+  memberships?: { organizationId: string; role: Role }[];
 };
 
 export type CreateUserDependencies = {
@@ -48,25 +49,64 @@ export async function createUser(
     throw new ConflictError("Un utilisateur avec cet email existe déjà");
   }
 
-  const user = await deps.users.create({
-    email,
-    passwordHash: hashPassword(input.password),
-    role: input.role,
-    mustChangePassword: true,
-    actif: actor.isSuperAdmin ? (input.actif ?? true) : true,
-  });
-
-  try {
-    const membership = await deps.memberships.upsert({
-      organizationId,
-      userId: user.id,
-      role: input.role,
-      createdBy: actor.id,
-    });
+  const requested =
+    actor.isSuperAdmin && input.memberships !== undefined && input.memberships.length > 0
+      ? input.memberships
+      : [{ organizationId, role: input.role }];
+  const unique = new Map<string, Role>();
+  for (const membership of requested) unique.set(membership.organizationId, membership.role);
+  const memberships = [...unique.entries()].map(([organizationIdItem, role]) => ({
+    organizationId: organizationIdItem,
+    role,
+  }));
+  if (memberships.length === 0) throw new ValidationError("Au moins une organisation est requise");
+  const primaryRole =
+    memberships.find((m) => m.organizationId === organizationId)?.role ??
+    memberships[0]?.role ??
+    input.role;
+  if (deps.users.createWithMemberships !== undefined) {
+    const user = await deps.users.createWithMemberships(
+      {
+        email,
+        passwordHash: hashPassword(input.password),
+        role: primaryRole,
+        mustChangePassword: true,
+        actif: actor.isSuperAdmin ? (input.actif ?? true) : true,
+      },
+      memberships,
+    );
     return {
       userId: user.id,
       email: user.email,
-      role: membership.role,
+      role: primaryRole,
+      isSuperAdmin: user.isSuperAdmin,
+      actif: user.actif,
+      mustChangePassword: user.mustChangePassword,
+      createdAt: user.createdAt,
+    };
+  }
+  const user = await deps.users.create({
+    email,
+    passwordHash: hashPassword(input.password),
+    role: primaryRole,
+    mustChangePassword: true,
+    actif: actor.isSuperAdmin ? (input.actif ?? true) : true,
+  });
+  try {
+    let membershipRole = primaryRole;
+    for (const membershipInput of memberships) {
+      const membership = await deps.memberships.upsert({
+        organizationId: membershipInput.organizationId,
+        userId: user.id,
+        role: membershipInput.role,
+        createdBy: actor.id,
+      });
+      if (membershipInput.organizationId === organizationId) membershipRole = membership.role;
+    }
+    return {
+      userId: user.id,
+      email: user.email,
+      role: membershipRole,
       isSuperAdmin: user.isSuperAdmin,
       actif: user.actif,
       mustChangePassword: user.mustChangePassword,

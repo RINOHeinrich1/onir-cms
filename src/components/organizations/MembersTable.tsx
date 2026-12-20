@@ -4,7 +4,6 @@ import { useState } from "react";
 import type { MemberDto } from "@/application/use-cases/organizations/manage-members";
 import { confirmDialog } from "@/components/ui/confirm";
 import { Modal } from "@/components/ui/Modal";
-import { PasswordInput } from "@/components/ui/PasswordInput";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
 import { UiSelect } from "@/components/ui/UiSelect";
 import { ROLE_LABELS, ROLES, type Role } from "@/domain/entities/user";
@@ -20,7 +19,6 @@ export function MembersTable({
   const [members, setMembers] = useState<MemberDto[]>(initialMembers);
   const [creating, setCreating] = useState(false);
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [role, setRole] = useState<Role>("lecteur");
   const [error, setError] = useState<string | null>(null);
   useToastOnMessage(error);
@@ -43,7 +41,7 @@ export function MembersTable({
       const response = await fetch(`/api/organizations/${organizationId}/members`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(password === "" ? { email, role } : { email, password, role }),
+        body: JSON.stringify({ email, role }),
       });
       const json = (await response.json()) as { error?: string };
       if (!response.ok) {
@@ -51,7 +49,6 @@ export function MembersTable({
         return;
       }
       setEmail("");
-      setPassword("");
       setCreating(false);
       await refresh();
     } catch {
@@ -104,7 +101,7 @@ export function MembersTable({
       {error !== null ? <p className="alert error">{error}</p> : null}
       <div className="tools" style={{ marginBottom: "1rem" }}>
         <button type="button" className="btn small" onClick={() => setCreating(true)}>
-          Rattacher / créer un utilisateur
+          Ajouter un membre
         </button>
       </div>
 
@@ -160,26 +157,16 @@ export function MembersTable({
       </div>
 
       {creating ? (
-        <Modal title="Rattacher / créer un utilisateur" onClose={() => setCreating(false)}>
+        <Modal title="Ajouter un membre" onClose={() => setCreating(false)}>
           {error !== null ? <p className="alert error">{error}</p> : null}
-          <div className="grid-2">
-            <label className="field">
-              Email
-              <input
-                type="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-              />
-            </label>
-            <label className="field" htmlFor="member-password">
-              Mot de passe (vide = utilisateur existant)
-              <PasswordInput
-                id="member-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-              />
-            </label>
-          </div>
+          <p className="hint" style={{ marginBottom: "1rem" }}>
+            Rattachez un compte existant. Pour créer un nouveau compte, utilisez l’onglet
+            Utilisateurs.
+          </p>
+          <label className="field">
+            Email
+            <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+          </label>
           <label className="field">
             Rôle
             <UiSelect value={role} onChange={(event) => setRole(event.target.value as Role)}>
@@ -191,7 +178,7 @@ export function MembersTable({
             </UiSelect>
           </label>
           <button type="button" className="btn small" disabled={pending} onClick={() => void add()}>
-            {pending ? "Enregistrement…" : "Rattacher"}
+            {pending ? "Enregistrement…" : "Ajouter le membre"}
           </button>
         </Modal>
       ) : null}

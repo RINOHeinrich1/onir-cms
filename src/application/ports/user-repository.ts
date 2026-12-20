@@ -34,6 +34,10 @@ export interface UserRepository {
   /** Tous les utilisateurs (super-admin : recherche d'un compte à rattacher). */
   listAll(): Promise<User[]>;
   create(input: CreateUserInput): Promise<User>;
+  createWithMemberships?(
+    input: CreateUserInput,
+    memberships: { organizationId: string; role: Role }[],
+  ): Promise<User>;
   update(id: string, patch: UpdateUserInput): Promise<User | null>;
   delete(id: string): Promise<boolean>;
   updateLastOrganization(id: string, organizationId: string | null): Promise<void>;

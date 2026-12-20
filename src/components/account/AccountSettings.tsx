@@ -13,6 +13,7 @@ import { LimitProfilesManager } from "@/components/limit-profiles/LimitProfilesM
 import { MembersTable } from "@/components/organizations/MembersTable";
 import { OrganizationsAdminTable } from "@/components/organizations/OrganizationsAdminTable";
 import { CharterSelect } from "@/components/ui/CharterSelect";
+import { type DirectoryUser, UsersDirectory } from "@/components/users/UsersDirectory";
 import type { ApiKey } from "@/domain/entities/api-key";
 import type { Organization } from "@/domain/entities/organization";
 import { ROLE_LABELS, type Role } from "@/domain/entities/user";
@@ -78,6 +79,29 @@ export function AccountSettings({
     organizations.find((organization) => organization.id === selectedOrganizationId) ?? null;
   const activeOrganization =
     organizations.find((organization) => organization.id === activeOrganizationId) ?? null;
+  const directoryMap = new Map<string, DirectoryUser>();
+  for (const org of organizations) {
+    for (const member of org.members) {
+      const existingUser = directoryMap.get(member.userId);
+      if (existingUser === undefined) {
+        directoryMap.set(member.userId, {
+          userId: member.userId,
+          email: member.email,
+          isSuperAdmin: member.isSuperAdmin,
+          actif: member.actif,
+          mustChangePassword: member.mustChangePassword,
+          memberships: [{ organizationId: org.id, organizationName: org.name, role: member.role }],
+        });
+      } else {
+        existingUser.memberships.push({
+          organizationId: org.id,
+          organizationName: org.name,
+          role: member.role,
+        });
+      }
+    }
+  }
+  const directoryUsers = [...directoryMap.values()].sort((a, b) => a.email.localeCompare(b.email));
 
   return (
     <section>
@@ -152,79 +176,92 @@ export function AccountSettings({
             onOpenMembers={(organizationId) => {
               setSelectedOrganizationId(organizationId);
               setPeopleTab("membres");
-              setTab("utilisateurs");
             }}
           />
+          {canUsers || canInvitations ? (
+            <section style={{ marginTop: "2rem" }}>
+              {organizations.length > 0 ? (
+                <div className="field" style={{ maxWidth: "28rem" }}>
+                  <span>Organisation</span>
+                  <CharterSelect
+                    value={selectedOrganizationId ?? ""}
+                    options={organizations.map((organization) => ({
+                      value: organization.id,
+                      label: organization.name,
+                    }))}
+                    onChange={(value) => setSelectedOrganizationId(value || null)}
+                    ariaLabel="Organisation"
+                    disabled={!isSuperAdmin}
+                  />
+                </div>
+              ) : (
+                <p className="hint">Aucune organisation accessible.</p>
+              )}
+              <div
+                className="account-subtabs channel-tabs"
+                role="tablist"
+                aria-label="Membres et invitations"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={peopleTab === "membres"}
+                  className="channel-tab"
+                  onClick={() => setPeopleTab("membres")}
+                >
+                  Membres
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={peopleTab === "invitations"}
+                  className="channel-tab"
+                  onClick={() => setPeopleTab("invitations")}
+                >
+                  Invitations
+                </button>
+              </div>
+              {peopleTab === "membres" ? (
+                selectedOrganization === null ? (
+                  <p className="hint">Sélectionnez une organisation.</p>
+                ) : (
+                  <>
+                    <h3>Membres — {selectedOrganization.name}</h3>
+                    <MembersTable
+                      key={`${selectedOrganization.id}:${selectedOrganization.members.length}`}
+                      organizationId={selectedOrganization.id}
+                      initialMembers={selectedOrganization.members}
+                    />
+                  </>
+                )
+              ) : (
+                <InvitationsManager
+                  key={selectedOrganizationId ?? "active"}
+                  initialInvitations={invitations}
+                  organizations={organizations.map((organization) => ({
+                    id: organization.id,
+                    name: organization.name,
+                  }))}
+                  isSuperAdmin={isSuperAdmin}
+                  activeOrganizationId={selectedOrganizationId ?? activeOrganizationId}
+                />
+              )}
+            </section>
+          ) : null}
         </>
       ) : null}
 
-      {tab === "utilisateurs" && (canUsers || canInvitations) ? (
-        <section>
-          {organizations.length > 0 ? (
-            <div className="field" style={{ maxWidth: "28rem" }}>
-              <span>Organisation</span>
-              <CharterSelect
-                value={selectedOrganizationId ?? ""}
-                options={organizations.map((organization) => ({
-                  value: organization.id,
-                  label: organization.name,
-                }))}
-                onChange={(value) => setSelectedOrganizationId(value || null)}
-                ariaLabel="Organisation"
-                disabled={!isSuperAdmin}
-              />
-            </div>
-          ) : (
-            <p className="hint">Aucune organisation accessible.</p>
-          )}
-
-          <div className="account-subtabs channel-tabs" role="tablist" aria-label="Utilisateurs">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={peopleTab === "membres"}
-              className="channel-tab"
-              onClick={() => setPeopleTab("membres")}
-            >
-              Membres
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={peopleTab === "invitations"}
-              className="channel-tab"
-              onClick={() => setPeopleTab("invitations")}
-            >
-              Invitations
-            </button>
-          </div>
-
-          {peopleTab === "membres" ? (
-            selectedOrganization === null ? (
-              <p className="hint">Sélectionnez une organisation.</p>
-            ) : (
-              <>
-                <h3>Membres — {selectedOrganization.name}</h3>
-                <MembersTable
-                  key={`${selectedOrganization.id}:${selectedOrganization.members.length}`}
-                  organizationId={selectedOrganization.id}
-                  initialMembers={selectedOrganization.members}
-                />
-              </>
-            )
-          ) : (
-            <InvitationsManager
-              key={selectedOrganizationId ?? "active"}
-              initialInvitations={invitations}
-              organizations={organizations.map((organization) => ({
-                id: organization.id,
-                name: organization.name,
-              }))}
-              isSuperAdmin={isSuperAdmin}
-              activeOrganizationId={selectedOrganizationId ?? activeOrganizationId}
-            />
-          )}
-        </section>
+      {tab === "utilisateurs" && canUsers ? (
+        <UsersDirectory
+          initialUsers={directoryUsers}
+          organizations={organizations.map((organization) => ({
+            id: organization.id,
+            name: organization.name,
+          }))}
+          activeOrganizationId={activeOrganizationId}
+          isSuperAdmin={isSuperAdmin}
+          canCreate={canUsers}
+        />
       ) : null}
 
       {tab === "acces-api" && canApiKeys ? (

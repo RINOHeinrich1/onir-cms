@@ -120,6 +120,25 @@ export function pgUserRepository(pool: Pool): UserRepository {
       return toPublic(row);
     },
 
+    async createWithMemberships(input, memberships): Promise<User> {
+      const { rows } = await pool.query<UserRow>(
+        "SELECT * FROM auth_create_user_with_memberships($1, $2, $3, $4, $5, $6, $7, $8::jsonb)",
+        [
+          input.email,
+          input.name ?? null,
+          input.passwordHash,
+          memberships[0]?.role ?? input.role,
+          input.isSuperAdmin ?? false,
+          input.mustChangePassword,
+          input.actif,
+          JSON.stringify(memberships),
+        ],
+      );
+      const row = rows[0];
+      if (!row) throw new Error("Échec de création de l'utilisateur");
+      return toPublic(row);
+    },
+
     async update(id, patch: UpdateUserInput): Promise<User | null> {
       const sets: string[] = [];
       const values: unknown[] = [];
