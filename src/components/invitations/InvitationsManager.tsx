@@ -53,13 +53,18 @@ export function InvitationsManager({
   organizations,
   isSuperAdmin,
   activeOrganizationId,
+  defaultOrganizationId,
 }: {
   initialInvitations: InvitationDto[];
   organizations: OrganizationOption[];
   isSuperAdmin: boolean;
   activeOrganizationId: string | null;
+  defaultOrganizationId?: string | null;
 }) {
-  const initialOrganizationId = activeOrganizationId ?? "";
+  const initialOrganizationId =
+    defaultOrganizationId === undefined
+      ? (activeOrganizationId ?? "")
+      : (defaultOrganizationId ?? "");
   const [invitations, setInvitations] = useState(initialInvitations);
   const [role, setRole] = useState<Role>(initialOrganizationId === "" ? "admin" : "lecteur");
   const [organizationId, setOrganizationId] = useState(initialOrganizationId);

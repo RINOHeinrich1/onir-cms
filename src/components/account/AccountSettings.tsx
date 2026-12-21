@@ -191,6 +191,8 @@ export function AccountSettings({
           activeOrganizationId={activeOrganizationId}
           isSuperAdmin={isSuperAdmin}
           canCreate={canUsers}
+          invitations={invitations}
+          canInvite={canInvitations}
         />
       ) : null}
 

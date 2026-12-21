@@ -3,6 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import {
+  type InvitationDto,
+  InvitationsManager,
+} from "@/components/invitations/InvitationsManager";
+import {
   type MembershipValue,
   OrganizationsMembershipEditor,
 } from "@/components/organizations/OrganizationsMembershipEditor";
@@ -27,16 +31,21 @@ export function UsersDirectory({
   activeOrganizationId,
   isSuperAdmin,
   canCreate,
+  invitations,
+  canInvite,
 }: {
   initialUsers: DirectoryUser[];
   organizations: { id: string; name: string }[];
   activeOrganizationId: string | null;
   isSuperAdmin: boolean;
   canCreate: boolean;
+  invitations: InvitationDto[];
+  canInvite: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
   const [open, setOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [memberships, setMemberships] = useState<MembershipValue[]>([]);
@@ -96,6 +105,11 @@ export function UsersDirectory({
         {canCreate && defaultOrgId !== null ? (
           <button type="button" className="btn small" onClick={openCreate}>
             Créer un utilisateur
+          </button>
+        ) : null}
+        {canInvite ? (
+          <button type="button" className="btn ghost small" onClick={() => setInviteOpen(true)}>
+            Inviter un utilisateur
           </button>
         ) : null}
       </div>
@@ -189,6 +203,19 @@ export function UsersDirectory({
               {pending ? "Création…" : "Créer l’utilisateur"}
             </button>
           </div>
+        </Modal>
+      ) : null}
+
+      {inviteOpen ? (
+        <Modal title="Inviter un utilisateur" onClose={() => setInviteOpen(false)} wide>
+          <InvitationsManager
+            key={`invite:${isSuperAdmin ? "super" : (activeOrganizationId ?? "none")}`}
+            initialInvitations={invitations}
+            organizations={organizations}
+            isSuperAdmin={isSuperAdmin}
+            activeOrganizationId={activeOrganizationId}
+            defaultOrganizationId={isSuperAdmin ? null : activeOrganizationId}
+          />
         </Modal>
       ) : null}
     </section>
