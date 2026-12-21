@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { MemberDto } from "@/application/use-cases/organizations/manage-members";
 import { ApiKeysPanel } from "@/components/api-keys/ApiKeysPanel";
@@ -10,7 +11,7 @@ import {
   InvitationsManager,
 } from "@/components/invitations/InvitationsManager";
 import { LimitProfilesManager } from "@/components/limit-profiles/LimitProfilesManager";
-import { MembersTable } from "@/components/organizations/MembersTable";
+import { AddMemberForm, MembersTable } from "@/components/organizations/MembersTable";
 import { OrganizationsAdminTable } from "@/components/organizations/OrganizationsAdminTable";
 import { Modal } from "@/components/ui/Modal";
 import { type DirectoryUser, UsersDirectory } from "@/components/users/UsersDirectory";
@@ -57,6 +58,7 @@ export function AccountSettings({
   canApiKeys: boolean;
   expirationAlertDays: number | null;
 }) {
+  const router = useRouter();
   const tabs: { id: AccountTab; label: string }[] = [
     { id: "compte", label: "Mon compte" },
     ...(canOrganizations ? [{ id: "organisation" as const, label: "Organisation" }] : []),
@@ -226,7 +228,9 @@ export function AccountSettings({
           title={
             orgModal.mode === "invitations"
               ? `Invitations — ${modalOrganization.name}`
-              : `Membres — ${modalOrganization.name}`
+              : orgModal.mode === "ajouter"
+                ? `Ajouter un membre — ${modalOrganization.name}`
+                : `Membres — ${modalOrganization.name}`
           }
           onClose={() => setOrgModal(null)}
         >
@@ -245,12 +249,28 @@ export function AccountSettings({
             ) : (
               <p className="hint">Action non autorisée.</p>
             )
+          ) : orgModal.mode === "ajouter" ? (
+            canUsers ? (
+              <AddMemberForm
+                key={`${modalOrganization.id}:ajouter`}
+                organizationId={modalOrganization.id}
+                onCancel={() => setOrgModal(null)}
+                onDone={() => {
+                  setOrgModal(null);
+                  router.refresh();
+                }}
+              />
+            ) : (
+              <p className="hint">Action non autorisée.</p>
+            )
           ) : canUsers ? (
             <MembersTable
-              key={`${modalOrganization.id}:${modalOrganization.members.length}:${orgModal.mode}`}
+              key={`${modalOrganization.id}:${modalOrganization.members.length}:membres`}
               organizationId={modalOrganization.id}
               initialMembers={modalOrganization.members}
-              autoOpenCreate={orgModal.mode === "ajouter"}
+              onAddMember={() =>
+                setOrgModal({ organizationId: modalOrganization.id, mode: "ajouter" })
+              }
             />
           ) : (
             <p className="hint">Action non autorisée.</p>
