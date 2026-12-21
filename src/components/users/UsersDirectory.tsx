@@ -342,6 +342,7 @@ export function UsersDirectory({
             onChange={setMemberships}
             disabled={!isSuperAdmin}
             allowMultiple={isSuperAdmin}
+            allowEmpty={isSuperAdmin}
           />
           {memberships.length === 0 ? (
             <p className="hint">Sélectionnez au moins une organisation pour créer l’utilisateur.</p>

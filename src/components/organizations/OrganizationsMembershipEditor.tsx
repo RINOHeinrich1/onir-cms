@@ -12,12 +12,14 @@ export function OrganizationsMembershipEditor({
   onChange,
   disabled = false,
   allowMultiple = true,
+  allowEmpty = false,
 }: {
   organizations: OrganizationOption[];
   value: MembershipValue[];
   onChange: (next: MembershipValue[]) => void;
   disabled?: boolean;
   allowMultiple?: boolean;
+  allowEmpty?: boolean;
 }) {
   const selectedIds = new Set(value.map((item) => item.organizationId));
   const available = organizations.filter((org) => !selectedIds.has(org.id));
@@ -34,7 +36,7 @@ export function OrganizationsMembershipEditor({
   };
 
   const remove = (organizationId: string): void => {
-    if (value.length <= 1) return;
+    if (!allowEmpty && value.length <= 1) return;
     onChange(value.filter((item) => item.organizationId !== organizationId));
   };
 
@@ -42,7 +44,11 @@ export function OrganizationsMembershipEditor({
     <div className="field">
       <span>Organisations et rôles</span>
       {value.length === 0 ? (
-        <p className="hint">Au moins une organisation est obligatoire.</p>
+        <p className="hint">
+          {allowEmpty
+            ? "Aucune organisation sélectionnée. Ajoutez-en une pour pouvoir créer l’utilisateur."
+            : "Au moins une organisation est obligatoire."}
+        </p>
       ) : (
         <div className="table-scroll">
           <table className="table">
@@ -81,7 +87,7 @@ export function OrganizationsMembershipEditor({
                         <button
                           type="button"
                           className="btn danger ghost small"
-                          disabled={disabled || value.length <= 1}
+                          disabled={disabled || (!allowEmpty && value.length <= 1)}
                           onClick={() => remove(item.organizationId)}
                         >
                           Retirer
