@@ -92,7 +92,9 @@ export function UsersDirectory({
 
   const openCreate = (): void => {
     const initial =
-      defaultOrgId === null ? [] : [{ organizationId: defaultOrgId, role: "lecteur" as Role }];
+      !isSuperAdmin && defaultOrgId !== null
+        ? [{ organizationId: defaultOrgId, role: "lecteur" as Role }]
+        : [];
     setEmail("");
     setPassword("");
     setMemberships(initial);
@@ -341,11 +343,16 @@ export function UsersDirectory({
             disabled={!isSuperAdmin}
             allowMultiple={isSuperAdmin}
           />
+          {memberships.length === 0 ? (
+            <p className="hint">Sélectionnez au moins une organisation pour créer l’utilisateur.</p>
+          ) : null}
           <div className="tools" style={{ marginTop: "1rem" }}>
             <button
               type="button"
               className="btn small"
-              disabled={pending || email.trim() === "" || password === ""}
+              disabled={
+                pending || email.trim() === "" || password === "" || memberships.length === 0
+              }
               onClick={() => void submit()}
             >
               {pending ? "Création…" : "Créer l’utilisateur"}
