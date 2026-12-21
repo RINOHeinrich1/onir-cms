@@ -2,13 +2,16 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { actorCan } from "@/application/actor";
 import { listAiProviders } from "@/application/use-cases/ai/manage-ai-providers";
+import { getExpirationAlertDays } from "@/application/use-cases/organizations/manage-organization-settings";
 import { getWebImportSettings } from "@/application/use-cases/organizations/manage-web-import-settings";
 import { AiProvidersPanel } from "@/components/ai/AiProvidersPanel";
 import type { AiProviderDto } from "@/components/ai/types";
 import { WebImportSettingsPanel } from "@/components/ai/WebImportSettingsPanel";
 import { AppSecretsPanel } from "@/components/app-secrets/AppSecretsPanel";
+import { ExpirationAlertSettings } from "@/components/configuration/ExpirationAlertSettings";
 import { ensureAppSecretsLoaded, getAppSecret } from "@/infrastructure/config/app-secrets";
 import { pgAiProviderRepository } from "@/infrastructure/db/ai-provider-repository";
+import { pgOrganizationSettingsRepository } from "@/infrastructure/db/organization-settings-repository";
 import { pgOrganizationWebImportSettingsRepository } from "@/infrastructure/db/organization-web-import-settings-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { getSessionContext } from "@/infrastructure/session/current-user";
@@ -20,7 +23,7 @@ export const metadata: Metadata = {
   title: "Configuration",
 };
 
-type ConfigurationTab = "ia" | "secrets";
+type ConfigurationTab = "general" | "ia" | "secrets";
 
 function selectedTab(
   requested: string | undefined,
@@ -29,7 +32,7 @@ function selectedTab(
   const normalized = requested;
   return available.includes(normalized as ConfigurationTab)
     ? (normalized as ConfigurationTab)
-    : (available[0] ?? "ia");
+    : (available[0] ?? "general");
 }
 
 /** Configuration de l'organisation, IA et réglages techniques. */
@@ -42,7 +45,9 @@ export default async function ConfigurationPage({
   if (context === null) redirect("/login");
 
   const canManageAi = actorCan(context.actor, "ai:list");
-  if (!context.actor.isSuperAdmin && !canManageAi) {
+  const canManageGeneral =
+    context.actor.organizationId !== null && actorCan(context.actor, "organizations:update");
+  if (!context.actor.isSuperAdmin && !canManageAi && !canManageGeneral) {
     redirect("/dashboard");
   }
 
@@ -51,6 +56,13 @@ export default async function ConfigurationPage({
 
   let providers: AiProviderDto[] = [];
   let webImportSettings = null;
+  let expirationAlertDays: number | null = null;
+  if (canManageGeneral && context.actor.organizationId !== null) {
+    expirationAlertDays = await getExpirationAlertDays(
+      { settings: pgOrganizationSettingsRepository(pool) },
+      context.actor.organizationId,
+    );
+  }
   let aiKeyReady = true;
   if (canManageAi) {
     providers = await listAiProviders({ providers: pgAiProviderRepository(pool) }, context.actor, {
@@ -71,6 +83,7 @@ export default async function ConfigurationPage({
   }
 
   const availableTabs: ConfigurationTab[] = [
+    ...(canManageGeneral ? (["general"] as const) : []),
     ...(canManageAi ? (["ia"] as const) : []),
     ...(context.actor.isSuperAdmin ? (["secrets"] as const) : []),
   ];
@@ -86,6 +99,16 @@ export default async function ConfigurationPage({
       </div>
 
       <div className="page-tabs channel-tabs" role="tablist" aria-label="Sections de configuration">
+        {canManageGeneral ? (
+          <a
+            className="channel-tab"
+            role="tab"
+            aria-selected={tab === "general"}
+            href="/configuration?tab=general"
+          >
+            Générale
+          </a>
+        ) : null}
         {canManageAi ? (
           <a
             className="channel-tab"
@@ -107,6 +130,25 @@ export default async function ConfigurationPage({
           </a>
         ) : null}
       </div>
+
+      {tab === "general" && canManageGeneral ? (
+        <section>
+          <div className="page-head" style={{ marginBottom: "1rem" }}>
+            <div>
+              <h2 className="text-title" style={{ fontSize: "1.35rem" }}>
+                Générale
+              </h2>
+              <p className="hint">Réglages généraux de l’organisation active.</p>
+            </div>
+          </div>
+          {expirationAlertDays !== null ? (
+            <ExpirationAlertSettings
+              initialDays={expirationAlertDays}
+              organizationName={context.organization?.name ?? "l’organisation active"}
+            />
+          ) : null}
+        </section>
+      ) : null}
 
       {tab === "ia" ? (
         <section>

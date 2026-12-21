@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { MemberDto } from "@/application/use-cases/organizations/manage-members";
 import { ApiKeysPanel } from "@/components/api-keys/ApiKeysPanel";
-import { ExpirationAlertSettings } from "@/components/configuration/ExpirationAlertSettings";
 import {
   type InvitationDto,
   InvitationsManager,
@@ -39,7 +38,6 @@ export function AccountSettings({
   canUsers,
   canInvitations,
   canApiKeys,
-  expirationAlertDays,
 }: {
   email: string;
   role: Role | null;
@@ -56,7 +54,6 @@ export function AccountSettings({
   canUsers: boolean;
   canInvitations: boolean;
   canApiKeys: boolean;
-  expirationAlertDays: number | null;
 }) {
   const router = useRouter();
   const tabs: { id: AccountTab; label: string }[] = [
@@ -167,12 +164,6 @@ export function AccountSettings({
 
       {tab === "organisation" && canOrganizations ? (
         <>
-          {expirationAlertDays !== null ? (
-            <ExpirationAlertSettings
-              initialDays={expirationAlertDays}
-              organizationName={organizationName ?? "l’organisation active"}
-            />
-          ) : null}
           <OrganizationsAdminTable
             key={organizations.map((organization) => organization.id).join("|")}
             initialOrganizations={organizations.map((organization) => ({
