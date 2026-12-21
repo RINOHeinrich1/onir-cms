@@ -63,6 +63,7 @@ export function OrganizationsMembershipEditor({
                       <UiSelect
                         value={item.role}
                         disabled={disabled}
+                        portal
                         aria-label={`Rôle pour ${org?.name ?? item.organizationId}`}
                         onChange={(event) =>
                           updateRole(item.organizationId, event.target.value as Role)

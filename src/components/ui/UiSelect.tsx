@@ -7,10 +7,12 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 
 type NativeSelectProps = Omit<
   SelectHTMLAttributes<HTMLSelectElement>,
@@ -19,6 +21,7 @@ type NativeSelectProps = Omit<
 
 export type UiSelectProps = NativeSelectProps & {
   children?: ReactNode;
+  portal?: boolean;
 };
 
 type ParsedOption = {
@@ -82,6 +85,7 @@ export function UiSelect({
   style,
   title,
   form,
+  portal = false,
   ...rest
 }: UiSelectProps) {
   const options = useMemo(() => parseOptions(children), [children]);
@@ -92,7 +96,13 @@ export function UiSelect({
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLSpanElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLSpanElement>(null);
   const nativeRef = useRef<HTMLSelectElement>(null);
+  const [portalPosition, setPortalPosition] = useState<{
+    top: number;
+    left: number;
+    width: number;
+  } | null>(null);
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const labelId = useId();
   const selectedIndex = options.findIndex((option) => option.value === currentValue);
@@ -116,7 +126,11 @@ export function UiSelect({
   useEffect(() => {
     if (open) return;
     const onDocumentClick = (event: MouseEvent): void => {
-      if (!wrapRef.current?.contains(event.target as Node)) close();
+      if (
+        !wrapRef.current?.contains(event.target as Node) &&
+        !panelRef.current?.contains(event.target as Node)
+      )
+        close();
     };
     document.addEventListener("click", onDocumentClick);
     return () => document.removeEventListener("click", onDocumentClick);
@@ -167,7 +181,153 @@ export function UiSelect({
     buttonRef.current?.focus();
   };
 
+  useLayoutEffect(() => {
+    if (!portal || !open) {
+      setPortalPosition(null);
+      return;
+    }
+    const place = (): void => {
+      const button = buttonRef.current;
+      const panel = panelRef.current;
+      if (button === null) return;
+      const rect = button.getBoundingClientRect();
+      const height = panel?.offsetHeight ?? 0;
+      const gap = 4;
+      const margin = 8;
+      const top =
+        rect.bottom + gap + height > window.innerHeight - margin && height > 0
+          ? Math.max(margin, rect.top - height - gap)
+          : rect.bottom + gap;
+      setPortalPosition({
+        top,
+        left: Math.min(
+          Math.max(margin, rect.left),
+          window.innerWidth - Math.min(280, window.innerWidth - 16) - margin,
+        ),
+        width: Math.max(rect.width, 160),
+      });
+    };
+    place();
+    const frame = window.requestAnimationFrame(place);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [portal, open]);
+
   const ariaLabel = typeof rest["aria-label"] === "string" ? rest["aria-label"] : title;
+
+  const menuContent = (
+    <span
+      ref={panelRef}
+      className="menu sel-menu"
+      role="listbox"
+      aria-labelledby={labelId}
+      style={
+        portal
+          ? {
+              position: "fixed",
+              zIndex: 200,
+              display: "block",
+              top: portalPosition?.top ?? 0,
+              left: portalPosition?.left ?? 0,
+              width: portalPosition?.width ?? "auto",
+              minWidth: "min(280px, calc(100vw - 16px))",
+              visibility: portalPosition === null ? "hidden" : "visible",
+            }
+          : undefined
+      }
+    >
+      <span className="sel-grip" aria-hidden="true" />
+      <span className="sel-head">
+        <span className="sel-title" id={labelId}>
+          {ariaLabel ?? "Sélectionner une option"}
+        </span>
+        <button
+          type="button"
+          className="sel-close"
+          aria-label="Fermer"
+          onClick={(event) => {
+            event.stopPropagation();
+            close();
+            buttonRef.current?.focus();
+          }}
+        >
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
+      </span>
+      {options.map((option, index) => (
+        <button
+          key={option.value}
+          ref={(node) => {
+            optionRefs.current[index] = node;
+          }}
+          type="button"
+          className="menu-item sel-opt"
+          role="option"
+          aria-selected={option.value === currentValue}
+          data-label={option.label}
+          disabled={option.disabled}
+          onClick={(event) => {
+            event.stopPropagation();
+            pick(option.value);
+          }}
+        >
+          <span className="sel-ic">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M8 6h13M8 12h13M8 18h13" />
+              <circle cx="4" cy="6" r="1.3" fill="currentColor" stroke="none" />
+              <circle cx="4" cy="12" r="1.3" fill="currentColor" stroke="none" />
+              <circle cx="4" cy="18" r="1.3" fill="currentColor" stroke="none" />
+            </svg>
+          </span>
+          <span className="sel-tx">
+            <span className="mi-t">{option.label}</span>
+          </span>
+          <span className="sel-check">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m4 12.5 5 5L20 6.5" />
+            </svg>
+          </span>
+        </button>
+      ))}
+    </span>
+  );
 
   return (
     <span
@@ -227,92 +387,9 @@ export function UiSelect({
         {children}
       </select>
       <span className="sel-scrim" onClick={close} aria-hidden="true" />
-      <span className="menu sel-menu" role="listbox" aria-labelledby={labelId}>
-        <span className="sel-grip" aria-hidden="true" />
-        <span className="sel-head">
-          <span className="sel-title" id={labelId}>
-            {ariaLabel ?? "Sélectionner une option"}
-          </span>
-          <button
-            type="button"
-            className="sel-close"
-            aria-label="Fermer"
-            onClick={(event) => {
-              event.stopPropagation();
-              close();
-              buttonRef.current?.focus();
-            }}
-          >
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              aria-hidden="true"
-            >
-              <path d="M18 6 6 18M6 6l12 12" />
-            </svg>
-          </button>
-        </span>
-        {options.map((option, index) => (
-          <button
-            key={option.value}
-            ref={(node) => {
-              optionRefs.current[index] = node;
-            }}
-            type="button"
-            className="menu-item sel-opt"
-            role="option"
-            aria-selected={option.value === currentValue}
-            data-label={option.label}
-            disabled={option.disabled}
-            onClick={(event) => {
-              event.stopPropagation();
-              pick(option.value);
-            }}
-          >
-            <span className="sel-ic">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M8 6h13M8 12h13M8 18h13" />
-                <circle cx="4" cy="6" r="1.3" fill="currentColor" stroke="none" />
-                <circle cx="4" cy="12" r="1.3" fill="currentColor" stroke="none" />
-                <circle cx="4" cy="18" r="1.3" fill="currentColor" stroke="none" />
-              </svg>
-            </span>
-            <span className="sel-tx">
-              <span className="mi-t">{option.label}</span>
-            </span>
-            <span className="sel-check">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="m4 12.5 5 5L20 6.5" />
-              </svg>
-            </span>
-          </button>
-        ))}
-      </span>
+      {portal && typeof document !== "undefined"
+        ? createPortal(menuContent, document.body)
+        : menuContent}
     </span>
   );
 }
