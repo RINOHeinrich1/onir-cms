@@ -38,6 +38,11 @@ export interface UserRepository {
     input: CreateUserInput,
     memberships: { organizationId: string; role: Role }[],
   ): Promise<User>;
+  updateWithMemberships?(
+    id: string,
+    input: { actif?: boolean; passwordHash?: string },
+    memberships: { organizationId: string; role: Role }[],
+  ): Promise<User | null>;
   update(id: string, patch: UpdateUserInput): Promise<User | null>;
   delete(id: string): Promise<boolean>;
   updateLastOrganization(id: string, organizationId: string | null): Promise<void>;

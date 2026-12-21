@@ -52,6 +52,11 @@ export function UsersDirectory({
   const [error, setError] = useState<string | null>(null);
   useToastOnMessage(error);
   const [pending, setPending] = useState(false);
+  const [editing, setEditing] = useState<DirectoryUser | null>(null);
+  const [editPassword, setEditPassword] = useState("");
+  const [editActif, setEditActif] = useState(true);
+  const [editMemberships, setEditMemberships] = useState<MembershipValue[]>([]);
+  const [editPending, setEditPending] = useState(false);
 
   const defaultOrgId = activeOrganizationId ?? organizations[0]?.id ?? null;
   const users = useMemo(() => initialUsers, [initialUsers]);
@@ -99,6 +104,76 @@ export function UsersDirectory({
     }
   };
 
+  const closeMenu = (event: React.MouseEvent<HTMLElement>): void => {
+    const details = event.currentTarget.closest("details");
+    if (details !== null) details.open = false;
+  };
+
+  const openEdit = (user: DirectoryUser): void => {
+    setEditing(user);
+    setEditPassword("");
+    setEditActif(user.actif);
+    setEditMemberships(
+      user.memberships.map((membership) => ({
+        organizationId: membership.organizationId,
+        role: membership.role,
+      })),
+    );
+    setError(null);
+  };
+
+  const patchUser = async (userId: string, payload: Record<string, unknown>): Promise<boolean> => {
+    setError(null);
+    try {
+      const response = await fetch(`/api/users/${userId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        setError(json.error ?? "Modification impossible");
+        return false;
+      }
+      return true;
+    } catch {
+      setError("Erreur réseau, veuillez réessayer");
+      return false;
+    }
+  };
+
+  const toggleActif = async (user: DirectoryUser): Promise<void> => {
+    if (await patchUser(user.userId, { actif: !user.actif })) {
+      toast.success(user.actif ? "Utilisateur désactivé." : "Utilisateur activé.");
+      router.refresh();
+    }
+  };
+
+  const submitEdit = async (): Promise<void> => {
+    if (editing === null) return;
+    if (editMemberships.length === 0) {
+      setError("Sélectionnez au moins une organisation");
+      return;
+    }
+    setEditPending(true);
+    setError(null);
+    try {
+      const payload: Record<string, unknown> = {
+        actif: editActif,
+        memberships: editMemberships,
+        role: editMemberships[0]?.role ?? "lecteur",
+      };
+      if (editPassword !== "") payload.password = editPassword;
+      if (await patchUser(editing.userId, payload)) {
+        toast.success("Utilisateur modifié.");
+        setEditing(null);
+        router.refresh();
+      }
+    } finally {
+      setEditPending(false);
+    }
+  };
+
   return (
     <section>
       <div className="tools" style={{ marginBottom: "1rem" }}>
@@ -120,6 +195,7 @@ export function UsersDirectory({
               <th>Email</th>
               <th>Organisations et rôles</th>
               <th>Statut</th>
+              {isSuperAdmin ? <th aria-label="Actions" /> : null}
             </tr>
           </thead>
           <tbody>
@@ -152,11 +228,38 @@ export function UsersDirectory({
                     </span>
                   ) : null}
                 </td>
+                {isSuperAdmin ? (
+                  <td>
+                    <details className="data-model-menu">
+                      <summary aria-label={`Actions pour ${user.email}`}>⋯</summary>
+                      <div className="data-model-menu-panel">
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            closeMenu(event);
+                            openEdit(user);
+                          }}
+                        >
+                          Modifier
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            closeMenu(event);
+                            void toggleActif(user);
+                          }}
+                        >
+                          {user.actif ? "Désactiver" : "Activer"}
+                        </button>
+                      </div>
+                    </details>
+                  </td>
+                ) : null}
               </tr>
             ))}
             {users.length === 0 ? (
               <tr>
-                <td colSpan={3}>Aucun utilisateur.</td>
+                <td colSpan={isSuperAdmin ? 4 : 3}>Aucun utilisateur.</td>
               </tr>
             ) : null}
           </tbody>
@@ -201,6 +304,58 @@ export function UsersDirectory({
               onClick={() => void submit()}
             >
               {pending ? "Création…" : "Créer l’utilisateur"}
+            </button>
+          </div>
+        </Modal>
+      ) : null}
+
+      {editing !== null ? (
+        <Modal
+          title={`Modifier ${editing.email}`}
+          onClose={() => {
+            if (!editPending) setEditing(null);
+          }}
+        >
+          {error !== null ? <p className="alert error">{error}</p> : null}
+          <label className="field">
+            Email
+            <input type="email" value={editing.email} disabled />
+          </label>
+          <label className="field" htmlFor="edit-user-password">
+            Nouveau mot de passe (optionnel)
+            <PasswordInput
+              id="edit-user-password"
+              value={editPassword}
+              onChange={(event) => setEditPassword(event.target.value)}
+            />
+            <span className="hint">
+              8 caractères minimum ; changement obligatoire à la prochaine connexion.
+            </span>
+          </label>
+          <label className="field">
+            <span>
+              <input
+                type="checkbox"
+                checked={editActif}
+                onChange={(event) => setEditActif(event.target.checked)}
+              />{" "}
+              Compte actif
+            </span>
+          </label>
+          <OrganizationsMembershipEditor
+            organizations={organizations}
+            value={editMemberships}
+            onChange={setEditMemberships}
+            allowMultiple
+          />
+          <div className="tools" style={{ marginTop: "1rem" }}>
+            <button
+              type="button"
+              className="btn small"
+              disabled={editPending}
+              onClick={() => void submitEdit()}
+            >
+              {editPending ? "Enregistrement…" : "Enregistrer"}
             </button>
           </div>
         </Modal>

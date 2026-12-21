@@ -36,6 +36,21 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Ne
 
     const actif = booleanField(body, "actif");
     const password = stringField(body, "password");
+    const membershipsRaw = body.memberships;
+    const memberships: { organizationId: string; role: Role }[] = [];
+    if (Array.isArray(membershipsRaw)) {
+      for (const item of membershipsRaw) {
+        if (typeof item !== "object" || item === null) continue;
+        const rec = item as Record<string, unknown>;
+        if (
+          typeof rec.organizationId !== "string" ||
+          typeof rec.role !== "string" ||
+          !isRole(rec.role)
+        )
+          continue;
+        memberships.push({ organizationId: rec.organizationId, role: rec.role });
+      }
+    }
 
     const pool = getPool();
     const user = await updateUser(
@@ -49,6 +64,7 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Ne
         ...(role === undefined ? {} : { role }),
         ...(actif === undefined ? {} : { actif }),
         ...(password === undefined ? {} : { password }),
+        ...(memberships.length > 0 ? { memberships } : {}),
       },
     );
     return NextResponse.json({ user });

@@ -15,6 +15,7 @@ export type UpdateUserCommand = {
   role?: Role;
   actif?: boolean;
   password?: string;
+  memberships?: { organizationId: string; role: Role }[];
 };
 
 export type UpdateUserDependencies = {
@@ -35,6 +36,30 @@ export async function updateUser(
   patch: UpdateUserCommand,
 ): Promise<MemberDto> {
   assertCan(actor, "users:update");
+  if (actor.isSuperAdmin && patch.memberships !== undefined) {
+    if (patch.memberships.length === 0)
+      throw new ValidationError("Au moins une organisation est requise");
+    const target = await deps.users.findById(id);
+    if (target === null) throw new NotFoundError("Utilisateur introuvable");
+    const passwordHash = patch.password === undefined ? undefined : hashPassword(patch.password);
+    if (patch.password !== undefined && patch.password.length < MIN_PASSWORD_LENGTH) {
+      throw new ValidationError(
+        `Mot de passe trop court (${MIN_PASSWORD_LENGTH} caractères minimum)`,
+      );
+    }
+    if (deps.users.updateWithMemberships !== undefined) {
+      const updated = await deps.users.updateWithMemberships(
+        id,
+        {
+          ...(patch.actif === undefined ? {} : { actif: patch.actif }),
+          ...(passwordHash === undefined ? {} : { passwordHash }),
+        },
+        patch.memberships,
+      );
+      if (updated === null) throw new NotFoundError("Utilisateur introuvable");
+      return toMember(updated, patch.memberships[0]?.role ?? updated.role);
+    }
+  }
   const organizationId = organizationOf(actor);
 
   const membership = await deps.memberships.findByOrganizationAndUser(organizationId, id);

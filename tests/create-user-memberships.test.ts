@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { MembershipRepository } from "@/application/ports/membership-repository";
 import type { UserRepository } from "@/application/ports/user-repository";
 import { createUser } from "@/application/use-cases/users/create-user";
+import { updateUser } from "@/application/use-cases/users/update-user";
 import type { User } from "@/domain/entities/user";
 
 function makeUser(): User {
@@ -25,6 +26,7 @@ function deps() {
     listAll: async () => [],
     create: vi.fn(async () => makeUser()),
     createWithMemberships: vi.fn(async () => makeUser()),
+    updateWithMemberships: vi.fn(async () => makeUser()),
     update: async () => null,
     delete: async () => true,
     updateLastOrganization: async () => undefined,
@@ -84,5 +86,22 @@ describe("createUser memberships", () => {
     expect(d.users.createWithMemberships).toHaveBeenCalledWith(expect.anything(), [
       { organizationId: "org-a", role: "lecteur" },
     ]);
+  });
+});
+
+describe("updateUser memberships", () => {
+  it("super-admin modifie organisations, rôles et statut", async () => {
+    const d = deps();
+    d.users.findById = async () => ({ ...makeUser(), passwordHash: "hash" });
+    await updateUser(d, SUPER, "u1", {
+      actif: false,
+      password: "Password123!",
+      memberships: [{ organizationId: "org-b", role: "admin" }],
+    });
+    expect(d.users.updateWithMemberships).toHaveBeenCalledWith(
+      "u1",
+      expect.objectContaining({ actif: false }),
+      [{ organizationId: "org-b", role: "admin" }],
+    );
   });
 });

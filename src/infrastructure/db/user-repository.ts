@@ -139,6 +139,15 @@ export function pgUserRepository(pool: Pool): UserRepository {
       return toPublic(row);
     },
 
+    async updateWithMemberships(id, input, memberships): Promise<User | null> {
+      const { rows } = await pool.query<UserRow>(
+        "SELECT * FROM auth_update_user_with_memberships($1, $2, $3, $4::jsonb)",
+        [id, input.actif ?? null, input.passwordHash ?? null, JSON.stringify(memberships)],
+      );
+      const row = rows[0];
+      return row ? toPublic(row) : null;
+    },
+
     async update(id, patch: UpdateUserInput): Promise<User | null> {
       const sets: string[] = [];
       const values: unknown[] = [];
