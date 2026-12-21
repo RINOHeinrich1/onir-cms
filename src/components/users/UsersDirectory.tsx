@@ -6,11 +6,11 @@ import {
   type MembershipValue,
   OrganizationsMembershipEditor,
 } from "@/components/organizations/OrganizationsMembershipEditor";
+import { FilterMenu, type FilterMenuSection } from "@/components/ui/FilterMenu";
 import { FloatingMenu } from "@/components/ui/FloatingMenu";
 import { Modal } from "@/components/ui/Modal";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
-import { UiSelect } from "@/components/ui/UiSelect";
 import { ROLE_LABELS, type Role } from "@/domain/entities/user";
 
 export type DirectoryMembership = { organizationId: string; organizationName: string; role: Role };
@@ -58,10 +58,14 @@ export function UsersDirectory({
   const router = useRouter();
   const toast = useToast();
   const [open, setOpen] = useState(false);
-  const [filterOrganizationId, setFilterOrganizationId] = useState(
-    isSuperAdmin
-      ? (initialOrganizationId ?? "")
-      : (initialOrganizationId ?? activeOrganizationId ?? ""),
+  const [filterOrganizationIds, setFilterOrganizationIds] = useState<string[]>(
+    initialOrganizationId !== null
+      ? [initialOrganizationId]
+      : isSuperAdmin
+        ? []
+        : activeOrganizationId !== null
+          ? [activeOrganizationId]
+          : [],
   );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -78,12 +82,13 @@ export function UsersDirectory({
   const defaultOrgId = activeOrganizationId ?? organizations[0]?.id ?? null;
   const users = useMemo(() => initialUsers, [initialUsers]);
   const visibleUsers =
-    filterOrganizationId === ""
+    filterOrganizationIds.length === 0
       ? users
       : users.filter((user) =>
-          user.memberships.some((membership) => membership.organizationId === filterOrganizationId),
+          user.memberships.some((membership) =>
+            filterOrganizationIds.includes(membership.organizationId),
+          ),
         );
-  const filteredOrganization = organizations.find((org) => org.id === filterOrganizationId) ?? null;
 
   const openCreate = (): void => {
     const initial =
@@ -201,35 +206,24 @@ export function UsersDirectory({
             Créer un utilisateur
           </button>
         ) : null}
-        {organizations.length > 0 ? (
-          <label className="field" style={{ maxWidth: "24rem", marginBottom: 0 }}>
-            <span>
-              Filtrer par organisation
-              {filteredOrganization !== null && isSuperAdmin ? (
-                <button
-                  type="button"
-                  className="link-button"
-                  style={{ marginLeft: "0.75rem" }}
-                  onClick={() => setFilterOrganizationId("")}
-                >
-                  Retirer le filtre
-                </button>
-              ) : null}
-            </span>
-            <UiSelect
-              value={filterOrganizationId}
-              aria-label="Filtrer par organisation"
-              disabled={!isSuperAdmin}
-              onChange={(event) => setFilterOrganizationId(event.target.value)}
-            >
-              <option value="">Toutes les organisations</option>
-              {organizations.map((organization) => (
-                <option key={organization.id} value={organization.id}>
-                  {organization.name}
-                </option>
-              ))}
-            </UiSelect>
-          </label>
+        {isSuperAdmin && organizations.length > 0 ? (
+          <FilterMenu
+            sections={
+              [
+                {
+                  id: "organisation",
+                  label: "Organisations",
+                  options: organizations.map((organization) => ({
+                    value: organization.id,
+                    label: organization.name,
+                  })),
+                  value: filterOrganizationIds,
+                },
+              ] satisfies FilterMenuSection[]
+            }
+            onApply={(values) => setFilterOrganizationIds(values.organisation ?? [])}
+            label="Filtres"
+          />
         ) : null}
       </div>
 
@@ -311,9 +305,9 @@ export function UsersDirectory({
       </ul>
       {visibleUsers.length === 0 ? (
         <p className="hint">
-          {filteredOrganization === null
+          {filterOrganizationIds.length === 0
             ? "Aucun utilisateur."
-            : `Aucun utilisateur dans l’organisation « ${filteredOrganization.name} ».`}
+            : "Aucun utilisateur dans les organisations sélectionnées."}
         </p>
       ) : null}
 
