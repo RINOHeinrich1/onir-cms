@@ -12022,15 +12022,24 @@ a.subtab {
   box-shadow: var(--sh-lifted);
 }
 
-.data-model-menu-panel a {
+.data-model-menu-panel a,
+.data-model-menu-panel button {
+  display: block;
+  width: 100%;
   padding: 0.5rem 0.6rem;
+  border: 0;
   border-radius: 0.45rem;
+  background: transparent;
   color: var(--fg);
+  font: inherit;
   font-size: 0.8rem;
+  text-align: left;
   text-decoration: none;
+  cursor: pointer;
 }
 
-.data-model-menu-panel a:hover {
+.data-model-menu-panel a:hover,
+.data-model-menu-panel button:hover {
   background: var(--surface);
 }
 

@@ -10,88 +10,27 @@ import type { Organization } from "@/domain/entities/organization";
 import { OrganizationForm } from "./OrganizationForm";
 
 type ProfileOption = { id: string; name: string; active: boolean };
+type OrganizationRow = Organization & { membersCount?: number };
 
-function LimitProfileCell({
-  organization,
-  profiles,
-  onApplied,
-  onError,
-}: {
-  organization: Organization;
-  profiles: ProfileOption[];
-  onApplied: (organizationId: string, profileId: string | null) => void;
-  onError: (message: string | null) => void;
-}) {
-  const [profileId, setProfileId] = useState(organization.limitProfileId ?? "");
-  const [pending, setPending] = useState(false);
-
-  useEffect(() => {
-    setProfileId(organization.limitProfileId ?? "");
-  }, [organization.limitProfileId]);
-
-  const apply = async (): Promise<void> => {
-    if (profileId === "") return;
-    const profile = profiles.find((entry) => entry.id === profileId);
-    if (profile === undefined) return;
-    const confirmed = await confirmDialog(
-      `Appliquer le profil « ${profile.name} » à l’organisation « ${organization.name} » ?`,
-      {
-        title: "Changer le profil de limites",
-        confirmLabel: "Appliquer",
-        danger: false,
-      },
-    );
-    if (!confirmed) return;
-    setPending(true);
-    onError(null);
-    try {
-      const response = await fetch(`/api/organizations/${organization.id}/limit-profile`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ profileId }),
-      });
-      const json = (await response.json()) as { error?: string };
-      if (!response.ok) {
-        onError(json.error ?? "Application du profil impossible");
-        return;
-      }
-      onApplied(organization.id, profileId);
-    } catch {
-      onError("Erreur réseau, veuillez réessayer");
-    } finally {
-      setPending(false);
-    }
-  };
-
+function OrganizationIcon() {
   return (
-    <div className="limit-profile-cell">
-      <UiSelect
-        value={profileId}
-        onChange={(event) => setProfileId(event.target.value)}
-        disabled={pending || profiles.length === 0}
-        aria-label={`Profil de limites de ${organization.name}`}
-      >
-        <option value="">— Aucun profil —</option>
-        {profiles.map((profile) => (
-          <option key={profile.id} value={profile.id}>
-            {profile.name}
-            {profile.active ? "" : " (inactif)"}
-          </option>
-        ))}
-      </UiSelect>
-      <button
-        type="button"
-        className="btn small"
-        disabled={pending || profileId === ""}
-        onClick={() => void apply()}
-      >
-        {pending ? "Application…" : "Appliquer"}
-      </button>
-    </div>
+    <svg
+      viewBox="0 0 24 24"
+      width="22"
+      height="22"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      aria-hidden="true"
+    >
+      <path
+        d="M4 21V7l8-4 8 4v14M9 21v-5h6v5M8 10h.01M12 10h.01M16 10h.01M8 13h.01M12 13h.01M16 13h.01"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }
-
-type OrganizationRow = Organization & { membersCount?: number };
 
 export function OrganizationsAdminTable({
   initialOrganizations,
@@ -108,6 +47,9 @@ export function OrganizationsAdminTable({
   const [organizations, setOrganizations] = useState<OrganizationRow[]>(initialOrganizations);
   const [creating, setCreating] = useState(false);
   const [profiles, setProfiles] = useState<ProfileOption[]>([]);
+  const [profileOrg, setProfileOrg] = useState<OrganizationRow | null>(null);
+  const [profileId, setProfileId] = useState("");
+  const [profilePending, setProfilePending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useToastOnMessage(error);
 
@@ -127,10 +69,6 @@ export function OrganizationsAdminTable({
       active = false;
     };
   }, [isSuperAdmin]);
-
-  const refresh = (): void => {
-    router.refresh();
-  };
 
   const setSuspended = async (organization: Organization, suspended: boolean): Promise<void> => {
     setError(null);
@@ -158,6 +96,52 @@ export function OrganizationsAdminTable({
     }
   };
 
+  const openProfileModal = (organization: OrganizationRow): void => {
+    setProfileOrg(organization);
+    setProfileId(organization.limitProfileId ?? profiles[0]?.id ?? "");
+  };
+
+  const applyProfile = async (): Promise<void> => {
+    if (profileOrg === null || profileId === "") return;
+    const profile = profiles.find((entry) => entry.id === profileId);
+    if (profile === undefined) return;
+    const confirmed = await confirmDialog(
+      `Appliquer le profil « ${profile.name} » à l’organisation « ${profileOrg.name} » ?`,
+      { title: "Changer le profil de limites", confirmLabel: "Appliquer", danger: false },
+    );
+    if (!confirmed) return;
+    setProfilePending(true);
+    setError(null);
+    try {
+      const response = await fetch(`/api/organizations/${profileOrg.id}/limit-profile`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profileId }),
+      });
+      const json = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        setError(json.error ?? "Application du profil impossible");
+        return;
+      }
+      setOrganizations((current) =>
+        current.map((item) =>
+          item.id === profileOrg.id ? { ...item, limitProfileId: profileId } : item,
+        ),
+      );
+      setProfileOrg(null);
+      router.refresh();
+    } catch {
+      setError("Erreur réseau, veuillez réessayer");
+    } finally {
+      setProfilePending(false);
+    }
+  };
+
+  const closeMenu = (event: React.MouseEvent<HTMLElement>): void => {
+    const details = event.currentTarget.closest("details");
+    if (details !== null) details.open = false;
+  };
+
   return (
     <div>
       {error !== null ? <p className="alert error">{error}</p> : null}
@@ -169,161 +153,146 @@ export function OrganizationsAdminTable({
         </div>
       ) : null}
 
-      <div className="table-scroll">
-        <table className="table table-cards">
-          <thead>
-            <tr>
-              <th>Organisation</th>
-              <th>Statut</th>
-              <th>Membres</th>
-              {isSuperAdmin ? <th>Limitation</th> : null}
-              <th aria-label="Actions" />
-            </tr>
-          </thead>
-          <tbody>
-            {organizations.map((organization) => (
-              <tr key={organization.id}>
-                <td data-label="Organisation">
-                  <strong>{organization.name}</strong>
-                  {organization.id === activeOrganizationId ? (
-                    <span className="badge" style={{ marginLeft: "0.5rem" }}>
-                      active
-                    </span>
-                  ) : null}
-                </td>
-                <td data-label="Statut">
-                  <span className={`badge ${organization.suspendedAt === null ? "" : "orange"}`}>
-                    {organization.suspendedAt === null ? "active" : "suspendue"}
+      <div className="data-models-grid">
+        {organizations.map((organization) => {
+          const profile = profiles.find((entry) => entry.id === organization.limitProfileId);
+          return (
+            <article key={organization.id} className="data-model-card">
+              <div className="data-model-card-main">
+                <span className="data-model-icon default">
+                  <OrganizationIcon />
+                </span>
+                <span className="data-model-copy">
+                  <strong>
+                    {organization.name}
+                    {organization.id === activeOrganizationId ? (
+                      <span className="badge" style={{ marginLeft: "0.5rem" }}>
+                        active
+                      </span>
+                    ) : null}
+                  </strong>
+                  <span>
+                    {organization.suspendedAt === null ? "Active" : "Suspendue"} ·{" "}
+                    {organization.membersCount ?? 0} membre
+                    {(organization.membersCount ?? 0) > 1 ? "s" : ""}
+                    {isSuperAdmin && organization.limitProfileId !== null
+                      ? ` · Profil : ${profile?.name ?? "—"}`
+                      : ""}
                   </span>
-                </td>
-                <td data-label="Membres">
-                  {onOpenMembers === undefined ? (
-                    (organization.membersCount ?? "—")
-                  ) : (
-                    <button
-                      type="button"
-                      className="link-button"
-                      onClick={() => onOpenMembers(organization.id, "membres")}
-                    >
-                      {organization.membersCount ?? 0}
-                    </button>
-                  )}
-                </td>
-                {isSuperAdmin ? (
-                  <td data-label="Limitation">
-                    <LimitProfileCell
-                      organization={organization}
-                      profiles={profiles}
-                      onApplied={(organizationId, profileId) => {
-                        setOrganizations((current) =>
-                          current.map((item) =>
-                            item.id === organizationId
-                              ? { ...item, limitProfileId: profileId }
-                              : item,
-                          ),
-                        );
-                        router.refresh();
-                      }}
-                      onError={setError}
-                    />
-                  </td>
-                ) : null}
-                <td data-label="Actions" className="cell-actions">
-                  <details className="action-menu chatbot-card-menu">
-                    <summary
-                      className="chatbot-card-menu-trigger"
-                      aria-label={`Actions pour ${organization.name}`}
-                    >
-                      ⋯
-                    </summary>
-                    <button
-                      type="button"
-                      className="action-menu-sheet-backdrop"
-                      aria-label="Fermer le menu"
-                      onClick={(event) => {
-                        const details = event.currentTarget.closest("details");
-                        if (details !== null) details.open = false;
-                      }}
-                    />
-                    <div className="action-menu-panel chatbot-card-menu-panel">
-                      <details className="action-menu-group" open>
-                        <summary className="action-menu-heading">Membres</summary>
-                        <div className="action-menu-group-body">
-                          {onOpenMembers !== undefined ? (
-                            <>
-                              <button
-                                type="button"
-                                className="action-menu-entry"
-                                onClick={() => onOpenMembers(organization.id, "ajouter")}
-                              >
-                                <span className="action-menu-entry-label">
-                                  <strong>Ajouter un membre</strong>
-                                </span>
-                              </button>
-                              <button
-                                type="button"
-                                className="action-menu-entry"
-                                onClick={() => onOpenMembers(organization.id, "membres")}
-                              >
-                                <span className="action-menu-entry-label">
-                                  <strong>Gérer les membres</strong>
-                                </span>
-                              </button>
-                              <button
-                                type="button"
-                                className="action-menu-entry"
-                                onClick={() => onOpenMembers(organization.id, "invitations")}
-                              >
-                                <span className="action-menu-entry-label">
-                                  <strong>Invitations</strong>
-                                </span>
-                              </button>
-                            </>
-                          ) : null}
-                        </div>
-                      </details>
-                      {isSuperAdmin ? (
-                        <details className="action-menu-group" open>
-                          <summary className="action-menu-heading">Organisation</summary>
-                          <div className="action-menu-group-body">
-                            <button
-                              type="button"
-                              className="action-menu-entry"
-                              onClick={() =>
-                                void setSuspended(organization, organization.suspendedAt === null)
-                              }
-                            >
-                              <span className="action-menu-entry-label">
-                                <strong>
-                                  {organization.suspendedAt === null ? "Suspendre" : "Réactiver"}
-                                </strong>
-                              </span>
-                            </button>
-                          </div>
-                        </details>
-                      ) : null}
-                    </div>
-                  </details>
-                </td>
-              </tr>
-            ))}
-            {organizations.length === 0 ? (
-              <tr>
-                <td colSpan={isSuperAdmin ? 5 : 4}>Aucune organisation.</td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
+                </span>
+              </div>
+              <details className="data-model-menu">
+                <summary aria-label={`Actions pour ${organization.name}`}>⋯</summary>
+                <div className="data-model-menu-panel">
+                  {onOpenMembers !== undefined ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          closeMenu(event);
+                          onOpenMembers(organization.id, "ajouter");
+                        }}
+                      >
+                        Ajouter un membre
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          closeMenu(event);
+                          onOpenMembers(organization.id, "membres");
+                        }}
+                      >
+                        Gérer les membres
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          closeMenu(event);
+                          onOpenMembers(organization.id, "invitations");
+                        }}
+                      >
+                        Invitations
+                      </button>
+                    </>
+                  ) : null}
+                  {isSuperAdmin ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          closeMenu(event);
+                          openProfileModal(organization);
+                        }}
+                      >
+                        Profil de limites
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          closeMenu(event);
+                          void setSuspended(organization, organization.suspendedAt === null);
+                        }}
+                      >
+                        {organization.suspendedAt === null ? "Suspendre" : "Réactiver"}
+                      </button>
+                    </>
+                  ) : null}
+                </div>
+              </details>
+            </article>
+          );
+        })}
       </div>
+      {organizations.length === 0 ? <p className="hint">Aucune organisation.</p> : null}
+
       {isSuperAdmin && creating ? (
         <Modal title="Nouvelle organisation" onClose={() => setCreating(false)}>
           <OrganizationForm
             onCreated={() => {
               setCreating(false);
-              refresh();
+              router.refresh();
             }}
             onClose={() => setCreating(false)}
           />
+        </Modal>
+      ) : null}
+
+      {profileOrg !== null ? (
+        <Modal
+          title={`Profil de limites — ${profileOrg.name}`}
+          onClose={() => {
+            if (!profilePending) setProfileOrg(null);
+          }}
+        >
+          <p className="hint" style={{ marginBottom: "1rem" }}>
+            Choisissez le profil de limites appliqué à cette organisation.
+          </p>
+          <label className="field">
+            Profil de limites
+            <UiSelect
+              value={profileId}
+              onChange={(event) => setProfileId(event.target.value)}
+              disabled={profilePending}
+            >
+              <option value="">— Aucun profil —</option>
+              {profiles.map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {profile.name}
+                  {profile.active ? "" : " (inactif)"}
+                </option>
+              ))}
+            </UiSelect>
+          </label>
+          <div className="tools" style={{ marginTop: "1rem" }}>
+            <button
+              type="button"
+              className="btn small"
+              disabled={profilePending || profileId === ""}
+              onClick={() => void applyProfile()}
+            >
+              {profilePending ? "Application…" : "Appliquer le profil"}
+            </button>
+          </div>
         </Modal>
       ) : null}
     </div>
