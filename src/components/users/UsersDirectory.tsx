@@ -10,6 +10,7 @@ import {
   type MembershipValue,
   OrganizationsMembershipEditor,
 } from "@/components/organizations/OrganizationsMembershipEditor";
+import { FloatingMenu } from "@/components/ui/FloatingMenu";
 import { Modal } from "@/components/ui/Modal";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
@@ -102,11 +103,6 @@ export function UsersDirectory({
     } finally {
       setPending(false);
     }
-  };
-
-  const closeMenu = (event: React.MouseEvent<HTMLElement>): void => {
-    const details = event.currentTarget.closest("details");
-    if (details !== null) details.open = false;
   };
 
   const openEdit = (user: DirectoryUser): void => {
@@ -230,29 +226,14 @@ export function UsersDirectory({
                 </td>
                 {isSuperAdmin ? (
                   <td>
-                    <details className="data-model-menu">
-                      <summary aria-label={`Actions pour ${user.email}`}>⋯</summary>
-                      <div className="data-model-menu-panel">
-                        <button
-                          type="button"
-                          onClick={(event) => {
-                            closeMenu(event);
-                            openEdit(user);
-                          }}
-                        >
-                          Modifier
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(event) => {
-                            closeMenu(event);
-                            void toggleActif(user);
-                          }}
-                        >
-                          {user.actif ? "Désactiver" : "Activer"}
-                        </button>
-                      </div>
-                    </details>
+                    <FloatingMenu label={`Actions pour ${user.email}`}>
+                      <button type="button" onClick={() => openEdit(user)}>
+                        Modifier
+                      </button>
+                      <button type="button" onClick={() => void toggleActif(user)}>
+                        {user.actif ? "Désactiver" : "Activer"}
+                      </button>
+                    </FloatingMenu>
                   </td>
                 ) : null}
               </tr>
