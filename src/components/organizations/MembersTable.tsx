@@ -12,12 +12,14 @@ import { ROLE_LABELS, ROLES, type Role } from "@/domain/entities/user";
 export function MembersTable({
   organizationId,
   initialMembers,
+  autoOpenCreate = false,
 }: {
   organizationId: string;
   initialMembers: MemberDto[];
+  autoOpenCreate?: boolean;
 }) {
   const [members, setMembers] = useState<MemberDto[]>(initialMembers);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(autoOpenCreate);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("lecteur");
   const [error, setError] = useState<string | null>(null);

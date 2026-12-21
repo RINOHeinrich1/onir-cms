@@ -12,7 +12,7 @@ import {
 import { LimitProfilesManager } from "@/components/limit-profiles/LimitProfilesManager";
 import { MembersTable } from "@/components/organizations/MembersTable";
 import { OrganizationsAdminTable } from "@/components/organizations/OrganizationsAdminTable";
-import { CharterSelect } from "@/components/ui/CharterSelect";
+import { Modal } from "@/components/ui/Modal";
 import { type DirectoryUser, UsersDirectory } from "@/components/users/UsersDirectory";
 import type { ApiKey } from "@/domain/entities/api-key";
 import type { Organization } from "@/domain/entities/organization";
@@ -75,8 +75,14 @@ export function AccountSettings({
   const [selectedOrganizationId, setSelectedOrganizationId] = useState<string | null>(
     initialSelected,
   );
-  const selectedOrganization =
-    organizations.find((organization) => organization.id === selectedOrganizationId) ?? null;
+  const [orgModal, setOrgModal] = useState<{
+    organizationId: string;
+    mode: "membres" | "ajouter" | "invitations";
+  } | null>(null);
+  const modalOrganization =
+    orgModal === null
+      ? null
+      : (organizations.find((organization) => organization.id === orgModal.organizationId) ?? null);
   const activeOrganization =
     organizations.find((organization) => organization.id === activeOrganizationId) ?? null;
   const directoryMap = new Map<string, DirectoryUser>();
@@ -173,81 +179,12 @@ export function AccountSettings({
             }))}
             isSuperAdmin={isSuperAdmin}
             activeOrganizationId={activeOrganizationId}
-            onOpenMembers={(organizationId) => {
+            onOpenMembers={(organizationId, mode) => {
               setSelectedOrganizationId(organizationId);
-              setPeopleTab("membres");
+              setPeopleTab(mode === "invitations" ? "invitations" : "membres");
+              setOrgModal({ organizationId, mode: mode ?? "membres" });
             }}
           />
-          {canUsers || canInvitations ? (
-            <section style={{ marginTop: "2rem" }}>
-              {organizations.length > 0 ? (
-                <div className="field" style={{ maxWidth: "28rem" }}>
-                  <span>Organisation</span>
-                  <CharterSelect
-                    value={selectedOrganizationId ?? ""}
-                    options={organizations.map((organization) => ({
-                      value: organization.id,
-                      label: organization.name,
-                    }))}
-                    onChange={(value) => setSelectedOrganizationId(value || null)}
-                    ariaLabel="Organisation"
-                    disabled={!isSuperAdmin}
-                  />
-                </div>
-              ) : (
-                <p className="hint">Aucune organisation accessible.</p>
-              )}
-              <div
-                className="account-subtabs channel-tabs"
-                role="tablist"
-                aria-label="Membres et invitations"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={peopleTab === "membres"}
-                  className="channel-tab"
-                  onClick={() => setPeopleTab("membres")}
-                >
-                  Membres
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={peopleTab === "invitations"}
-                  className="channel-tab"
-                  onClick={() => setPeopleTab("invitations")}
-                >
-                  Invitations
-                </button>
-              </div>
-              {peopleTab === "membres" ? (
-                selectedOrganization === null ? (
-                  <p className="hint">Sélectionnez une organisation.</p>
-                ) : (
-                  <>
-                    <h3>Membres — {selectedOrganization.name}</h3>
-                    <MembersTable
-                      key={`${selectedOrganization.id}:${selectedOrganization.members.length}`}
-                      organizationId={selectedOrganization.id}
-                      initialMembers={selectedOrganization.members}
-                    />
-                  </>
-                )
-              ) : (
-                <InvitationsManager
-                  key={selectedOrganizationId ?? "active"}
-                  initialInvitations={invitations}
-                  organizations={organizations.map((organization) => ({
-                    id: organization.id,
-                    name: organization.name,
-                  }))}
-                  isSuperAdmin={isSuperAdmin}
-                  activeOrganizationId={selectedOrganizationId ?? activeOrganizationId}
-                />
-              )}
-            </section>
-          ) : null}
         </>
       ) : null}
 
@@ -282,6 +219,43 @@ export function AccountSettings({
           </p>
           <LimitProfilesManager />
         </section>
+      ) : null}
+
+      {orgModal !== null && modalOrganization !== null ? (
+        <Modal
+          title={
+            orgModal.mode === "invitations"
+              ? `Invitations — ${modalOrganization.name}`
+              : `Membres — ${modalOrganization.name}`
+          }
+          onClose={() => setOrgModal(null)}
+        >
+          {orgModal.mode === "invitations" ? (
+            canInvitations ? (
+              <InvitationsManager
+                key={`${modalOrganization.id}:invitations`}
+                initialInvitations={invitations}
+                organizations={organizations.map((organization) => ({
+                  id: organization.id,
+                  name: organization.name,
+                }))}
+                isSuperAdmin={isSuperAdmin}
+                activeOrganizationId={modalOrganization.id}
+              />
+            ) : (
+              <p className="hint">Action non autorisée.</p>
+            )
+          ) : canUsers ? (
+            <MembersTable
+              key={`${modalOrganization.id}:${modalOrganization.members.length}:${orgModal.mode}`}
+              organizationId={modalOrganization.id}
+              initialMembers={modalOrganization.members}
+              autoOpenCreate={orgModal.mode === "ajouter"}
+            />
+          ) : (
+            <p className="hint">Action non autorisée.</p>
+          )}
+        </Modal>
       ) : null}
     </section>
   );

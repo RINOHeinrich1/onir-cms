@@ -102,7 +102,7 @@ export function OrganizationsAdminTable({
   initialOrganizations: OrganizationRow[];
   isSuperAdmin: boolean;
   activeOrganizationId: string | null;
-  onOpenMembers?: (organizationId: string) => void;
+  onOpenMembers?: (organizationId: string, mode?: "membres" | "ajouter" | "invitations") => void;
 }) {
   const router = useRouter();
   const [organizations, setOrganizations] = useState<OrganizationRow[]>(initialOrganizations);
@@ -203,7 +203,7 @@ export function OrganizationsAdminTable({
                     <button
                       type="button"
                       className="link-button"
-                      onClick={() => onOpenMembers(organization.id)}
+                      onClick={() => onOpenMembers(organization.id, "membres")}
                     >
                       {organization.membersCount ?? 0}
                     </button>
@@ -229,17 +229,81 @@ export function OrganizationsAdminTable({
                   </td>
                 ) : null}
                 <td data-label="Actions" className="cell-actions">
-                  {isSuperAdmin ? (
+                  <details className="action-menu chatbot-card-menu">
+                    <summary
+                      className="chatbot-card-menu-trigger"
+                      aria-label={`Actions pour ${organization.name}`}
+                    >
+                      ⋯
+                    </summary>
                     <button
                       type="button"
-                      className={`btn small ${organization.suspendedAt === null ? "danger ghost" : ""}`}
-                      onClick={() =>
-                        void setSuspended(organization, organization.suspendedAt === null)
-                      }
-                    >
-                      {organization.suspendedAt === null ? "Suspendre" : "Réactiver"}
-                    </button>
-                  ) : null}
+                      className="action-menu-sheet-backdrop"
+                      aria-label="Fermer le menu"
+                      onClick={(event) => {
+                        const details = event.currentTarget.closest("details");
+                        if (details !== null) details.open = false;
+                      }}
+                    />
+                    <div className="action-menu-panel chatbot-card-menu-panel">
+                      <details className="action-menu-group" open>
+                        <summary className="action-menu-heading">Membres</summary>
+                        <div className="action-menu-group-body">
+                          {onOpenMembers !== undefined ? (
+                            <>
+                              <button
+                                type="button"
+                                className="action-menu-entry"
+                                onClick={() => onOpenMembers(organization.id, "ajouter")}
+                              >
+                                <span className="action-menu-entry-label">
+                                  <strong>Ajouter un membre</strong>
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                className="action-menu-entry"
+                                onClick={() => onOpenMembers(organization.id, "membres")}
+                              >
+                                <span className="action-menu-entry-label">
+                                  <strong>Gérer les membres</strong>
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                className="action-menu-entry"
+                                onClick={() => onOpenMembers(organization.id, "invitations")}
+                              >
+                                <span className="action-menu-entry-label">
+                                  <strong>Invitations</strong>
+                                </span>
+                              </button>
+                            </>
+                          ) : null}
+                        </div>
+                      </details>
+                      {isSuperAdmin ? (
+                        <details className="action-menu-group" open>
+                          <summary className="action-menu-heading">Organisation</summary>
+                          <div className="action-menu-group-body">
+                            <button
+                              type="button"
+                              className="action-menu-entry"
+                              onClick={() =>
+                                void setSuspended(organization, organization.suspendedAt === null)
+                              }
+                            >
+                              <span className="action-menu-entry-label">
+                                <strong>
+                                  {organization.suspendedAt === null ? "Suspendre" : "Réactiver"}
+                                </strong>
+                              </span>
+                            </button>
+                          </div>
+                        </details>
+                      ) : null}
+                    </div>
+                  </details>
                 </td>
               </tr>
             ))}
