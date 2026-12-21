@@ -30,6 +30,7 @@ export function AccountSettings({
   isSuperAdmin,
   initialTab,
   initialPeopleTab,
+  initialUsersTab,
   initialOrganizationId,
   organizations,
   invitations,
@@ -46,6 +47,7 @@ export function AccountSettings({
   isSuperAdmin: boolean;
   initialTab: AccountTab;
   initialPeopleTab: PeopleTab;
+  initialUsersTab: "comptes" | "invitations";
   initialOrganizationId: string | null;
   organizations: OrganizationWithMembers[];
   invitations: InvitationDto[];
@@ -67,7 +69,11 @@ export function AccountSettings({
   const [tab, setTab] = useState<AccountTab>(allowedTabs.has(initialTab) ? initialTab : "compte");
   const [peopleTab, setPeopleTab] = useState<PeopleTab>(initialPeopleTab);
   const [usersTab, setUsersTab] = useState<"comptes" | "invitations">(
-    canUsers ? "comptes" : "invitations",
+    initialUsersTab === "invitations" && canInvitations
+      ? "invitations"
+      : canUsers
+        ? "comptes"
+        : "invitations",
   );
   const initialSelected =
     organizations.find((organization) => organization.id === initialOrganizationId)?.id ??
@@ -222,6 +228,7 @@ export function AccountSettings({
                 name: organization.name,
               }))}
               activeOrganizationId={activeOrganizationId}
+              initialOrganizationId={selectedOrganizationId}
               isSuperAdmin={isSuperAdmin}
               canCreate={canUsers}
             />

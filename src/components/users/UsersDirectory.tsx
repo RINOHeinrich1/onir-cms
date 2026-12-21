@@ -10,6 +10,7 @@ import { FloatingMenu } from "@/components/ui/FloatingMenu";
 import { Modal } from "@/components/ui/Modal";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
+import { UiSelect } from "@/components/ui/UiSelect";
 import { ROLE_LABELS, type Role } from "@/domain/entities/user";
 
 export type DirectoryMembership = { organizationId: string; organizationName: string; role: Role };
@@ -22,22 +23,46 @@ export type DirectoryUser = {
   memberships: DirectoryMembership[];
 };
 
+function UserIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="22"
+      height="22"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21a8 8 0 0 1 16 0" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function UsersDirectory({
   initialUsers,
   organizations,
   activeOrganizationId,
+  initialOrganizationId = null,
   isSuperAdmin,
   canCreate,
 }: {
   initialUsers: DirectoryUser[];
   organizations: { id: string; name: string }[];
   activeOrganizationId: string | null;
+  initialOrganizationId?: string | null;
   isSuperAdmin: boolean;
   canCreate: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
   const [open, setOpen] = useState(false);
+  const [filterOrganizationId, setFilterOrganizationId] = useState(
+    isSuperAdmin
+      ? (initialOrganizationId ?? "")
+      : (initialOrganizationId ?? activeOrganizationId ?? ""),
+  );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [memberships, setMemberships] = useState<MembershipValue[]>([]);
@@ -52,6 +77,13 @@ export function UsersDirectory({
 
   const defaultOrgId = activeOrganizationId ?? organizations[0]?.id ?? null;
   const users = useMemo(() => initialUsers, [initialUsers]);
+  const visibleUsers =
+    filterOrganizationId === ""
+      ? users
+      : users.filter((user) =>
+          user.memberships.some((membership) => membership.organizationId === filterOrganizationId),
+        );
+  const filteredOrganization = organizations.find((org) => org.id === filterOrganizationId) ?? null;
 
   const openCreate = (): void => {
     const initial =
@@ -163,75 +195,111 @@ export function UsersDirectory({
 
   return (
     <section>
-      <div className="tools" style={{ marginBottom: "1rem" }}>
+      <div className="tools" style={{ marginBottom: "1rem", alignItems: "flex-end" }}>
         {canCreate && defaultOrgId !== null ? (
           <button type="button" className="btn small" onClick={openCreate}>
             Créer un utilisateur
           </button>
         ) : null}
+        {organizations.length > 0 ? (
+          <label className="field" style={{ maxWidth: "24rem", marginBottom: 0 }}>
+            <span>
+              Filtrer par organisation
+              {filteredOrganization !== null && isSuperAdmin ? (
+                <button
+                  type="button"
+                  className="link-button"
+                  style={{ marginLeft: "0.75rem" }}
+                  onClick={() => setFilterOrganizationId("")}
+                >
+                  Retirer le filtre
+                </button>
+              ) : null}
+            </span>
+            <UiSelect
+              value={filterOrganizationId}
+              aria-label="Filtrer par organisation"
+              disabled={!isSuperAdmin}
+              onChange={(event) => setFilterOrganizationId(event.target.value)}
+            >
+              <option value="">Toutes les organisations</option>
+              {organizations.map((organization) => (
+                <option key={organization.id} value={organization.id}>
+                  {organization.name}
+                </option>
+              ))}
+            </UiSelect>
+          </label>
+        ) : null}
       </div>
-      <div className="table-scroll">
-        <table className="table table-cards">
-          <thead>
-            <tr>
-              <th>Email</th>
-              <th>Organisations et rôles</th>
-              <th>Statut</th>
-              {isSuperAdmin ? <th aria-label="Actions" /> : null}
-            </tr>
-          </thead>
-          <tbody>
-            {users.map((user) => (
-              <tr key={user.userId}>
-                <td>
+
+      <div className="data-models-grid">
+        {visibleUsers.map((user) => (
+          <article key={user.userId} className="data-model-card">
+            <button
+              type="button"
+              className="data-model-card-main"
+              style={{
+                border: 0,
+                background: "transparent",
+                font: "inherit",
+                textAlign: "left",
+                cursor: isSuperAdmin ? "pointer" : "default",
+                width: "100%",
+              }}
+              onClick={() => {
+                if (isSuperAdmin) openEdit(user);
+              }}
+              disabled={!isSuperAdmin}
+            >
+              <span className="data-model-icon default">
+                <UserIcon />
+              </span>
+              <span className="data-model-copy">
+                <strong>
                   {user.email}
                   {user.isSuperAdmin ? (
                     <span className="badge" style={{ marginLeft: "0.5rem" }}>
                       super-admin
                     </span>
                   ) : null}
-                </td>
-                <td>
-                  <div className="tools">
-                    {user.memberships.map((membership) => (
-                      <span key={membership.organizationId} className="badge muted">
-                        {membership.organizationName} — {ROLE_LABELS[membership.role]}
-                      </span>
-                    ))}
-                  </div>
-                </td>
-                <td>
-                  <span className={`badge ${user.actif ? "" : "muted"}`}>
-                    {user.actif ? "actif" : "inactif"}
-                  </span>
-                  {user.mustChangePassword ? (
-                    <span className="badge orange" style={{ marginLeft: "0.5rem" }}>
-                      mot de passe à changer
-                    </span>
-                  ) : null}
-                </td>
-                {isSuperAdmin ? (
-                  <td>
-                    <FloatingMenu label={`Actions pour ${user.email}`}>
-                      <button type="button" onClick={() => openEdit(user)}>
-                        Modifier
-                      </button>
-                      <button type="button" onClick={() => void toggleActif(user)}>
-                        {user.actif ? "Désactiver" : "Activer"}
-                      </button>
-                    </FloatingMenu>
-                  </td>
-                ) : null}
-              </tr>
-            ))}
-            {users.length === 0 ? (
-              <tr>
-                <td colSpan={isSuperAdmin ? 4 : 3}>Aucun utilisateur.</td>
-              </tr>
+                </strong>
+                <span>
+                  Compte {user.actif ? "actif" : "inactif"}
+                  {user.mustChangePassword ? " · mot de passe à changer" : ""}
+                </span>
+              </span>
+            </button>
+            {isSuperAdmin ? (
+              <FloatingMenu label={`Actions pour ${user.email}`}>
+                <button type="button" onClick={() => openEdit(user)}>
+                  Modifier
+                </button>
+                <button type="button" onClick={() => void toggleActif(user)}>
+                  {user.actif ? "Désactiver" : "Activer"}
+                </button>
+              </FloatingMenu>
             ) : null}
-          </tbody>
-        </table>
+            <div
+              className="tools"
+              style={{ position: "absolute", left: "4.3rem", bottom: "0.55rem", gap: "0.35rem" }}
+            >
+              {user.memberships.map((membership) => (
+                <span key={membership.organizationId} className="badge muted">
+                  {membership.organizationName} — {ROLE_LABELS[membership.role]}
+                </span>
+              ))}
+            </div>
+          </article>
+        ))}
       </div>
+      {visibleUsers.length === 0 ? (
+        <p className="hint">
+          {filteredOrganization === null
+            ? "Aucun utilisateur."
+            : `Aucun utilisateur dans l’organisation « ${filteredOrganization.name} ».`}
+        </p>
+      ) : null}
 
       {open ? (
         <Modal

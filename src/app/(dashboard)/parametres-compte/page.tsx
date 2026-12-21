@@ -124,6 +124,7 @@ export default async function AccountSettingsPage({
       isSuperAdmin={context.actor.isSuperAdmin}
       initialTab={accountTab(params.tab)}
       initialPeopleTab={peopleTab(params.sub)}
+      initialUsersTab={params.sub === "invitations" ? "invitations" : "comptes"}
       initialOrganizationId={params.organization ?? null}
       organizations={withMembers}
       invitations={invitations}

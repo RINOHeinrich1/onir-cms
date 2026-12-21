@@ -11961,6 +11961,19 @@ a.subtab {
   white-space: nowrap;
 }
 
+.data-model-copy .tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+}
+
+.data-model-copy .badge {
+  display: inline-flex;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+}
+
 .data-model-copy span {
   display: -webkit-box;
   overflow: hidden;
