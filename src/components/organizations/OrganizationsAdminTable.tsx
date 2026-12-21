@@ -159,7 +159,10 @@ export function OrganizationsAdminTable({
           const profile = profiles.find((entry) => entry.id === organization.limitProfileId);
           return (
             <article key={organization.id} className="data-model-card">
-              <div className="data-model-card-main">
+              <Link
+                className="data-model-card-main"
+                href={`/parametres-compte?tab=utilisateurs&sub=comptes&organisation=${organization.id}`}
+              >
                 <span className="data-model-icon default">
                   <OrganizationIcon />
                 </span>
@@ -181,7 +184,7 @@ export function OrganizationsAdminTable({
                       : ""}
                   </span>
                 </span>
-              </div>
+              </Link>
               <details className="data-model-menu">
                 <summary aria-label={`Actions pour ${organization.name}`}>⋯</summary>
                 <div className="data-model-menu-panel">

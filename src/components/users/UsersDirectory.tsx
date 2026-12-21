@@ -233,66 +233,82 @@ export function UsersDirectory({
         ) : null}
       </div>
 
-      <div className="data-models-grid">
-        {visibleUsers.map((user) => (
-          <article key={user.userId} className="data-model-card">
-            <button
-              type="button"
-              className="data-model-card-main"
-              style={{
-                border: 0,
-                background: "transparent",
-                font: "inherit",
-                textAlign: "left",
-                cursor: isSuperAdmin ? "pointer" : "default",
-                width: "100%",
-              }}
-              onClick={() => {
-                if (isSuperAdmin) openEdit(user);
-              }}
-              disabled={!isSuperAdmin}
-            >
-              <span className="data-model-icon default">
+      <ul className="data-fiche-list">
+        {visibleUsers.map((user) => {
+          const mainContent = (
+            <div className="data-fiche-main">
+              <div
+                className="data-fiche-thumb"
+                style={{
+                  display: "grid",
+                  placeItems: "center",
+                  background: "var(--surface)",
+                  color: "var(--fg-muted)",
+                }}
+              >
                 <UserIcon />
-              </span>
-              <span className="data-model-copy">
-                <strong>
-                  {user.email}
-                  {user.isSuperAdmin ? (
-                    <span className="badge" style={{ marginLeft: "0.5rem" }}>
-                      super-admin
+              </div>
+              <div className="data-fiche-card-body">
+                <div className="data-fiche-card-head">
+                  <h3 title={user.email}>{user.email}</h3>
+                  <div className="data-fiche-badges">
+                    <span className={`badge ${user.actif ? "" : "muted"}`}>
+                      {user.actif ? "actif" : "inactif"}
                     </span>
-                  ) : null}
-                </strong>
-                <span>
-                  Compte {user.actif ? "actif" : "inactif"}
-                  {user.mustChangePassword ? " · mot de passe à changer" : ""}
-                </span>
-              </span>
-            </button>
-            {isSuperAdmin ? (
-              <FloatingMenu label={`Actions pour ${user.email}`}>
-                <button type="button" onClick={() => openEdit(user)}>
-                  Modifier
-                </button>
-                <button type="button" onClick={() => void toggleActif(user)}>
-                  {user.actif ? "Désactiver" : "Activer"}
-                </button>
-              </FloatingMenu>
-            ) : null}
-            <div
-              className="tools"
-              style={{ position: "absolute", left: "4.3rem", bottom: "0.55rem", gap: "0.35rem" }}
-            >
-              {user.memberships.map((membership) => (
-                <span key={membership.organizationId} className="badge muted">
-                  {membership.organizationName} — {ROLE_LABELS[membership.role]}
-                </span>
-              ))}
+                    {user.isSuperAdmin ? <span className="badge">super-admin</span> : null}
+                    {user.mustChangePassword ? (
+                      <span className="badge orange">mot de passe à changer</span>
+                    ) : null}
+                  </div>
+                </div>
+                <div className="data-fiche-badges" style={{ marginTop: "0.55rem" }}>
+                  {user.memberships.map((membership) => (
+                    <span key={membership.organizationId} className="badge muted">
+                      {membership.organizationName} — {ROLE_LABELS[membership.role]}
+                    </span>
+                  ))}
+                </div>
+              </div>
             </div>
-          </article>
-        ))}
-      </div>
+          );
+          return (
+            <li key={user.userId} className="data-fiche-card">
+              {isSuperAdmin ? (
+                <button
+                  type="button"
+                  style={{
+                    border: 0,
+                    background: "transparent",
+                    padding: 0,
+                    textAlign: "left",
+                    font: "inherit",
+                    color: "inherit",
+                    cursor: "pointer",
+                    minWidth: 0,
+                  }}
+                  onClick={() => openEdit(user)}
+                >
+                  {mainContent}
+                </button>
+              ) : (
+                mainContent
+              )}
+              {isSuperAdmin ? (
+                <div className="data-fiche-actions">
+                  <FloatingMenu label={`Actions pour ${user.email}`}>
+                    <button type="button" onClick={() => openEdit(user)}>
+                      Modifier
+                    </button>
+                    <button type="button" onClick={() => void toggleActif(user)}>
+                      {user.actif ? "Désactiver" : "Activer"}
+                    </button>
+                  </FloatingMenu>
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
       {visibleUsers.length === 0 ? (
         <p className="hint">
           {filteredOrganization === null
