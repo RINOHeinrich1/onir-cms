@@ -117,6 +117,7 @@ export default async function AccountSettingsPage({
 
   return (
     <AccountSettings
+      key={`${params.tab ?? ""}:${params.sub ?? ""}:${params.organization ?? ""}`}
       email={context.user.email}
       role={context.role}
       organizationName={context.organization?.name ?? null}
