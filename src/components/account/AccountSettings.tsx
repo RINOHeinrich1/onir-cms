@@ -66,6 +66,9 @@ export function AccountSettings({
   const allowedTabs = new Set(tabs.map((entry) => entry.id));
   const [tab, setTab] = useState<AccountTab>(allowedTabs.has(initialTab) ? initialTab : "compte");
   const [peopleTab, setPeopleTab] = useState<PeopleTab>(initialPeopleTab);
+  const [usersTab, setUsersTab] = useState<"comptes" | "invitations">(
+    canUsers ? "comptes" : "invitations",
+  );
   const initialSelected =
     organizations.find((organization) => organization.id === initialOrganizationId)?.id ??
     organizations.find((organization) => organization.id === activeOrganizationId)?.id ??
@@ -181,19 +184,62 @@ export function AccountSettings({
         </>
       ) : null}
 
-      {tab === "utilisateurs" && canUsers ? (
-        <UsersDirectory
-          initialUsers={directoryUsers}
-          organizations={organizations.map((organization) => ({
-            id: organization.id,
-            name: organization.name,
-          }))}
-          activeOrganizationId={activeOrganizationId}
-          isSuperAdmin={isSuperAdmin}
-          canCreate={canUsers}
-          invitations={invitations}
-          canInvite={canInvitations}
-        />
+      {tab === "utilisateurs" && (canUsers || canInvitations) ? (
+        <section>
+          <div
+            className="account-subtabs channel-tabs"
+            role="tablist"
+            aria-label="Utilisateurs et invitations"
+          >
+            {canUsers ? (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={usersTab === "comptes"}
+                className="channel-tab"
+                onClick={() => setUsersTab("comptes")}
+              >
+                Utilisateurs
+              </button>
+            ) : null}
+            {canInvitations ? (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={usersTab === "invitations"}
+                className="channel-tab"
+                onClick={() => setUsersTab("invitations")}
+              >
+                Invitations
+              </button>
+            ) : null}
+          </div>
+          {usersTab === "comptes" && canUsers ? (
+            <UsersDirectory
+              initialUsers={directoryUsers}
+              organizations={organizations.map((organization) => ({
+                id: organization.id,
+                name: organization.name,
+              }))}
+              activeOrganizationId={activeOrganizationId}
+              isSuperAdmin={isSuperAdmin}
+              canCreate={canUsers}
+            />
+          ) : null}
+          {usersTab === "invitations" && canInvitations ? (
+            <InvitationsManager
+              key={`utilisateurs:invitations:${isSuperAdmin ? "super" : (activeOrganizationId ?? "none")}`}
+              initialInvitations={invitations}
+              organizations={organizations.map((organization) => ({
+                id: organization.id,
+                name: organization.name,
+              }))}
+              isSuperAdmin={isSuperAdmin}
+              activeOrganizationId={activeOrganizationId}
+              defaultOrganizationId={isSuperAdmin ? null : activeOrganizationId}
+            />
+          ) : null}
+        </section>
       ) : null}
 
       {tab === "acces-api" && canApiKeys ? (
