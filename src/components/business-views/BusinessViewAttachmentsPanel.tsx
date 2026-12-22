@@ -97,7 +97,7 @@ export function BusinessViewAttachmentsPanel({
       exposedColumns: [],
       parameterBindings: [],
       runtimeDefaults: {},
-      cacheTtlSeconds: item.cacheTtlSeconds,
+      cacheTtlSeconds: item.cacheTtlSeconds ?? 60,
     });
   }
   return (
