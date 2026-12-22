@@ -148,6 +148,24 @@ export async function executeBusinessViewForRuntime(
   if (compatibility.status === "incompatible") {
     return { ok: false, error: { code: "CONTRACT_INCOMPATIBLE", message: compatibility.reason } };
   }
+  if (input.surface !== "chat" && Object.keys(input.sources.assistant ?? {}).length > 0) {
+    return {
+      ok: false,
+      error: {
+        code: "INVALID_PARAMETERS",
+        message: "La source assistant est réservée à la surface chat.",
+      },
+    };
+  }
+  if (input.surface === "chat" && Object.keys(input.sources.template ?? {}).length > 0) {
+    return {
+      ok: false,
+      error: {
+        code: "INVALID_PARAMETERS",
+        message: "La source template n’est pas autorisée pour la surface chat.",
+      },
+    };
+  }
   const definitions = extractDefinitions(view.plan);
   const resolved = resolveBusinessViewRuntimeParameters({
     definitions,
