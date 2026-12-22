@@ -32,7 +32,10 @@ export type ViewAttachmentDto = Readonly<{
   surfaces: readonly BusinessViewSurface[];
   enabled: boolean;
   exposedColumnsCount: number;
+  exposedColumns: readonly string[];
   parameterCount: number;
+  parameterBindings: readonly { parameter: string; source: string }[];
+  runtimeDefaults: Record<string, unknown>;
   contractVersion: number;
   contractStatus: AttachmentContractCompatibility["status"];
   cacheTtlSeconds: number;

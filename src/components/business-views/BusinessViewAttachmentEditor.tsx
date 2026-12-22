@@ -15,7 +15,10 @@ export type AttachmentDto = {
   surfaces: ("page" | "widget" | "chat")[];
   enabled: boolean;
   exposedColumnsCount: number;
+  exposedColumns: string[];
   parameterCount: number;
+  parameterBindings: { parameter: string; source: string }[];
+  runtimeDefaults: Record<string, unknown>;
   contractVersion: number;
   contractStatus: "compatible" | "needs_validation" | "incompatible";
   cacheTtlSeconds: number;

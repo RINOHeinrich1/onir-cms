@@ -149,7 +149,7 @@ export function BusinessViewAttachmentsPanel({
               </div>
               <div className="data-fiche-actions">
                 <FloatingMenu label={`Actions pour ${item.projectName}`}>
-                  <button type="button" onClick={() => void openEdit(item)}>
+                  <button type="button" onClick={() => openEdit(item)}>
                     Modifier
                   </button>
                   <button type="button" onClick={() => void toggle(item)}>
