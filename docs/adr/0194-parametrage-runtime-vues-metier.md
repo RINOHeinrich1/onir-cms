@@ -31,14 +31,27 @@ testVariables
 
 runtimeDefaults
   → valeurs par défaut réelles d’exécution
-  → utilisées uniquement si aucune valeur runtime n’est fournie
+  → utilisées uniquement si aucune valeur n’est fournie par une source autorisée
 ```
 
-Un paramètre non résolu à l’exécution :
+Ordre obligatoire de résolution à l’exécution :
 
-- `required: true` → erreur `MISSING_PARAMETER` ;
-- `required: false` et `nullable: true` → `NULL` contrôlé ;
-- sinon → erreur ou valeur `runtimeDefaults`.
+```text
+1. Vérifier les sources autorisées et rejeter toute tentative non autorisée
+2. Si une valeur fournie existe :
+   - valeur non nulle → validation type/contraintes → utilisée
+   - null explicite → accepté si nullable=true, sinon INVALID_PARAMETER_VALUE
+     → un null explicite accepté n’appelle JAMAIS un runtimeDefaults
+3. Si aucune valeur n’est fournie :
+   - appliquer runtimeDefaults d’attachement puis de vue, si autorisés et valides
+4. Si le paramètre reste non résolu :
+   - required=true → MISSING_PARAMETER
+   - required=false et nullable=true → NULL contrôlé
+   - required=false et nullable=false → MISSING_PARAMETER
+5. Valider type, contraintes, options, bornes et budgets
+```
+
+`required=true` produit donc `MISSING_PARAMETER` uniquement après épuisement des sources autorisées et des `runtimeDefaults` applicables.
 
 Les vues existantes ne sont pas automatiquement basculées de `testVariables` vers `runtimeDefaults` : une action explicite de promotion/migration est nécessaire. Sans valeur runtime valide, l’exécution échoue explicitement.
 
@@ -190,43 +203,64 @@ assistant
 
 `runtimeDefaults` n’est pas une source concurrente : c’est la couche de secours appliquée après filtrage des sources autorisées et absence de valeur fournie. En conséquence :
 
-- `allowedSources` contrôle uniquement les origines des valeurs fournies par les consommateurs ;
+- `allowedSources` contrôle uniquement les origines des valeurs fournies par les consommateurs ; hors interdiction `system`/`actor`, un défaut ne dépend pas de `allowedSources` ;
 - la présence d’un `runtimeDefaults` n’oblige pas à déclarer `runtime` dans `allowedSources` ;
 - un `runtimeDefaults` ne peut jamais alimenter un paramètre `system` ou `actor` ;
-- un `runtimeDefaults` doit respecter le type, les contraintes, les options et la nullabilité du paramètre.
+- un `runtimeDefaults` doit respecter le type, les contraintes, les options et la nullabilité du paramètre ;
+- un `runtimeDefaults` n’est applicable que si le paramètre existe dans le contrat validé, si `allowedSources` ne contient ni `system` ni `actor`, et si le défaut est valide pour le type et les contraintes ;
+- un `runtimeDefaults` à `null` n’est valide que si `nullable=true` ;
+- un `null` explicite accepté court-circuite l’application de tout défaut.
 
 #### 6.2 Algorithme de résolution
 
 ```text
 1. Vérifier les tentatives de fourniture de valeurs :
    → toute tentative depuis une source non autorisée est REJETÉE explicitement
-   → erreur SOURCE_NOT_ALLOWED (jamais ignorée silencieusement)
-2. Appliquer la priorité entre sources autorisées :
+   → erreur SOURCE_NOT_ALLOWED ou UNKNOWN_PARAMETER (jamais ignorée silencieusement)
+
+2. Appliquer la priorité entre sources autorisées pour les valeurs fournies :
    system > actor > runtime > template > assistant
-3. Si aucune valeur n’est trouvée :
-   a. runtimeDefaults de l’attachement (si présent et autorisé)
-   b. runtimeDefaults de la vue (si présent)
-4. Vérifier required / nullable / valeur explicite null
-5. Valider type, contraintes, options, bornes et budgets
+
+3. Si une valeur fournie existe :
+   a. valeur non nulle → valider type/contraintes/options → utiliser cette valeur
+   b. null explicite → si nullable=true, utiliser NULL et NE PAS appliquer de défaut ;
+     sinon INVALID_PARAMETER_VALUE
+
+4. Si aucune valeur fournie n’existe :
+   a. runtimeDefaults de l’attachement, uniquement si :
+      - paramètre existant dans le contrat validé ;
+      - allowedSources ne contient ni system ni actor ;
+      - valeur valide pour le type/contraintes/options/nullable
+   b. runtimeDefaults de la vue, mêmes conditions
+   c. si le défaut est invalide → INVALID_RUNTIME_DEFAULT (jamais ignoré)
+
+5. Si aucune valeur n’est résolue (ni fournie, ni défaut) :
+   - required=true  → MISSING_PARAMETER (quel que soit nullable)
+   - required=false nullable=true  → NULL contrôlé
+   - required=false nullable=false → MISSING_PARAMETER
+
+6. Valider type, contraintes, options, bornes et budgets
 ```
 
-Le rejet explicite signifie que si un client, un template ou l’assistant tente de fournir une valeur pour un paramètre réservé à `system` ou `actor`, le moteur échoue avec une erreur dédiée. Il ne remplace pas silencieusement la valeur et ne l’ignore pas.
+Le rejet explicite signifie que si un client, un template ou l’assistant tente de fournir une valeur pour un paramètre réservé à `system` ou `actor`, le moteur échoue avec une erreur dédiée. Il ne remplace pas silencieusement la valeur et ne l’ignore pas. Un paramètre `runtimeDefaults` ne peut jamais servir de substitut à une valeur `system` ou `actor`.
 
 Une valeur `system` ou `actor` ne peut donc jamais être remplacée par une valeur `runtime`, `template`, `assistant` ou un défaut. Un paramètre `allowedSources: ["system"]` refuse structurellement toute autre source.
 
 #### 6.3 Absence, `null` et table de vérité
 
 ```text
-Valeur fournie non nulle → validation type + contraintes
-Valeur explicitement null → acceptée si nullable = true, sinon INVALID_PARAMETER_VALUE
-Valeur absente            → défaut si runtimeDefaults ; sinon :
+Valeur fournie non nulle        → validation type + contraintes → valeur utilisée
+Valeur explicitement null       → acceptée si nullable=true → NULL utilisé
+                                 → sinon INVALID_PARAMETER_VALUE
+Valeur absente                  → runtimeDefaults applicables d'abord
+                                 → sinon :
   required=true  nullable=false → MISSING_PARAMETER
   required=true  nullable=true  → MISSING_PARAMETER
   required=false nullable=false → MISSING_PARAMETER
   required=false nullable=true  → NULL contrôlé
 ```
 
-`required` signifie que la clé doit être résolue (valeur ou défaut autorisé). `nullable` signifie que `null` explicite est accepté. `required` n’est jamais assoupli par `nullable`.
+Un paramètre `required=true` n’est déclaré manquant qu’après l’étape des sources fournies et celle des `runtimeDefaults` applicables. `nullable` autorise uniquement `null` explicite ou le `NULL` contrôlé d’un paramètre optionnel absent ; il n’assouplit jamais `required`.
 
 #### 6.4 Séparation valeur métier / résolution technique
 
@@ -286,7 +320,8 @@ runtimeDefaults d’attachement
 Règles :
 
 - un défaut d’attachement ne peut concerner qu’un paramètre existant dans la version de contrat validée de la vue ;
-- un défaut d’attachement ne peut pas définir un paramètre `system` ou `actor` ni contourner `allowedSources` ;
+- un défaut d’attachement ne peut pas définir un paramètre `system` ou `actor`, ni contourner `allowedSources` ;
+- un défaut ne s’applique que si le paramètre existe dans la version de contrat validée et si `allowedSources` ne contient ni `system` ni `actor` ;
 - les `runtimeDefaults` (vue et attachement) ne sont pas des sources fournies : ils n’exigent pas `runtime` dans `allowedSources` et ne participent jamais à la priorité des sources ; ils ne s’appliquent qu’en l’absence de valeur fournie par une source autorisée ;
 - un défaut d’attachement remplace le défaut de la vue pour ce paramètre, sans modifier la vue ;
 - les types et contraintes du défaut sont validés lors de l’enregistrement de l’attachement et revalidés à l’exécution ;
@@ -318,68 +353,119 @@ Chaque vue porte un contrat de paramètres versionné :
 
 ```text
 parameterContractVersion : entier
-parameterContractHash    : hash canonique du contrat d'exécution des paramètres
+parameterContractHash    : empreinte canonique complète (intégrité / cache)
+parameterSemanticHash    : empreinte canonique des règles qui influencent l'exécution
 ```
 
-Le hash canonique couvre tout ce qui peut modifier le résultat d’une exécution à paramètres fournis identiques :
+### 11.1 Deux empreintes distinctes
+
+`parameterContractHash` couvre l’ensemble du contrat sérialisé de façon canonique :
 
 ```text
-- définitions des paramètres (nom, type, required, nullable, options, labels)
+- définitions des paramètres (nom, type, required, nullable, options)
+- labels, descriptions et métadonnées de présentation des paramètres/options
 - allowedSources et règles de priorité
 - contraintes (min, max, pattern, maxItems, mapping)
 - runtimeDefaults de la vue
 - version sémantique du contrat de paramètres
 ```
 
-Les `runtimeDefaults` d’attachement n’entrent pas dans le hash de la vue : ils appartiennent à l’attachement et sont couverts par son propre hash/révision de validation.
+Il sert à l’intégrité, à l’invalidation de cache et à la détection de toute modification.
 
-Les versions publiées du contrat sont **immuables**. Toute modification du contrat de paramètres crée une nouvelle version (ou marque une révision incompatible) ; les attachments et bindings publiés ne basculent jamais silencieusement.
-
-#### Changements compatibles
+`parameterSemanticHash` couvre uniquement ce qui peut modifier la résolution ou le résultat :
 
 ```text
-ajout d'un paramètre optionnel avec nullable=true ou runtimeDefaults
-ajout d'une option enum sans modifier les valeurs existantes
-ajout d'une source autorisée sans changer la priorité des sources existantes (à valider explicitement)
+- noms, types, required, nullable
+- allowedSources et priorité
+- options (valeurs), mappings, contraintes, bornes
+- runtimeDefaults de la vue
+- version sémantique du contrat
 ```
 
-#### Changements incompatibles
+Il exclut les éléments purement descriptifs (`label`, `description`, labels/descriptions d’options, ordre d’affichage). La compatibilité est calculée à partir du diff sémantique, pas du seul hash complet.
+
+Conséquence : modifier uniquement `label`, `description` ou un libellé d’option :
 
 ```text
-suppression ou renommage d'un paramètre
-changement de type
-passage required false → true
-passage nullable true → false
-réduction des options enum
-changement de allowedSources ou de priorité affectant la résolution
-changement de mapping structurel
-changement de bornes LIMIT ou de comportement multi
-changement de runtimeDefaults modifiant le résultat par défaut
+parameterContractHash change
+parameterSemanticHash ne change pas
+→ changement classé compatible
+→ revalidation/hash mis à jour sans migration de configuration consommateur
 ```
 
-#### Matrice de compatibilité déterministe
+Les `runtimeDefaults` d’attachement n’entrent dans aucun des deux hash de la vue : ils appartiennent à l’attachement et sont couverts par son propre hash/révision de validation.
 
-La classification compatible / incompatible doit être codifiée dans un validateur testé, pas laissée à l’appréciation de l’implémentation. Toute modification du contrat déclenche une analyse et produit un statut :
+Les versions publiées du contrat sont **immuables**. Toute modification du contrat de paramètres crée une nouvelle version de contrat ; les attachments et bindings publiés ne basculent jamais silencieusement.
+
+### 11.2 Matrice de compatibilité déterministe
+
+La classification `compatible` / `needs_validation` / `incompatible` est calculée par un validateur testé selon les règles suivantes, sans interprétation libre de l’implémentation.
+
+#### `compatible` — aucune modification sémantique pour les usages existants
 
 ```text
-compatible
-  → aucune modification de la sémantique pour les valeurs existantes
-  → revalidation explicite ou automatique contrôlée et tracée
-  → le consommateur n'est pas forcé de migrer immédiatement
+- changement de label, description, label/description d'option, ordre d'affichage
+- ajout d'un paramètre optionnel (required=false) avec nullable=true ou runtimeDefaults,
+  sans modifier les expressions existantes
+- ajout d'une option enum (élargissement du domaine accepté)
+- élargissement d'une borne (min plus bas, max plus haut, maxItems plus grand)
+- relâchement d'une contrainte sans invalider les valeurs existantes
+```
 
-needs_validation
-  → le consommateur peut rester lisible mais ne doit pas être exécuté
-    tant que la compatibilité avec sa configuration n'est pas confirmée
+Effet : le consommateur peut être revalidé automatiquement ou par procédure tracée ; aucune migration de configuration n’est obligatoire. Le hash complet est mis à jour.
 
-incompatible
-  → nouvelle version de contrat obligatoire
-  → aucun basculement silencieux vers la nouvelle version
+#### `needs_validation` — structure compatible mais comportement potentiellement modifié
+
+```text
+- modification d'un runtimeDefaults de la vue (change le résultat par défaut)
+- ajout d'une source à allowedSources (une valeur auparavant ignorée peut désormais s'appliquer)
+- relâchement de required (true → false) ou de nullable (false → true)
+  (de nouveaux appels auparavant refusés deviennent possibles)
+- changement d'une valeur de runtimeDefaults sans changement de type
+```
+
+Effet : le consommateur reste lisible sur son ancienne version ou passe en `needs_validation` ; il ne doit pas être exécuté sur la nouvelle version tant que la compatibilité avec sa configuration n’est pas confirmée explicitement. Aucun basculement automatique.
+
+#### `incompatible` — rupture du contrat ou changement de sémantique existante
+
+```text
+- suppression ou renommage d'un paramètre
+- changement de type
+- passage required false → true
+- passage nullable true → false
+- suppression ou renommage d'une valeur d'option enum
+- suppression d'une source de allowedSources
+- changement de priorité entre sources autorisées
+- changement de mapping structurel (cible ou direction)
+- resserrement d'une borne ou d'une contrainte
+- changement de bornes LIMIT ou de comportement multi
+- déplacement d'un runtimeDefaults vers un paramètre system/actor ou défaut invalide
+```
+
+Effet : l’ancienne version reste référencée par les consommateurs existants ; la nouvelle version exige une reconfiguration/revalidation explicite et ne peut jamais être adoptée silencieusement.
+
+#### Procédure de revalidation
+
+```text
+1. calcul du diff sémantique entre version N et version N+1
+2. calcul du statut compatible / needs_validation / incompatible
+3. compatible :
+     mise à jour du hash + journal de revalidation ;
+     le consommateur peut continuer sans changement de configuration
+4. needs_validation :
+     attachement/binding marqué needs_validation ;
+     exécution refusée sur la nouvelle version jusqu'à validation explicite ;
+     l'ancienne version reste disponible pour les consommateurs épinglés
+5. incompatible :
+     nouvelle version de contrat obligatoire ;
+     attachement/binding doit être reconfiguré ou republié ;
+     aucun basculement automatique
 ```
 
 #### Effets sur les consommateurs
 
 - **vue** : l’édition incompatible crée une nouvelle version de contrat ; l’ancienne version reste référencée par les consommateurs existants ;
-- **attachement** : stocke `validatedContractVersion` et `validatedContractHash` ; une nouvelle version incompatible passe l’attachement en `needs_validation` (ou `disabled`) et refuse l’exécution tant qu’il n’est pas revalidé ;
+- **attachement** : stocke `validatedContractVersion`, `validatedContractHash` et `validatedSemanticHash` ; une nouvelle version `needs_validation` ou `incompatible` passe l’attachement en `needs_validation` (ou `disabled`) et refuse l’exécution sur la nouvelle version tant qu’il n’est pas revalidé ; l’ancienne version validée reste exploitable tant que le consommateur y est épinglé ;
 - **binding template** : stocke la version/hash validés à la publication ; une incompatibilité bloque la publication ou invalide le binding ;
 - **assistant** : le catalogue ne présente que les attachements valides pour la version courante ;
 - **exécution runtime** : refuse `CONTRACT_VERSION_INCOMPATIBLE` / `ATTACHMENT_NEEDS_VALIDATION` sans fallback silencieux ;
@@ -409,7 +495,10 @@ incompatible
 - mise à jour ADR-0187, ADR-0188 et ADR-0193 (référence à ADR-0194 comme prérequis) ;
 - documentation DSL/SDK si exposée ;
 - tests de compatibilité des vues existantes ;
-- tests de sécurité, injection, paramètres inconnus, `required`, `nullable`, `multi`, `LIMIT`, `runtimeDefaults`, masquage.
+- tests de sécurité, injection, paramètres inconnus, `required`, `nullable`, `multi`, `LIMIT`, `runtimeDefaults`, masquage ;
+- tests de résolution : null explicite vs absent, ordre sources → défauts → required/nullable ;
+- tests de compatibilité : matrice `compatible` / `needs_validation` / `incompatible`, labels seuls compatibles, changement de défaut `needs_validation`, suppression d'option `incompatible` ;
+- tests d'empreintes : `parameterContractHash` change sur métadonnée, `parameterSemanticHash` inchangé, hash canonique stable.
 
 ## Plan d’implémentation
 
@@ -426,10 +515,10 @@ incompatible
 ### Phase 2 — Résolution et validation runtime
 - filtrage `allowedSources` puis priorité `system > actor > runtime > template > assistant` ;
 - résolution `runtimeDefaults` attachement puis vue ;
-- gestion exhaustive `required` / `nullable` / absent / `null` ;
+- gestion exhaustive `required` / `nullable` / absent / `null` ; `required=true` vérifié après sources et `runtimeDefaults` ; un `null` explicite ne déclenche pas de défaut ;
 - erreurs normalisées et budgets ;
 - rejet explicite `SOURCE_NOT_ALLOWED` des tentatives de sources non autorisées ;
-- calcul et vérification de `parameterContractVersion` / `parameterContractHash` (incluant `runtimeDefaults` de la vue) ;
+- calcul et vérification de `parameterContractVersion`, `parameterContractHash` (hash complet) et `parameterSemanticHash` (compatibilité) ;
 - préparation du seam valeur métier → valeur technique, sans moteur d’intentions complet.
 
 ### Phase 3 — Compilation et exécution
@@ -445,6 +534,7 @@ incompatible
 - formulaire runtime backoffice ;
 - migration contrôlée `testVariables` → `runtimeDefaults` avec prévisualisation et audit ;
 - tests de non-régression des vues existantes et des templates/bundles ;
+- tests complets de la matrice `compatible` / `needs_validation` / `incompatible` et de la distinction hash complet / hash sémantique ;
 - vérification que les futurs bindings ADR-0193 respectent `allowedSources`, priorité, version/hash et `runtimeDefaults` d’attachement ;
 - démarrage des lots attachements/templates/assistant une fois le contrat gelé.
 
@@ -458,11 +548,16 @@ incompatible
 - un paramètre `system` ou `actor` ne peut être fourni par `runtime`, `template`, `assistant` ou un défaut ;
 - un paramètre inconnu est rejeté ;
 - `required` / `nullable` / absent / `null` explicite suivent la table de vérité ;
+- `required=true` ne produit `MISSING_PARAMETER` qu'après sources autorisées et `runtimeDefaults` applicables ;
+- un `null` explicite accepté ne déclenche jamais l'application d'un `runtimeDefaults` ;
+- un `runtimeDefaults` ne s'applique que si le paramètre existe, n'est pas `system`/`actor`, et respecte type/contraintes/options/nullable ;
 - `runtimeDefaults` d’attachement peuvent adapter un paramètre sans modifier la vue et sans contourner `allowedSources` ;
 - `runtimeDefaults` ne sont pas des sources et ne nécessitent pas `runtime` dans `allowedSources` ;
 - toute tentative de fournir une valeur depuis une source non autorisée est rejetée explicitement (`SOURCE_NOT_ALLOWED`) ;
-- `parameterContractHash` couvre les définitions, contraintes, sources, mappings et `runtimeDefaults` de la vue ;
-- la classification compatible / needs_validation / incompatible est déterministe et couverte par des tests ;
+- `parameterContractHash` couvre le contrat complet, y compris les métadonnées descriptives ;
+- `parameterSemanticHash` couvre les règles de résolution/exécution et exclut les métadonnées purement descriptives ;
+- une modification purement descriptive change `parameterContractHash` mais reste classée `compatible` (hash sémantique inchangé) ;
+- la classification compatible / needs_validation / incompatible est déterministe, documentée par des exemples et couverte par des tests ;
 - un paramètre `sensitive` est masqué dans les logs, traces, audit, erreurs et diagnostics ;
 - un changement incompatible de contrat invalide ou gèle les attachements/bindings dépendants sans fallback silencieux ;
 - les vues existantes sans paramètres runtime continuent de fonctionner ;
