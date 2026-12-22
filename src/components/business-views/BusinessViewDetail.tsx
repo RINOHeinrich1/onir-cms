@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { BusinessViewDefaultsPromotionPanel } from "./BusinessViewDefaultsPromotionPanel";
 import { BusinessViewRuntimeParametersForm } from "./BusinessViewRuntimeParametersForm";
 import { BusinessViewVisualization } from "./BusinessViewVisualization";
 import { extractBusinessViewParameterDefinitions } from "./business-view-parameters";
@@ -92,6 +93,12 @@ export function BusinessViewDetail({
           ← Vues métier
         </Link>
         <div className="tools" style={{ margin: 0 }}>
+          {view.runtimeDefaults !== undefined || parameterDefinitions.length > 0 ? (
+            <p className="hint" style={{ marginTop: "0.5rem" }}>
+              Contrat de paramètres : version{" "}
+              {(view as { parameterContractVersion?: number }).parameterContractVersion ?? 1}
+            </p>
+          ) : null}
           {parameterDefinitions.length > 0 ? (
             <div style={{ marginTop: "0.75rem" }}>
               <h4 style={{ margin: "0 0 0.5rem" }}>Paramètres de l’analyse</h4>
