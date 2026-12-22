@@ -823,7 +823,15 @@ export function BusinessViewsPanel({
               setResult({
                 kind: "plan",
                 view: parameterView,
-                execution: exec,
+                execution: {
+                  status: exec.status === "empty" ? "empty" : "ok",
+                  columns: exec.columns ?? [],
+                  rows: exec.rows ?? [],
+                  rowCount: exec.rowCount ?? 0,
+                  truncated: exec.truncated ?? false,
+                  emptyResult: exec.emptyResult ?? false,
+                  executedAt: exec.executedAt ?? new Date().toISOString(),
+                },
                 explanation: {
                   planSummary: "",
                   modelsUsed: [],
