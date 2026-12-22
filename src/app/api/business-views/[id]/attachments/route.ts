@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { errorResponse } from "@/app/api/_lib/errors";
 import { requireRole } from "@/app/api/_lib/require-user";
+import { listViewAttachments } from "@/application/use-cases/business-views/list-view-attachments";
 import {
   type BusinessViewSurface,
   validateAttachmentShape,

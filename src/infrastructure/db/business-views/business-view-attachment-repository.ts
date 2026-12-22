@@ -1,12 +1,15 @@
 import type { Pool } from "pg";
 import type {
   BusinessViewAttachmentRepository,
+  ProjectBusinessViewDto,
   UpsertAttachmentInput,
+  ViewAttachmentDto,
 } from "@/application/ports/business-view-attachment-repository";
-import type {
-  BusinessViewAttachment,
-  BusinessViewSurface,
-  TemplateBusinessViewBinding,
+import {
+  type BusinessViewAttachment,
+  type BusinessViewSurface,
+  type TemplateBusinessViewBinding,
+  validateAttachmentContract,
 } from "@/domain/business-views/runtime-attachment";
 import { tenantQuery } from "@/infrastructure/db/tenant-transaction";
 
@@ -97,6 +100,38 @@ function toBinding(row: BindingRow): TemplateBusinessViewBinding {
     updatedAt: iso(row.updated_at) ?? "",
   };
 }
+type ReadableRow = AttachmentRow & {
+  view_title: string;
+  view_question: string;
+  project_name: string;
+  view_version: number | null;
+  view_contract_hash: string | null;
+  view_semantic_hash: string | null;
+};
+function toReadable(row: ReadableRow): ProjectBusinessViewDto {
+  const view = {
+    version: row.view_version ?? 1,
+    contractHash: row.view_contract_hash ?? "",
+    semanticHash: row.view_semantic_hash ?? "",
+  };
+  const compatibility = validateAttachmentContract(toAttachment(row), view);
+  return {
+    id: row.id,
+    projectId: row.chat_link_id,
+    projectName: row.project_name,
+    viewId: row.business_view_id,
+    viewTitle: row.view_title,
+    viewQuestion: row.view_question,
+    surfaces: row.surfaces as BusinessViewSurface[],
+    enabled: row.enabled,
+    exposedColumnsCount: Array.isArray(row.exposed_columns) ? row.exposed_columns.length : 0,
+    parameterCount: Array.isArray(row.exposed_columns) ? 0 : 0,
+    contractVersion: view.version,
+    contractStatus: compatibility.status,
+    cacheTtlSeconds: row.cache_ttl_seconds,
+    updatedAt: iso(row.updated_at) ?? "",
+  };
+}
 export function pgBusinessViewAttachmentRepository(pool: Pool): BusinessViewAttachmentRepository {
   return {
     async findForRuntime(organizationId, attachmentId, chatLinkId, surface) {
@@ -167,6 +202,24 @@ export function pgBusinessViewAttachmentRepository(pool: Pool): BusinessViewAtta
         [organizationId, templateVersionId, contractKey, surface],
       );
       return rows.map(toBinding);
+    },
+    async listViewAttachmentsReadable(organizationId, businessViewId) {
+      const { rows } = await tenantQuery<ReadableRow>(
+        pool,
+        organizationId,
+        `SELECT a.*, v.title AS view_title, v.question AS view_question, v.parameter_contract_version AS view_version, v.parameter_contract_hash AS view_contract_hash, v.parameter_semantic_hash AS view_semantic_hash, l.label AS project_name FROM business_view_attachments a JOIN business_views v ON v.id = a.business_view_id JOIN chat_links l ON l.id = a.chat_link_id WHERE a.organization_id = $1 AND a.business_view_id = $2 ORDER BY a.updated_at DESC`,
+        [organizationId, businessViewId],
+      );
+      return rows.map((row) => toReadable(row));
+    },
+    async listProjectBusinessViewsReadable(organizationId, chatLinkId) {
+      const { rows } = await tenantQuery<ReadableRow>(
+        pool,
+        organizationId,
+        `SELECT a.*, v.title AS view_title, v.question AS view_question, v.parameter_contract_version AS view_version, v.parameter_contract_hash AS view_contract_hash, v.parameter_semantic_hash AS view_semantic_hash, l.label AS project_name FROM business_view_attachments a JOIN business_views v ON v.id = a.business_view_id JOIN chat_links l ON l.id = a.chat_link_id WHERE a.organization_id = $1 AND a.chat_link_id = $2 ORDER BY a.updated_at DESC`,
+        [organizationId, chatLinkId],
+      );
+      return rows.map((row) => toReadable(row));
     },
   };
 }

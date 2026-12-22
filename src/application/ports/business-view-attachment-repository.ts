@@ -1,5 +1,6 @@
 import type { ParameterRuntimeDefaults } from "@/domain/business-views/parameter-contract";
 import type {
+  AttachmentContractCompatibility,
   BusinessViewAttachment,
   BusinessViewSurface,
   TemplateBusinessViewBinding,
@@ -22,6 +23,24 @@ export type UpsertAttachmentInput = Readonly<{
   createdBy?: string | null;
 }>;
 
+export type ViewAttachmentDto = Readonly<{
+  id: string;
+  projectId: string;
+  projectName: string;
+  viewId: string;
+  viewTitle: string;
+  surfaces: readonly BusinessViewSurface[];
+  enabled: boolean;
+  exposedColumnsCount: number;
+  parameterCount: number;
+  contractVersion: number;
+  contractStatus: AttachmentContractCompatibility["status"];
+  cacheTtlSeconds: number;
+  updatedAt: string;
+}>;
+
+export type ProjectBusinessViewDto = ViewAttachmentDto & Readonly<{ viewQuestion: string }>;
+
 export type BusinessViewAttachmentRepository = {
   findForRuntime(
     organizationId: string,
@@ -43,4 +62,12 @@ export type BusinessViewAttachmentRepository = {
     contractKey: string,
     surface: BusinessViewSurface,
   ): Promise<TemplateBusinessViewBinding[]>;
+  listViewAttachmentsReadable(
+    organizationId: string,
+    businessViewId: string,
+  ): Promise<ViewAttachmentDto[]>;
+  listProjectBusinessViewsReadable(
+    organizationId: string,
+    chatLinkId: string,
+  ): Promise<ProjectBusinessViewDto[]>;
 };
