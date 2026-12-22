@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { deriveBusinessViewTitle } from "@/domain/business-views/title";
+import { BusinessViewRuntimeParametersForm } from "./BusinessViewRuntimeParametersForm";
 import { BusinessViewVisualization } from "./BusinessViewVisualization";
+import { extractBusinessViewParameterDefinitions } from "./business-view-parameters";
 
 type ModelOption = { id: string; label: string; version: number };
 type ProjectOption = { id: string; label: string; modelIds: string[] };
@@ -14,6 +16,8 @@ type ViewDto = {
   status: string;
   updatedAt: string;
   lastExecutedAt: string | null;
+  plan?: unknown;
+  runtimeDefaults?: Record<string, unknown>;
 };
 type Execution = {
   status: "ok" | "empty";
@@ -337,6 +341,7 @@ export function BusinessViewsPanel({
   const [runningId, setRunningId] = useState<string | null>(null);
   const [result, setResult] = useState<DisplayResult | null>(null);
   const [liveTrace, setLiveTrace] = useState<TraceEvent[]>([]);
+  const [parameterView, setParameterView] = useState<ViewDto | null>(null);
   const [detail, setDetail] = useState<{
     view: ViewDto;
     sql: string;
@@ -527,6 +532,14 @@ export function BusinessViewsPanel({
     } finally {
       setRunningId(null);
     }
+  }
+
+  function executeOrOpen(view: ViewDto): void {
+    if (extractBusinessViewParameterDefinitions(view.plan).length > 0) {
+      setParameterView(view);
+      return;
+    }
+    void execute(view);
   }
 
   async function openDetails(view: ViewDto): Promise<void> {
@@ -771,9 +784,13 @@ export function BusinessViewsPanel({
                           type="button"
                           className="btn small"
                           disabled={!canWrite || runningId !== null}
-                          onClick={() => void execute(view)}
+                          onClick={() => executeOrOpen(view)}
                         >
-                          {runningId === view.id ? "Exécution…" : "Exécuter"}
+                          {runningId === view.id
+                            ? "Exécution…"
+                            : extractBusinessViewParameterDefinitions(view.plan).length > 0
+                              ? "Paramétrer et exécuter"
+                              : "Exécuter"}
                         </button>
                         <button
                           type="button"
@@ -792,6 +809,44 @@ export function BusinessViewsPanel({
           )}
         </section>
       )}
+      {parameterView !== null ? (
+        <Modal
+          title={`Paramétrer et exécuter — ${parameterView.title}`}
+          onClose={() => setParameterView(null)}
+        >
+          <p className="hint">{parameterView.question}</p>
+          <BusinessViewRuntimeParametersForm
+            viewId={parameterView.id}
+            definitions={extractBusinessViewParameterDefinitions(parameterView.plan)}
+            runtimeDefaults={parameterView.runtimeDefaults ?? {}}
+            onExecuted={(exec) => {
+              setResult({
+                kind: "plan",
+                view: parameterView,
+                execution: exec,
+                explanation: {
+                  planSummary: "",
+                  modelsUsed: [],
+                  columnsUsed: [],
+                  selectionCriteria: [],
+                  testPerformed: {
+                    data: {},
+                    executed: true,
+                    rowCount: exec.rowCount ?? 0,
+                    emptyResult: exec.emptyResult ?? false,
+                  },
+                  answersQuestion: true,
+                  confirmation: "",
+                  whyItAnswers: "",
+                  assumptions: [],
+                  limitations: [],
+                },
+              });
+              setParameterView(null);
+            }}
+          />
+        </Modal>
+      ) : null}
       {detail !== null ? (
         <Modal title={`Détails — ${detail.view.title}`} onClose={() => setDetail(null)} wide>
           <div style={{ display: "grid", gap: "1rem" }}>
@@ -817,7 +872,9 @@ export function BusinessViewsPanel({
               </pre>
             </div>
             <div>
-              <h4 style={{ margin: "0 0 0.4rem" }}>Variables de test</h4>
+              <h4 style={{ margin: "0 0 0.4rem" }}>
+                Outils de conception — Valeurs de test (génération uniquement)
+              </h4>
               <pre
                 className="data-mapping-preview"
                 style={{ whiteSpace: "pre-wrap", overflowX: "auto" }}

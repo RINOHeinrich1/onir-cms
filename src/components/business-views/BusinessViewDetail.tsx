@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { BusinessViewRuntimeParametersForm } from "./BusinessViewRuntimeParametersForm";
 import { BusinessViewVisualization } from "./BusinessViewVisualization";
+import { extractBusinessViewParameterDefinitions } from "./business-view-parameters";
 
 type Explanation = {
   planSummary?: string;
@@ -40,6 +42,7 @@ export function BusinessViewDetail({
     compiledSql: string;
     plan: unknown;
     testVariables: Record<string, unknown>;
+    runtimeDefaults?: Record<string, unknown>;
     explanation: Explanation | null;
     visualization: {
       kind?: string;
@@ -56,6 +59,7 @@ export function BusinessViewDetail({
   const [execution, setExecution] = useState<Execution | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const parameterDefinitions = extractBusinessViewParameterDefinitions(view.plan);
 
   async function execute(): Promise<void> {
     setPending(true);
@@ -88,9 +92,24 @@ export function BusinessViewDetail({
           ← Vues métier
         </Link>
         <div className="tools" style={{ margin: 0 }}>
-          <button type="button" className="btn" disabled={pending} onClick={() => void execute()}>
-            {pending ? "Exécution…" : "Exécuter"}
-          </button>
+          {parameterDefinitions.length > 0 ? (
+            <div style={{ marginTop: "0.75rem" }}>
+              <h4 style={{ margin: "0 0 0.5rem" }}>Paramètres de l’analyse</h4>
+              <BusinessViewRuntimeParametersForm
+                viewId={view.id}
+                definitions={parameterDefinitions}
+                runtimeDefaults={view.runtimeDefaults ?? {}}
+                onExecuted={(result) => {
+                  setExecution(result);
+                  setError(null);
+                }}
+              />
+            </div>
+          ) : (
+            <button type="button" className="btn" disabled={pending} onClick={() => void execute()}>
+              {pending ? "Exécution…" : "Exécuter"}
+            </button>
+          )}
           <button type="button" className="btn ghost small" onClick={() => void remove()}>
             Supprimer
           </button>
