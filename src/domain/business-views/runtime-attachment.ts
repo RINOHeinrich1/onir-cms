@@ -135,3 +135,45 @@ export function attachmentAllowsSurface(
 ): boolean {
   return attachment.enabled && attachment.surfaces.includes(surface);
 }
+
+export type TemplateBindingPublicationValidation = Readonly<{
+  ok: boolean;
+  errors: readonly string[];
+}>;
+
+export function validateTemplateBusinessViewBindingForPublication(
+  binding: Pick<
+    TemplateBusinessViewBinding,
+    "surface" | "validatedContractVersion" | "validatedContractHash" | "validatedSemanticHash"
+  >,
+  attachment: Pick<
+    BusinessViewAttachment,
+    | "enabled"
+    | "surfaces"
+    | "validatedContractVersion"
+    | "validatedContractHash"
+    | "validatedSemanticHash"
+  >,
+  current: AttachmentContractCurrent,
+): TemplateBindingPublicationValidation {
+  const errors: string[] = [];
+  if (!attachment.enabled) errors.push("L’attachement est désactivé.");
+  if (!attachment.surfaces.includes(binding.surface))
+    errors.push("La surface du binding n’est pas autorisée par l’attachement.");
+  if (
+    binding.validatedContractVersion !== attachment.validatedContractVersion ||
+    binding.validatedContractHash !== attachment.validatedContractHash ||
+    binding.validatedSemanticHash !== attachment.validatedSemanticHash
+  ) {
+    errors.push("Le binding ne correspond pas à la version de contrat validée par l’attachement.");
+  }
+  const compatibility = validateAttachmentContract(attachment, current);
+  if (compatibility.status !== "compatible") {
+    errors.push(
+      compatibility.status === "needs_validation"
+        ? "L’attachement doit être revalidé pour le contrat courant."
+        : compatibility.reason,
+    );
+  }
+  return { ok: errors.length === 0, errors };
+}
