@@ -184,7 +184,12 @@ export function BusinessViewAttachmentsPanel({
         </ul>
       )}
       {changes.length > 0 ? (
-        <div className="alert" style={{ display: "grid", gap: "0.35rem" }}>
+        <div
+          className="alert"
+          role="status"
+          aria-live="polite"
+          style={{ display: "grid", gap: "0.35rem" }}
+        >
           <strong>Changements détectés sur le contrat</strong>
           {changes.map((c, i) => (
             <span key={`${c.code}-${i}`}>

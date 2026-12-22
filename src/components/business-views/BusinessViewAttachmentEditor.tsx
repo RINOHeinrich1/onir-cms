@@ -204,7 +204,11 @@ export function BusinessViewAttachmentEditor({
               Tout désélectionner
             </button>
           </div>
-          <div style={{ display: "grid", gap: "0.35rem", marginTop: "0.5rem" }}>
+          <div
+            style={{ display: "grid", gap: "0.35rem", marginTop: "0.5rem" }}
+            role="group"
+            aria-label="Colonnes exposées"
+          >
             {columns.map((column) => (
               <label key={column}>
                 <input
