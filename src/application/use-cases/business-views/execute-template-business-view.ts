@@ -26,7 +26,7 @@ export type ExecuteTemplateBusinessViewInput = Readonly<{
 }>;
 
 export type ExecuteTemplateBusinessViewDeps = Readonly<{
-  attachments: BusinessViewAttachmentRepository;
+  attachments: Pick<BusinessViewAttachmentRepository, "listTemplateBindings" | "findForRuntime">;
   views: Pick<BusinessViewRepository, "findById">;
   executor: BusinessViewExecutor;
 }>;
