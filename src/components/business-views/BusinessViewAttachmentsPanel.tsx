@@ -80,13 +80,17 @@ export function BusinessViewAttachmentsPanel({
     void load();
   }, [viewId]);
   async function revalidate(item: AttachmentDto): Promise<void> {
-    const r = await fetch(`/api/business-views/${viewId}/attachments/${item.id}`, {
-      method: "PATCH",
+    const r = await fetch(`/api/business-views/${viewId}/attachments/${item.id}/revalidate`, {
+      method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enabled: true }),
+      body: JSON.stringify({}),
     });
+    const j = (await r.json()) as { error?: string; errors?: string[] };
     if (r.ok) await load();
-    else setError("Revalidation impossible");
+    else
+      setError(
+        `${j.error ?? "Revalidation impossible"}${(j.errors ?? []).length > 0 ? ` : ${(j.errors ?? []).join(" · ")}` : ""}`,
+      );
   }
   async function toggle(item: AttachmentDto): Promise<void> {
     const r = await fetch(`/api/business-views/${viewId}/attachments/${item.id}`, {
