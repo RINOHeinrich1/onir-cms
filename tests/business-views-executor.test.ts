@@ -110,4 +110,33 @@ describe("Business Views readonly executor", () => {
     expect(result.status).toBe("error");
     if (result.status === "error") expect(result.code).toBe("EXECUTION_TIMEOUT");
   });
+
+  it("lie les paramètres structurés (LIMIT, multi) aux placeholders SQL", async () => {
+    const { pool, client } = fakePool({ rows: [["paid"], ["pending"]] });
+    const compiledArray: CompiledBusinessView = {
+      ...compiled,
+      sql: "SELECT statut FROM clients WHERE statut IN ($1::text, $2::text) LIMIT $3",
+      params: [
+        { name: "__in_statuts_1", type: "string", value: "paid" },
+        { name: "__in_statuts_2", type: "string", value: "pending" },
+        { name: "n", type: "number", value: 5 },
+      ],
+    };
+    const executor = pgBusinessViewExecutor(pool);
+    const result = await executor.execute({
+      organizationId: "org-1",
+      sql: compiledArray.sql,
+      compiled: compiledArray,
+      parameters: {},
+      maxRows: 10,
+    });
+    expect(result.status).toBe("ok");
+    const objectCall = client.query.mock.calls.find(
+      (call) => typeof call[0] === "object" && call[0] !== null,
+    );
+    expect(objectCall?.[0]).toMatchObject({
+      text: compiledArray.sql,
+      values: ["paid", "pending", 5],
+    });
+  });
 });
