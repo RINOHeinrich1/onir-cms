@@ -120,4 +120,28 @@ describe("compiler paramètres runtime", () => {
       ).toHaveLength(2);
     }
   });
+
+  it("compile un tri structurel via paramètre enum mappé", () => {
+    const p = plan(
+      [
+        {
+          name: "tri",
+          type: "enum",
+          options: [{ value: "montant_desc", label: "Montant décroissant" }],
+          mapping: { montant_desc: { target: "montant", direction: "desc" } },
+        },
+      ],
+      {
+        select: [
+          { alias: "statut", expr: { kind: "field", field: "statut" } },
+          { alias: "montant", expr: { kind: "field", field: "montant" } },
+        ],
+        orderBy: [{ kind: "param", name: "tri" }],
+      },
+      { tri: "montant_desc" },
+    );
+    const result = compile(p, { tri: "montant_desc" });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.value.sql).toContain('ORDER BY "montant" DESC');
+  });
 });

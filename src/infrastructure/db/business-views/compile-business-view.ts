@@ -500,10 +500,25 @@ export function compileBusinessViewPlan(
       clauses.push(
         `ORDER BY ${(plan.plan.orderBy ?? [])
           .map((item) => {
-            const target = ctx.outputAliases.has(item.target)
-              ? item.target
-              : (ctx.orderTargets.get(item.target) ?? item.target);
-            return `${quoteIdent(target)} ${item.direction === "desc" ? "DESC" : "ASC"}`;
+            if ("kind" in item && item.kind === "param") {
+              const value = ctx.parameterValues[item.name];
+              const definition = (plan.plan.parameters ?? []).find(
+                (param) => param.name === item.name,
+              );
+              const mapped = definition?.mapping?.[String(value)];
+              if (mapped === undefined)
+                throw new Error(`Mapping de tri absent pour le paramètre ${item.name}`);
+              const target = ctx.outputAliases.has(mapped.target)
+                ? mapped.target
+                : ctx.orderTargets.get(mapped.target);
+              if (target === undefined) throw new Error(`Cible de tri invalide : ${mapped.target}`);
+              return `${quoteIdent(target)} ${mapped.direction === "desc" ? "DESC" : "ASC"}`;
+            }
+            const staticItem = item as { target: string; direction: "asc" | "desc" };
+            const target = ctx.outputAliases.has(staticItem.target)
+              ? staticItem.target
+              : (ctx.orderTargets.get(staticItem.target) ?? staticItem.target);
+            return `${quoteIdent(target)} ${staticItem.direction === "desc" ? "DESC" : "ASC"}`;
           })
           .join(", ")}`,
       );

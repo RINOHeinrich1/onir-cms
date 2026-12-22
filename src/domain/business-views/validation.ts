@@ -1659,6 +1659,37 @@ export function validateBusinessViewPlan(
       err(errors, "PLAN_TOO_COMPLEX", "plan.orderBy", "Trop de tris (max 10).");
     else {
       for (const [index, item] of plan.orderBy.entries()) {
+        if (isObject(item) && item.kind === "param") {
+          if (!closed(item, ["kind", "name"]) || typeof item.name !== "string") {
+            err(
+              errors,
+              "INVALID_ORDER",
+              `plan.orderBy[${index}]`,
+              "Tri paramétré invalide.",
+              '{"kind":"param","name":"..."}',
+            );
+            continue;
+          }
+          const def = parameters.get(item.name);
+          if (def === undefined) {
+            err(
+              errors,
+              "UNKNOWN_PARAMETER",
+              `plan.orderBy[${index}].name`,
+              `Paramètre '${item.name}' non déclaré.`,
+            );
+          } else if (def.type !== "enum" || def.mapping === undefined) {
+            err(
+              errors,
+              "INVALID_ORDER",
+              `plan.orderBy[${index}].name`,
+              "Tri paramétré exige un paramètre enum avec mapping.",
+              "enum + mapping",
+              def.type,
+            );
+          }
+          continue;
+        }
         if (
           !isObject(item) ||
           !keysAllowed(item, ["target", "direction"], ["target", "direction"]) ||

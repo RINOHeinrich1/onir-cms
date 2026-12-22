@@ -103,6 +103,7 @@ export type Metric = Readonly<{
 
 export type SelectItem = Readonly<{ alias: string; expr: Expr }>;
 export type OrderItem = Readonly<{ target: string; direction: "asc" | "desc" }>;
+export type ParamOrderItem = Readonly<{ kind: "param"; name: string }>;
 
 export type JoinClause = Readonly<{
   relationId: string;
@@ -118,7 +119,7 @@ export type BusinessViewPlanBody = Readonly<{
   groupBy?: readonly Expr[];
   metrics?: readonly Metric[];
   having?: readonly Expr[];
-  orderBy?: readonly OrderItem[];
+  orderBy?: readonly (OrderItem | ParamOrderItem)[];
   limit?: number | ParamExpr;
   parameters?: readonly ParameterDefinition[];
 }>;
