@@ -43,7 +43,7 @@ Ordre obligatoire de résolution à l’exécution :
    - null explicite → accepté si nullable=true, sinon INVALID_PARAMETER_VALUE
      → un null explicite accepté n’appelle JAMAIS un runtimeDefaults
 3. Si aucune valeur n’est fournie :
-   - appliquer runtimeDefaults d’attachement puis de vue, si autorisés et valides
+   - appliquer runtimeDefaults d’attachement puis de vue, si applicables et valides selon les conditions définies en section 6
 4. Si le paramètre reste non résolu :
    - required=true → MISSING_PARAMETER
    - required=false et nullable=true → NULL contrôlé
@@ -395,11 +395,47 @@ parameterSemanticHash ne change pas
 
 Les `runtimeDefaults` d’attachement n’entrent dans aucun des deux hash de la vue : ils appartiennent à l’attachement et sont couverts par son propre hash/révision de validation.
 
-Les versions publiées du contrat sont **immuables**. Toute modification du contrat de paramètres crée une nouvelle version de contrat ; les attachments et bindings publiés ne basculent jamais silencieusement.
+### 11.3 Règles de `parameterContractVersion`
+
+```text
+- entier strictement croissant pour chaque nouvelle version publiée de la vue
+- numéro unique pour une même vue : unicité (business_view_id, parameterContractVersion)
+- aucun numéro réutilisé, rétrogradé ou réattribué
+- version publiée = snapshot immuable ; toute modification passe par une nouvelle version
+- une modification purement descriptive crée une nouvelle version mais conserve
+  le même parameterSemanticHash
+- une modification sémantique crée une nouvelle version et modifie
+  parameterSemanticHash
+```
+
+Une version publiée ne peut plus être éditée en place. Les modifications non publiées restent hors version publiée jusqu’à leur validation/publication. Les attachments et bindings publiés conservent la version/hash validés et ne basculent jamais silencieusement.
 
 ### 11.2 Matrice de compatibilité déterministe
 
 La classification `compatible` / `needs_validation` / `incompatible` est calculée par un validateur testé selon les règles suivantes, sans interprétation libre de l’implémentation.
+
+#### Priorité globale des statuts
+
+Lorsqu’une modification combine plusieurs changements, le statut global est calculé ainsi :
+
+```text
+1. au moins un changement incompatible → incompatible
+2. sinon, au moins un changement needs_validation → needs_validation
+3. sinon → compatible
+```
+
+Exemples :
+
+```text
+ajout d'une option enum (compatible) + modification d'un runtimeDefault (needs_validation)
+  → needs_validation
+
+ajout d'une option enum (compatible) + suppression d'une option enum (incompatible)
+  → incompatible
+
+changement de label (compatible) + élargissement de borne (compatible)
+  → compatible
+```
 
 #### `compatible` — aucune modification sémantique pour les usages existants
 
@@ -498,7 +534,9 @@ Effet : l’ancienne version reste référencée par les consommateurs existants
 - tests de sécurité, injection, paramètres inconnus, `required`, `nullable`, `multi`, `LIMIT`, `runtimeDefaults`, masquage ;
 - tests de résolution : null explicite vs absent, ordre sources → défauts → required/nullable ;
 - tests de compatibilité : matrice `compatible` / `needs_validation` / `incompatible`, labels seuls compatibles, changement de défaut `needs_validation`, suppression d'option `incompatible` ;
-- tests d'empreintes : `parameterContractHash` change sur métadonnée, `parameterSemanticHash` inchangé, hash canonique stable.
+- tests de combinaison : option enum ajoutée + runtimeDefault modifié → `needs_validation` ; compatible + incompatible → `incompatible` ; plusieurs compatibles → `compatible` ;
+- tests d'empreintes : `parameterContractHash` change sur métadonnée, `parameterSemanticHash` inchangé, hash canonique stable ;
+- tests de versionnement : numéro strictement croissant, unique par vue, immuable, non réutilisé, métadonnée → nouveau numéro avec même hash sémantique, modification sémantique → hash sémantique modifié.
 
 ## Plan d’implémentation
 
@@ -509,7 +547,7 @@ Effet : l’ancienne version reste référencée par les consommateurs existants
 - `runtimeDefaults` de vue (source canonique) ;
 - séparation stricte `testVariables` / runtime ;
 - `enum` / `multi` / `mapping` / `sensitive` / `pattern` / `datetime` ;
-- versionnement `parameterContractVersion` / `parameterContractHash` ;
+- versionnement `parameterContractVersion` / `parameterContractHash` / `parameterSemanticHash` et ses règles (croissance stricte, unicité par vue, immuabilité, non-réutilisation) ;
 - validation de compatibilité et règles de changement.
 
 ### Phase 2 — Résolution et validation runtime
@@ -534,7 +572,7 @@ Effet : l’ancienne version reste référencée par les consommateurs existants
 - formulaire runtime backoffice ;
 - migration contrôlée `testVariables` → `runtimeDefaults` avec prévisualisation et audit ;
 - tests de non-régression des vues existantes et des templates/bundles ;
-- tests complets de la matrice `compatible` / `needs_validation` / `incompatible` et de la distinction hash complet / hash sémantique ;
+- tests complets de la matrice `compatible` / `needs_validation` / `incompatible`, de la priorité globale des statuts, du versionnement (croissance/unicité/immuabilité) et de la distinction hash complet / hash sémantique ;
 - vérification que les futurs bindings ADR-0193 respectent `allowedSources`, priorité, version/hash et `runtimeDefaults` d’attachement ;
 - démarrage des lots attachements/templates/assistant une fois le contrat gelé.
 
@@ -558,6 +596,10 @@ Effet : l’ancienne version reste référencée par les consommateurs existants
 - `parameterSemanticHash` couvre les règles de résolution/exécution et exclut les métadonnées purement descriptives ;
 - une modification purement descriptive change `parameterContractHash` mais reste classée `compatible` (hash sémantique inchangé) ;
 - la classification compatible / needs_validation / incompatible est déterministe, documentée par des exemples et couverte par des tests ;
+- en cas de changements multiples : incompatible l'emporte sur needs_validation, qui l'emporte sur compatible ;
+- `parameterContractVersion` est strictement croissant, unique par vue, immuable et jamais réutilisé ;
+- une modification descriptive crée une nouvelle version avec un `parameterSemanticHash` inchangé ;
+- une modification sémantique crée une nouvelle version avec un `parameterSemanticHash` modifié ;
 - un paramètre `sensitive` est masqué dans les logs, traces, audit, erreurs et diagnostics ;
 - un changement incompatible de contrat invalide ou gèle les attachements/bindings dépendants sans fallback silencieux ;
 - les vues existantes sans paramètres runtime continuent de fonctionner ;
