@@ -209,3 +209,56 @@ describe("business view parameter compatibility", () => {
     ).toBe("compatible");
   });
 });
+
+describe("publication versionnée des contrats", () => {
+  it("première publication → version 1", async () => {
+    const { planParameterContractPublication } = await import(
+      "@/domain/business-views/parameter-contract"
+    );
+    const plan = planParameterContractPublication(null, [base], defaults);
+    expect(plan).toMatchObject({ changed: true, version: 1, status: "compatible" });
+  });
+
+  it("contrat identique → pas de nouvelle version", async () => {
+    const { planParameterContractPublication } = await import(
+      "@/domain/business-views/parameter-contract"
+    );
+    const hashes = computeParameterContractHashes([base], defaults);
+    const plan = planParameterContractPublication(
+      { version: 1, definitions: [base], runtimeDefaults: defaults, ...hashes },
+      [base],
+      defaults,
+    );
+    expect(plan.changed).toBe(false);
+    expect(plan.version).toBe(1);
+  });
+
+  it("modification descriptive → version +1, hash sémantique inchangé, compatible", async () => {
+    const { planParameterContractPublication } = await import(
+      "@/domain/business-views/parameter-contract"
+    );
+    const before = computeParameterContractHashes([base], defaults);
+    const plan = planParameterContractPublication(
+      { version: 1, definitions: [base], runtimeDefaults: defaults, ...before },
+      [{ ...base, label: "Nouveau libellé" }],
+      defaults,
+    );
+    expect(plan).toMatchObject({ changed: true, version: 2, status: "compatible" });
+    expect(plan.semanticHash).toBe(before.semanticHash);
+    expect(plan.contractHash).not.toBe(before.contractHash);
+  });
+
+  it("modification sémantique → version +1 et hash sémantique modifié", async () => {
+    const { planParameterContractPublication } = await import(
+      "@/domain/business-views/parameter-contract"
+    );
+    const before = computeParameterContractHashes([base], defaults);
+    const plan = planParameterContractPublication(
+      { version: 1, definitions: [base], runtimeDefaults: defaults, ...before },
+      [{ ...base, nullable: true }],
+      defaults,
+    );
+    expect(plan).toMatchObject({ changed: true, version: 2, status: "needs_validation" });
+    expect(plan.semanticHash).not.toBe(before.semanticHash);
+  });
+});

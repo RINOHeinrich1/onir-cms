@@ -469,3 +469,58 @@ export function diffParameterContracts(
       : "compatible";
   return { status, changes };
 }
+
+export type ParameterContractPublicationPlan = Readonly<{
+  changed: boolean;
+  version: number;
+  status: ParameterCompatibilityStatus;
+  contractHash: string;
+  semanticHash: string;
+}>;
+
+export type ParameterContractPublicationPrevious = Readonly<{
+  version: number;
+  definitions: readonly BusinessViewParameterDefinition[];
+  runtimeDefaults: ParameterRuntimeDefaults;
+  contractHash: string;
+  semanticHash: string;
+}>;
+
+export function planParameterContractPublication(
+  previous: ParameterContractPublicationPrevious | null,
+  definitions: readonly BusinessViewParameterDefinition[],
+  runtimeDefaults: ParameterRuntimeDefaults = {},
+): ParameterContractPublicationPlan {
+  const hashes = computeParameterContractHashes(definitions, runtimeDefaults);
+  if (previous === null) {
+    return {
+      changed: true,
+      version: 1,
+      status: "compatible",
+      contractHash: hashes.contractHash,
+      semanticHash: hashes.semanticHash,
+    };
+  }
+  if (previous.contractHash === hashes.contractHash) {
+    return {
+      changed: false,
+      version: previous.version,
+      status: "compatible",
+      contractHash: hashes.contractHash,
+      semanticHash: hashes.semanticHash,
+    };
+  }
+  const diff = diffParameterContracts(
+    previous.definitions,
+    definitions,
+    previous.runtimeDefaults,
+    runtimeDefaults,
+  );
+  return {
+    changed: true,
+    version: previous.version + 1,
+    status: diff.status,
+    contractHash: hashes.contractHash,
+    semanticHash: hashes.semanticHash,
+  };
+}

@@ -9,8 +9,9 @@ import type {
 import {
   type BusinessViewParameterDefinition,
   computeParameterContractHashes,
+  planParameterContractPublication,
 } from "@/domain/business-views/parameter-contract";
-import { tenantQuery } from "@/infrastructure/db/tenant-transaction";
+import { tenantQuery, withTenantTransaction } from "@/infrastructure/db/tenant-transaction";
 
 type ViewRow = {
   id: string;
@@ -274,6 +275,90 @@ export function pgBusinessViewRepository(pool: Pool): BusinessViewRepository {
         [input.organizationId, input.businessViewId, input.executedAt ?? new Date().toISOString()],
       );
       return toExecution(row);
+    },
+    async publishParameterContract(input) {
+      return withTenantTransaction(pool, input.organizationId, async (client) => {
+        const { rows } = await client.query<{
+          id: string;
+          parameter_contract_version: number | null;
+          parameter_contract_hash: string | null;
+          parameter_semantic_hash: string | null;
+          plan: unknown;
+          runtime_defaults: unknown;
+        }>(
+          `SELECT id, parameter_contract_version, parameter_contract_hash, parameter_semantic_hash, plan, runtime_defaults
+             FROM business_views WHERE organization_id = $1 AND id = $2 FOR UPDATE`,
+          [input.organizationId, input.businessViewId],
+        );
+        const row = rows[0];
+        if (row === undefined) return null;
+        const previous =
+          row.parameter_contract_version === null ||
+          row.parameter_contract_hash === null ||
+          row.parameter_semantic_hash === null
+            ? null
+            : {
+                version: row.parameter_contract_version,
+                definitions: extractDefinitions(row.plan),
+                runtimeDefaults: record(row.runtime_defaults),
+                contractHash: row.parameter_contract_hash,
+                semanticHash: row.parameter_semantic_hash,
+              };
+        const definitions = input.definitions as BusinessViewParameterDefinition[];
+        const publication = planParameterContractPublication(
+          previous,
+          definitions,
+          input.runtimeDefaults,
+        );
+        if (!publication.changed) {
+          return {
+            version: publication.version,
+            status: publication.status,
+            changed: false,
+            contractHash: publication.contractHash,
+            semanticHash: publication.semanticHash,
+          };
+        }
+        await client.query(
+          `INSERT INTO business_view_parameter_contracts
+             (business_view_id, organization_id, version, contract, contract_hash, semantic_hash, compatibility_status, created_by)
+           VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8)`,
+          [
+            input.businessViewId,
+            input.organizationId,
+            publication.version,
+            JSON.stringify({ definitions, runtimeDefaults: input.runtimeDefaults }),
+            publication.contractHash,
+            publication.semanticHash,
+            publication.status,
+            input.createdBy ?? null,
+          ],
+        );
+        await client.query(
+          `UPDATE business_views
+              SET parameter_contract_version = $2,
+                  parameter_contract_hash = $3,
+                  parameter_semantic_hash = $4,
+                  runtime_defaults = $5::jsonb,
+                  updated_at = now()
+            WHERE organization_id = $1 AND id = $6`,
+          [
+            input.organizationId,
+            publication.version,
+            publication.contractHash,
+            publication.semanticHash,
+            JSON.stringify(input.runtimeDefaults),
+            input.businessViewId,
+          ],
+        );
+        return {
+          version: publication.version,
+          status: publication.status,
+          changed: true,
+          contractHash: publication.contractHash,
+          semanticHash: publication.semanticHash,
+        };
+      });
     },
     async listParameterContractVersions(organizationId, businessViewId) {
       const { rows } = await tenantQuery<{

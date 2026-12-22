@@ -97,6 +97,22 @@ export type BusinessViewParameterContractSnapshot = Readonly<{
   createdBy: string | null;
 }>;
 
+export type PublishParameterContractInput = Readonly<{
+  organizationId: string;
+  businessViewId: string;
+  definitions: readonly unknown[];
+  runtimeDefaults: Record<string, unknown>;
+  createdBy?: string | null;
+}>;
+
+export type ParameterContractPublicationResult = Readonly<{
+  version: number;
+  status: "compatible" | "needs_validation" | "incompatible";
+  changed: boolean;
+  contractHash: string;
+  semanticHash: string;
+}>;
+
 export type BusinessViewRepository = {
   create(input: CreateBusinessViewInput): Promise<BusinessViewRecord>;
   findById(organizationId: string, id: string): Promise<BusinessViewRecord | null>;
@@ -117,4 +133,7 @@ export type BusinessViewRepository = {
     organizationId: string,
     businessViewId: string,
   ): Promise<BusinessViewParameterContractSnapshot[]>;
+  publishParameterContract?(
+    input: PublishParameterContractInput,
+  ): Promise<ParameterContractPublicationResult | null>;
 };
