@@ -508,23 +508,25 @@ export function ChatbotEditForm({
             {config === null ? (
               <p className="hint">Chargement de la configuration…</p>
             ) : (
-              <ChatbotDataStep
-                value={dataDraft}
-                onChange={setDataDraft}
-                selection={config.dataSelection}
-                mediaSelection={config.mediaSelection}
-                sources={sources}
-                dataSources={config.dataSources}
-                modelSources={config.modelSources}
-                legacyInformationSources={config.legacyInformationSources}
-                onDataSourcesChange={(dataSources) =>
-                  setConfig((current) =>
-                    current === null ? current : withUnifiedDataSources(current, dataSources),
-                  )
-                }
-                chatLinkId={link.id}
-              />
-              <ProjectBusinessViewsPanel projectId={link.id} />
+              <>
+                <ChatbotDataStep
+                  value={dataDraft}
+                  onChange={setDataDraft}
+                  selection={config.dataSelection}
+                  mediaSelection={config.mediaSelection}
+                  sources={sources}
+                  dataSources={config.dataSources}
+                  modelSources={config.modelSources}
+                  legacyInformationSources={config.legacyInformationSources}
+                  onDataSourcesChange={(dataSources) =>
+                    setConfig((current) =>
+                      current === null ? current : withUnifiedDataSources(current, dataSources),
+                    )
+                  }
+                  chatLinkId={link.id}
+                />
+                <ProjectBusinessViewsPanel projectId={link.id} />
+              </>
             )}
           </section>
         ) : null}
