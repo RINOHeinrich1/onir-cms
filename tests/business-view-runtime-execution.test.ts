@@ -165,4 +165,34 @@ describe("executeBusinessViewForRuntime", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe("ATTACHMENT_NEEDS_VALIDATION");
   });
+
+  it("refuse la source assistant hors surface chat", async () => {
+    const d = deps();
+    const result = await executeBusinessViewForRuntime(d, {
+      organizationId: "org-a",
+      attachmentId: "att-1",
+      chatLinkId: "link-1",
+      surface: "page",
+      catalog,
+      sources: { runtime: { nom: "Granola" }, assistant: { nom: "Granola" } },
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe("INVALID_PARAMETERS");
+  });
+  it("filtre les colonnes non exposées de la réponse", async () => {
+    const d = deps();
+    const result = await executeBusinessViewForRuntime(d, {
+      organizationId: "org-a",
+      attachmentId: "att-1",
+      chatLinkId: "link-1",
+      surface: "chat",
+      catalog,
+      sources: { runtime: { nom: "Granola" } },
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.columns.map((c) => c.key)).toEqual(["nom"]);
+      expect(result.value.rows[0]).toHaveLength(1);
+    }
+  });
 });
