@@ -68,6 +68,8 @@ export type DataInputDeclaration = {
 
 export type TemplateDataContract = {
   key: string;
+  /** Fournisseur de données du contrat (défaut historique : fiche_model). */
+  provider?: "fiche_model" | "business_view";
   label: string;
   description: string;
   version: number;

@@ -15,6 +15,7 @@ import type {
 import type { BusinessViewScopeInput } from "@/application/use-cases/business-views/catalog-loader";
 import { executeTemplateBusinessView } from "@/application/use-cases/business-views/execute-template-business-view";
 import type { BusinessViewCatalog } from "@/domain/business-views/catalog";
+import type { TemplateBusinessViewData } from "@/domain/business-views/template-business-view-data";
 import type { ChatLink, ChatLinkSurface } from "@/domain/entities/chat";
 import type { TemplateSpec } from "@/domain/template-contract";
 import type { TemplateDataErrorCode, TemplateDataResult } from "@/domain/template-data";
