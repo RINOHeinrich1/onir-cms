@@ -88,40 +88,40 @@ export function BusinessViewDetail({
   }
   return (
     <div style={{ display: "grid", gap: "1rem" }}>
-      <div className="tools" style={{ justifyContent: "space-between" }}>
+      <div className="tools" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
         <Link className="btn ghost small" href="/donnees?onglet=vues">
           ← Vues métier
         </Link>
-        <div className="tools" style={{ margin: 0 }}>
-          {view.runtimeDefaults !== undefined || parameterDefinitions.length > 0 ? (
-            <p className="hint" style={{ marginTop: "0.5rem" }}>
-              Contrat de paramètres : version{" "}
-              {(view as { parameterContractVersion?: number }).parameterContractVersion ?? 1}
-            </p>
-          ) : null}
-          {parameterDefinitions.length > 0 ? (
-            <div style={{ marginTop: "0.75rem" }}>
-              <h4 style={{ margin: "0 0 0.5rem" }}>Paramètres de l’analyse</h4>
-              <BusinessViewRuntimeParametersForm
-                viewId={view.id}
-                definitions={parameterDefinitions}
-                runtimeDefaults={view.runtimeDefaults ?? {}}
-                onExecuted={(result) => {
-                  setExecution(result);
-                  setError(null);
-                }}
-              />
-            </div>
-          ) : (
-            <button type="button" className="btn" disabled={pending} onClick={() => void execute()}>
-              {pending ? "Exécution…" : "Exécuter"}
-            </button>
-          )}
-          <button type="button" className="btn ghost small" onClick={() => void remove()}>
-            Supprimer
+        <button type="button" className="btn ghost small" onClick={() => void remove()}>
+          Supprimer
+        </button>
+      </div>
+      {view.runtimeDefaults !== undefined || parameterDefinitions.length > 0 ? (
+        <p className="hint" style={{ margin: 0 }}>
+          Contrat de paramètres : version{" "}
+          {(view as { parameterContractVersion?: number }).parameterContractVersion ?? 1}
+        </p>
+      ) : null}
+      {parameterDefinitions.length > 0 ? (
+        <section className="card" style={{ display: "grid", gap: "0.75rem" }}>
+          <h4 style={{ margin: 0 }}>Paramètres de l’analyse</h4>
+          <BusinessViewRuntimeParametersForm
+            viewId={view.id}
+            definitions={parameterDefinitions}
+            runtimeDefaults={view.runtimeDefaults ?? {}}
+            onExecuted={(result) => {
+              setExecution(result);
+              setError(null);
+            }}
+          />
+        </section>
+      ) : (
+        <div>
+          <button type="button" className="btn" disabled={pending} onClick={() => void execute()}>
+            {pending ? "Exécution…" : "Exécuter"}
           </button>
         </div>
-      </div>
+      )}
       <section className="card" style={{ display: "grid", gap: "0.5rem" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
           <span className="business-view-eyebrow">Vue métier</span>
