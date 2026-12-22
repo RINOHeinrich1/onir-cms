@@ -185,5 +185,5 @@ ADR qui remplace la précédente.
 | [0191](./0191-visualisation-declarative-des-vues-metier.md) | Visualisation déclarative des vues métier | Proposé |
 | [0192](./0192-extensions-structures-visualisation-vues-metier.md) | Extensions des structures de visualisation des vues métier | Proposé |
 | [0193](./0193-exploitation-vues-metier-templates-assistants-ia.md) | Exploitation des vues métier dans les projets IA, templates et assistants IA | Proposé |
-| [0194](./0194-parametrage-runtime-vues-metier.md) | Paramétrage runtime complet des vues métier (prérequis templates et assistants IA) | Accepté — implémenté |
+| [0194](./0194-parametrage-runtime-vues-metier.md) | Paramétrage runtime complet des vues métier (prérequis templates et assistants IA) | Accepté — partiellement implémenté |
 | [0195](./0195-filtres-optionnels-parametres-nullables.md) | Filtres optionnels et paramètres nullables dans les vues métier | Accepté — implémenté |
