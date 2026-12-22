@@ -3,7 +3,9 @@ import {
   type BusinessViewScopeInput,
   loadBusinessViewCatalog,
 } from "@/application/use-cases/business-views/catalog-loader";
+import { resolveBusinessViewRuntimeParameters } from "@/application/use-cases/business-views/resolve-runtime-parameters";
 import type { BusinessViewPlan } from "@/domain/business-views/dsl";
+import type { BusinessViewParameterDefinition } from "@/domain/business-views/parameter-contract";
 import { pgBusinessViewRepository } from "@/infrastructure/db/business-views/business-view-repository";
 import { compileBusinessViewPlan } from "@/infrastructure/db/business-views/compile-business-view";
 import { pgBusinessViewExecutor } from "@/infrastructure/db/business-views/readonly-executor";
@@ -41,14 +43,52 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     if (!isScope(view.scope))
       return NextResponse.json({ error: "Périmètre invalide" }, { status: 400 });
     const loaded = await loadBusinessViewCatalog(pool, actor.organizationId, view.scope);
-    const parameterValues = {
-      ...view.testVariables,
-      ...(body?.parameters !== null &&
+    const storedEnvelope =
+      view.plan !== null && typeof view.plan === "object" && !Array.isArray(view.plan)
+        ? (view.plan as Record<string, unknown>)
+        : {};
+    const storedBody =
+      storedEnvelope.plan !== null &&
+      typeof storedEnvelope.plan === "object" &&
+      !Array.isArray(storedEnvelope.plan)
+        ? (storedEnvelope.plan as Record<string, unknown>)
+        : storedEnvelope;
+    const definitions = Array.isArray(storedBody.parameters)
+      ? (storedBody.parameters as BusinessViewParameterDefinition[])
+      : [];
+    const runtimeInput =
+      body?.parameters !== null &&
       typeof body?.parameters === "object" &&
       !Array.isArray(body.parameters)
         ? (body.parameters as Record<string, unknown>)
-        : {}),
+        : {};
+    const systemCandidates: Record<string, unknown> = {
+      organizationId: actor.organizationId,
+      now: new Date().toISOString(),
+      today: new Date().toISOString().slice(0, 10),
     };
+    const actorCandidates: Record<string, unknown> = { actorId: actor.id };
+    const system: Record<string, unknown> = {};
+    const actorValues: Record<string, unknown> = {};
+    for (const definition of definitions) {
+      const allowed = definition.allowedSources ?? ["runtime"];
+      if (allowed.includes("system") && Object.hasOwn(systemCandidates, definition.name))
+        system[definition.name] = systemCandidates[definition.name];
+      if (allowed.includes("actor") && Object.hasOwn(actorCandidates, definition.name))
+        actorValues[definition.name] = actorCandidates[definition.name];
+    }
+    const resolved = resolveBusinessViewRuntimeParameters({
+      definitions,
+      runtimeDefaultsView: view.runtimeDefaults ?? {},
+      sources: { system, actor: actorValues, runtime: runtimeInput },
+    });
+    if (!resolved.ok) {
+      return NextResponse.json(
+        { error: "Paramètres invalides", errors: resolved.errors },
+        { status: 422 },
+      );
+    }
+    const parameterValues = resolved.value.values;
     const storedPlan = view.plan as Record<string, unknown>;
     const isEnvelope =
       storedPlan.dslVersion === 1 &&
@@ -81,7 +121,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       organizationId: actor.organizationId,
       sql: compiled.value.sql,
       compiled: compiled.value,
-      parameters: parameterValues,
+      parameters: resolved.value.maskedValues,
       maxRows: loaded.catalog.maxLimit,
     });
     await repo.recordExecution({
@@ -89,7 +129,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       organizationId: actor.organizationId,
       businessViewId: id,
       status: execution.status === "error" ? "error" : execution.status,
-      parameters: parameterValues,
+      parameters: resolved.value.maskedValues,
       result: execution,
       rowCount: execution.status === "error" ? 0 : execution.rowCount,
       truncated: execution.status === "error" ? false : execution.truncated,

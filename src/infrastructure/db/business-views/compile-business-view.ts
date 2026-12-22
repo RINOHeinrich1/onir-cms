@@ -293,6 +293,19 @@ function compileCompare(ctx: CompilerContext, raw: Extract<Expr, { kind: "compar
     return `(${left.sql} BETWEEN ${castExpr(min.sql, left.type)} AND ${castExpr(max.sql, left.type)})`;
   }
   if (op === "in" || op === "notIn") {
+    if (raw.right !== undefined && raw.right.kind === "param") {
+      const paramName = raw.right.name;
+      const value = ctx.parameterValues[paramName];
+      if (!Array.isArray(value) || value.length === 0) {
+        throw new Error(`Valeur multi absente ou vide pour le paramètre ${paramName}`);
+      }
+      const type = left.type === "number" ? "number" : "string";
+      const placeholders = value.map((item, index) => {
+        const placeholder = addParam(ctx, `__in_param_${paramName}_${index + 1}`, type, item);
+        return castParam(placeholder, type);
+      });
+      return `(${left.sql} ${op === "in" ? "IN" : "NOT IN"} (${placeholders.join(", ")}))`;
+    }
     const values = raw.values ?? [];
     const type = left.type === "number" ? "number" : "string";
     const placeholders = values.map((value) => {
@@ -495,11 +508,23 @@ export function compileBusinessViewPlan(
           .join(", ")}`,
       );
     }
-    if (plan.plan.limit !== undefined && typeof plan.plan.limit !== "number") {
-      throw new Error("LIMIT paramétrable non encore supporté par le compilateur");
+    const rawLimit = plan.plan.limit;
+    if (rawLimit !== undefined && typeof rawLimit !== "number") {
+      const value = ctx.parameterValues[rawLimit.name];
+      if (
+        typeof value !== "number" ||
+        !Number.isInteger(value) ||
+        value < 1 ||
+        value > input.catalog.maxLimit
+      ) {
+        throw new Error(`LIMIT paramétrable invalide pour ${rawLimit.name}`);
+      }
+      const placeholder = addParam(ctx, rawLimit.name, "number", value);
+      clauses.push(`LIMIT ${placeholder}`);
+    } else {
+      const limit = rawLimit ?? Math.min(100, input.catalog.maxLimit);
+      clauses.push(`LIMIT ${limit}`);
     }
-    const limit = plan.plan.limit ?? Math.min(100, input.catalog.maxLimit);
-    clauses.push(`LIMIT ${limit}`);
     const sql = clauses.join(" ");
     if (!sql.trimStart().startsWith("SELECT ")) throw new Error("SQL non SELECT");
     const referencedFields = new Set<string>();
