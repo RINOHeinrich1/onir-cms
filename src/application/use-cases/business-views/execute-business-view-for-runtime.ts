@@ -1,0 +1,218 @@
+import type { BusinessViewAttachmentRepository } from "@/application/ports/business-view-attachment-repository";
+import type { BusinessViewExecutor } from "@/application/ports/business-view-executor";
+import type {
+  BusinessViewRecord,
+  BusinessViewRepository,
+} from "@/application/ports/business-view-repository";
+import type { BusinessViewCatalog } from "@/domain/business-views/catalog";
+import type { BusinessViewPlan } from "@/domain/business-views/dsl";
+import type { BusinessViewParameterDefinition } from "@/domain/business-views/parameter-contract";
+import type {
+  BusinessViewAttachment,
+  BusinessViewSurface,
+} from "@/domain/business-views/runtime-attachment";
+import {
+  attachmentAllowsSurface,
+  validateAttachmentContract,
+} from "@/domain/business-views/runtime-attachment";
+import type {
+  RuntimeParameterError,
+  RuntimeParameterSourceValues,
+} from "@/domain/business-views/runtime-parameters";
+import { compileBusinessViewPlan } from "@/infrastructure/db/business-views/compile-business-view";
+import { resolveBusinessViewRuntimeParameters } from "./resolve-runtime-parameters";
+
+export type RuntimeExecutionErrorCode =
+  | "ATTACHMENT_NOT_FOUND"
+  | "ATTACHMENT_SURFACE_FORBIDDEN"
+  | "ATTACHMENT_NEEDS_VALIDATION"
+  | "CONTRACT_INCOMPATIBLE"
+  | "VIEW_NOT_FOUND"
+  | "COMPILATION_FAILED"
+  | "EXECUTION_FAILED"
+  | "INVALID_PARAMETERS";
+
+export type RuntimeExecutionError = Readonly<{
+  code: RuntimeExecutionErrorCode;
+  message: string;
+  parameterErrors?: readonly RuntimeParameterError[];
+}>;
+
+export type RuntimeBusinessViewExecution = Readonly<{
+  attachmentId: string;
+  businessViewId: string;
+  contractVersion: number;
+  contractHash: string;
+  columns: readonly { key: string; type: string }[];
+  rows: readonly unknown[][];
+  rowCount: number;
+  truncated: boolean;
+  emptyResult: boolean;
+  resolvedParameters: Readonly<Record<string, unknown>>;
+  executedAt: string;
+}>;
+
+export type ExecuteBusinessViewForRuntimeInput = Readonly<{
+  organizationId: string;
+  attachmentId: string;
+  chatLinkId: string;
+  surface: BusinessViewSurface;
+  catalog: BusinessViewCatalog;
+  sources: RuntimeParameterSourceValues;
+  maxRows?: number;
+}>;
+
+export type ExecuteBusinessViewForRuntimeResult =
+  | { ok: true; value: RuntimeBusinessViewExecution }
+  | { ok: false; error: RuntimeExecutionError };
+
+export type RuntimeExecutionDeps = {
+  attachments: Pick<BusinessViewAttachmentRepository, "findForRuntime">;
+  views: Pick<BusinessViewRepository, "findById">;
+  executor: BusinessViewExecutor;
+};
+
+function extractDefinitions(plan: unknown): BusinessViewParameterDefinition[] {
+  if (plan === null || typeof plan !== "object" || Array.isArray(plan)) return [];
+  const envelope = plan as Record<string, unknown>;
+  const body =
+    envelope.plan !== null && typeof envelope.plan === "object" && !Array.isArray(envelope.plan)
+      ? (envelope.plan as Record<string, unknown>)
+      : envelope;
+  return Array.isArray(body.parameters)
+    ? (body.parameters as BusinessViewParameterDefinition[])
+    : [];
+}
+
+function toPlanEnvelope(view: BusinessViewRecord): BusinessViewPlan {
+  const raw = view.plan as Record<string, unknown> | null;
+  if (
+    raw !== null &&
+    raw.dslVersion === 1 &&
+    raw.kind === "plan" &&
+    raw.plan !== null &&
+    typeof raw.plan === "object"
+  ) {
+    return raw as unknown as BusinessViewPlan;
+  }
+  return {
+    dslVersion: 1,
+    kind: "plan",
+    plan: (view.plan ?? {}) as BusinessViewPlan["plan"],
+    testVariables: view.testVariables,
+  };
+}
+
+export async function executeBusinessViewForRuntime(
+  deps: RuntimeExecutionDeps,
+  input: ExecuteBusinessViewForRuntimeInput,
+): Promise<ExecuteBusinessViewForRuntimeResult> {
+  const attachment: BusinessViewAttachment | null = await deps.attachments.findForRuntime(
+    input.organizationId,
+    input.attachmentId,
+    input.chatLinkId,
+    input.surface,
+  );
+  if (attachment === null) {
+    return {
+      ok: false,
+      error: { code: "ATTACHMENT_NOT_FOUND", message: "Attachement introuvable ou désactivé." },
+    };
+  }
+  if (!attachmentAllowsSurface(attachment, input.surface)) {
+    return {
+      ok: false,
+      error: {
+        code: "ATTACHMENT_SURFACE_FORBIDDEN",
+        message: "Surface non autorisée pour cet attachement.",
+      },
+    };
+  }
+  const view = await deps.views.findById(input.organizationId, attachment.businessViewId);
+  if (view === null)
+    return { ok: false, error: { code: "VIEW_NOT_FOUND", message: "Vue métier introuvable." } };
+  const compatibility = validateAttachmentContract(attachment, {
+    version: view.parameterContractVersion ?? 1,
+    contractHash: view.parameterContractHash ?? "",
+    semanticHash: view.parameterSemanticHash ?? "",
+  });
+  if (compatibility.status === "needs_validation") {
+    return {
+      ok: false,
+      error: {
+        code: "ATTACHMENT_NEEDS_VALIDATION",
+        message: "L’attachement doit être revalidé pour le contrat courant.",
+      },
+    };
+  }
+  if (compatibility.status === "incompatible") {
+    return { ok: false, error: { code: "CONTRACT_INCOMPATIBLE", message: compatibility.reason } };
+  }
+  const definitions = extractDefinitions(view.plan);
+  const resolved = resolveBusinessViewRuntimeParameters({
+    definitions,
+    runtimeDefaultsView: view.runtimeDefaults ?? {},
+    runtimeDefaultsAttachment: attachment.runtimeDefaults,
+    sources: input.sources,
+  });
+  if (!resolved.ok) {
+    return {
+      ok: false,
+      error: {
+        code: "INVALID_PARAMETERS",
+        message: "Paramètres invalides.",
+        parameterErrors: resolved.errors,
+      },
+    };
+  }
+  const compiled = compileBusinessViewPlan({
+    plan: toPlanEnvelope(view),
+    catalog: input.catalog,
+    organizationId: input.organizationId,
+    parameterValues: resolved.value.values,
+  });
+  if (!compiled.ok) {
+    return {
+      ok: false,
+      error: {
+        code: "COMPILATION_FAILED",
+        message: "Compilation impossible.",
+        parameterErrors: [],
+      },
+    };
+  }
+  const maxRows = Math.max(1, Math.min(input.maxRows ?? 1000, input.catalog.maxLimit));
+  const execution = await deps.executor.execute({
+    organizationId: input.organizationId,
+    sql: compiled.value.sql,
+    compiled: compiled.value,
+    parameters: resolved.value.maskedValues,
+    maxRows,
+  });
+  if (execution.status === "error") {
+    return { ok: false, error: { code: "EXECUTION_FAILED", message: execution.message } };
+  }
+  const exposed =
+    attachment.exposedColumns.length === 0 ? null : new Set(attachment.exposedColumns);
+  const indexes = execution.columns
+    .map((column, index) => ({ column, index }))
+    .filter(({ column }) => exposed === null || exposed.has(column.key));
+  const columns = indexes.map(({ column }) => column);
+  const rows = execution.rows.map((row) => indexes.map(({ index }) => row[index] ?? null));
+  return {
+    ok: true,
+    value: {
+      attachmentId: attachment.id,
+      businessViewId: view.id,
+      contractVersion: view.parameterContractVersion ?? 1,
+      contractHash: view.parameterContractHash ?? "",
+      columns,
+      rows,
+      rowCount: rows.length,
+      truncated: execution.truncated,
+      emptyResult: execution.emptyResult,
+      resolvedParameters: resolved.value.maskedValues,
+      executedAt: execution.executedAt,
+    },
+  };
+}
