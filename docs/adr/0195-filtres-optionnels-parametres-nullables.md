@@ -1,6 +1,6 @@
 # ADR 0195 — Filtres optionnels et paramètres nullables dans les vues métier
 
-- **Statut :** Accepté — à implémenter
+- **Statut :** Accepté — implémenté
 - **Date :** 2026-12-22
 - **Références :** ADR-0187, ADR-0188, ADR-0194.
 - **Portée :** sémantique des paramètres optionnels/nullables dans le DSL, le compilateur, le résolveur runtime, les prompts IA et les tests.
