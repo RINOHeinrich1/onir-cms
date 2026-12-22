@@ -6,6 +6,10 @@ import type {
   CreateBusinessViewInput,
   RecordBusinessViewExecutionInput,
 } from "@/application/ports/business-view-repository";
+import {
+  type BusinessViewParameterDefinition,
+  computeParameterContractHashes,
+} from "@/domain/business-views/parameter-contract";
 import { tenantQuery } from "@/infrastructure/db/tenant-transaction";
 
 type ViewRow = {
@@ -18,6 +22,10 @@ type ViewRow = {
   dsl_version: number;
   plan: unknown;
   test_variables: unknown;
+  parameter_contract_version: number | null;
+  parameter_contract_hash: string | null;
+  parameter_semantic_hash: string | null;
+  runtime_defaults: unknown;
   compiled_sql: string;
   plan_hash: string;
   sql_hash: string;
@@ -51,7 +59,7 @@ type ExecutionRow = {
 };
 
 const VIEW_COLUMNS =
-  "id, organization_id, title, question, scope, scope_hash, dsl_version, plan, test_variables, compiled_sql, plan_hash, sql_hash, compiler_version, explanation, visualization, visualization_source, model_versions, status, created_by, created_at, updated_at, last_executed_at";
+  "id, organization_id, title, question, scope, scope_hash, dsl_version, plan, test_variables, parameter_contract_version, parameter_contract_hash, parameter_semantic_hash, runtime_defaults, compiled_sql, plan_hash, sql_hash, compiler_version, explanation, visualization, visualization_source, model_versions, status, created_by, created_at, updated_at, last_executed_at";
 
 const EXECUTION_COLUMNS =
   "id, organization_id, business_view_id, status, parameters, result, row_count, truncated, empty_result, duration_ms, error_code, error_message, trace_id, executed_at";
@@ -77,6 +85,10 @@ function toView(row: ViewRow): BusinessViewRecord {
     dslVersion: row.dsl_version,
     plan: row.plan,
     testVariables: record(row.test_variables) as Record<string, unknown>,
+    runtimeDefaults: record(row.runtime_defaults) as Record<string, unknown>,
+    parameterContractVersion: row.parameter_contract_version,
+    parameterContractHash: row.parameter_contract_hash,
+    parameterSemanticHash: row.parameter_semantic_hash,
     compiledSql: row.compiled_sql,
     planHash: row.plan_hash,
     sqlHash: row.sql_hash,
@@ -112,18 +124,31 @@ function toExecution(row: ExecutionRow): BusinessViewExecutionRecord {
   };
 }
 
+function extractDefinitions(plan: unknown): BusinessViewParameterDefinition[] {
+  const env = record(plan);
+  const body = record(env.plan ?? plan);
+  return Array.isArray(body.parameters)
+    ? (body.parameters as BusinessViewParameterDefinition[])
+    : [];
+}
+
 export function pgBusinessViewRepository(pool: Pool): BusinessViewRepository {
   return {
     async create(input: CreateBusinessViewInput) {
+      const definitions = extractDefinitions(input.plan);
+      const runtimeDefaults = input.runtimeDefaults ?? {};
+      const hashes = computeParameterContractHashes(definitions, runtimeDefaults);
+      const contractVersion = input.parameterContractVersion ?? 1;
       const { rows } = await tenantQuery<ViewRow>(
         pool,
         input.organizationId,
         `INSERT INTO business_views
            (id, organization_id, title, question, scope, scope_hash, dsl_version, plan,
-            test_variables, compiled_sql, plan_hash, sql_hash, compiler_version, explanation,
+            test_variables, parameter_contract_version, parameter_contract_hash, parameter_semantic_hash,
+            runtime_defaults, compiled_sql, plan_hash, sql_hash, compiler_version, explanation,
             visualization, visualization_source, model_versions, status, created_by)
          VALUES (COALESCE($1::uuid, gen_random_uuid()), $2, $3, $4, $5::jsonb, $6, $7, $8::jsonb,
-                 $9::jsonb, $10, $11, $12, $13, $14::jsonb, $15::jsonb, $16, $17::jsonb, $18, $19)
+                 $9::jsonb, $20, $21, $22, $23::jsonb, $10, $11, $12, $13, $14::jsonb, $15::jsonb, $16, $17::jsonb, $18, $19)
          RETURNING ${VIEW_COLUMNS}`,
         [
           input.id ?? null,
@@ -149,10 +174,32 @@ export function pgBusinessViewRepository(pool: Pool): BusinessViewRepository {
           JSON.stringify(input.modelVersions ?? {}),
           input.status,
           input.createdBy ?? null,
+          contractVersion,
+          input.parameterContractHash ?? hashes.contractHash,
+          input.parameterSemanticHash ?? hashes.semanticHash,
+          JSON.stringify(runtimeDefaults),
         ],
       );
-      if (rows[0] === undefined) throw new Error("Création de la vue métier impossible");
-      return toView(rows[0]);
+      const view = rows[0];
+      if (view === undefined) throw new Error("Création de la vue métier impossible");
+      await tenantQuery(
+        pool,
+        input.organizationId,
+        `INSERT INTO business_view_parameter_contracts
+           (business_view_id, organization_id, version, contract, contract_hash, semantic_hash, created_by)
+         VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7)
+         ON CONFLICT (business_view_id, version) DO NOTHING`,
+        [
+          view.id,
+          input.organizationId,
+          contractVersion,
+          JSON.stringify({ definitions, runtimeDefaults }),
+          view.parameter_contract_hash,
+          view.parameter_semantic_hash,
+          input.createdBy ?? null,
+        ],
+      );
+      return toView(view);
     },
     async findById(organizationId, id) {
       const { rows } = await tenantQuery<ViewRow>(
@@ -227,6 +274,44 @@ export function pgBusinessViewRepository(pool: Pool): BusinessViewRepository {
         [input.organizationId, input.businessViewId, input.executedAt ?? new Date().toISOString()],
       );
       return toExecution(row);
+    },
+    async listParameterContractVersions(organizationId, businessViewId) {
+      const { rows } = await tenantQuery<{
+        id: string;
+        business_view_id: string;
+        organization_id: string;
+        version: number;
+        contract: unknown;
+        contract_hash: string;
+        semantic_hash: string;
+        compatibility_status: string | null;
+        published_at: Date | string;
+        created_by: string | null;
+      }>(
+        pool,
+        organizationId,
+        `SELECT id, business_view_id, organization_id, version, contract, contract_hash,
+                semantic_hash, compatibility_status, published_at, created_by
+           FROM business_view_parameter_contracts
+          WHERE organization_id = $1 AND business_view_id = $2 ORDER BY version DESC`,
+        [organizationId, businessViewId],
+      );
+      return rows.map((row) => ({
+        id: row.id,
+        businessViewId: row.business_view_id,
+        organizationId: row.organization_id,
+        version: row.version,
+        contract: row.contract,
+        contractHash: row.contract_hash,
+        semanticHash: row.semantic_hash,
+        compatibilityStatus: row.compatibility_status as
+          | "compatible"
+          | "needs_validation"
+          | "incompatible"
+          | null,
+        publishedAt: iso(row.published_at) ?? new Date().toISOString(),
+        createdBy: row.created_by,
+      }));
     },
     async listExecutions(organizationId, businessViewId, limit = 20) {
       const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit)));

@@ -18,6 +18,10 @@ export type BusinessViewRecord = Readonly<{
   dslVersion: number;
   plan: unknown;
   testVariables: Record<string, unknown>;
+  runtimeDefaults?: Record<string, unknown>;
+  parameterContractVersion?: number | null;
+  parameterContractHash?: string | null;
+  parameterSemanticHash?: string | null;
   compiledSql: string;
   planHash: string;
   sqlHash: string;
@@ -43,6 +47,10 @@ export type CreateBusinessViewInput = Readonly<{
   dslVersion: number;
   plan: unknown;
   testVariables: Record<string, unknown>;
+  runtimeDefaults?: Record<string, unknown>;
+  parameterContractVersion?: number;
+  parameterContractHash?: string;
+  parameterSemanticHash?: string;
   compiledSql: string;
   planHash: string;
   sqlHash: string;
@@ -76,6 +84,19 @@ export type RecordBusinessViewExecutionInput = Omit<BusinessViewExecutionRecord,
   executedAt?: string;
 };
 
+export type BusinessViewParameterContractSnapshot = Readonly<{
+  id: string;
+  businessViewId: string;
+  organizationId: string;
+  version: number;
+  contract: unknown;
+  contractHash: string;
+  semanticHash: string;
+  compatibilityStatus: "compatible" | "needs_validation" | "incompatible" | null;
+  publishedAt: string;
+  createdBy: string | null;
+}>;
+
 export type BusinessViewRepository = {
   create(input: CreateBusinessViewInput): Promise<BusinessViewRecord>;
   findById(organizationId: string, id: string): Promise<BusinessViewRecord | null>;
@@ -92,4 +113,8 @@ export type BusinessViewRepository = {
     businessViewId: string,
     limit?: number,
   ): Promise<BusinessViewExecutionRecord[]>;
+  listParameterContractVersions?(
+    organizationId: string,
+    businessViewId: string,
+  ): Promise<BusinessViewParameterContractSnapshot[]>;
 };
