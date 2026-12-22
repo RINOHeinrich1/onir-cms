@@ -9,6 +9,7 @@ import { validateBusinessViewParameterValue } from "@/domain/business-views/vali
 import { pgBusinessViewAttachmentRepository } from "@/infrastructure/db/business-views/business-view-attachment-repository";
 import { pgBusinessViewRepository } from "@/infrastructure/db/business-views/business-view-repository";
 import { getPool } from "@/infrastructure/db/pool";
+import { tenantQuery } from "@/infrastructure/db/tenant-transaction";
 
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string; attachmentId: string }> };
