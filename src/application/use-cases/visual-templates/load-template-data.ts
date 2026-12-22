@@ -2,18 +2,25 @@
  * Chargement d'une ressource de données de template depuis un binding de fiches.
  * Aucun SQL : résolution du binding publié, projection serveur et audit.
  */
+
+import type { BusinessViewAttachmentRepository } from "@/application/ports/business-view-attachment-repository";
+import type { BusinessViewExecutor } from "@/application/ports/business-view-executor";
+import type { BusinessViewRepository } from "@/application/ports/business-view-repository";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
 import type { TemplateDataAuditRepository } from "@/application/ports/template-data-audit-repository";
 import type {
   TemplateFicheBindingRepository,
   TemplateFicheReader,
 } from "@/application/ports/template-fiche-data-repository";
+import { executeTemplateBusinessView } from "@/application/use-cases/business-views/execute-template-business-view";
+import type { BusinessViewCatalog } from "@/domain/business-views/catalog";
 import type { ChatLink, ChatLinkSurface } from "@/domain/entities/chat";
 import type { TemplateSpec } from "@/domain/template-contract";
 import type { TemplateDataErrorCode, TemplateDataResult } from "@/domain/template-data";
 import type { FicheResourceProjection } from "@/domain/template-fiche-mapping";
 import { TemplateFicheError } from "@/domain/template-fiche-mapping";
 import { projectTemplateFicheData } from "./project-template-fiche-data";
+import { resolveTemplateBusinessViewBinding } from "./resolve-template-business-view-binding";
 import { resolveTemplateFicheBinding } from "./resolve-template-fiche-binding";
 import { projectTemplateResource } from "./template-fiche-resource";
 
@@ -24,9 +31,17 @@ export type TemplateDataFicheDependencies = {
   resolveResource?: FicheResourceProjection;
 };
 
+export type TemplateDataBusinessViewDependencies = {
+  attachments: Pick<BusinessViewAttachmentRepository, "listTemplateBindings" | "findForRuntime">;
+  views: Pick<BusinessViewRepository, "findById">;
+  executor: BusinessViewExecutor;
+  catalog: BusinessViewCatalog;
+};
+
 export type TemplateDataDependencies = {
   audit?: TemplateDataAuditRepository;
   fiches?: TemplateDataFicheDependencies;
+  businessViews?: TemplateDataBusinessViewDependencies;
 };
 
 export type LoadTemplateDataInput = {
@@ -78,6 +93,63 @@ export async function loadTemplateData(
       code: "DATA_UNBOUND",
       message: "Ressource non déclarée par ce template",
     };
+  }
+  if (deps.businessViews !== undefined) {
+    try {
+      const bvBinding = await resolveTemplateBusinessViewBinding(
+        { attachments: deps.businessViews.attachments },
+        {
+          organizationId: link.organizationId,
+          templateVersionId: spec.versionId,
+          contractKey,
+          linkId: link.id,
+          surface: surface === "widget" ? "widget" : "page",
+        },
+      );
+      if (bvBinding.provider === "business_view") {
+        const result = await executeTemplateBusinessView(
+          {
+            attachments: deps.businessViews.attachments,
+            views: deps.businessViews.views,
+            executor: deps.businessViews.executor,
+          },
+          {
+            organizationId: link.organizationId,
+            templateVersionId: spec.versionId,
+            contractKey,
+            linkId: link.id,
+            surface: surface === "widget" ? "widget" : "page",
+            catalog: deps.businessViews.catalog,
+            sources: { template: {} },
+          },
+        );
+        if (!result.ok) {
+          await record(
+            { id: bvBinding.binding.id, revision: bvBinding.binding.validatedContractVersion },
+            "error",
+            "DATA_PROVIDER_ERROR",
+          );
+          return { status: "error", code: "DATA_PROVIDER_ERROR", message: result.error.message };
+        }
+        await record(
+          { id: bvBinding.binding.id, revision: bvBinding.binding.validatedContractVersion },
+          "ok",
+          null,
+        );
+        return {
+          status: "ok",
+          data: result.value,
+          meta: {
+            cached: false,
+            generatedAt: result.value.executedAt,
+            revision: bvBinding.binding.validatedContractVersion,
+            truncated: result.value.truncated,
+          },
+        };
+      }
+    } catch {
+      // Continue vers le fournisseur fiche si aucun binding vue métier exploitable.
+    }
   }
   if (deps.fiches === undefined) {
     await record(null, "error", "DATA_PROVIDER_ERROR");
