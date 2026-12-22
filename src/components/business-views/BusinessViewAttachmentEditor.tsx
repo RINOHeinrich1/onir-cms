@@ -18,6 +18,7 @@ export type AttachmentDto = {
   parameterCount: number;
   contractVersion: number;
   contractStatus: "compatible" | "needs_validation" | "incompatible";
+  cacheTtlSeconds: number;
 };
 type Editable = AttachmentDto & {
   exposedColumns: string[];
