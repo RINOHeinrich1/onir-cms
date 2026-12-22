@@ -104,7 +104,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         surface: body.surface,
         catalog: loaded.catalog,
         sources: { system, actor: actorValues, runtime: runtimeParameters },
-        maxRows: typeof body.maxRows === "number" ? body.maxRows : undefined,
+        ...(typeof body.maxRows === "number" ? { maxRows: body.maxRows } : {}),
       },
     );
     const durationMs = Math.round(performance.now() - started);
