@@ -8,6 +8,7 @@ import type {
 import {
   BUSINESS_VIEW_DSL_VERSION,
   type BusinessViewFieldType,
+  type BusinessViewParameterDefinition,
   type BusinessViewParameterType,
   type BusinessViewPlan,
   type BusinessViewPlanResponse,
@@ -15,6 +16,7 @@ import {
   type Expr,
   type FunctionName,
   type MetricOp,
+  type ParameterSource,
 } from "./dsl";
 
 export type ValidatedBusinessViewPlan = BusinessViewPlan & { __validated: true };
@@ -61,7 +63,40 @@ const METRIC_OPS: readonly MetricOp[] = [
   "max",
   "median",
 ];
-const PARAM_TYPES: readonly BusinessViewParameterType[] = ["string", "number", "boolean", "date"];
+const PARAM_TYPES: readonly BusinessViewParameterType[] = [
+  "string",
+  "integer",
+  "number",
+  "boolean",
+  "date",
+  "datetime",
+  "enum",
+  "multi",
+];
+const PARAMETER_SOURCES: readonly ParameterSource[] = [
+  "system",
+  "actor",
+  "runtime",
+  "template",
+  "assistant",
+];
+const MAX_PARAMETER_STRING = 2000;
+const MAX_MULTI_ITEMS = 50;
+const MAX_PATTERN_LENGTH = 200;
+
+function parameterFieldType(type: BusinessViewParameterType): BusinessViewFieldType {
+  if (type === "integer") return "number";
+  if (type === "enum") return "select";
+  if (type === "datetime") return "datetime";
+  if (type === "multi") return "multi";
+  return type;
+}
+
+function validDateTime(value: string): boolean {
+  if (!DATETIME.test(value)) return false;
+  const parsed = Date.parse(value);
+  return !Number.isNaN(parsed);
+}
 
 function err(
   errors: BusinessViewError[],
@@ -129,7 +164,7 @@ type Scope = {
   models: Map<string, SemanticModel>;
   aliases: Map<string, SemanticModel>;
   sourceModelId: string;
-  parameters: Map<string, BusinessViewParameterType>;
+  parameters: Map<string, BusinessViewParameterDefinition>;
   rejectedParameters: Set<string>;
   errors: BusinessViewError[];
 };
@@ -243,11 +278,11 @@ function validateExpr(
       );
       return null;
     }
-    const type = scope.parameters.get(raw.name);
-    if (type === undefined && scope.rejectedParameters.has(raw.name)) {
+    const parameter = scope.parameters.get(raw.name);
+    if (parameter === undefined && scope.rejectedParameters.has(raw.name)) {
       return { type: "string" };
     }
-    if (type === undefined) {
+    if (parameter === undefined) {
       err(
         scope.errors,
         "UNKNOWN_PARAMETER",
@@ -258,7 +293,7 @@ function validateExpr(
       );
       return null;
     }
-    return { type: type === "boolean" ? "boolean" : type, paramName: raw.name };
+    return { type: parameterFieldType(parameter.type), paramName: raw.name };
   }
   if (kind === "call") {
     if (!keysAllowed(raw, ["kind", "name", "args"], ["kind", "name", "args"])) {
@@ -644,6 +679,34 @@ function validateExpr(
       return { type: "boolean" };
     }
     if (op === "in" || op === "notIn") {
+      if (raw.values !== undefined && raw.right !== undefined) {
+        err(
+          scope.errors,
+          "INVALID_PLAN",
+          path,
+          "in/notIn n'accepte pas simultanément values et right.",
+        );
+        return null;
+      }
+      if (raw.right !== undefined) {
+        const right = validateExpr(raw.right, `${path}.right`, scope, options);
+        if (right === null) return null;
+        if (
+          right.paramName === undefined ||
+          scope.parameters.get(right.paramName)?.type !== "multi"
+        ) {
+          err(
+            scope.errors,
+            "TYPE_MISMATCH",
+            `${path}.right`,
+            "in/notIn exige un paramètre de type multi.",
+            "multi",
+            right.type,
+          );
+          return null;
+        }
+        return { type: "boolean" };
+      }
       if (!Array.isArray(raw.values) || raw.values.length === 0) {
         err(
           scope.errors,
@@ -766,8 +829,8 @@ function isCondition(raw: unknown, path: string, scope: Scope): boolean {
   return true;
 }
 
-function parseParameters(raw: unknown, scope: Scope): Map<string, BusinessViewParameterType> {
-  const params = new Map<string, BusinessViewParameterType>();
+function parseParameters(raw: unknown, scope: Scope): Map<string, BusinessViewParameterDefinition> {
+  const params = new Map<string, BusinessViewParameterDefinition>();
   if (raw === undefined) return params;
   if (!Array.isArray(raw)) {
     err(
@@ -783,9 +846,9 @@ function parseParameters(raw: unknown, scope: Scope): Map<string, BusinessViewPa
   if (raw.length > 20)
     err(scope.errors, "PLAN_TOO_COMPLEX", "plan.parameters", "Trop de paramètres (max 20).");
   for (const [index, entry] of raw.entries()) {
+    const path = `plan.parameters[${index}]`;
     if (
       !isObject(entry) ||
-      !keysAllowed(entry, ["name", "type"], ["name", "type", "required", "label", "description"]) ||
       typeof entry.name !== "string" ||
       !IDENT.test(entry.name) ||
       typeof entry.type !== "string" ||
@@ -795,22 +858,70 @@ function parseParameters(raw: unknown, scope: Scope): Map<string, BusinessViewPa
         scope.rejectedParameters.add(entry.name);
       err(
         scope.errors,
-        "INVALID_PLAN",
-        `plan.parameters[${index}]`,
+        "INVALID_PARAMETER_DEFINITION",
+        path,
         "Définition de paramètre invalide.",
-        '{"name":"...","type":"string|number|boolean|date","required?":true,"label?":"...","description?":"..."}',
+        '{"name":"...","type":"string|integer|number|boolean|date|datetime|enum|multi"}',
         JSON.stringify(entry),
+      );
+      continue;
+    }
+    const allowedKeys = [
+      "name",
+      "type",
+      "allowedSources",
+      "required",
+      "nullable",
+      "label",
+      "description",
+      "options",
+      "min",
+      "max",
+      "pattern",
+      "maxItems",
+      "sensitive",
+      "mapping",
+    ];
+    if (!Object.keys(entry).every((key) => allowedKeys.includes(key))) {
+      err(
+        scope.errors,
+        "INVALID_PARAMETER_DEFINITION",
+        path,
+        "Clé de paramètre non autorisée.",
+        allowedKeys.join(", "),
       );
       continue;
     }
     if (params.has(entry.name)) {
       err(
         scope.errors,
-        "INVALID_PLAN",
-        `plan.parameters[${index}].name`,
+        "INVALID_PARAMETER_DEFINITION",
+        `${path}.name`,
         "Nom de paramètre dupliqué.",
         "nom unique",
         entry.name,
+      );
+      continue;
+    }
+    const defBase: BusinessViewParameterDefinition = {
+      name: entry.name,
+      type: entry.type as BusinessViewParameterType,
+    };
+    if (entry.required !== undefined && typeof entry.required !== "boolean") {
+      err(
+        scope.errors,
+        "INVALID_PARAMETER_DEFINITION",
+        `${path}.required`,
+        "required doit être un booléen.",
+      );
+      continue;
+    }
+    if (entry.nullable !== undefined && typeof entry.nullable !== "boolean") {
+      err(
+        scope.errors,
+        "INVALID_PARAMETER_DEFINITION",
+        `${path}.nullable`,
+        "nullable doit être un booléen.",
       );
       continue;
     }
@@ -820,8 +931,8 @@ function parseParameters(raw: unknown, scope: Scope): Map<string, BusinessViewPa
     ) {
       err(
         scope.errors,
-        "INVALID_PLAN",
-        `plan.parameters[${index}].label`,
+        "INVALID_PARAMETER_DEFINITION",
+        `${path}.label`,
         "label doit être une chaîne de 160 caractères maximum.",
       );
       continue;
@@ -829,22 +940,271 @@ function parseParameters(raw: unknown, scope: Scope): Map<string, BusinessViewPa
     if (entry.description !== undefined && typeof entry.description !== "string") {
       err(
         scope.errors,
-        "INVALID_PLAN",
-        `plan.parameters[${index}].description`,
+        "INVALID_PARAMETER_DEFINITION",
+        `${path}.description`,
         "description doit être une chaîne.",
       );
       continue;
     }
-    params.set(entry.name, entry.type as BusinessViewParameterType);
+    if (entry.allowedSources !== undefined) {
+      if (
+        !Array.isArray(entry.allowedSources) ||
+        entry.allowedSources.length === 0 ||
+        entry.allowedSources.some(
+          (source) =>
+            typeof source !== "string" || !PARAMETER_SOURCES.includes(source as ParameterSource),
+        )
+      ) {
+        err(
+          scope.errors,
+          "SOURCE_NOT_ALLOWED",
+          `${path}.allowedSources`,
+          "allowedSources invalide.",
+          PARAMETER_SOURCES.join(", "),
+        );
+        continue;
+      }
+      if (new Set(entry.allowedSources).size !== entry.allowedSources.length) {
+        err(
+          scope.errors,
+          "INVALID_PARAMETER_DEFINITION",
+          `${path}.allowedSources`,
+          "allowedSources contient un doublon.",
+        );
+        continue;
+      }
+    }
+    const optionsRaw = entry.options;
+    const options: { value: string; label: string; description?: string }[] = [];
+    if (optionsRaw !== undefined) {
+      if (!Array.isArray(optionsRaw)) {
+        err(
+          scope.errors,
+          "INVALID_PARAMETER_DEFINITION",
+          `${path}.options`,
+          "options doit être un tableau d'objets {value,label}.",
+        );
+        continue;
+      }
+      for (const [optionIndex, option] of optionsRaw.entries()) {
+        if (
+          !isObject(option) ||
+          typeof option.value !== "string" ||
+          option.value === "" ||
+          typeof option.label !== "string" ||
+          option.label === "" ||
+          (option.description !== undefined && typeof option.description !== "string")
+        ) {
+          err(
+            scope.errors,
+            "INVALID_PARAMETER_DEFINITION",
+            `${path}.options[${optionIndex}]`,
+            "Option invalide.",
+            '{"value":"...","label":"...","description?":"..."}',
+          );
+          continue;
+        }
+        if (options.some((existing) => existing.value === option.value)) {
+          err(
+            scope.errors,
+            "INVALID_PARAMETER_DEFINITION",
+            `${path}.options[${optionIndex}].value`,
+            "Valeur d'option dupliquée.",
+            "unique",
+            option.value,
+          );
+          continue;
+        }
+        options.push({
+          value: option.value,
+          label: option.label,
+          ...(option.description === undefined ? {} : { description: option.description }),
+        });
+      }
+    }
+    if ((entry.type === "enum" || entry.type === "multi") && options.length === 0) {
+      err(
+        scope.errors,
+        "INVALID_PARAMETER_DEFINITION",
+        `${path}.options`,
+        "options non vide requis pour enum/multi.",
+      );
+      continue;
+    }
+    if (entry.options !== undefined && entry.type !== "enum" && entry.type !== "multi") {
+      err(
+        scope.errors,
+        "INVALID_PARAMETER_DEFINITION",
+        `${path}.options`,
+        "options autorisé uniquement pour enum/multi.",
+      );
+      continue;
+    }
+    if (entry.maxItems !== undefined) {
+      if (
+        entry.type !== "multi" ||
+        !Number.isInteger(entry.maxItems) ||
+        (entry.maxItems as number) < 1 ||
+        (entry.maxItems as number) > MAX_MULTI_ITEMS
+      ) {
+        err(
+          scope.errors,
+          "INVALID_PARAMETER_DEFINITION",
+          `${path}.maxItems`,
+          `maxItems doit être un entier entre 1 et ${MAX_MULTI_ITEMS} pour multi.`,
+        );
+        continue;
+      }
+    }
+    if (entry.pattern !== undefined) {
+      if (
+        entry.type !== "string" ||
+        typeof entry.pattern !== "string" ||
+        entry.pattern.length > MAX_PATTERN_LENGTH
+      ) {
+        err(
+          scope.errors,
+          "INVALID_PARAMETER_DEFINITION",
+          `${path}.pattern`,
+          "pattern doit être une chaîne bornée pour string.",
+        );
+        continue;
+      }
+      try {
+        new RegExp(entry.pattern);
+      } catch {
+        err(scope.errors, "INVALID_PARAMETER_DEFINITION", `${path}.pattern`, "pattern invalide.");
+        continue;
+      }
+    }
+    for (const bound of ["min", "max"] as const) {
+      if (
+        entry[bound] !== undefined &&
+        (typeof entry[bound] !== "number" || !Number.isFinite(entry[bound]))
+      ) {
+        err(
+          scope.errors,
+          "INVALID_PARAMETER_DEFINITION",
+          `${path}.${bound}`,
+          `${bound} doit être un nombre fini.`,
+        );
+      }
+    }
+    if (typeof entry.min === "number" && typeof entry.max === "number" && entry.min > entry.max) {
+      err(
+        scope.errors,
+        "INVALID_PARAMETER_DEFINITION",
+        path,
+        "min doit être inférieur ou égal à max.",
+      );
+      continue;
+    }
+    if (entry.mapping !== undefined) {
+      if (entry.type !== "enum" || !isObject(entry.mapping)) {
+        err(
+          scope.errors,
+          "INVALID_PARAMETER_DEFINITION",
+          `${path}.mapping`,
+          "mapping autorisé uniquement pour enum.",
+        );
+        continue;
+      }
+      const optionValues = new Set(options.map((option) => option.value));
+      let mappingValid = true;
+      for (const [key, value] of Object.entries(entry.mapping)) {
+        if (
+          !optionValues.has(key) ||
+          !isObject(value) ||
+          typeof value.target !== "string" ||
+          value.target === "" ||
+          (value.direction !== undefined && value.direction !== "asc" && value.direction !== "desc")
+        ) {
+          err(
+            scope.errors,
+            "INVALID_PARAMETER_DEFINITION",
+            `${path}.mapping.${key}`,
+            "Mapping invalide : clé d'option existante et cible autorisée attendues.",
+          );
+          mappingValid = false;
+          break;
+        }
+      }
+      if (!mappingValid) continue;
+    }
+    const def: BusinessViewParameterDefinition = {
+      ...defBase,
+      ...(entry.allowedSources === undefined
+        ? {}
+        : { allowedSources: entry.allowedSources as ParameterSource[] }),
+      ...(entry.required === undefined ? {} : { required: entry.required as boolean }),
+      ...(entry.nullable === undefined ? {} : { nullable: entry.nullable as boolean }),
+      ...(entry.label === undefined ? {} : { label: entry.label as string }),
+      ...(entry.description === undefined ? {} : { description: entry.description as string }),
+      ...(options.length === 0 ? {} : { options }),
+      ...(entry.min === undefined ? {} : { min: entry.min as number }),
+      ...(entry.max === undefined ? {} : { max: entry.max as number }),
+      ...(entry.pattern === undefined ? {} : { pattern: entry.pattern as string }),
+      ...(entry.maxItems === undefined ? {} : { maxItems: entry.maxItems as number }),
+      ...(entry.sensitive === undefined ? {} : { sensitive: entry.sensitive as boolean }),
+      ...(entry.mapping === undefined
+        ? {}
+        : { mapping: entry.mapping as NonNullable<BusinessViewParameterDefinition["mapping"]> }),
+    };
+    params.set(entry.name, def);
   }
   return params;
 }
 
-function validateTestVariable(type: BusinessViewParameterType, value: unknown): boolean {
-  if (type === "number") return typeof value === "number" && Number.isFinite(value);
-  if (type === "boolean") return typeof value === "boolean";
-  if (type === "string") return typeof value === "string";
-  return typeof value === "string" && validDate(value);
+function validateParameterValue(def: BusinessViewParameterDefinition, value: unknown): boolean {
+  if (value === null) return def.nullable === true;
+  switch (def.type) {
+    case "string":
+      return (
+        typeof value === "string" &&
+        value.length <= MAX_PARAMETER_STRING &&
+        (def.pattern === undefined || new RegExp(def.pattern).test(value))
+      );
+    case "integer":
+      return (
+        typeof value === "number" &&
+        Number.isInteger(value) &&
+        (def.min === undefined || value >= def.min) &&
+        (def.max === undefined || value <= def.max)
+      );
+    case "number":
+      return (
+        typeof value === "number" &&
+        Number.isFinite(value) &&
+        (def.min === undefined || value >= def.min) &&
+        (def.max === undefined || value <= def.max)
+      );
+    case "boolean":
+      return typeof value === "boolean";
+    case "date":
+      return typeof value === "string" && validDate(value);
+    case "datetime":
+      return typeof value === "string" && validDateTime(value);
+    case "enum":
+      return (
+        typeof value === "string" && (def.options ?? []).some((option) => option.value === value)
+      );
+    case "multi": {
+      const values = value;
+      if (
+        !Array.isArray(values) ||
+        values.length === 0 ||
+        values.length > (def.maxItems ?? MAX_MULTI_ITEMS)
+      )
+        return false;
+      const allowed = new Set((def.options ?? []).map((option) => option.value));
+      const set = new Set<string>();
+      for (const item of values) {
+        if (typeof item !== "string" || !allowed.has(item) || set.has(item)) return false;
+        set.add(item);
+      }
+      return true;
+    }
+  }
 }
 
 export function validateBusinessViewPlan(
@@ -896,7 +1256,7 @@ export function validateBusinessViewPlan(
     !keysAllowed(
       raw,
       ["dslVersion", "kind", "plan", "testVariables"],
-      ["dslVersion", "kind", "plan", "testVariables"],
+      ["dslVersion", "kind", "plan", "testVariables", "runtimeDefaults"],
     ) ||
     !isObject(raw.plan) ||
     !isObject(raw.testVariables)
@@ -1333,11 +1693,46 @@ export function validateBusinessViewPlan(
       }
     }
   }
-  if (plan.limit !== undefined) {
-    if (
-      !Number.isInteger(plan.limit) ||
-      (plan.limit as number) < 1 ||
-      (plan.limit as number) > catalog.maxLimit
+  const rawLimit = plan.limit as unknown;
+  if (rawLimit !== undefined) {
+    if (isObject(rawLimit)) {
+      if (
+        !closed(rawLimit, ["kind", "name"]) ||
+        rawLimit.kind !== "param" ||
+        typeof rawLimit.name !== "string"
+      ) {
+        err(
+          errors,
+          "INVALID_LIMIT_PARAMETER",
+          "plan.limit",
+          "limit paramétrable invalide.",
+          '{"kind":"param","name":"..."}',
+        );
+      } else {
+        const param = parameters.get(rawLimit.name);
+        if (param === undefined) {
+          err(
+            errors,
+            "UNKNOWN_PARAMETER",
+            "plan.limit.name",
+            `Paramètre '${String(rawLimit.name)}' non déclaré.`,
+          );
+        } else if (param.type !== "integer") {
+          err(
+            errors,
+            "INVALID_LIMIT_PARAMETER",
+            "plan.limit.name",
+            "Le paramètre LIMIT doit être de type integer.",
+            "integer",
+            param.type,
+          );
+        }
+      }
+    } else if (
+      typeof rawLimit !== "number" ||
+      !Number.isInteger(rawLimit) ||
+      rawLimit < 1 ||
+      rawLimit > catalog.maxLimit
     ) {
       err(
         errors,
@@ -1345,15 +1740,15 @@ export function validateBusinessViewPlan(
         "plan.limit",
         `limit doit être un entier entre 1 et ${catalog.maxLimit}.`,
         `1..${catalog.maxLimit}`,
-        String(plan.limit),
+        String(rawLimit),
       );
     }
   }
 
   for (const [index, [name, value]] of Object.entries(raw.testVariables).entries()) {
-    const type = parameters.get(name);
-    if (type === undefined && scope.rejectedParameters.has(name)) continue;
-    if (type === undefined) {
+    const definition = parameters.get(name);
+    if (definition === undefined && scope.rejectedParameters.has(name)) continue;
+    if (definition === undefined) {
       err(
         errors,
         "INVALID_TEST_VARIABLE",
@@ -1364,28 +1759,71 @@ export function validateBusinessViewPlan(
       );
       continue;
     }
-    if (!validateTestVariable(type, value)) {
+    if (!validateParameterValue(definition, value) || value === null) {
       err(
         errors,
         "INVALID_TEST_VARIABLE",
         `testVariables.${name}`,
         `Valeur de test invalide pour '${name}'.`,
-        type,
+        definition.type,
         typeof value,
       );
     }
     void index;
   }
-  for (const [name, type] of parameters) {
+  for (const [name, definition] of parameters) {
     if (!Object.hasOwn(raw.testVariables, name)) {
       err(
         errors,
         "MISSING_TEST_VARIABLE",
         `testVariables.${name}`,
         `Valeur de test manquante pour '${name}'.`,
-        type,
+        definition.type,
         "absente",
       );
+    }
+  }
+  if (raw.runtimeDefaults !== undefined) {
+    if (!isObject(raw.runtimeDefaults)) {
+      err(
+        errors,
+        "INVALID_RUNTIME_DEFAULT",
+        "runtimeDefaults",
+        "runtimeDefaults doit être un objet.",
+      );
+    } else {
+      for (const [name, value] of Object.entries(raw.runtimeDefaults)) {
+        const definition = parameters.get(name);
+        if (definition === undefined) {
+          err(
+            errors,
+            "RUNTIME_DEFAULT_UNKNOWN_PARAMETER",
+            `runtimeDefaults.${name}`,
+            `Paramètre inconnu : '${name}'.`,
+          );
+          continue;
+        }
+        const sources = definition.allowedSources ?? ["runtime"];
+        if (sources.includes("system") || sources.includes("actor")) {
+          err(
+            errors,
+            "RUNTIME_DEFAULT_FORBIDDEN_SOURCE",
+            `runtimeDefaults.${name}`,
+            "runtimeDefaults interdit pour un paramètre system/actor.",
+          );
+          continue;
+        }
+        if (!validateParameterValue(definition, value)) {
+          err(
+            errors,
+            "INVALID_RUNTIME_DEFAULT",
+            `runtimeDefaults.${name}`,
+            `Valeur par défaut invalide pour '${name}'.`,
+            definition.type,
+            typeof value,
+          );
+        }
+      }
     }
   }
   // Ensure the raw tree has no unknown keys in expressions by reusing strict expr validation above.

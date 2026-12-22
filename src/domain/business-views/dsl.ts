@@ -9,7 +9,24 @@ export type BusinessViewFieldType =
   | "select"
   | "multi";
 
-export type BusinessViewParameterType = "string" | "number" | "boolean" | "date";
+import type {
+  BusinessViewParameterDefinition,
+  BusinessViewParameterMapping,
+  BusinessViewParameterOption,
+  BusinessViewParameterType,
+  ParameterRuntimeDefaults,
+  ParameterSource,
+} from "./parameter-contract";
+
+export type {
+  BusinessViewParameterDefinition,
+  BusinessViewParameterMapping,
+  BusinessViewParameterOption,
+  BusinessViewParameterType,
+  ParameterRuntimeDefaults,
+  ParameterSource,
+};
+export type ParameterDefinition = BusinessViewParameterDefinition;
 
 export type FieldRef = Readonly<{ kind: "field"; field: string; modelId?: string }>;
 export type LiteralExpr = Readonly<{ kind: "literal"; value: string | number | boolean | null }>;
@@ -86,13 +103,7 @@ export type Metric = Readonly<{
 
 export type SelectItem = Readonly<{ alias: string; expr: Expr }>;
 export type OrderItem = Readonly<{ target: string; direction: "asc" | "desc" }>;
-export type ParameterDefinition = Readonly<{
-  name: string;
-  type: BusinessViewParameterType;
-  required?: boolean;
-  label?: string;
-  description?: string;
-}>;
+
 export type JoinClause = Readonly<{
   relationId: string;
   type: "inner" | "left";
@@ -108,7 +119,7 @@ export type BusinessViewPlanBody = Readonly<{
   metrics?: readonly Metric[];
   having?: readonly Expr[];
   orderBy?: readonly OrderItem[];
-  limit?: number;
+  limit?: number | ParamExpr;
   parameters?: readonly ParameterDefinition[];
 }>;
 
@@ -117,6 +128,7 @@ export type BusinessViewPlan = Readonly<{
   kind: "plan";
   plan: BusinessViewPlanBody;
   testVariables: Readonly<Record<string, unknown>>;
+  runtimeDefaults?: ParameterRuntimeDefaults;
 }>;
 
 export type BusinessViewClarification = Readonly<{
@@ -157,6 +169,9 @@ export const BUSINESS_VIEW_PLAN_JSON_SCHEMA = {
           const: "plan",
         },
         testVariables: {
+          type: "object",
+        },
+        runtimeDefaults: {
           type: "object",
         },
         plan: {
@@ -453,17 +468,46 @@ export const BUSINESS_VIEW_PLAN_JSON_SCHEMA = {
           type: "string",
         },
         type: {
-          enum: ["string", "number", "boolean", "date"],
+          enum: ["string", "integer", "number", "boolean", "date", "datetime", "enum", "multi"],
+        },
+        allowedSources: {
+          type: "array",
+          minItems: 1,
+          uniqueItems: true,
+          items: { enum: ["system", "actor", "runtime", "template", "assistant"] },
         },
         required: {
           type: "boolean",
         },
+        nullable: {
+          type: "boolean",
+        },
         label: {
           type: "string",
+          maxLength: 160,
         },
         description: {
           type: "string",
         },
+        options: {
+          type: "array",
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["value", "label"],
+            properties: {
+              value: { type: "string" },
+              label: { type: "string" },
+              description: { type: "string" },
+            },
+          },
+        },
+        min: { type: "number" },
+        max: { type: "number" },
+        pattern: { type: "string", maxLength: 200 },
+        maxItems: { type: "integer", minimum: 1, maximum: 50 },
+        sensitive: { type: "boolean" },
+        mapping: { type: "object" },
       },
     },
     metricItem: {
@@ -556,9 +600,18 @@ export const BUSINESS_VIEW_PLAN_JSON_SCHEMA = {
           },
         },
         limit: {
-          type: "integer",
-          minimum: 1,
-          maximum: 1000,
+          oneOf: [
+            { type: "integer", minimum: 1, maximum: 1000 },
+            {
+              type: "object",
+              additionalProperties: false,
+              required: ["kind", "name"],
+              properties: {
+                kind: { const: "param" },
+                name: { type: "string" },
+              },
+            },
+          ],
         },
         parameters: {
           type: "array",

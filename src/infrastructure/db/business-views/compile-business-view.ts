@@ -495,6 +495,9 @@ export function compileBusinessViewPlan(
           .join(", ")}`,
       );
     }
+    if (plan.plan.limit !== undefined && typeof plan.plan.limit !== "number") {
+      throw new Error("LIMIT paramétrable non encore supporté par le compilateur");
+    }
     const limit = plan.plan.limit ?? Math.min(100, input.catalog.maxLimit);
     clauses.push(`LIMIT ${limit}`);
     const sql = clauses.join(" ");
