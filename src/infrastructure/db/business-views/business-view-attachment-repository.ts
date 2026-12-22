@@ -125,7 +125,7 @@ function toReadable(row: ReadableRow): ProjectBusinessViewDto {
     surfaces: row.surfaces as BusinessViewSurface[],
     enabled: row.enabled,
     exposedColumnsCount: Array.isArray(row.exposed_columns) ? row.exposed_columns.length : 0,
-    parameterCount: Array.isArray(row.exposed_columns) ? 0 : 0,
+    parameterCount: arr(row.parameter_bindings).length,
     contractVersion: view.version,
     contractStatus: compatibility.status,
     cacheTtlSeconds: row.cache_ttl_seconds,
