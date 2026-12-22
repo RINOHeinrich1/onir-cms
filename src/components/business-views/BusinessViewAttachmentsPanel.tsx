@@ -79,6 +79,15 @@ export function BusinessViewAttachmentsPanel({
   useEffect(() => {
     void load();
   }, [viewId]);
+  async function revalidate(item: AttachmentDto): Promise<void> {
+    const r = await fetch(`/api/business-views/${viewId}/attachments/${item.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: true }),
+    });
+    if (r.ok) await load();
+    else setError("Revalidation impossible");
+  }
   async function toggle(item: AttachmentDto): Promise<void> {
     const r = await fetch(`/api/business-views/${viewId}/attachments/${item.id}`, {
       method: "PATCH",
@@ -109,6 +118,12 @@ export function BusinessViewAttachmentsPanel({
         </button>
       </div>
       {error !== null ? <p className="alert error">{error}</p> : null}
+      {attachments.some((item) => item.contractStatus === "needs_validation") ? (
+        <p className="alert">
+          Le contrat de paramètres de certaines vues a évolué. Vérifiez la configuration avant de
+          réactiver l’attachement.
+        </p>
+      ) : null}
       {loading ? (
         <p className="hint">Chargement des attachements…</p>
       ) : attachments.length === 0 ? (
