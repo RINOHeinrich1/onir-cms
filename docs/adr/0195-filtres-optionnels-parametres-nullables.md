@@ -32,6 +32,107 @@ Le DSL supporte déjà `logical.or`, mais `OR` n’est pas la bonne sémantique 
 
 L’ADR-0194 définit la résolution des paramètres, les types, `required` / `nullable`, les valeurs par défaut et les sources, mais ne définit pas la sémantique de compilation d’un filtre optionnel dont la valeur est absente ou `NULL`.
 
+## Justification architecturale
+
+### 1. Pourquoi la forme `($param IS NULL OR condition)` avec `AND`
+
+Cette forme est choisie parce qu’elle combine quatre propriétés nécessaires :
+
+1. **Sémantique humaine prévisible des filtres**
+   - aucun filtre saisi → aucun filtre appliqué → toutes les lignes ;
+   - un filtre saisi → seule cette condition s’applique ;
+   - plusieurs filtres saisis → ils se combinent en `AND`.
+   C’est le comportement attendu d’une table filtrable classique.
+
+2. **Stabilité du plan compilé et du SQL pour un même plan**
+   Le SQL compilé garde toujours la même forme, indépendamment du fait qu’un paramètre soit fourni ou non :
+   ```sql
+   ($1 IS NULL OR ...)
+   ```
+   Seule la valeur liée au placeholder change. Le `planHash` / `sqlHash` restent stables, l’audit et le cache sont prévisibles, et il n’existe pas deux variantes de SQL selon les paramètres runtime.
+
+3. **Sécurité SQL par conception**
+   Les valeurs restent des paramètres liés (`$n`), jamais concaténés. La logique conditionnelle est compilée une seule fois, sans génération de fragments SQL arbitraires à partir des entrées.
+
+4. **Cohérence avec le résolveur runtime**
+   Le résolveur transforme déjà « absent » et « `null` explicite accepté » en `NULL`. Le compilateur n’a donc qu’une règle à appliquer aux prédicats optionnels, sans dupliquer la logique de résolution ni lire `testVariables`.
+
+### 2. Pourquoi l’automaticité est limitée aux prédicats sous `AND`
+
+Sous `AND`, neutraliser un prédicat avec `($param IS NULL OR condition)` est monotone : un `NULL` rend simplement la condition neutre (vraie), sans changer le sens des autres filtres.
+
+Sous `OR`, la même règle ferait qu’un paramètre `NULL` rendrait toute la disjonction vraie (`TRUE OR ...`), ce qui retournerait toutes les lignes au lieu de neutraliser uniquement un terme. Ce comportement serait faux et difficile à expliquer à l’utilisateur.
+
+C’est pourquoi les paramètres optionnels sous `OR` sont refusés explicitement (`AMBIGUOUS_OPTIONAL_PREDICATE`) plutôt que compilés avec une sémantique ambiguë. Un vrai besoin OR devra définir explicitement son mode (`optionalMode`) dans une décision ultérieure.
+
+### 3. Alternatives écartées
+
+#### Utiliser `OR` dès que le prompt le demande
+
+Écarté comme solution générale :
+- tous les filtres vides retourneraient zéro ligne ;
+- plusieurs filtres saisis produiraient une union (OR) et non un raffinement (AND) ;
+- le résultat dépendrait de la présence des paramètres d’une manière non intuitive.
+
+`OR` reste disponible dans le DSL pour des besoins métier explicites, mais pas pour simuler des filtres optionnels.
+
+#### Retirer dynamiquement le prédicat du SQL quand le paramètre est absent
+
+Écarté :
+- le SQL compilé et son hash dépendraient des valeurs runtime ;
+- l’exécution ne serait plus la simple liaison d’un plan compilé stable ;
+- le cache, l’audit et la reproductibilité deviendraient dépendants de combinaisons de valeurs ;
+- cela introduit une génération de SQL conditionnelle plus complexe et plus risquée à valider.
+
+#### Utiliser `field = COALESCE($param, field)` ou un sentinelle
+
+Écarté :
+- ne fonctionne pas correctement pour tous les opérateurs (`contains`, `between`, `in`, `arrayContains`) ;
+- peut produire des correspondances artificielles ;
+- applique une fonction sur la colonne, ce qui peut dégrader l’usage des index ;
+- mélange la valeur métier et la logique de présence.
+
+#### Utiliser `$param IS NOT NULL AND condition`
+
+Écarté :
+- avec aucun filtre, aucune ligne ne serait retournée ;
+- contraire au besoin « dès qu’un filtre est saisi, ça donne un résultat, et sans filtre on voit tout ».
+
+#### Ajouter un nœud DSL `optionalWhere`
+
+Non retenu dans un premier temps :
+- la sémantique peut être déduite de `required: false` + `nullable: true` ;
+- un nœud supplémentaire augmenterait la complexité des prompts et du schéma DSL sans apporter de valeur immédiate ;
+- la règle actuelle reste compatible avec une extension future si un mode optionnel explicite devient nécessaire.
+
+### 4. Pourquoi `null` explicite neutralise aussi le filtre
+
+L’ADR-0194 a décidé qu’un `null` explicite accepté pour un paramètre `nullable: true` résout la valeur à `NULL` et n’applique pas de `runtimeDefault`. Pour rester cohérent, un prédicat optionnel dont le paramètre vaut `NULL` est neutralisé, qu’il soit absent ou explicitement `NULL`.
+
+Pour filtrer sur des lignes dont le champ est `NULL`, l’utilisateur utilise l’opérateur dédié `isNull` / `notNull`, sans ambiguïté.
+
+### 5. Pourquoi `LIMIT` nullable a un fallback borné
+
+`LIMIT NULL` n’est pas un comportement métier acceptable et peut être interprété de façon dangereuse selon le SGBD. La règle retenue :
+
+```text
+valeur entière valide → LIMIT paramétré
+valeur NULL + nullable → runtimeDefault si fourni,
+                         sinon Math.min(100, catalog.maxLimit)
+```
+
+Elle garantit :
+- aucun `LIMIT NULL` ;
+- un résultat par défaut borné ;
+- la compatibilité avec le comportement actuel des vues sans paramètre ;
+- la protection `catalog.maxLimit` et le budget d’exécution.
+
+### 6. Conséquences et compromis acceptés
+
+- **Compromis performance** : `($param IS NULL OR condition)` peut être moins sélectif pour le planificateur PostgreSQL qu’un SQL dynamique retirant les prédicats absents. Ce compromis est accepté au profit de la stabilité du plan, de la sécurité et de la prévisibilité. Une optimisation dynamique pourra être étudiée plus tard sans changer le contrat fonctionnel.
+- **Compromis sémantique** : `NULL` explicite neutralise le filtre ; le filtre `IS NULL` reste explicite via `isNull`.
+- **Compromis de périmètre** : pas de neutralisation automatique sous `OR` ; le refus explicite vaut mieux qu’un résultat silencieusement faux.
+
 ## Décision
 
 ### 1. Sémantique officielle d’un filtre optionnel
