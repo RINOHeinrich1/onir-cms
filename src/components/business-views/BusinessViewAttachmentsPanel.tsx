@@ -30,6 +30,9 @@ export function BusinessViewAttachmentsPanel({
   const [editing, setEditing] = useState<Editable | null | "new">(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [changes, setChanges] = useState<
+    { status: string; code: string; parameter?: string; detail?: string }[]
+  >([]);
   useToastOnMessage(error);
   const columns = (() => {
     if (plan === null || typeof plan !== "object") return [];
@@ -180,6 +183,41 @@ export function BusinessViewAttachmentsPanel({
           ))}
         </ul>
       )}
+      {changes.length > 0 ? (
+        <div className="alert" style={{ display: "grid", gap: "0.35rem" }}>
+          <strong>Changements détectés sur le contrat</strong>
+          {changes.map((c, i) => (
+            <span key={`${c.code}-${i}`}>
+              {c.parameter !== undefined ? `${c.parameter} : ` : ""}
+              {(
+                {
+                  PARAMETER_REMOVED: "Paramètre supprimé",
+                  PARAMETER_ADDED: "Paramètre ajouté",
+                  RUNTIME_DEFAULT_CHANGED: "Valeur par défaut modifiée",
+                  SOURCE_ADDED: "Source autorisée ajoutée",
+                  SOURCE_REMOVED: "Source retirée",
+                  TYPE_CHANGED: "Type modifié",
+                  REQUIRED_TIGHTENED: "Paramètre devenu obligatoire",
+                  REQUIRED_RELAXED: "Paramètre devenu optionnel",
+                  NULLABLE_RELAXED: "Valeur vide autorisée",
+                  NULLABLE_TIGHTENED: "Valeur vide interdite",
+                  OPTION_ADDED: "Option ajoutée",
+                  OPTION_REMOVED: "Option supprimée",
+                  OPTION_METADATA_CHANGED: "Libellé d’option modifié",
+                  MAPPING_CHANGED: "Mapping modifié",
+                  BOUND_RELAXED: "Borne élargie",
+                  BOUND_TIGHTENED: "Borne resserrée",
+                  METADATA_CHANGED: "Libellé modifié",
+                  SENSITIVE_CHANGED: "Sensibilité modifiée",
+                  RUNTIME_DEFAULT_ADDED: "Valeur par défaut ajoutée",
+                  DEFAULT_UNKNOWN_PARAMETER: "Défaut sur paramètre inconnu",
+                  DEFAULT_FOR_REMOVED_PARAMETER: "Défaut sur paramètre supprimé",
+                } as Record<string, string>
+              )[c.code] ?? c.code}
+            </span>
+          ))}
+        </div>
+      ) : null}
       {editing !== null ? (
         <BusinessViewAttachmentEditor
           viewId={viewId}
