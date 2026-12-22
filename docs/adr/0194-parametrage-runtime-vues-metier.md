@@ -110,7 +110,7 @@ limit?: number | { kind: "param"; name: string };
 
 Règles :
 
-- le paramètre référencé doit être de type `integer` ou `number` ;
+- le paramètre référencé doit être de type `integer` uniquement ;
 - la valeur résolue doit être un entier entre `1` et `catalog.maxLimit` ;
 - le compilateur utilise un placeholder SQL (`LIMIT $n`) ou une expression sécurisée équivalente ;
 - aucun `LIMIT` issu d’une chaîne non validée n’est interpolé.
@@ -145,7 +145,10 @@ Pour les besoins de tri ou de champ d’affichage, un paramètre peut être déc
 {
   "name": "tri",
   "type": "enum",
-  "options": ["montant_desc", "date_asc"],
+  "options": [
+    { "value": "montant_desc", "label": "Montant décroissant" },
+    { "value": "date_asc", "label": "Date croissante" }
+  ],
   "mapping": {
     "montant_desc": { "target": "montant", "direction": "desc" },
     "date_asc": { "target": "date", "direction": "asc" }
@@ -185,13 +188,19 @@ assistant
   → ne peut alimenter un paramètre que si allowedSources contient "assistant"
 ```
 
-`runtimeDefaults` n’est pas une source concurrente : c’est la couche de secours appliquée après filtrage des sources autorisées et absence de valeur runtime.
+`runtimeDefaults` n’est pas une source concurrente : c’est la couche de secours appliquée après filtrage des sources autorisées et absence de valeur fournie. En conséquence :
+
+- `allowedSources` contrôle uniquement les origines des valeurs fournies par les consommateurs ;
+- la présence d’un `runtimeDefaults` n’oblige pas à déclarer `runtime` dans `allowedSources` ;
+- un `runtimeDefaults` ne peut jamais alimenter un paramètre `system` ou `actor` ;
+- un `runtimeDefaults` doit respecter le type, les contraintes, les options et la nullabilité du paramètre.
 
 #### 6.2 Algorithme de résolution
 
 ```text
-1. Vérifier allowedSources du paramètre
-   → toute source non autorisée est rejetée immédiatement
+1. Vérifier les tentatives de fourniture de valeurs :
+   → toute tentative depuis une source non autorisée est REJETÉE explicitement
+   → erreur SOURCE_NOT_ALLOWED (jamais ignorée silencieusement)
 2. Appliquer la priorité entre sources autorisées :
    system > actor > runtime > template > assistant
 3. Si aucune valeur n’est trouvée :
@@ -200,6 +209,8 @@ assistant
 4. Vérifier required / nullable / valeur explicite null
 5. Valider type, contraintes, options, bornes et budgets
 ```
+
+Le rejet explicite signifie que si un client, un template ou l’assistant tente de fournir une valeur pour un paramètre réservé à `system` ou `actor`, le moteur échoue avec une erreur dédiée. Il ne remplace pas silencieusement la valeur et ne l’ignore pas.
 
 Une valeur `system` ou `actor` ne peut donc jamais être remplacée par une valeur `runtime`, `template`, `assistant` ou un défaut. Un paramètre `allowedSources: ["system"]` refuse structurellement toute autre source.
 
@@ -276,6 +287,7 @@ Règles :
 
 - un défaut d’attachement ne peut concerner qu’un paramètre existant dans la version de contrat validée de la vue ;
 - un défaut d’attachement ne peut pas définir un paramètre `system` ou `actor` ni contourner `allowedSources` ;
+- les `runtimeDefaults` (vue et attachement) ne sont pas des sources fournies : ils n’exigent pas `runtime` dans `allowedSources` et ne participent jamais à la priorité des sources ; ils ne s’appliquent qu’en l’absence de valeur fournie par une source autorisée ;
 - un défaut d’attachement remplace le défaut de la vue pour ce paramètre, sans modifier la vue ;
 - les types et contraintes du défaut sont validés lors de l’enregistrement de l’attachement et revalidés à l’exécution ;
 - un paramètre `sensitive` ne peut pas être exposé en clair dans les métadonnées d’attachement.
@@ -306,8 +318,20 @@ Chaque vue porte un contrat de paramètres versionné :
 
 ```text
 parameterContractVersion : entier
-parameterContractHash    : hash canonique des définitions de paramètres
+parameterContractHash    : hash canonique du contrat d'exécution des paramètres
 ```
+
+Le hash canonique couvre tout ce qui peut modifier le résultat d’une exécution à paramètres fournis identiques :
+
+```text
+- définitions des paramètres (nom, type, required, nullable, options, labels)
+- allowedSources et règles de priorité
+- contraintes (min, max, pattern, maxItems, mapping)
+- runtimeDefaults de la vue
+- version sémantique du contrat de paramètres
+```
+
+Les `runtimeDefaults` d’attachement n’entrent pas dans le hash de la vue : ils appartiennent à l’attachement et sont couverts par son propre hash/révision de validation.
 
 Les versions publiées du contrat sont **immuables**. Toute modification du contrat de paramètres crée une nouvelle version (ou marque une révision incompatible) ; les attachments et bindings publiés ne basculent jamais silencieusement.
 
@@ -331,6 +355,25 @@ changement de allowedSources ou de priorité affectant la résolution
 changement de mapping structurel
 changement de bornes LIMIT ou de comportement multi
 changement de runtimeDefaults modifiant le résultat par défaut
+```
+
+#### Matrice de compatibilité déterministe
+
+La classification compatible / incompatible doit être codifiée dans un validateur testé, pas laissée à l’appréciation de l’implémentation. Toute modification du contrat déclenche une analyse et produit un statut :
+
+```text
+compatible
+  → aucune modification de la sémantique pour les valeurs existantes
+  → revalidation explicite ou automatique contrôlée et tracée
+  → le consommateur n'est pas forcé de migrer immédiatement
+
+needs_validation
+  → le consommateur peut rester lisible mais ne doit pas être exécuté
+    tant que la compatibilité avec sa configuration n'est pas confirmée
+
+incompatible
+  → nouvelle version de contrat obligatoire
+  → aucun basculement silencieux vers la nouvelle version
 ```
 
 #### Effets sur les consommateurs
@@ -385,7 +428,8 @@ changement de runtimeDefaults modifiant le résultat par défaut
 - résolution `runtimeDefaults` attachement puis vue ;
 - gestion exhaustive `required` / `nullable` / absent / `null` ;
 - erreurs normalisées et budgets ;
-- refus structurel des sources non autorisées ;
+- rejet explicite `SOURCE_NOT_ALLOWED` des tentatives de sources non autorisées ;
+- calcul et vérification de `parameterContractVersion` / `parameterContractHash` (incluant `runtimeDefaults` de la vue) ;
 - préparation du seam valeur métier → valeur technique, sans moteur d’intentions complet.
 
 ### Phase 3 — Compilation et exécution
@@ -415,6 +459,10 @@ changement de runtimeDefaults modifiant le résultat par défaut
 - un paramètre inconnu est rejeté ;
 - `required` / `nullable` / absent / `null` explicite suivent la table de vérité ;
 - `runtimeDefaults` d’attachement peuvent adapter un paramètre sans modifier la vue et sans contourner `allowedSources` ;
+- `runtimeDefaults` ne sont pas des sources et ne nécessitent pas `runtime` dans `allowedSources` ;
+- toute tentative de fournir une valeur depuis une source non autorisée est rejetée explicitement (`SOURCE_NOT_ALLOWED`) ;
+- `parameterContractHash` couvre les définitions, contraintes, sources, mappings et `runtimeDefaults` de la vue ;
+- la classification compatible / needs_validation / incompatible est déterministe et couverte par des tests ;
 - un paramètre `sensitive` est masqué dans les logs, traces, audit, erreurs et diagnostics ;
 - un changement incompatible de contrat invalide ou gèle les attachements/bindings dépendants sans fallback silencieux ;
 - les vues existantes sans paramètres runtime continuent de fonctionner ;
