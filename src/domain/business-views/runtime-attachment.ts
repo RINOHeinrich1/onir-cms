@@ -83,3 +83,55 @@ export function resolveTemplateBinding<T extends { linkId: string | null }>(
     ? { kind: "none" }
     : { kind: "resolved", binding: templateBinding, origin: "template" };
 }
+
+export type AttachmentContractCurrent = Readonly<{
+  version: number;
+  contractHash: string;
+  semanticHash: string;
+}>;
+
+export type AttachmentContractCompatibility = Readonly<{
+  status: "compatible" | "needs_validation" | "incompatible";
+  reason: string;
+}>;
+
+export function validateAttachmentContract(
+  attachment: Pick<
+    BusinessViewAttachment,
+    "enabled" | "validatedContractVersion" | "validatedContractHash" | "validatedSemanticHash"
+  >,
+  current: AttachmentContractCurrent,
+): AttachmentContractCompatibility {
+  if (!attachment.enabled) {
+    return { status: "incompatible", reason: "Attachement désactivé." };
+  }
+  if (attachment.validatedContractVersion > current.version) {
+    return {
+      status: "incompatible",
+      reason: "Version de contrat validée supérieure à la version courante.",
+    };
+  }
+  if (attachment.validatedContractVersion < current.version) {
+    return {
+      status: "needs_validation",
+      reason: "Une version plus récente du contrat existe : revalidation requise.",
+    };
+  }
+  if (
+    attachment.validatedContractHash === current.contractHash &&
+    attachment.validatedSemanticHash === current.semanticHash
+  ) {
+    return { status: "compatible", reason: "Contrat validé identique à la version courante." };
+  }
+  return {
+    status: "needs_validation",
+    reason: "Le contrat courant a changé : revalidation requise.",
+  };
+}
+
+export function attachmentAllowsSurface(
+  attachment: Pick<BusinessViewAttachment, "enabled" | "surfaces">,
+  surface: BusinessViewSurface,
+): boolean {
+  return attachment.enabled && attachment.surfaces.includes(surface);
+}
