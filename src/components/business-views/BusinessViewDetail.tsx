@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { BusinessViewAttachmentsPanel } from "./BusinessViewAttachmentsPanel";
 import { BusinessViewDefaultsPromotionPanel } from "./BusinessViewDefaultsPromotionPanel";
 import { BusinessViewRuntimeParametersForm } from "./BusinessViewRuntimeParametersForm";
 import { BusinessViewVisualization } from "./BusinessViewVisualization";
@@ -122,6 +123,11 @@ export function BusinessViewDetail({
           </button>
         </div>
       )}
+      <BusinessViewAttachmentsPanel
+        viewId={view.id}
+        plan={view.plan}
+        definitions={parameterDefinitions}
+      />
       <section className="card" style={{ display: "grid", gap: "0.5rem" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
           <span className="business-view-eyebrow">Vue métier</span>
