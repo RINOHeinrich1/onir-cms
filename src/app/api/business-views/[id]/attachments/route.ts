@@ -94,6 +94,32 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
           );
       }
     }
+    const planBody =
+      view.plan !== null && typeof view.plan === "object"
+        ? (((view.plan as Record<string, unknown>).plan ?? view.plan) as Record<string, unknown>)
+        : {};
+    const defsForBindings = Array.isArray(planBody.parameters)
+      ? (planBody.parameters as { name: string; allowedSources?: string[] }[])
+      : [];
+    const bindingInput = Array.isArray(body.parameterBindings)
+      ? (body.parameterBindings as { parameter?: unknown; source?: unknown }[])
+      : [];
+    for (const binding of bindingInput) {
+      if (typeof binding.parameter !== "string" || typeof binding.source !== "string")
+        return NextResponse.json({ error: "Binding de paramètre invalide." }, { status: 400 });
+      const def = defsForBindings.find((d) => d.name === binding.parameter);
+      if (def === undefined)
+        return NextResponse.json(
+          { error: `Paramètre inconnu dans le binding : ${binding.parameter}` },
+          { status: 400 },
+        );
+      const allowed = def.allowedSources ?? ["runtime"];
+      if (!allowed.includes(binding.source))
+        return NextResponse.json(
+          { error: `Source non autorisée pour ${binding.parameter} : ${binding.source}` },
+          { status: 400 },
+        );
+    }
     const created = await pgBusinessViewAttachmentRepository(getPool()).upsert({
       organizationId: actor.organizationId,
       businessViewId: id,

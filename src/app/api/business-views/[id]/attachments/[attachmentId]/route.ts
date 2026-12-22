@@ -60,6 +60,32 @@ export async function PATCH(request: Request, context: Ctx): Promise<NextRespons
     const view = await pgBusinessViewRepository(pool).findById(actor.organizationId, id);
     if (view === null)
       return NextResponse.json({ error: "Vue métier introuvable" }, { status: 404 });
+    const patchPlan =
+      view.plan !== null && typeof view.plan === "object"
+        ? (((view.plan as Record<string, unknown>).plan ?? view.plan) as Record<string, unknown>)
+        : {};
+    const patchDefs = Array.isArray(patchPlan.parameters)
+      ? (patchPlan.parameters as { name: string; allowedSources?: string[] }[])
+      : [];
+    const patchBindings = Array.isArray(body.parameterBindings)
+      ? (body.parameterBindings as { parameter?: unknown; source?: unknown }[])
+      : [];
+    for (const binding of patchBindings) {
+      if (typeof binding.parameter !== "string" || typeof binding.source !== "string")
+        return NextResponse.json({ error: "Binding de paramètre invalide." }, { status: 400 });
+      const def = patchDefs.find((d) => d.name === binding.parameter);
+      if (def === undefined)
+        return NextResponse.json(
+          { error: `Paramètre inconnu dans le binding : ${binding.parameter}` },
+          { status: 400 },
+        );
+      const allowed = def.allowedSources ?? ["runtime"];
+      if (!allowed.includes(binding.source))
+        return NextResponse.json(
+          { error: `Source non autorisée pour ${binding.parameter} : ${binding.source}` },
+          { status: 400 },
+        );
+    }
     const updated = await pgBusinessViewAttachmentRepository(pool).upsert({
       id: attachmentId,
       organizationId: actor.organizationId,
