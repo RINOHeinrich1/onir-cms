@@ -170,7 +170,20 @@ export async function loadTemplateData(
         );
         return {
           status: "ok",
-          data: result.value,
+          data: {
+            columns: result.value.columns.map((column) => ({
+              key: column.key,
+              label: column.key,
+              type: column.type,
+            })),
+            rows: result.value.rows,
+            rowCount: result.value.rowCount,
+            truncated: result.value.truncated,
+            emptyResult: result.value.emptyResult,
+            resolvedParameters: result.value.resolvedParameters,
+            executedAt: result.value.executedAt,
+            contractVersion: result.value.contractVersion,
+          },
           meta: {
             cached: false,
             generatedAt: result.value.executedAt,
