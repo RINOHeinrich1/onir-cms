@@ -38,7 +38,7 @@ const catalog: BusinessViewCatalog = {
   ],
 };
 function plan(
-  params: BusinessViewPlan["plan"]["parameters"],
+  params: NonNullable<BusinessViewPlan["plan"]["parameters"]>,
   body: Record<string, unknown>,
   testVariables: Record<string, unknown>,
 ): BusinessViewPlan {
