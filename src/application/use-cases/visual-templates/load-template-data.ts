@@ -12,6 +12,7 @@ import type {
   TemplateFicheBindingRepository,
   TemplateFicheReader,
 } from "@/application/ports/template-fiche-data-repository";
+import type { BusinessViewScopeInput } from "@/application/use-cases/business-views/catalog-loader";
 import { executeTemplateBusinessView } from "@/application/use-cases/business-views/execute-template-business-view";
 import type { BusinessViewCatalog } from "@/domain/business-views/catalog";
 import type { ChatLink, ChatLinkSurface } from "@/domain/entities/chat";
@@ -35,7 +36,10 @@ export type TemplateDataBusinessViewDependencies = {
   attachments: Pick<BusinessViewAttachmentRepository, "listTemplateBindings" | "findForRuntime">;
   views: Pick<BusinessViewRepository, "findById">;
   executor: BusinessViewExecutor;
-  catalog: BusinessViewCatalog;
+  loadCatalog: (
+    organizationId: string,
+    scope: BusinessViewScopeInput,
+  ) => Promise<BusinessViewCatalog>;
 };
 
 export type TemplateDataDependencies = {
@@ -107,6 +111,33 @@ export async function loadTemplateData(
         },
       );
       if (bvBinding.provider === "business_view") {
+        const runtimeSurface = surface === "widget" ? "widget" : "page";
+        const runtimeAttachment = await deps.businessViews.attachments.findForRuntime(
+          link.organizationId,
+          bvBinding.binding.attachmentId,
+          link.id,
+          runtimeSurface,
+        );
+        if (runtimeAttachment === null)
+          return { status: "error", code: "DATA_UNAUTHORIZED", message: "Attachement introuvable" };
+        const runtimeView = await deps.businessViews.views.findById(
+          link.organizationId,
+          runtimeAttachment.businessViewId,
+        );
+        if (
+          runtimeView === null ||
+          runtimeView.scope === null ||
+          typeof runtimeView.scope !== "object"
+        )
+          return {
+            status: "error",
+            code: "DATA_PROVIDER_ERROR",
+            message: "Vue métier ou périmètre introuvable",
+          };
+        const catalog = await deps.businessViews.loadCatalog(
+          link.organizationId,
+          runtimeView.scope as BusinessViewScopeInput,
+        );
         const result = await executeTemplateBusinessView(
           {
             attachments: deps.businessViews.attachments,
@@ -118,8 +149,8 @@ export async function loadTemplateData(
             templateVersionId: spec.versionId,
             contractKey,
             linkId: link.id,
-            surface: surface === "widget" ? "widget" : "page",
-            catalog: deps.businessViews.catalog,
+            surface: runtimeSurface,
+            catalog,
             sources: { template: {} },
           },
         );
