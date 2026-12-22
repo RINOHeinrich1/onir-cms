@@ -137,7 +137,7 @@ export function BusinessViewVisualization({
     content = (
       <div className="business-view-histogram">
         <div className="hint" style={{ display: "flex", justifyContent: "space-between" }}>
-          <span>{columns[index(spec.x ?? spec.y)]?.key ?? ""}</span>
+          <span>{columns[index(spec?.x ?? spec?.y)]?.key ?? ""}</span>
           <span>Effectif</span>
         </div>
         {bins.map((bin) => (
