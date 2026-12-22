@@ -517,6 +517,19 @@ function validateExpr(
       );
       return null;
     }
+    if (raw.op === "or") {
+      for (const [index, arg] of raw.args.entries()) {
+        if (exprContainsOptionalParameter(arg, scope.parameters)) {
+          err(
+            scope.errors,
+            "AMBIGUOUS_OPTIONAL_PREDICATE",
+            `${path}.args[${index}]`,
+            "Un paramètre optionnel nullable est interdit sous OR (utilisez AND ou un opérateur explicite).",
+          );
+          return null;
+        }
+      }
+    }
     for (const [index, arg] of raw.args.entries()) {
       const result = validateExpr(arg, `${path}.args[${index}]`, scope, options);
       if (result === null) return null;
@@ -1153,6 +1166,20 @@ function parseParameters(raw: unknown, scope: Scope): Map<string, BusinessViewPa
     params.set(entry.name, def);
   }
   return params;
+}
+
+function exprContainsOptionalParameter(
+  value: unknown,
+  parameters: Map<string, BusinessViewParameterDefinition>,
+): boolean {
+  if (Array.isArray(value))
+    return value.some((item) => exprContainsOptionalParameter(item, parameters));
+  if (!isObject(value)) return false;
+  if (value.kind === "param" && typeof value.name === "string") {
+    const def = parameters.get(value.name);
+    if (def !== undefined && def.required !== true && def.nullable === true) return true;
+  }
+  return Object.values(value).some((item) => exprContainsOptionalParameter(item, parameters));
 }
 
 export function validateBusinessViewParameterValue(

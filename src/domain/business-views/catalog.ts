@@ -68,7 +68,8 @@ export type BusinessViewErrorCode =
   | "RUNTIME_DEFAULT_UNKNOWN_PARAMETER"
   | "RUNTIME_DEFAULT_FORBIDDEN_SOURCE"
   | "INVALID_RUNTIME_DEFAULT"
-  | "INVALID_LIMIT_PARAMETER";
+  | "INVALID_LIMIT_PARAMETER"
+  | "AMBIGUOUS_OPTIONAL_PREDICATE";
 
 export type BusinessViewError = Readonly<{
   code: BusinessViewErrorCode;

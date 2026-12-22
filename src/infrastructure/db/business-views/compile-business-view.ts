@@ -111,6 +111,36 @@ function castParam(placeholder: string, type: ParamType): string {
   return `${placeholder}::text`;
 }
 
+function parameterDefinition(ctx: CompilerContext, name: string) {
+  return (ctx.plan.plan.parameters ?? []).find((parameter) => parameter.name === name);
+}
+function parameterParamType(definition: { type: string }): ParamType {
+  if (definition.type === "integer" || definition.type === "number") return "number";
+  if (definition.type === "boolean") return "boolean";
+  if (definition.type === "date") return "date";
+  if (definition.type === "multi") return "text[]";
+  return "string";
+}
+function parameterFieldType(definition: { type: string }): string {
+  if (definition.type === "integer") return "number";
+  if (definition.type === "enum") return "select";
+  if (definition.type === "multi") return "multi";
+  return definition.type;
+}
+function compileNullParam(ctx: CompilerContext, name: string): { sql: string; type: string } {
+  const definition = parameterDefinition(ctx, name);
+  if (definition === undefined || definition.nullable !== true)
+    throw new Error(`Valeur absente pour le paramètre ${name}`);
+  const ptype = parameterParamType(definition);
+  const placeholder = addParam(ctx, name, ptype, null);
+  return { sql: castParam(placeholder, ptype), type: parameterFieldType(definition) };
+}
+function nullableParamSql(ctx: CompilerContext, raw: Expr | undefined): string | null {
+  if (raw === undefined || raw.kind !== "param") return null;
+  if (ctx.parameterValues[raw.name] !== null) return null;
+  if (parameterDefinition(ctx, raw.name)?.nullable !== true) return null;
+  return compileNullParam(ctx, raw.name).sql;
+}
 function scalarType(value: unknown): "string" | "number" | "boolean" | null {
   if (typeof value === "string") return "string";
   if (typeof value === "number" && Number.isFinite(value)) return "number";
@@ -235,6 +265,7 @@ function compileExpr(
   if (raw.kind === "param") {
     const value = ctx.parameterValues[raw.name];
     if (value === undefined) throw new Error(`Valeur absente pour le paramètre ${raw.name}`);
+    if (value === null) return { ...compileNullParam(ctx, raw.name), paramName: raw.name };
     const type = scalarType(value);
     if (type === null) throw new Error(`Valeur invalide pour le paramètre ${raw.name}`);
     const paramType = type === "number" ? "number" : type === "boolean" ? "boolean" : "string";
@@ -290,12 +321,21 @@ function compileCompare(ctx: CompilerContext, raw: Extract<Expr, { kind: "compar
   if (op === "between") {
     const min = compileExpr(ctx, raw.min as Expr, left.type);
     const max = compileExpr(ctx, raw.max as Expr, left.type);
-    return `(${left.sql} BETWEEN ${castExpr(min.sql, left.type)} AND ${castExpr(max.sql, left.type)})`;
+    const minNull = nullableParamSql(ctx, raw.min);
+    const maxNull = nullableParamSql(ctx, raw.max);
+    const minCond = `${left.sql} >= ${castExpr(min.sql, left.type)}`;
+    const maxCond = `${left.sql} <= ${castExpr(max.sql, left.type)}`;
+    return `(${minNull === null ? minCond : `(${minNull} IS NULL OR ${minCond})`} AND ${maxNull === null ? maxCond : `(${maxNull} IS NULL OR ${maxCond})`})`;
   }
   if (op === "in" || op === "notIn") {
     if (raw.right !== undefined && raw.right.kind === "param") {
       const paramName = raw.right.name;
       const value = ctx.parameterValues[paramName];
+      if (value === null && parameterDefinition(ctx, paramName)?.nullable === true) {
+        const nullValue = compileNullParam(ctx, paramName);
+        const condition = `${left.sql} ${op === "in" ? "= ANY" : "<> ALL"} (${nullValue.sql})`;
+        return `(${nullValue.sql} IS NULL OR ${condition})`;
+      }
       if (!Array.isArray(value) || value.length === 0) {
         throw new Error(`Valeur multi absente ou vide pour le paramètre ${paramName}`);
       }
@@ -316,7 +356,9 @@ function compileCompare(ctx: CompilerContext, raw: Extract<Expr, { kind: "compar
   }
   if (op === "arrayContains") {
     const right = compileExpr(ctx, raw.right as Expr, "string");
-    return `(EXISTS (SELECT 1 FROM jsonb_array_elements_text(${left.sql}) AS _v WHERE _v = ${castExpr(right.sql, "string")}))`;
+    const condition = `EXISTS (SELECT 1 FROM jsonb_array_elements_text(${left.sql}) AS _v WHERE _v = ${castExpr(right.sql, "string")})`;
+    const rightNull = nullableParamSql(ctx, raw.right);
+    return rightNull === null ? `(${condition})` : `(${rightNull} IS NULL OR (${condition}))`;
   }
   if (op === "arrayOverlaps") {
     const values = raw.values ?? [];
@@ -328,16 +370,19 @@ function compileCompare(ctx: CompilerContext, raw: Extract<Expr, { kind: "compar
   }
   if (raw.right === undefined) throw new Error(`Opérateur ${op} sans opérande droite`);
   const right = compileExpr(ctx, raw.right, left.type);
-  if (op === "eq") return `(${left.sql} = ${castExpr(right.sql, left.type)})`;
-  if (op === "neq") return `(${left.sql} <> ${castExpr(right.sql, left.type)})`;
-  if (op === "gt") return `(${left.sql} > ${castExpr(right.sql, left.type)})`;
-  if (op === "gte") return `(${left.sql} >= ${castExpr(right.sql, left.type)})`;
-  if (op === "lt") return `(${left.sql} < ${castExpr(right.sql, left.type)})`;
-  if (op === "lte") return `(${left.sql} <= ${castExpr(right.sql, left.type)})`;
   const stringRight = castExpr(right.sql, "string");
-  if (op === "contains") return `(${left.sql} LIKE ('%' || ${stringRight} || '%'))`;
-  if (op === "startsWith") return `(${left.sql} LIKE (${stringRight} || '%'))`;
-  return `(${left.sql} LIKE ('%' || ${stringRight}))`;
+  let condition: string;
+  if (op === "eq") condition = `(${left.sql} = ${castExpr(right.sql, left.type)})`;
+  else if (op === "neq") condition = `(${left.sql} <> ${castExpr(right.sql, left.type)})`;
+  else if (op === "gt") condition = `(${left.sql} > ${castExpr(right.sql, left.type)})`;
+  else if (op === "gte") condition = `(${left.sql} >= ${castExpr(right.sql, left.type)})`;
+  else if (op === "lt") condition = `(${left.sql} < ${castExpr(right.sql, left.type)})`;
+  else if (op === "lte") condition = `(${left.sql} <= ${castExpr(right.sql, left.type)})`;
+  else if (op === "contains") condition = `(${left.sql} LIKE ('%' || ${stringRight} || '%'))`;
+  else if (op === "startsWith") condition = `(${left.sql} LIKE (${stringRight} || '%'))`;
+  else condition = `(${left.sql} LIKE ('%' || ${stringRight}))`;
+  const rightNull = nullableParamSql(ctx, raw.right);
+  return rightNull === null ? condition : `(${rightNull} IS NULL OR ${condition})`;
 }
 
 function compileCondition(ctx: CompilerContext, raw: Expr): string {
@@ -526,16 +571,21 @@ export function compileBusinessViewPlan(
     const rawLimit = plan.plan.limit;
     if (rawLimit !== undefined && typeof rawLimit !== "number") {
       const value = ctx.parameterValues[rawLimit.name];
-      if (
-        typeof value !== "number" ||
-        !Number.isInteger(value) ||
-        value < 1 ||
-        value > input.catalog.maxLimit
-      ) {
-        throw new Error(`LIMIT paramétrable invalide pour ${rawLimit.name}`);
+      const definition = parameterDefinition(ctx, rawLimit.name);
+      if (value === null && definition?.nullable === true) {
+        clauses.push(`LIMIT ${Math.min(100, input.catalog.maxLimit)}`);
+      } else {
+        if (
+          typeof value !== "number" ||
+          !Number.isInteger(value) ||
+          value < 1 ||
+          value > input.catalog.maxLimit
+        ) {
+          throw new Error(`LIMIT paramétrable invalide pour ${rawLimit.name}`);
+        }
+        const placeholder = addParam(ctx, rawLimit.name, "number", value);
+        clauses.push(`LIMIT ${placeholder}`);
       }
-      const placeholder = addParam(ctx, rawLimit.name, "number", value);
-      clauses.push(`LIMIT ${placeholder}`);
     } else {
       const limit = rawLimit ?? Math.min(100, input.catalog.maxLimit);
       clauses.push(`LIMIT ${limit}`);

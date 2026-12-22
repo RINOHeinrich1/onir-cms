@@ -12,7 +12,8 @@ Pour kind="plan", tu fournis plan + testVariables (valeurs factices valides pour
 Pour kind="clarification", tu poses une question précise et tu n'inventes pas de réponse.
 Pour kind="impossible", tu expliques précisément ce qui manque.
 N'utilise jamais un champ en dehors du périmètre fourni.
-Les seules clés d'un filtre de comparaison sont kind, op, left, right/values/min/max.`;
+Les seules clés d'un filtre de comparaison sont kind, op, left, right/values/min/max.
+Filtres optionnels : pour une vue filtrable, déclare chaque filtre optionnel avec required:false et nullable:true, conserve-les dans un where en AND, et ne simule jamais des filtres optionnels avec OR. Le compilateur neutralise automatiquement un paramètre nullable à NULL ($param IS NULL OR condition). Pour la limite, utilise un paramètre optionnel limite avec runtimeDefaults ou laisse le fallback borné.`;
 
 function catalogForPrompt(catalog: BusinessViewCatalog): unknown {
   return {
