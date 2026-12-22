@@ -2,7 +2,7 @@
 
 - **Statut :** Accepté — implémenté
 - **Date :** 2026-12-22
-- **Références :** ADR-0187, ADR-0188, ADR-0193.
+- **Références :** ADR-0187, ADR-0188, ADR-0193, ADR-0195.
 - **Portée :** contrat des paramètres des vues métier, types, valeurs par défaut runtime, validation à l’exécution, `LIMIT` et usages filtrés/triés encadrés, UI/API d’exécution paramétrée, compatibilité et audit.
 
 ## Contexte
