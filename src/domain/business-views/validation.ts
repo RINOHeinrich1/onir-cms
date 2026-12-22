@@ -1155,7 +1155,10 @@ function parseParameters(raw: unknown, scope: Scope): Map<string, BusinessViewPa
   return params;
 }
 
-function validateParameterValue(def: BusinessViewParameterDefinition, value: unknown): boolean {
+export function validateBusinessViewParameterValue(
+  def: BusinessViewParameterDefinition,
+  value: unknown,
+): boolean {
   if (value === null) return def.nullable === true;
   switch (def.type) {
     case "string":
@@ -1759,7 +1762,7 @@ export function validateBusinessViewPlan(
       );
       continue;
     }
-    if (!validateParameterValue(definition, value) || value === null) {
+    if (!validateBusinessViewParameterValue(definition, value) || value === null) {
       err(
         errors,
         "INVALID_TEST_VARIABLE",
@@ -1813,7 +1816,7 @@ export function validateBusinessViewPlan(
           );
           continue;
         }
-        if (!validateParameterValue(definition, value)) {
+        if (!validateBusinessViewParameterValue(definition, value)) {
           err(
             errors,
             "INVALID_RUNTIME_DEFAULT",
