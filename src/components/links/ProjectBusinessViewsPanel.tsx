@@ -33,7 +33,12 @@ export function ProjectBusinessViewsPanel({ projectId }: { projectId: string }) 
   }, [projectId]);
   return (
     <section style={{ display: "grid", gap: "0.75rem" }}>
-      <h4 style={{ margin: 0 }}>Vues métier attachées</h4>
+      <div className="tools" style={{ justifyContent: "space-between", margin: 0 }}>
+        <h4 style={{ margin: 0 }}>Vues métier attachées</h4>
+        <Link className="btn ghost small" href="/donnees?onglet=vues">
+          Ajouter une vue métier
+        </Link>
+      </div>
       {loading ? (
         <p className="hint">Chargement…</p>
       ) : views.length === 0 ? (

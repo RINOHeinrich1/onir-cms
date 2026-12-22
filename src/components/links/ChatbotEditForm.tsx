@@ -46,6 +46,7 @@ import { InternalChatAccessField } from "./InternalChatAccessField";
 import { type ChannelDrafts, channelApiPayload, LinkChannelsFields } from "./LinkChannelsFields";
 import { LinkDataBindingsField } from "./LinkDataBindingsField";
 import { type LinkQuotaDraft, LinkQuotaFields } from "./LinkQuotaFields";
+import { ProjectBusinessViewsPanel } from "./ProjectBusinessViewsPanel";
 import type {
   AiProviderOption,
   ChatLinkRow,
@@ -523,6 +524,7 @@ export function ChatbotEditForm({
                 }
                 chatLinkId={link.id}
               />
+              <ProjectBusinessViewsPanel projectId={link.id} />
             )}
           </section>
         ) : null}
