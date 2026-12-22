@@ -1,6 +1,6 @@
 # ADR 0194 — Paramétrage runtime complet des vues métier (prérequis à l’exploitation templates et assistants IA)
 
-- **Statut :** Accepté — gelé (à implémenter)
+- **Statut :** Accepté — implémenté
 - **Date :** 2026-12-22
 - **Références :** ADR-0187, ADR-0188, ADR-0193.
 - **Portée :** contrat des paramètres des vues métier, types, valeurs par défaut runtime, validation à l’exécution, `LIMIT` et usages filtrés/triés encadrés, UI/API d’exécution paramétrée, compatibilité et audit.
