@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { FloatingMenu } from "@/components/ui/FloatingMenu";
+import { useToastOnMessage } from "@/components/ui/ToastProvider";
 
 type ViewItem = {
   id: string;
@@ -17,6 +19,8 @@ type ViewItem = {
 export function ProjectBusinessViewsPanel({ projectId }: { projectId: string }) {
   const [views, setViews] = useState<ViewItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  useToastOnMessage(error);
   useEffect(() => {
     let active = true;
     void fetch(`/api/links/${projectId}/business-view-attachments`, { cache: "no-store" })
@@ -27,13 +31,50 @@ export function ProjectBusinessViewsPanel({ projectId }: { projectId: string }) 
       .finally(() => {
         if (active) setLoading(false);
       });
+    async function toggle(item: ViewItem): Promise<void> {
+      const r = await fetch(`/api/business-views/${item.viewId}/attachments/${item.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: !item.enabled }),
+      });
+      if (r.ok) {
+        setLoading(true);
+        const res = await fetch(`/api/links/${projectId}/business-view-attachments`, {
+          cache: "no-store",
+        });
+        if (res.ok) {
+          const j = (await res.json()) as { views?: ViewItem[] };
+          setViews(j.views ?? []);
+        }
+        setLoading(false);
+      } else setError("Action impossible");
+    }
     return () => {
       active = false;
     };
   }, [projectId]);
+  async function toggle(item: ViewItem): Promise<void> {
+    const r = await fetch(`/api/business-views/${item.viewId}/attachments/${item.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: !item.enabled }),
+    });
+    if (r.ok) {
+      setLoading(true);
+      const res = await fetch(`/api/links/${projectId}/business-view-attachments`, {
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const j = (await res.json()) as { views?: ViewItem[] };
+        setViews(j.views ?? []);
+      }
+      setLoading(false);
+    } else setError("Action impossible");
+  }
   return (
     <section style={{ display: "grid", gap: "0.75rem" }}>
       <div className="tools" style={{ justifyContent: "space-between", margin: 0 }}>
+        {error !== null ? <p className="alert error">{error}</p> : null}
         <h4 style={{ margin: 0 }}>Vues métier attachées</h4>
         <Link className="btn ghost small" href="/donnees?onglet=vues">
           Ajouter une vue métier
