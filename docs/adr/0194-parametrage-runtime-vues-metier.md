@@ -45,35 +45,60 @@ Les vues existantes ne sont pas automatiquement basculées de `testVariables` ve
 ### 2. Définition enrichie d’un paramètre
 
 ```ts
+type ParameterSource =
+  | "system"    // valeur injectée par le serveur, autorité technique (organizationId, now, today…)
+  | "actor"     // valeur injectée par le serveur depuis le contexte authentifié (appUserId, linkId, conversationId…)
+  | "runtime"   // valeur explicite fournie par un consommateur autorisé (formulaire backoffice, hôte template, API)
+  | "template"  // valeur résolue depuis un binding de données de template publié
+  | "assistant"; // valeur proposée par l’IA puis validée côté serveur
+
+type BusinessViewParameterType =
+  | "string" | "integer" | "number" | "boolean"
+  | "date" | "datetime" | "enum" | "multi";
+
+type BusinessViewParameterOption = {
+  value: string;
+  label: string;
+  description?: string;
+};
+
 type BusinessViewParameterDefinition = {
   name: string;
-  type: "string" | "integer" | "number" | "boolean" | "date" | "datetime" | "enum" | "multi";
+  type: BusinessViewParameterType;
+  allowedSources?: readonly ParameterSource[]; // défaut : ["runtime"]
   required?: boolean;
   nullable?: boolean;
   label?: string;
   description?: string;
-  options?: readonly string[];       // enum / multi
+  options?: readonly BusinessViewParameterOption[]; // requis pour enum/multi
   min?: number;
   max?: number;
-  pattern?: string;                  // string contrôlée
-  sensitive?: boolean;               // masquage audit/logs
-  defaultValue?: unknown;            // si autorisé, ou porté par runtimeDefaults
+  pattern?: string;
+  maxItems?: number;       // multi
+  sensitive?: boolean;
+  mapping?: Readonly<Record<string, {
+    target: string;
+    direction?: "asc" | "desc";
+  }>>;
 };
 ```
 
 Contraintes :
 
 - `enum` : valeur unique parmi `options` ;
-- `multi` : liste bornée de valeurs parmi `options` ;
+- `multi` : liste de valeurs parmi `options`, sans doublon, `maxItems` borné serveur ; liste vide refusée par défaut ;
 - `date` : format ISO date contrôlé ;
-- `datetime` : format ISO datetime contrôlé ;
+- `datetime` : format ISO 8601 contrôlé, fuseau explicite (UTC par défaut ou fuseau organisation) ;
 - `integer` : entier strict ;
 - `number` : nombre fini ;
-- `string` : taille maximale et `pattern` optionnel ;
+- `string` : taille maximale et `pattern` optionnel. Les regex libres sont évitées ou strictement bornées (longueur, complexité, anti-ReDoS) ; les formats nommés sont privilégiés ;
+- `min` / `max` : bornes numériques, ou bornes de longueur/nombre selon le type ;
+- `sensitive` : masquage dans logs, traces, audit, erreurs et diagnostics ;
 - maximum 20 paramètres ;
-- noms `^[a-zA-Z_][a-zA-Z0-9_]{0,79}$`.
+- noms `^[a-zA-Z_][a-zA-Z0-9_]{0,79}$` ;
+- taille totale du payload de paramètres et taille individuelle des chaînes/listes bornées côté serveur.
 
-Les listes libres non bornées ne sont pas autorisées : `multi` est toujours contraint par `options` et une taille maximale.
+Une définition de paramètre ne porte pas de `defaultValue` : la source canonique des valeurs par défaut est `runtimeDefaults` (voir §9).
 
 ### 3. Paramétrage de `LIMIT`
 
@@ -132,24 +157,80 @@ Le compilateur n’accepte que les cibles présentes dans le plan validé et le 
 
 ### 6. Résolution runtime et bindings (contrat préparé pour ADR-0193)
 
-Ordre de résolution :
+#### 6.1 Responsabilité exacte des sources
 
 ```text
-1. paramètres explicites fournis par l’appelant autorisé
-2. bindings de contexte (system / actor / template / assistant)
-3. runtimeDefaults
-4. si required → MISSING_PARAMETER
-5. si optional + nullable → NULL
-6. sinon → erreur
+system
+  → injectée par le serveur uniquement
+  → jamais lue depuis le body HTTP, les données de template ou la sortie IA
+  → exemples : organizationId, now, today, start_of_month
+
+actor
+  → injectée par le serveur depuis le contexte authentifié
+  → jamais lue depuis le body HTTP, les données de template ou la sortie IA
+  → exemples : appUserId, linkId, conversationId
+
+runtime
+  → valeur explicite fournie par un consommateur autorisé
+  → formulaire backoffice, hôte template (saisie runtime), API autorisée
+  → ne peut alimenter un paramètre que si allowedSources contient "runtime"
+
+template
+  → valeur résolue côté serveur depuis un binding de données de template publié
+  → ne peut alimenter un paramètre que si allowedSources contient "template"
+
+assistant
+  → valeur proposée par l’IA
+  → validée par le serveur (type, options, bornes, autorisation)
+  → ne peut alimenter un paramètre que si allowedSources contient "assistant"
 ```
 
-Règles :
+`runtimeDefaults` n’est pas une source concurrente : c’est la couche de secours appliquée après filtrage des sources autorisées et absence de valeur runtime.
 
-- les paramètres inconnus sont rejetés (`UNKNOWN_PARAMETER`) ;
-- un binding `system` ou `actor` ne peut jamais être surchargé par l’IA ou le client ;
-- un binding `assistant` n’est accepté que s’il est déclaré autorisé ;
-- les `testVariables` ne participent jamais à cette résolution ;
-- la validation runtime vérifie type, contraintes, liste d’options et budget de taille.
+#### 6.2 Algorithme de résolution
+
+```text
+1. Vérifier allowedSources du paramètre
+   → toute source non autorisée est rejetée immédiatement
+2. Appliquer la priorité entre sources autorisées :
+   system > actor > runtime > template > assistant
+3. Si aucune valeur n’est trouvée :
+   a. runtimeDefaults de l’attachement (si présent et autorisé)
+   b. runtimeDefaults de la vue (si présent)
+4. Vérifier required / nullable / valeur explicite null
+5. Valider type, contraintes, options, bornes et budgets
+```
+
+Une valeur `system` ou `actor` ne peut donc jamais être remplacée par une valeur `runtime`, `template`, `assistant` ou un défaut. Un paramètre `allowedSources: ["system"]` refuse structurellement toute autre source.
+
+#### 6.3 Absence, `null` et table de vérité
+
+```text
+Valeur fournie non nulle → validation type + contraintes
+Valeur explicitement null → acceptée si nullable = true, sinon INVALID_PARAMETER_VALUE
+Valeur absente            → défaut si runtimeDefaults ; sinon :
+  required=true  nullable=false → MISSING_PARAMETER
+  required=true  nullable=true  → MISSING_PARAMETER
+  required=false nullable=false → MISSING_PARAMETER
+  required=false nullable=true  → NULL contrôlé
+```
+
+`required` signifie que la clé doit être résolue (valeur ou défaut autorisé). `nullable` signifie que `null` explicite est accepté. `required` n’est jamais assoupli par `nullable`.
+
+#### 6.4 Séparation valeur métier / résolution technique
+
+Le contrat distingue :
+
+```text
+valeur métier / déclarée
+  → valeur canonique fournie dans le domaine du paramètre
+  → ex. period = "this_month", statuses = ["paid", "pending"], n = 10
+
+valeur technique résolue
+  → valeur typée transmise au compilateur après validation et résolution
+```
+
+Aucun moteur d’intentions métier complet n’est introduit dans ce chantier : la résolution se limite aux sources autorisées, runtimeDefaults, validation de type et à la transformation technique minimale des types (`enum`/`multi`/`datetime`). Le contrat réserve ce point de séparation pour des résolveurs métier ultérieurs sans les implémenter.
 
 ### 7. Contrat d’exécution
 
@@ -173,6 +254,93 @@ Le compilateur et l’exécuteur ne lisent plus `testVariables` en runtime. Les 
 - `testVariables` restent une section séparée de génération/validation, non utilisée comme formulaire runtime ;
 - l’API expose les définitions de paramètres en lecture pour construire les formulaires ;
 - les erreurs de paramètres sont affichées sans exposer de SQL ni de données sensibles.
+
+### 9. Propriété des `runtimeDefaults`
+
+Il existe deux niveaux de valeurs par défaut, sans modifier la définition métier de la vue :
+
+```text
+runtimeDefaults de la vue
+  → portés par la définition/version de la vue
+  → propriétaire : auteur de la vue
+  → socle commun à tous les consommateurs
+
+runtimeDefaults d’attachement
+  → portés par business_view_attachments.runtime_defaults
+  → propriétaire : administrateur du projet IA / de l’attachement
+  → adaptent le contexte d’utilisation (projet IA, template, assistant)
+  → ne modifient jamais la vue métier
+```
+
+Règles :
+
+- un défaut d’attachement ne peut concerner qu’un paramètre existant dans la version de contrat validée de la vue ;
+- un défaut d’attachement ne peut pas définir un paramètre `system` ou `actor` ni contourner `allowedSources` ;
+- un défaut d’attachement remplace le défaut de la vue pour ce paramètre, sans modifier la vue ;
+- les types et contraintes du défaut sont validés lors de l’enregistrement de l’attachement et revalidés à l’exécution ;
+- un paramètre `sensitive` ne peut pas être exposé en clair dans les métadonnées d’attachement.
+
+### 10. Migration contrôlée des `testVariables`
+
+Aucun transfert automatique n’est autorisé :
+
+```text
+testVariables → runtimeDefaults : INTERDIT automatiquement
+```
+
+Procédure contrôlée obligatoire :
+
+1. identifier les vues contenant des paramètres et des `testVariables` ;
+2. afficher un rapport par vue et par paramètre ;
+3. un administrateur autorisé choisit explicitement de promouvoir tout ou partie des valeurs ;
+4. il peut modifier les valeurs proposées avant validation ;
+5. chaque promotion est auditée (`parameter.default.promoted`) ;
+6. `testVariables` est conservé intact pour la génération et les tests ;
+7. une vue sans `runtimeDefaults` et sans valeur runtime fournie échoue explicitement (`MISSING_PARAMETER`) à l’exécution si le paramètre est requis.
+
+Les vues sans paramètres restent inchangées. Les vues existantes restent valides pour la génération/validation DSL.
+
+### 11. Versionnement du contrat de paramètres
+
+Chaque vue porte un contrat de paramètres versionné :
+
+```text
+parameterContractVersion : entier
+parameterContractHash    : hash canonique des définitions de paramètres
+```
+
+Les versions publiées du contrat sont **immuables**. Toute modification du contrat de paramètres crée une nouvelle version (ou marque une révision incompatible) ; les attachments et bindings publiés ne basculent jamais silencieusement.
+
+#### Changements compatibles
+
+```text
+ajout d'un paramètre optionnel avec nullable=true ou runtimeDefaults
+ajout d'une option enum sans modifier les valeurs existantes
+ajout d'une source autorisée sans changer la priorité des sources existantes (à valider explicitement)
+```
+
+#### Changements incompatibles
+
+```text
+suppression ou renommage d'un paramètre
+changement de type
+passage required false → true
+passage nullable true → false
+réduction des options enum
+changement de allowedSources ou de priorité affectant la résolution
+changement de mapping structurel
+changement de bornes LIMIT ou de comportement multi
+changement de runtimeDefaults modifiant le résultat par défaut
+```
+
+#### Effets sur les consommateurs
+
+- **vue** : l’édition incompatible crée une nouvelle version de contrat ; l’ancienne version reste référencée par les consommateurs existants ;
+- **attachement** : stocke `validatedContractVersion` et `validatedContractHash` ; une nouvelle version incompatible passe l’attachement en `needs_validation` (ou `disabled`) et refuse l’exécution tant qu’il n’est pas revalidé ;
+- **binding template** : stocke la version/hash validés à la publication ; une incompatibilité bloque la publication ou invalide le binding ;
+- **assistant** : le catalogue ne présente que les attachements valides pour la version courante ;
+- **exécution runtime** : refuse `CONTRACT_VERSION_INCOMPATIBLE` / `ATTACHMENT_NEEDS_VALIDATION` sans fallback silencieux ;
+- **compatibilité v1** : les plans existants sans version explicite sont traités comme contrat legacy `1` ; la promotion vers le nouveau contrat est explicite et vérifie `testVariables`, types et usages.
 
 ## Impacts
 
@@ -202,40 +370,54 @@ Le compilateur et l’exécuteur ne lisent plus `testVariables` en runtime. Les 
 
 ## Plan d’implémentation
 
-### Phase 1 — Contrat et validation
-- étendre les types de paramètres et `runtimeDefaults` ;
-- séparer formellement `testVariables` et runtime ;
-- ajouter `LIMIT` paramétrable ;
-- valider `required`, `nullable`, `options`, bornes et noms ;
-- normaliser les plans existants sans casser leur validation.
+### Phase 1 — Contrat métier
+- types de paramètres enrichis et métadonnées de présentation ;
+- `allowedSources` et `ParameterSource` ;
+- `required` / `nullable` / distinction absent vs `null` ;
+- `runtimeDefaults` de vue (source canonique) ;
+- séparation stricte `testVariables` / runtime ;
+- `enum` / `multi` / `mapping` / `sensitive` / `pattern` / `datetime` ;
+- versionnement `parameterContractVersion` / `parameterContractHash` ;
+- validation de compatibilité et règles de changement.
 
-### Phase 2 — Compilation et exécution
-- compiler `LIMIT` en placeholder sécurisé ;
-- supporter `in` / `notIn` avec paramètre `multi` ;
-- supporter les mappings d’options pour tri/champ autorisés ;
-- imposer la résolution runtime stricte et rejeter `testVariables` ;
-- ajouter les erreurs stables et le masquage audit/logs.
+### Phase 2 — Résolution et validation runtime
+- filtrage `allowedSources` puis priorité `system > actor > runtime > template > assistant` ;
+- résolution `runtimeDefaults` attachement puis vue ;
+- gestion exhaustive `required` / `nullable` / absent / `null` ;
+- erreurs normalisées et budgets ;
+- refus structurel des sources non autorisées ;
+- préparation du seam valeur métier → valeur technique, sans moteur d’intentions complet.
 
-### Phase 3 — API et UI
-- exposer les définitions de paramètres ;
-- formulaire runtime dans le backoffice ;
-- exécution avec paramètres et affichage des erreurs ;
-- conserver l’édition des `testVariables` uniquement pour génération/validation.
+### Phase 3 — Compilation et exécution
+- `LIMIT` paramétrable en `integer` uniquement, borné par `catalog.maxLimit` ;
+- `IN` / `NOT IN` avec paramètre `multi` et sémantique `NULL` maîtrisée ;
+- mapping structurel validé catalogue + plan ;
+- placeholders SQL et budgets d’exécution ;
+- aucun fallback runtime vers `testVariables` ;
+- audit avec masquage `sensitive` et erreurs sûres.
 
-### Phase 4 — Compatibilité et préparation ADR-0193
-- tests de non-régression des vues existantes ;
-- procédure explicite de promotion `testVariables` → `runtimeDefaults` si nécessaire ;
-- validation que les futurs bindings `system/actor/template/assistant` peuvent s’appuyer sur le contrat runtime ;
-- mise à jour ADR-0193 et démarrage des lots attachements/templates/assistant.
+### Phase 4 — API, UI, compatibilité et préparation ADR-0193
+- exposition des définitions pour le formulaire runtime ;
+- formulaire runtime backoffice ;
+- migration contrôlée `testVariables` → `runtimeDefaults` avec prévisualisation et audit ;
+- tests de non-régression des vues existantes et des templates/bundles ;
+- vérification que les futurs bindings ADR-0193 respectent `allowedSources`, priorité, version/hash et `runtimeDefaults` d’attachement ;
+- démarrage des lots attachements/templates/assistant une fois le contrat gelé.
 
 ## Critères d’acceptation
 
-- une vue « n premiers clients » accepte `n` comme paramètre runtime validé et borné ;
-- une vue accepte une liste fermée dynamique (`multi`) sans concaténation SQL ;
+- une vue « n premiers clients » accepte `n` comme paramètre runtime `integer` validé et borné ;
+- `LIMIT` n’accepte jamais un `number` décimal ni une valeur hors bornes ;
+- une vue accepte une liste fermée dynamique (`multi`) sans concaténation SQL, avec liste vide refusée par défaut ;
 - `testVariables` ne sont jamais utilisées pour une exécution runtime ;
-- un paramètre requis manquant échoue explicitement ;
+- aucun transfert automatique de `testVariables` vers `runtimeDefaults` n’existe ;
+- un paramètre `system` ou `actor` ne peut être fourni par `runtime`, `template`, `assistant` ou un défaut ;
 - un paramètre inconnu est rejeté ;
-- un paramètre `sensitive` est masqué dans les logs/audit ;
+- `required` / `nullable` / absent / `null` explicite suivent la table de vérité ;
+- `runtimeDefaults` d’attachement peuvent adapter un paramètre sans modifier la vue et sans contourner `allowedSources` ;
+- un paramètre `sensitive` est masqué dans les logs, traces, audit, erreurs et diagnostics ;
+- un changement incompatible de contrat invalide ou gèle les attachements/bindings dépendants sans fallback silencieux ;
 - les vues existantes sans paramètres runtime continuent de fonctionner ;
-- les vues existantes avec paramètres disposent d’un chemin de migration explicite vers `runtimeDefaults` ;
-- les templates et l’assistant peuvent être branchés sur un contrat runtime stable et documenté.
+- les vues existantes avec paramètres disposent d’une migration explicite et auditée ;
+- les templates et l’assistant peuvent être branchés sur un contrat runtime stable, versionné et documenté ;
+- les budgets (20 paramètres, taille payload, taille chaîne, `maxItems`, `maxLimit`) sont appliqués côté serveur.
