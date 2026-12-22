@@ -27,6 +27,14 @@ type Spec = {
 };
 type Column = { key: string; type: string };
 
+function formatAxisValue(value: number): string {
+  if (!Number.isFinite(value)) return "—";
+  if (Math.abs(value) >= 1000000) return `${(value / 1000000).toFixed(1)}M`;
+  if (Math.abs(value) >= 1000) return `${(value / 1000).toFixed(0)}k`;
+  if (Number.isInteger(value)) return String(value);
+  return value.toFixed(2);
+}
+
 function fmt(value: unknown): string {
   if (value === null || value === undefined) return "—";
   if (typeof value === "object") return JSON.stringify(value);
@@ -90,12 +98,23 @@ export function BusinessViewVisualization({
         table
       ) : (
         <div className="business-view-bars">
+          <div
+            className="hint"
+            style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem" }}
+          >
+            <span>{columns[index(spec?.x)]?.key ?? spec?.x}</span>
+            <span>{columns[index(spec?.y)]?.key ?? spec?.y}</span>
+          </div>
           {prepared.labels.map((label, index) => (
             <div className="business-view-bar-row" key={label}>
               <span>{label}</span>
               <div style={{ display: "grid", gap: "0.15rem" }}>
                 {prepared.series.map((entry) => (
-                  <div className="business-view-bar-track" key={entry.name} title={entry.name}>
+                  <div
+                    className="business-view-bar-track"
+                    key={entry.name}
+                    title={`${entry.name} · ${label} : ${fmt(entry.values[index] ?? 0)}${spec.unit ? ` ${spec.unit}` : ""}`}
+                  >
                     <div
                       style={{
                         width: `${Math.max(0, Math.min(100, ((entry.values[index] ?? 0) / barMax) * 100))}%`,
@@ -117,6 +136,10 @@ export function BusinessViewVisualization({
     const hMax = Math.max(1, ...bins.map((bin) => bin.count));
     content = (
       <div className="business-view-histogram">
+        <div className="hint" style={{ display: "flex", justifyContent: "space-between" }}>
+          <span>{columns[index(spec.x ?? spec.y)]?.key ?? ""}</span>
+          <span>Effectif</span>
+        </div>
         {bins.map((bin) => (
           <div
             key={bin.label}
@@ -132,31 +155,116 @@ export function BusinessViewVisualization({
   } else if (kind === "scatter" && spec?.x !== undefined && spec?.y !== undefined) {
     const xs = numericRows.map((entry) => Number(entry.x)).filter(Number.isFinite);
     const ys = numericRows.map((entry) => entry.y).filter(Number.isFinite);
-    const xMin = Math.min(...xs),
-      xMax = Math.max(...xs),
-      yMin = Math.min(...ys),
-      yMax = Math.max(...ys);
+    const xMin = xs.length > 0 ? Math.min(...xs) : 0;
+    const xMax = xs.length > 0 ? Math.max(...xs) : 1;
+    const yMin = ys.length > 0 ? Math.min(...ys) : 0;
+    const yMax = ys.length > 0 ? Math.max(...ys) : 1;
+    const left = 46;
+    const right = 10;
+    const top = 10;
+    const bottom = 34;
+    const plotW = 400 - left - right;
+    const plotH = 260 - top - bottom;
+    const xLabel = columns[index(spec?.x)]?.key ?? spec?.x;
+    const yLabel = columns[index(spec?.y)]?.key ?? spec?.y;
+    const labelKey = columns[0]?.key;
     content = (
-      <svg
-        className="business-view-line"
-        viewBox="0 0 100 100"
-        role="img"
-        aria-label={spec.title ?? "Nuage de points"}
-      >
-        {numericRows.slice(0, 200).map((entry) => {
-          const x = xMax === xMin ? 50 : ((Number(entry.x) - xMin) / (xMax - xMin)) * 90 + 5;
-          const y = yMax === yMin ? 50 : 95 - ((entry.y - yMin) / (yMax - yMin)) * 90;
-          return (
-            <circle
-              key={`${String(entry.x)}-${x}-${y}`}
-              cx={x}
-              cy={y}
-              r="1.8"
-              fill="currentColor"
-            />
-          );
-        })}
-      </svg>
+      <div className="business-view-chart">
+        <svg
+          className="business-view-line"
+          viewBox="0 0 400 260"
+          role="img"
+          aria-label={spec.title ?? "Nuage de points"}
+        >
+          <line
+            x1={left}
+            y1={top + plotH}
+            x2={left + plotW}
+            y2={top + plotH}
+            stroke="currentColor"
+            strokeOpacity="0.5"
+          />
+          <line
+            x1={left}
+            y1={top}
+            x2={left}
+            y2={top + plotH}
+            stroke="currentColor"
+            strokeOpacity="0.5"
+          />
+          {[0, 0.5, 1].map((ratio) => {
+            const value = yMin + (yMax - yMin) * ratio;
+            const y = top + plotH - ratio * plotH;
+            return (
+              <g key={`y-${ratio}`}>
+                <line
+                  x1={left}
+                  y1={y}
+                  x2={left + plotW}
+                  y2={y}
+                  stroke="currentColor"
+                  strokeOpacity="0.12"
+                />
+                <text x={left - 5} y={y + 3} textAnchor="end" fontSize="8" fill="currentColor">
+                  {formatAxisValue(value)}
+                </text>
+              </g>
+            );
+          })}
+          {[0, 0.5, 1].map((ratio) => {
+            const x = left + ratio * plotW;
+            const value = xMin + (xMax - xMin) * ratio;
+            return (
+              <text
+                key={`x-${ratio}`}
+                x={x}
+                y={top + plotH + 12}
+                textAnchor="middle"
+                fontSize="8"
+                fill="currentColor"
+              >
+                {formatAxisValue(value)}
+              </text>
+            );
+          })}
+          <text x={left + plotW / 2} y={252} textAnchor="middle" fontSize="9" fill="currentColor">
+            {xLabel}
+          </text>
+          <text
+            x={12}
+            y={top + plotH / 2}
+            textAnchor="middle"
+            fontSize="9"
+            fill="currentColor"
+            transform={`rotate(-90 12 ${top + plotH / 2})`}
+          >
+            {yLabel}
+          </text>
+          {numericRows.slice(0, 200).map((entry) => {
+            const x =
+              xMax === xMin ? 50 : ((Number(entry.x) - xMin) / (xMax - xMin)) * plotW + left;
+            const y = yMax === yMin ? 50 : top + plotH - ((entry.y - yMin) / (yMax - yMin)) * plotH;
+            const rowLabel = labelKey === undefined ? "" : fmt(entry.row[index(labelKey)]);
+            return (
+              <circle
+                key={`${String(entry.x)}-${x}-${y}`}
+                cx={x}
+                cy={y}
+                r="2.6"
+                fill="currentColor"
+                fillOpacity="0.75"
+                stroke="var(--bg)"
+                strokeWidth="0.5"
+              >
+                <title>{`${rowLabel !== "" ? `${rowLabel} — ` : ""}${xLabel} : ${fmt(entry.x)} · ${yLabel} : ${fmt(entry.y)}`}</title>
+              </circle>
+            );
+          })}
+        </svg>
+        <p className="hint" style={{ margin: 0 }}>
+          Survolez un point pour afficher ses valeurs.
+        </p>
+      </div>
     );
   } else if (kind === "gauge" && rows[0] !== undefined) {
     const valueIndex = Math.max(0, index(spec?.value ?? spec?.y));
@@ -290,22 +398,92 @@ export function BusinessViewVisualization({
       </div>
     );
   } else if (kind === "line" && spec?.x !== undefined && rows.length > 1) {
-    const points = numericRows
-      .map((entry, i) => {
-        const x = numericRows.length > 1 ? (i / (numericRows.length - 1)) * 100 : 0;
-        const y = 100 - Math.max(0, Math.min(100, (entry.y / max) * 100));
-        return `${x},${y}`;
-      })
-      .join(" ");
+    const left = 46,
+      right = 10,
+      top = 10,
+      bottom = 34,
+      plotW = 400 - left - right,
+      plotH = 260 - top - bottom;
+    const yMax = Math.max(1, ...numericRows.map((entry) => entry.y));
+    const points = numericRows.map((entry, i) => {
+      const x = numericRows.length > 1 ? (i / (numericRows.length - 1)) * plotW + left : left;
+      const y = top + plotH - (Math.max(0, Math.min(100, (entry.y / yMax) * 100)) * plotH) / 100;
+      return { x, y, entry };
+    });
+    const xLabel = columns[index(spec?.x)]?.key ?? spec?.x;
     content = (
-      <svg
-        className="business-view-line"
-        viewBox="0 0 100 100"
-        role="img"
-        aria-label={spec?.title ?? "Graphique en ligne"}
-      >
-        <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.5" />
-      </svg>
+      <div className="business-view-chart">
+        <svg
+          className="business-view-line"
+          viewBox="0 0 400 260"
+          role="img"
+          aria-label={spec?.title ?? "Graphique en ligne"}
+        >
+          <line
+            x1={left}
+            y1={top + plotH}
+            x2={left + plotW}
+            y2={top + plotH}
+            stroke="currentColor"
+            strokeOpacity="0.5"
+          />
+          <line
+            x1={left}
+            y1={top}
+            x2={left}
+            y2={top + plotH}
+            stroke="currentColor"
+            strokeOpacity="0.5"
+          />
+          {[0, 0.5, 1].map((ratio) => {
+            const y = top + plotH - ratio * plotH;
+            return (
+              <g key={ratio}>
+                <line
+                  x1={left}
+                  y1={y}
+                  x2={left + plotW}
+                  y2={y}
+                  stroke="currentColor"
+                  strokeOpacity="0.12"
+                />
+                <text x={left - 5} y={y + 3} textAnchor="end" fontSize="8" fill="currentColor">
+                  {formatAxisValue(yMax * ratio)}
+                </text>
+              </g>
+            );
+          })}
+          <polyline
+            points={points.map((point) => `${point.x},${point.y}`).join(" ")}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+          />
+          {points.map((point, i) => (
+            <circle key={i} cx={point.x} cy={point.y} r="2.2" fill="currentColor">
+              <title>{`${fmt(point.entry.x)} — ${fmt(point.entry.y)}`}</title>
+            </circle>
+          ))}
+          <text x={left} y={top + plotH + 14} textAnchor="start" fontSize="8" fill="currentColor">
+            {fmt(numericRows[0]?.x)}
+          </text>
+          <text
+            x={left + plotW}
+            y={top + plotH + 14}
+            textAnchor="end"
+            fontSize="8"
+            fill="currentColor"
+          >
+            {fmt(numericRows[numericRows.length - 1]?.x)}
+          </text>
+          <text x={left + plotW / 2} y={252} textAnchor="middle" fontSize="9" fill="currentColor">
+            {xLabel}
+          </text>
+        </svg>
+        <p className="hint" style={{ margin: 0 }}>
+          Survolez un point pour afficher ses valeurs.
+        </p>
+      </div>
     );
   } else if ((kind === "pie" || kind === "donut") && spec?.x !== undefined) {
     const total = numericRows.reduce((sum, entry) => sum + Math.max(0, entry.y), 0) || 1;
@@ -331,11 +509,42 @@ export function BusinessViewVisualization({
       .join(", ");
     content = (
       <div
-        className={`business-view-pie ${kind === "donut" ? "is-donut" : ""}`}
-        style={{ background: `conic-gradient(${gradient})` }}
-        role="img"
-        aria-label={spec?.title ?? "Répartition"}
-      />
+        className="business-view-chart"
+        style={{ display: "flex", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}
+      >
+        <div
+          className={`business-view-pie ${kind === "donut" ? "is-donut" : ""}`}
+          style={{ background: `conic-gradient(${gradient})` }}
+          role="img"
+          aria-label={spec?.title ?? "Répartition"}
+        />
+        <ul
+          style={{
+            listStyle: "none",
+            margin: 0,
+            padding: 0,
+            display: "grid",
+            gap: "0.35rem",
+            fontSize: "0.8rem",
+          }}
+        >
+          {numericRows.slice(0, 8).map((entry, i) => (
+            <li key={`${fmt(entry.x)}-${i}`}>
+              <span
+                style={{
+                  display: "inline-block",
+                  width: "0.65rem",
+                  height: "0.65rem",
+                  borderRadius: "50%",
+                  background: colors[i % colors.length],
+                  marginRight: "0.4rem",
+                }}
+              />
+              {fmt(entry.x)} — {fmt(entry.y)} ({Math.round((Math.max(0, entry.y) / total) * 100)}%)
+            </li>
+          ))}
+        </ul>
+      </div>
     );
   }
   return (
