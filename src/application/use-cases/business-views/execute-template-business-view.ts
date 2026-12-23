@@ -34,7 +34,7 @@ export type ExecuteTemplateBusinessViewDeps = Readonly<{
 }>;
 
 export type ExecuteTemplateBusinessViewResult =
-  | { ok: true; value: RuntimeBusinessViewExecution & { bindingId: string } }
+  | { ok: true; value: RuntimeBusinessViewExecution & { bindingId: string; cached: boolean } }
   | {
       ok: false;
       error:
@@ -97,5 +97,8 @@ export async function executeTemplateBusinessView(
     },
   );
   if (!result.ok) return result;
-  return { ok: true, value: { ...result.value, bindingId: binding.id } };
+  return {
+    ok: true,
+    value: { ...result.value, bindingId: binding.id, cached: result.cached === true },
+  };
 }

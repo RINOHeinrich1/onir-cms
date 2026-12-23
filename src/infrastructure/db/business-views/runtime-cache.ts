@@ -1,3 +1,5 @@
+import { getRuntimeCache } from "@/infrastructure/cache/runtime-cache";
+
 export type RuntimeCacheEntry<T> = { value: T; expiresAt: number };
 export type RuntimeCacheKeyInput = {
   organizationId: string;
@@ -6,6 +8,7 @@ export type RuntimeCacheKeyInput = {
   contractHash: string;
   parameters: Record<string, unknown>;
 };
+const NAMESPACE = "business-views";
 function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
   if (value !== null && typeof value === "object") {
@@ -25,28 +28,25 @@ export function runtimeCacheKey(input: RuntimeCacheKeyInput): string {
     stable(input.parameters),
   ].join("|");
 }
-const entries = new Map<string, RuntimeCacheEntry<unknown>>();
-const MAX_ENTRIES = 200;
 export function runtimeCacheEnabled(): boolean {
-  return process.env.RUNTIME_CACHE_ENABLED !== "false";
+  return getRuntimeCache() !== null;
 }
-export function runtimeCacheGet<T>(key: string): T | null {
-  const entry = entries.get(key);
-  if (entry === undefined) return null;
-  if (entry.expiresAt <= Date.now()) {
-    entries.delete(key);
-    return null;
-  }
-  return entry.value as T;
+export async function runtimeCacheGet<T>(key: string): Promise<T | null> {
+  const cache = getRuntimeCache();
+  if (cache === null) return null;
+  return cache.getJson<T>(cache.key(NAMESPACE, key));
 }
-export function runtimeCacheSet(key: string, value: unknown, ttlSeconds: number): void {
-  if (!runtimeCacheEnabled() || ttlSeconds <= 0) return;
-  if (entries.size >= MAX_ENTRIES) {
-    const first = entries.keys().next().value;
-    if (first !== undefined) entries.delete(first);
-  }
-  entries.set(key, { value, expiresAt: Date.now() + ttlSeconds * 1000 });
+export async function runtimeCacheSet(
+  key: string,
+  value: unknown,
+  ttlSeconds: number,
+): Promise<void> {
+  const cache = getRuntimeCache();
+  if (cache === null || ttlSeconds <= 0) return;
+  await cache.setJson(cache.key(NAMESPACE, key), value, ttlSeconds * 1000);
 }
-export function runtimeCacheClear(): void {
-  entries.clear();
+export async function runtimeCacheClear(): Promise<void> {
+  const cache = getRuntimeCache();
+  if (cache === null) return;
+  await cache.invalidatePrefix(cache.prefixFor(NAMESPACE));
 }

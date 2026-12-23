@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
+
+process.env.RUNTIME_CACHE_ENABLED = "true";
+
 import {
   runtimeCacheClear,
   runtimeCacheGet,
@@ -7,7 +10,9 @@ import {
 } from "@/infrastructure/db/business-views/runtime-cache";
 
 describe("runtime cache", () => {
-  beforeEach(() => runtimeCacheClear());
+  beforeEach(async () => {
+    await runtimeCacheClear();
+  });
   it("clé stable et isolation organisation", () => {
     const a = runtimeCacheKey({
       organizationId: "org-a",
@@ -33,10 +38,10 @@ describe("runtime cache", () => {
     expect(a).toBe(b);
     expect(a).not.toBe(c);
   });
-  it("respecte TTL et désactivation ttl=0", () => {
-    runtimeCacheSet("k", { ok: true }, 60);
-    expect(runtimeCacheGet("k")).toEqual({ ok: true });
-    runtimeCacheSet("k2", { ok: true }, 0);
-    expect(runtimeCacheGet("k2")).toBeNull();
+  it("respecte TTL et désactivation ttl=0", async () => {
+    await runtimeCacheSet("k", { ok: true }, 60);
+    expect(await runtimeCacheGet("k")).toEqual({ ok: true });
+    await runtimeCacheSet("k2", { ok: true }, 0);
+    expect(await runtimeCacheGet("k2")).toBeNull();
   });
 });

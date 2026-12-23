@@ -384,7 +384,7 @@ export async function executeBusinessViewForRuntime(
         .digest("hex")
     : null;
   if (key !== null) {
-    const cached = runtimeCacheGet<RuntimeBusinessViewExecution>(key);
+    const cached = await runtimeCacheGet<RuntimeBusinessViewExecution>(key);
     if (cached !== null) return { ok: true, value: cached, cached: true };
   }
   const execution = await deps.executor.execute({
@@ -428,6 +428,6 @@ export async function executeBusinessViewForRuntime(
     resolvedParameters: resolved.value.maskedValues,
     executedAt: execution.executedAt,
   };
-  if (key !== null) runtimeCacheSet(key, value, attachment.cacheTtlSeconds);
+  if (key !== null) await runtimeCacheSet(key, value, attachment.cacheTtlSeconds);
   return { ok: true, value };
 }

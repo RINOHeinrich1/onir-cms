@@ -23,10 +23,14 @@ function isReadOnlySelect(sql: string): boolean {
   return !FORBIDDEN_SQL.test(trimmed);
 }
 
-function normalizeCell(value: unknown): unknown {
+function normalizeCell(value: unknown, type?: string): unknown {
   if (value instanceof Date) return value.toISOString();
   if (typeof value === "bigint") return value.toString();
-  if (Array.isArray(value)) return value.map(normalizeCell);
+  if (type === "number" && typeof value === "string" && value.trim() !== "") {
+    const numeric = Number(value);
+    if (Number.isFinite(numeric)) return numeric;
+  }
+  if (Array.isArray(value)) return value.map((item) => normalizeCell(item));
   if (value !== null && typeof value === "object") return value;
   return value;
 }
@@ -78,7 +82,10 @@ export function pgBusinessViewExecutor(pool: Pool): BusinessViewExecutor {
           rowMode: "array",
         });
         await client.query("COMMIT");
-        const rows = (result.rows as unknown[][]).map((row) => row.map(normalizeCell));
+        const outputTypes = input.compiled.outputColumns.map((column) => column.type);
+        const rows = (result.rows as unknown[][]).map((row) =>
+          row.map((value, index) => normalizeCell(value, outputTypes[index])),
+        );
         const clipped = rows.slice(0, input.maxRows);
         const truncated = rows.length > input.maxRows;
         return {

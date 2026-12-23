@@ -244,7 +244,7 @@ export async function loadTemplateData(
             contractVersion: result.value.contractVersion,
           },
           meta: {
-            cached: false,
+            cached: result.value.cached === true,
             generatedAt: result.value.executedAt,
             revision: bvBinding.binding.validatedContractVersion,
             truncated: result.value.truncated,
