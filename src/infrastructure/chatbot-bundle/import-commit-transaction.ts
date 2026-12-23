@@ -130,61 +130,48 @@ function assertActions(actor: Actor, actions: readonly string[]): void {
 
 async function revalidateActor(client: PoolClient, actor: Actor, session: Session): Promise<Actor> {
   const { rows } = await client.query<{
-    id: string;
+    session_id: string;
     user_id: string;
     active_organization_id: string | null;
     expires_at: Date;
-    user_id_check: string;
     is_super_admin: boolean;
     actif: boolean;
     org_suspended_at: Date | null;
-    member_role: string | null;
   }>(
-    `SELECT s.id, s.user_id, s.active_organization_id, s.expires_at,
-            u.id AS user_id_check, u.is_super_admin, u.actif,
-            o.suspended_at AS org_suspended_at,
-            om.role AS member_role
-       FROM sessions s
-       JOIN users u ON u.id = s.user_id
-       LEFT JOIN organizations o ON o.id = s.active_organization_id
-       LEFT JOIN organization_members om
-         ON om.organization_id = s.active_organization_id AND om.user_id = s.user_id
-      WHERE s.token_hash = $1
-      FOR SHARE OF s, u`,
+    `SELECT session_id, user_id, active_organization_id, expires_at,
+            is_super_admin, actif, org_suspended_at
+       FROM auth_find_session_with_user($1)`,
     [session.tokenHash],
   );
   const row = rows[0];
   if (
     !row ||
-    row.id !== session.id ||
+    row.session_id !== session.id ||
     row.user_id !== actor.id ||
-    row.user_id_check !== actor.id ||
     row.active_organization_id !== actor.organizationId ||
     new Date(row.expires_at).getTime() <= Date.now() ||
     !row.actif ||
     row.org_suspended_at !== null
   )
     throw new ForbiddenError("Contexte d'importation révoqué");
-  if (row.member_role !== null) {
-    const membership = await client.query(
-      "SELECT role FROM organization_members WHERE organization_id = $1 AND user_id = $2 FOR SHARE",
-      [actor.organizationId, actor.id],
-    );
+  const membership = await client.query<{ role: string }>(
+    "SELECT role FROM organization_members WHERE organization_id = $1 AND user_id = $2 FOR SHARE",
+    [actor.organizationId, actor.id],
+  );
+  const memberRole = membership.rows[0]?.role ?? null;
+  if (memberRole !== null) {
     if (membership.rowCount !== 1) throw new ForbiddenError("Membership révoquée");
-    if (membership.rows[0]?.role !== actor.role && !actor.isSuperAdmin)
-      throw new ForbiddenError("Rôle modifié");
+    if (memberRole !== actor.role && !actor.isSuperAdmin) throw new ForbiddenError("Rôle modifié");
   } else if (!actor.isSuperAdmin) {
     throw new ForbiddenError("Membership absente");
   }
-  const current: Actor = {
+  return {
     id: actor.id,
     organizationId: row.active_organization_id,
-    role: (row.member_role as Actor["role"]) ?? (actor.isSuperAdmin ? "admin" : null),
+    role: (memberRole as Actor["role"]) ?? (actor.isSuperAdmin ? "admin" : null),
     isSuperAdmin: row.is_super_admin,
     organizationSuspended: false,
   };
-  if (current.isSuperAdmin !== actor.isSuperAdmin) throw new ForbiddenError("Rôle modifié");
-  return current;
 }
 
 async function invalidateAfterCommit(org: string, linkId: string): Promise<void> {

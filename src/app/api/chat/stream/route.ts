@@ -89,16 +89,28 @@ export async function GET(request: Request): Promise<Response> {
           );
         };
 
+        const stillAuthorized = async (): Promise<boolean> => {
+          try {
+            await requireConversationAccess(conversationId, request);
+            return true;
+          } catch {
+            cleanup();
+            return false;
+          }
+        };
         let unsubscribe = (): void => undefined;
         try {
           unsubscribe = await eventBus.subscribe(conversationId, (event) => {
-            if (event.type === "message") {
-              sendMessage(event.message);
-              return;
-            }
-            void sendState().catch(() => {
-              // Le polling de secours prendra le relais côté client.
-            });
+            void (async () => {
+              if (!(await stillAuthorized())) return;
+              if (event.type === "message") {
+                sendMessage(event.message);
+                return;
+              }
+              await sendState().catch(() => {
+                // Le polling de secours prendra le relais côté client.
+              });
+            })();
           });
         } catch {
           closed = true;
@@ -121,6 +133,7 @@ export async function GET(request: Request): Promise<Response> {
         request.signal.addEventListener("abort", cleanup, { once: true });
 
         void (async () => {
+          if (!(await stillAuthorized())) return;
           await sendState();
           // Le flux live peut devancer le rattrapage. Conserver le curseur initial ;
           // les doublons par id sont fusionnés par le Host.
@@ -129,7 +142,10 @@ export async function GET(request: Request): Promise<Response> {
             conversation.id,
             after,
           );
-          for (const message of backlog) sendMessage(message);
+          for (const message of backlog) {
+            if (!(await stillAuthorized())) return;
+            sendMessage(message);
+          }
         })().catch(() => {
           // Le polling de secours prendra le relais côté client.
         });

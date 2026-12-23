@@ -4,7 +4,7 @@ import { samePolicy, type ViewReader } from "@/application/use-cases/chatbot-bun
 import { canonicalJson } from "@/domain/business-views/parameter-contract";
 
 type Db = Pick<Pool, "query">;
-const select = `SELECT a.*, v.plan_hash FROM business_view_attachments a
+const select = `SELECT a.*, v.plan FROM business_view_attachments a
   JOIN business_views v ON v.id=a.business_view_id AND v.organization_id=a.organization_id
   AND v.status='active' AND v.parameter_contract_version=a.validated_contract_version
   AND v.parameter_contract_hash=a.validated_contract_hash
@@ -16,12 +16,30 @@ type PolicyRow = {
   validated_contract_version: number;
   validated_contract_hash: string;
   validated_semantic_hash: string;
-  plan_hash: string;
+  plan: unknown;
   parameter_bindings: unknown;
   exposed_columns: unknown;
   runtime_defaults: unknown;
 };
-function policy(row: PolicyRow) {
+function normalizePlanValue(value: unknown, modelKeys: ReadonlyMap<string, string>): unknown {
+  if (typeof value === "string") return modelKeys.get(value) ?? value;
+  if (Array.isArray(value)) return value.map((item) => normalizePlanValue(item, modelKeys));
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, item]) => [
+        key,
+        normalizePlanValue(item, modelKeys),
+      ]),
+    );
+  }
+  return value;
+}
+async function policy(db: Db, organizationId: string, row: PolicyRow) {
+  const models = await db.query<{ id: string; key: string }>(
+    "SELECT id, key FROM fiche_collectes WHERE organization_id = $1",
+    [organizationId],
+  );
+  const modelKeys = new Map(models.rows.map((model) => [model.id, `model:${model.key}`]));
   return {
     mode: "business_view" as const,
     contractVersion: row.validated_contract_version,
@@ -32,7 +50,7 @@ function policy(row: PolicyRow) {
       createHash("sha256")
         .update(
           canonicalJson([
-            row.plan_hash,
+            normalizePlanValue(row.plan, modelKeys),
             row.exposed_columns,
             row.parameter_bindings,
             row.runtime_defaults,
@@ -65,7 +83,7 @@ export function bundleViews(db: Db, lock = false): ViewReader {
           ],
         )
       ).rows[0];
-      return row ? policy(row) : null;
+      return row ? policy(db, scope.organizationId, row) : null;
     },
     async matches(scope, id, expected) {
       const row = (
@@ -75,7 +93,7 @@ export function bundleViews(db: Db, lock = false): ViewReader {
           [scope.organizationId, scope.surface, id],
         )
       ).rows[0];
-      return !!row && samePolicy(policy(row), expected);
+      return !!row && samePolicy(await policy(db, scope.organizationId, row), expected);
     },
   };
 }
