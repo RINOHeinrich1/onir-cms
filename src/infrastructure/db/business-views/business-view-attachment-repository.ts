@@ -248,7 +248,9 @@ export function pgBusinessViewAttachmentRepository(pool: Pool): BusinessViewAtta
           input.createdBy ?? null,
         ],
       );
-      return toBinding(rows[0]!);
+      const row = rows[0];
+      if (!row) throw new Error("Binding publie introuvable");
+      return toBinding(row);
     },
     async listProjectBusinessViewsReadable(organizationId, chatLinkId) {
       const { rows } = await tenantQuery<ReadableRow>(

@@ -197,8 +197,8 @@ export function BusinessViewAttachmentsPanel({
           style={{ display: "grid", gap: "0.35rem" }}
         >
           <strong>Changements détectés sur le contrat</strong>
-          {changes.map((c, i) => (
-            <span key={`${c.code}-${i}`}>
+          {changes.map((c) => (
+            <span key={`${c.code}-${c.parameter ?? ""}`}>
               {c.parameter !== undefined ? `${c.parameter} : ` : ""}
               {(
                 {
