@@ -2,12 +2,11 @@ import { NextResponse } from "next/server";
 import { errorResponse } from "@/app/api/_lib/errors";
 import { requireRole } from "@/app/api/_lib/require-user";
 import { listViewAttachments } from "@/application/use-cases/business-views/list-view-attachments";
+import type { BusinessViewParameterDefinition } from "@/domain/business-views/parameter-contract";
 import {
-  type AttachmentParameterDefinition,
   type BusinessViewSurface,
-  validateAttachmentParameterBindings,
-  validateAttachmentRuntimeDefaults,
-  validateAttachmentShape,
+  businessViewOutputColumns,
+  validateAttachmentConfiguration,
 } from "@/domain/business-views/runtime-attachment";
 import { pgBusinessViewAttachmentRepository } from "@/infrastructure/db/business-views/business-view-attachment-repository";
 import { pgBusinessViewRepository } from "@/infrastructure/db/business-views/business-view-repository";
@@ -17,21 +16,25 @@ import { getPool } from "@/infrastructure/db/pool";
 export const dynamic = "force-dynamic";
 type RouteContext = { params: Promise<{ id: string }> };
 
-function surfaces(value: unknown): BusinessViewSurface[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter(
-    (item): item is BusinessViewSurface => item === "page" || item === "widget" || item === "chat",
-  );
+function parseSurfaces(value: unknown): BusinessViewSurface[] | null {
+  if (!Array.isArray(value)) return null;
+  if (!value.every((item) => item === "page" || item === "widget" || item === "chat")) return null;
+  return value as BusinessViewSurface[];
 }
-function strArray(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string")
-    : [];
+function parseStringArray(value: unknown): string[] | null {
+  if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) return null;
+  return value as string[];
 }
-function obj(value: unknown): Record<string, unknown> {
+function parseObject(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
-    : {};
+    : null;
+}
+function parseBindings(value: unknown): { parameter?: unknown; source?: unknown }[] | null {
+  if (!Array.isArray(value)) return null;
+  if (!value.every((item) => item !== null && typeof item === "object" && !Array.isArray(item)))
+    return null;
+  return value as { parameter?: unknown; source?: unknown }[];
 }
 
 export async function GET(request: Request, context: RouteContext): Promise<NextResponse> {
@@ -71,41 +74,58 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     );
     if (chatLink === null)
       return NextResponse.json({ error: "Projet IA introuvable" }, { status: 404 });
-    const surfaceList = surfaces(body.surfaces);
-    const runtimeDefaults = obj(body.runtimeDefaults);
-    const exposedColumns = strArray(body.exposedColumns);
-    const shapeErrors = validateAttachmentShape({
-      enabled: body.enabled !== false,
-      surfaces: surfaceList,
-      runtimeDefaults,
-      exposedColumns,
-    });
-    if (shapeErrors.length > 0)
-      return NextResponse.json(
-        { error: shapeErrors.join(" "), errors: shapeErrors },
-        { status: 400 },
-      );
+    if (body.enabled !== undefined && typeof body.enabled !== "boolean") {
+      return NextResponse.json({ error: "État actif invalide." }, { status: 400 });
+    }
+    if (body.surfaces !== undefined) {
+      if (parseSurfaces(body.surfaces) === null) {
+        return NextResponse.json({ error: "Surfaces invalides." }, { status: 400 });
+      }
+    }
+    if (body.exposedColumns !== undefined && parseStringArray(body.exposedColumns) === null) {
+      return NextResponse.json({ error: "Colonnes exposées invalides." }, { status: 400 });
+    }
+    if (body.runtimeDefaults !== undefined && parseObject(body.runtimeDefaults) === null) {
+      return NextResponse.json({ error: "Valeurs par défaut invalides." }, { status: 400 });
+    }
+    if (body.parameterBindings !== undefined && parseBindings(body.parameterBindings) === null) {
+      return NextResponse.json({ error: "Bindings de paramètres invalides." }, { status: 400 });
+    }
+    if (
+      body.cacheTtlSeconds !== undefined &&
+      (typeof body.cacheTtlSeconds !== "number" ||
+        !Number.isInteger(body.cacheTtlSeconds) ||
+        body.cacheTtlSeconds < 0 ||
+        body.cacheTtlSeconds > 3600)
+    ) {
+      return NextResponse.json({ error: "Durée du cache invalide." }, { status: 400 });
+    }
+    const surfaceList = body.surfaces === undefined ? [] : (parseSurfaces(body.surfaces) ?? []);
+    const runtimeDefaults =
+      body.runtimeDefaults === undefined ? {} : (parseObject(body.runtimeDefaults) ?? {});
+    const exposedColumns =
+      body.exposedColumns === undefined ? [] : (parseStringArray(body.exposedColumns) ?? []);
+    const bindingInput =
+      body.parameterBindings === undefined ? [] : (parseBindings(body.parameterBindings) ?? []);
     const planBody =
-      view.plan !== null && typeof view.plan === "object"
+      view.plan !== null && typeof view.plan === "object" && !Array.isArray(view.plan)
         ? (((view.plan as Record<string, unknown>).plan ?? view.plan) as Record<string, unknown>)
         : {};
     const defs = Array.isArray(planBody.parameters)
-      ? (planBody.parameters as AttachmentParameterDefinition[])
+      ? (planBody.parameters as BusinessViewParameterDefinition[])
       : [];
-    const defaultErrors = validateAttachmentRuntimeDefaults(defs, runtimeDefaults);
-    if (defaultErrors.length > 0) {
+    const configErrors = validateAttachmentConfiguration({
+      definitions: defs,
+      viewColumns: businessViewOutputColumns(view.plan),
+      surfaces: surfaceList,
+      runtimeDefaults,
+      exposedColumns,
+      parameterBindings: bindingInput,
+      cacheTtlSeconds: typeof body.cacheTtlSeconds === "number" ? body.cacheTtlSeconds : 60,
+    });
+    if (configErrors.length > 0) {
       return NextResponse.json(
-        { error: defaultErrors.join(" "), errors: defaultErrors },
-        { status: 400 },
-      );
-    }
-    const bindingInput = Array.isArray(body.parameterBindings)
-      ? (body.parameterBindings as { parameter?: unknown; source?: unknown }[])
-      : [];
-    const bindingErrors = validateAttachmentParameterBindings(defs, bindingInput);
-    if (bindingErrors.length > 0) {
-      return NextResponse.json(
-        { error: bindingErrors.join(" "), errors: bindingErrors },
+        { error: configErrors.join(" "), errors: configErrors },
         { status: 400 },
       );
     }
@@ -115,9 +135,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       chatLinkId: body.chatLinkId,
       enabled: body.enabled !== false,
       surfaces: surfaceList,
-      parameterBindings: Array.isArray(body.parameterBindings)
-        ? (body.parameterBindings as { parameter: string; source: string }[])
-        : [],
+      parameterBindings: bindingInput as { parameter: string; source: string }[],
       runtimeDefaults,
       exposedColumns,
       cacheTtlSeconds: typeof body.cacheTtlSeconds === "number" ? body.cacheTtlSeconds : 60,
