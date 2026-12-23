@@ -1,3 +1,4 @@
+import { ValidationError } from "@/application/errors";
 import type { Pool } from "pg";
 import type {
   BusinessViewExecutionRecord,
@@ -304,12 +305,25 @@ export function pgBusinessViewRepository(pool: Pool): BusinessViewRepository {
                 contractHash: row.parameter_contract_hash,
                 semanticHash: row.parameter_semantic_hash,
               };
+        if (input.promotion && input.promotion.expectedVersion !== (row.parameter_contract_version ?? 1))
+          throw new ValidationError("Contrat modifié. Rechargez la vue avant la promotion.");
         const definitions = input.definitions as BusinessViewParameterDefinition[];
         const publication = planParameterContractPublication(
           previous,
           definitions,
           input.runtimeDefaults,
         );
+        if (input.promotion && publication.changed) {
+          const masked = Object.fromEntries(input.promotion.names.map((name) => [name, "[REDACTED]"]));
+          await client.query(
+            `INSERT INTO runtime_business_view_audits
+              (organization_id, business_view_id, event_type, contract_version, contract_hash,
+               parameters_masked, created_by)
+             VALUES ($1, $2, 'parameter.default.promoted', $3, $4, $5::jsonb, $6)`,
+            [input.organizationId, input.businessViewId, publication.version, publication.contractHash,
+             JSON.stringify(masked), input.createdBy ?? null],
+          );
+        }
         if (!publication.changed) {
           return {
             version: publication.version,

@@ -98,6 +98,7 @@ export type BusinessViewParameterContractSnapshot = Readonly<{
 }>;
 
 export type PublishParameterContractInput = Readonly<{
+  promotion?: { expectedVersion: number; names: string[] };
   organizationId: string;
   businessViewId: string;
   definitions: readonly unknown[];

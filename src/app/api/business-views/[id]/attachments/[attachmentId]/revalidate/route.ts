@@ -56,6 +56,10 @@ export async function POST(request: Request, context: Ctx): Promise<NextResponse
       ? await views.listParameterContractVersions(actor.organizationId, id)
       : [];
     const previous = snapshots.find((s) => s.version === attachment.validatedContractVersion);
+    if (!previous || previous.contractHash !== attachment.validatedContractHash ||
+        previous.semanticHash !== attachment.validatedSemanticHash) {
+      return NextResponse.json({ error: "Version validée absente ou incohérente." }, { status: 409 });
+    }
     const prevDefs =
       previous !== undefined && previous.contract !== null && typeof previous.contract === "object"
         ? (((previous.contract as Record<string, unknown>)
@@ -133,6 +137,13 @@ export async function POST(request: Request, context: Ctx): Promise<NextResponse
       validatedSemanticHash: view.parameterSemanticHash ?? "",
       createdBy: actor.id,
     });
+    await tenantQuery(pool, actor.organizationId,
+      `INSERT INTO runtime_business_view_audits
+         (organization_id, attachment_id, business_view_id, chat_link_id, event_type,
+          contract_version, contract_hash, created_by)
+       VALUES ($1,$2,$3,$4,'revalidated',$5,$6,$7)`,
+      [actor.organizationId, updated.id, id, updated.chatLinkId, updated.validatedContractVersion,
+       updated.validatedContractHash, actor.id]);
     return NextResponse.json({
       attachment: updated,
       compatibility: diff.status,
