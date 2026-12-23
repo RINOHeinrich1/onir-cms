@@ -34,6 +34,7 @@ export function pgStorageQuotaRepository(provider: Queryable): StorageQuotaRepos
                 provider as unknown as Pick<Pool, "connect">,
                 organizationId,
                 text,
+                [organizationId],
               )
             ).rows;
       const row = rows[0];

@@ -1,4 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { GET as GET_RESOURCE } from "@/app/api/chat/source-resource/route";
@@ -6,7 +9,9 @@ import { type FicheAccessContext, withFicheAccess } from "@/application/fiche-ac
 import type { SearchTurnIdentity } from "@/application/ports/search-v2-reader";
 import { validateSearchPlan } from "@/domain/search-v2/search-plan-validator";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
+import { pgFicheResourceRepository } from "@/infrastructure/db/fiche-resource-repository";
 import { pgSearchV2Reader } from "@/infrastructure/db/search-v2/reader";
+import { diskMediaStorage } from "@/infrastructure/storage/disk-media-storage";
 import { signedSourceResourceUrl } from "@/lib/conversation-source-token";
 import { sourceResourceDigest } from "@/lib/source-resource-digest";
 import { makeOrganization, setupDb, testDatabaseUrl } from "./helpers/db";
@@ -299,6 +304,88 @@ describe("M05 — private consumers, real repositories and non-owner RLS", () =>
     await denied(resourceUrl(alice), bob.token);
     await denied(resourceUrl(bob), alice.token);
     await denied(resourceUrl(alice));
+  });
+  it("reads actual registered private resource bytes from disk, with signed v2 locator", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "m06-private-resource-"));
+    const disk = diskMediaStorage(directory);
+    const bytes = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZsAAAAASUVORK5CYII=",
+      "base64",
+    );
+    const prepared = disk.prepare({
+      organizationId: org,
+      namespace: "fiche-resource",
+      contentType: "image/png",
+      data: bytes,
+    });
+    await disk.putPrepared(prepared, bytes);
+    let ficheId: string | undefined;
+    try {
+      await pgFicheResourceRepository(runtime).register(
+        org,
+        prepared.key,
+        prepared.contentType,
+        prepared.sizeBytes,
+      );
+      const fiche = await withFicheAccess(ctx(alice), () =>
+        pgFicheRepository(runtime).create(org, {
+          conversationId: null,
+          appUserId: null,
+          createdBy: null,
+          ficheCollecteId: model,
+          ficheKey: modelKey,
+          scopeMode: "global",
+          data: { nom: "m06 disk fixture", prix: 1, photo: prepared.key },
+        }),
+      );
+      ficheId = fiche.id;
+      const path = signedSourceResourceUrl({
+        organizationId: org,
+        linkId: link,
+        sourceId: fiche.id,
+        modelKey,
+        fieldKey: "photo",
+        locator: "photo",
+        digest: sourceResourceDigest(prepared.key),
+      });
+      const read = async (token?: string) => {
+        storage.read.mockReset();
+        storage.read.mockImplementation(disk.read);
+        return GET_RESOURCE(
+          new Request(new URL(path, "http://localhost"), {
+            headers: token ? { cookie: `app_user_session=${token}` } : {},
+          }),
+        );
+      };
+      const a = await read(alice.token);
+      expect(a.status).toBe(200);
+      expect(Buffer.from(await a.arrayBuffer())).toEqual(bytes);
+      expect(storage.read).toHaveBeenCalledWith(prepared.key, "fiche-resource");
+      for (const token of [bob.token, undefined]) {
+        expect([401, 403, 404]).toContain((await read(token)).status);
+        expect(storage.read).not.toHaveBeenCalled();
+      }
+      await admin.query("UPDATE app_user_sessions SET revoked_at=now() WHERE token_hash=$1", [
+        tokenHash(alice.token),
+      ]);
+      try {
+        expect([401, 403, 404]).toContain((await read(alice.token)).status);
+        expect(storage.read).not.toHaveBeenCalled();
+      } finally {
+        await admin.query("UPDATE app_user_sessions SET revoked_at=NULL WHERE token_hash=$1", [
+          tokenHash(alice.token),
+        ]);
+      }
+    } finally {
+      storage.read.mockReset();
+      if (ficheId)
+        await admin.query("DELETE FROM fiches WHERE id=$1 AND organization_id=$2", [ficheId, org]);
+      await admin.query("DELETE FROM fiche_resources WHERE organization_id=$1 AND storage_key=$2", [
+        org,
+        prepared.key,
+      ]);
+      await rm(directory, { recursive: true, force: true });
+    }
   });
   it("signed image: tampered/expired token rejected, no storage read", async () => {
     const u = new URL(resourceUrl(alice), "http://localhost");

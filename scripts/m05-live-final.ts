@@ -5,14 +5,19 @@
  */
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { Pool } from "pg";
+import { withFicheAccess } from "../src/application/fiche-access-context";
 import { loadBusinessViewCatalog } from "../src/application/use-cases/business-views/catalog-loader";
 import { hashLinkToken } from "../src/domain/link-token";
 import { pgBusinessViewRepository } from "../src/infrastructure/db/business-views/business-view-repository";
 import { compileBusinessViewPlan } from "../src/infrastructure/db/business-views/compile-business-view";
 import { pgFicheRepository } from "../src/infrastructure/db/fiche-repository";
+import { pgFicheResourceRepository } from "../src/infrastructure/db/fiche-resource-repository";
+import { diskMediaStorage } from "../src/infrastructure/storage/disk-media-storage";
+import { signedSourceResourceUrl } from "../src/lib/conversation-source-token";
 import { hashSessionToken } from "../src/lib/session-token";
+import { sourceResourceDigest } from "../src/lib/source-resource-digest";
 
 const A = "11111111-1111-1111-1111-111111111111",
   B = "22222222-2222-2222-2222-222222222222";
@@ -44,7 +49,7 @@ const results: {
 }[] = [];
 const selected = new Set(process.argv.slice(2));
 assert(
-  [...selected].every((x) => ["chat", "sse", "runtime", "bundle"].includes(x)),
+  [...selected].every((x) => ["chat", "sse", "runtime", "bundle", "resource"].includes(x)),
   "Unknown test group",
 );
 const enabled = (name: string) => selected.size === 0 || selected.has(name);
@@ -101,13 +106,13 @@ async function test(name: string, fn: () => Promise<void>) {
     report(name, "FAIL", e instanceof Error ? e.message : String(e));
   }
 }
-async function session(org: string, user?: string) {
+async function session(org: string, user?: string, userLink = link) {
   const t = randomBytes(32).toString("base64url");
   const table = user ? "app_user_sessions" : "sessions";
   const row = user
     ? await one(
         "INSERT INTO app_user_sessions(organization_id,app_user_id,link_id,token_hash,expires_at) VALUES($1,$2,$3,$4,now()+interval '1 hour') RETURNING id",
-        [org, user, link, hash(t)],
+        [org, user, userLink, hash(t)],
       )
     : await one(
         "INSERT INTO sessions(user_id,active_organization_id,token_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 hour') RETURNING id",
@@ -192,9 +197,11 @@ async function streamTest() {
             await request(1, "/api/conversations/" + id + "/messages", op, { content: second }),
             "post-revocation operator message",
           );
-          await sleep(3500);
+          for (let i = 0; i < 80 && !ended && !readError && !buffer.includes(second); i++)
+            await sleep(100);
           assert(!buffer.includes(second), "SECURITY: message delivered after revocation");
-          assert(!readError || ended, "Stream read error; not proof of authorization");
+          assert(!readError, "Stream read error; not proof of authorization");
+          assert(ended && !ctl.signal.aborted, "Server did not close the revoked SSE stream");
         });
       else report("already-open SSE after logout", "BLOCKED", "positive control failed");
     } finally {
@@ -442,6 +449,117 @@ async function versions(f: Fixture) {
     assert.equal(r.contractVersion, v);
     rows(r, [["A", 100, true]]);
   });
+  // Fault injection on this freshly generated LOCAL fixture only. Do not
+  // disable the snapshot immutability trigger: replace the old row in a short
+  // owner transaction, then restore it in finally.
+  const snapshot = (
+    await one(
+      "SELECT to_jsonb(s) AS snapshot FROM business_view_parameter_contracts s WHERE organization_id=$1 AND business_view_id=$2 AND version=$3",
+      [f.org, f.view, v],
+    )
+  ).snapshot;
+  async function replaceSnapshot(value: unknown) {
+    const client = await db.connect();
+    try {
+      await client.query("BEGIN");
+      const removed = await client.query(
+        "DELETE FROM business_view_parameter_contracts WHERE organization_id=$1 AND business_view_id=$2 AND version=$3",
+        [f.org, f.view, v],
+      );
+      assert.equal(removed.rowCount, 1);
+      await client.query(
+        "INSERT INTO business_view_parameter_contracts SELECT * FROM jsonb_populate_record(NULL::business_view_parameter_contracts,$1::jsonb)",
+        [JSON.stringify(value)],
+      );
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+  async function expectPinnedRefusal() {
+    for (const n of [0, 1]) {
+      const r = await runtime(f, {}, n, v);
+      assert.equal(r.status, 409);
+      assert.equal(r.data.code, "CONTRACT_INCOMPATIBLE");
+      assert(!r.data.result, "Historical results must not leak on refusal");
+    }
+  }
+  for (const [label, invalid] of [
+    [
+      "snapshot without planHash",
+      { ...snapshot, contract: { ...snapshot.contract, planHash: undefined } },
+    ],
+    [
+      "snapshot with changed planHash",
+      { ...snapshot, contract: { ...snapshot.contract, planHash: "fixture-different-plan" } },
+    ],
+    [
+      "snapshot with changed contractHash",
+      { ...snapshot, contract_hash: "fixture-invalid-contract" },
+    ],
+    [
+      "snapshot with altered defaults",
+      {
+        ...snapshot,
+        contract: {
+          ...snapshot.contract,
+          runtimeDefaults: { ...snapshot.contract.runtimeDefaults, categorie: "tampered" },
+        },
+      },
+    ],
+  ] as const) {
+    await test("pinned historical refusal: " + label, async () => {
+      await replaceSnapshot(invalid);
+      try {
+        await expectPinnedRefusal();
+      } finally {
+        await replaceSnapshot(snapshot);
+      }
+    });
+  }
+  await test("historical version refused after a real plan change", async () => {
+    const original = await one(
+      "SELECT plan, scope, plan_hash, compiled_sql, sql_hash FROM business_views WHERE id=$1 AND organization_id=$2",
+      [f.view, f.org],
+    );
+    const plan = { ...original.plan, plan: { ...original.plan.plan, limit: 1 } };
+    const { catalog } = await loadBusinessViewCatalog(db, f.org, original.scope);
+    const compiled = compileBusinessViewPlan({
+      plan,
+      catalog,
+      organizationId: f.org,
+      parameterValues: plan.testVariables,
+    });
+    assert(compiled.ok, "Changed fixture plan failed compilation");
+    assert.notEqual(compiled.value.planHash, original.plan_hash);
+    const update =
+      "UPDATE business_views SET plan=$3::jsonb, plan_hash=$4, compiled_sql=$5, sql_hash=$6 WHERE id=$1 AND organization_id=$2";
+    await db.query(update, [
+      f.view,
+      f.org,
+      JSON.stringify(plan),
+      compiled.value.planHash,
+      compiled.value.sql,
+      compiled.value.sqlHash,
+    ]);
+    try {
+      await expectPinnedRefusal();
+    } finally {
+      await db.query(update, [
+        f.view,
+        f.org,
+        JSON.stringify(original.plan),
+        original.plan_hash,
+        original.compiled_sql,
+        original.sql_hash,
+      ]);
+    }
+    const restored = ok(await runtime(f, {}, 0, v), "restored historical plan").result;
+    rows(restored, [["A", 100, true]]);
+  });
   await test("revalidate HTTP and new version", async () => {
     ok(
       await request(
@@ -456,6 +574,7 @@ async function versions(f: Fixture) {
     assert.equal(r.contractVersion, v + 1);
     rows(r, [["B", 200, false]]);
   });
+  await test("old pin refused after revalidation", expectPinnedRefusal);
 }
 async function bundle(f: Fixture) {
   let g: Fixture | undefined;
@@ -567,6 +686,178 @@ async function bundle(f: Fixture) {
     assert.equal(bound.business_view_id, f.view);
   });
 }
+// Self-contained storage-backed HTTP fixture: no provider IA, no pre-existing
+// signed URL, no external storage. Use the same explicitly local disk on both nodes.
+async function localResource() {
+  const configuredDir = process.env.M05_LOCAL_MEDIA_DIR;
+  if (!configuredDir || !process.env.SESSION_SECRET) {
+    report(
+      "real signed resource HTTP",
+      "BLOCKED",
+      "Set M05_LOCAL_MEDIA_DIR and the actual local SESSION_SECRET without logging them",
+    );
+    return;
+  }
+  assert.equal(
+    process.env.STORAGE_DRIVER,
+    "disk",
+    "Disk-only fixture: both local servers must use STORAGE_DRIVER=disk",
+  );
+  assert.equal(process.env.ONIR_FICHE_OWNERSHIP, "true", "Local owner flag required");
+  const directory = realpathSync(configuredDir);
+  assert(directory.startsWith("/tmp/"), "Only a dedicated local /tmp media directory is allowed");
+  const storage = diskMediaStorage(directory);
+  const key = "m06_resource_" + nonce;
+  const fields = [{ name: "photo", label: "Photo", type: "image", required: false }];
+  const linkRow = await one(
+    "INSERT INTO chat_links(organization_id,token_hash,type,label,created_by,surface,identification_mode) VALUES($1,$2,'standard',$3,$4,'page','registered') RETURNING id",
+    [A, hashLinkToken(randomUUID()), key, adminId],
+  );
+  const linkId: string = linkRow.id;
+  await db.query(
+    "INSERT INTO chat_link_channels(link_id,channel,enabled,identification_mode) VALUES($1,'page',true,'registered'),($1,'widget',false,'anonymous') ON CONFLICT(link_id,channel) DO UPDATE SET enabled=EXCLUDED.enabled,identification_mode=EXCLUDED.identification_mode",
+    [linkId],
+  );
+  const model = await one(
+    "INSERT INTO fiche_collectes(organization_id,key,label,fields,ownership_policy) VALUES($1,$2,$2,$3::jsonb,'owner') RETURNING id",
+    [A, key, JSON.stringify(fields)],
+  );
+  const config = await one(
+    "INSERT INTO chatbot_configs(organization_id,chat_link_id,version,mission,information_sources) VALUES($1,$2,1,'inform',$3::jsonb) RETURNING id",
+    [
+      A,
+      linkId,
+      JSON.stringify({
+        dataSources: {
+          models: {
+            [key]: {
+              enabled: true,
+              mode: "all",
+              ficheIds: [],
+              fieldUsage: { photo: "context_and_source" },
+            },
+          },
+        },
+      }),
+    ],
+  );
+  await db.query("UPDATE chat_links SET current_config_id=$1 WHERE id=$2", [config.id, linkId]);
+  async function person(name: string) {
+    const email = (name + "-" + nonce + "@m06.example.test").toLowerCase();
+    const app = await one(
+      "INSERT INTO app_users(nom,nature,email,organization_id,link_id) VALUES($1,'physique',$2,$3,$4) RETURNING id",
+      [name, email, A, linkId],
+    );
+    await db.query(
+      "INSERT INTO app_user_registrations(organization_id,app_user_id,link_id,active) VALUES($1,$2,$3,true)",
+      [A, app.id, linkId],
+    );
+    await db.query(
+      "INSERT INTO app_user_credentials(app_user_id,organization_id,link_id,email_normalized,password_hash,email_verified_at) VALUES($1,$2,$3,$4,'local-session-fixture',now())",
+      [app.id, A, linkId, email],
+    );
+    return { id: app.id as string, cookie: await session(A, app.id, linkId) };
+  }
+  const pa = await person("Alice"),
+    pb = await person("Bob");
+  const bytes = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZsAAAAASUVORK5CYII=",
+    "base64",
+  );
+  const obj = storage.prepare({
+    organizationId: A,
+    namespace: "fiche-resource",
+    contentType: "image/png",
+    data: bytes,
+  });
+  await storage.putPrepared(obj, bytes);
+  let ficheId: string | undefined;
+  try {
+    await pgFicheResourceRepository(db).register(A, obj.key, obj.contentType, obj.sizeBytes);
+    const fiche = await withFicheAccess(
+      { kind: "registered", organizationId: A, linkId, appUserId: pa.id },
+      () =>
+        pgFicheRepository(db).create(A, {
+          conversationId: null,
+          appUserId: null,
+          createdBy: null,
+          ficheCollecteId: model.id,
+          ficheKey: key,
+          scopeMode: "global",
+          data: { photo: obj.key },
+        }),
+    );
+    ficheId = fiche.id;
+    const access = {
+      organizationId: A,
+      linkId,
+      sourceId: fiche.id,
+      modelKey: key,
+      fieldKey: "photo",
+      locator: "photo",
+      digest: sourceResourceDigest(obj.key),
+    };
+    const path = signedSourceResourceUrl(access);
+    const get = (n: number, cookie: string, p = path) =>
+      fetch(nodes[n] + p, {
+        headers: cookie ? { cookie } : {},
+        redirect: "manual",
+        signal: AbortSignal.timeout(10000),
+      });
+    async function deny(n: number, cookie: string, p = path) {
+      const r = await get(n, cookie, p);
+      assert(
+        [401, 403, 404, 410].includes(r.status),
+        "Private resource was not denied: " + r.status,
+      );
+      await r.body?.cancel();
+    }
+    await test("real private resource HTTP on both nodes, wrong owner and anonymous", async () => {
+      for (const n of [0, 1]) {
+        const r = await get(n, pa.cookie);
+        assert.equal(r.status, 200);
+        assert.equal(r.headers.get("cache-control"), "private, no-store");
+        assert.deepEqual(Buffer.from(await r.arrayBuffer()), bytes);
+        await deny(n, pb.cookie);
+        await deny(n, "");
+      }
+    });
+    await test("real private resource tampered/expired signed URL", async () => {
+      const u = new URL(path, nodes[0]);
+      const t = u.searchParams.get("t")!;
+      const [expires, signature] = t.split(".");
+      assert(signature);
+      u.searchParams.set(
+        "t",
+        expires + "." + (signature[0] === "A" ? "B" : "A") + signature.slice(1),
+      );
+      await deny(0, pa.cookie, u.pathname + u.search);
+      const now = Date.now;
+      let expired: string;
+      try {
+        Date.now = () => now() - 2 * 60 * 60 * 1000;
+        expired = signedSourceResourceUrl(access);
+      } finally {
+        Date.now = now;
+      }
+      await deny(1, pa.cookie, expired);
+    });
+    await test("signed resource replay after inter-node logout", async () => {
+      ok(await request(0, "/api/app-auth/logout", pa.cookie, {}), "logout");
+      await deny(1, pa.cookie);
+      await deny(0, pa.cookie);
+    });
+  } finally {
+    if (ficheId)
+      await db.query("DELETE FROM fiches WHERE id=$1 AND organization_id=$2", [ficheId, A]);
+    await db.query("DELETE FROM fiche_resources WHERE organization_id=$1 AND storage_key=$2", [
+      A,
+      obj.key,
+    ]);
+    await storage.remove(obj.key, "fiche-resource");
+  }
+}
+
 type Case = {
   name: string;
   node: number;
@@ -581,7 +872,6 @@ async function configured() {
   const file = process.env.M05_LIVE_CASES;
   if (!file) {
     report("chat search V2/legacy + assistant flag", "BLOCKED", "M05_LIVE_CASES not supplied");
-    report("real signed resource", "BLOCKED", "M05_LIVE_CASES not supplied");
     return;
   }
   const spec = JSON.parse(readFileSync(file, "utf8")) as {
@@ -652,7 +942,6 @@ async function configured() {
       assert([401, 403, 404, 410].includes(revoked.status));
       await revoked.body?.cancel();
     });
-  else report("real signed resource", "BLOCKED", "No real storage-backed resource path configured");
 }
 async function main() {
   const orgs = (
@@ -675,6 +964,12 @@ async function main() {
       await configured();
     } catch (e) {
       report("configured chat/resource setup", "FAIL", String(e));
+    }
+  if (enabled("resource"))
+    try {
+      await localResource();
+    } catch (e) {
+      report("local resource setup", "FAIL", e instanceof Error ? e.message : String(e));
     }
   if (enabled("sse"))
     try {

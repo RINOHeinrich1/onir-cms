@@ -140,8 +140,8 @@ async function revalidateActor(client: PoolClient, actor: Actor, session: Sessio
   }>(
     `SELECT session_id, user_id, active_organization_id, expires_at,
             is_super_admin, actif, org_suspended_at
-       FROM auth_find_session_with_user($1)`,
-    [session.tokenHash],
+       FROM auth_lock_bundle_import_session($1,$2,$3,$4)`,
+    [session.tokenHash, session.id, actor.id, actor.organizationId],
   );
   const row = rows[0];
   if (
@@ -154,6 +154,7 @@ async function revalidateActor(client: PoolClient, actor: Actor, session: Sessio
     row.org_suspended_at !== null
   )
     throw new ForbiddenError("Contexte d'importation révoqué");
+  if (row.is_super_admin !== actor.isSuperAdmin) throw new ForbiddenError("Rôle modifié");
   const membership = await client.query<{ role: string }>(
     "SELECT role FROM organization_members WHERE organization_id = $1 AND user_id = $2 FOR SHARE",
     [actor.organizationId, actor.id],
@@ -583,7 +584,21 @@ export async function commitBundleImport(
   };
   if (archive !== undefined && archive.supplied.size > 0) {
     const preflight = await pool.connect();
+    let preComposed: Awaited<ReturnType<typeof composeChatbotImport>> | undefined;
     try {
+      await preflight.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
+      await preflight.query("SELECT set_config('app.organization_id', $1, true)", [org]);
+      await preflight.query("SET LOCAL statement_timeout = '20s'");
+      await preflight.query("SET LOCAL lock_timeout = '5s'");
+      await preflight.query("SET LOCAL idle_in_transaction_session_timeout = '30s'");
+      // Same lock order as commit: org before session/user/membership.
+      const lockedOrg = await preflight.query(
+        "SELECT id, suspended_at FROM organizations WHERE id = $1 FOR SHARE",
+        [org],
+      );
+      if (lockedOrg.rowCount !== 1 || lockedOrg.rows[0]?.suspended_at !== null)
+        throw new ConflictError("Organisation indisponible");
+      const preActor = await revalidateActor(preflight, actor, session);
       const existing = await preflight.query(
         "SELECT 1 FROM chatbot_bundle_import_results WHERE organization_id=$1 AND actor_id=$2 AND idempotency_key=$3",
         [org, actor.id, input.idempotencyKey],
@@ -597,8 +612,6 @@ export async function commitBundleImport(
           )
         )
           throw new ForbiddenError("Preuve de confirmation invalide ou expirée");
-        await preflight.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
-        const preActor = await revalidateActor(preflight, actor, session);
         const db = {
           query: preflight.query.bind(preflight),
           connect(): never {
@@ -606,14 +619,13 @@ export async function commitBundleImport(
           },
           transactional: true,
         } as Pick<Pool, "query" | "connect"> & { transactional: true };
-        const preComposed = await composeChatbotImport(
+        preComposed = await composeChatbotImport(
           bundleInspectionReaders(db),
           preActor,
           input.preview,
           Date.now(),
           archive,
         );
-        await preflight.query("COMMIT");
         if (
           !("inspected" in preComposed) ||
           (preComposed.preview.status !== "ready" &&
@@ -623,13 +635,17 @@ export async function commitBundleImport(
           throw new ConflictError("Plan d'importation non résolu ou modifié");
         assertActions(preActor, requiredActions(preComposed));
         assertExactImportSlots(preComposed.inspected.secretSlots, input.secretValues);
-        physical = await prepareArchiveAssets(pool, org, actor.id, input, archive, preComposed);
       }
+      await preflight.query("COMMIT");
     } catch (error) {
       await preflight.query("ROLLBACK").catch(() => undefined);
       throw error;
     } finally {
       preflight.release();
+    }
+    // Never hold the preflight transaction or its locks during storage IO.
+    if (preComposed && "inspected" in preComposed) {
+      physical = await prepareArchiveAssets(pool, org, actor.id, input, archive, preComposed);
     }
   }
   const client = await pool.connect();
