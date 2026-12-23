@@ -8,7 +8,7 @@ export function formatValue(value) {
 function esc(value) { return String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]); }
 export function renderBusinessViewTable(data) {
   if (data.emptyResult || data.rowCount === 0) return `<p class="empty">${esc(data.emptyMessage || "Aucune donnée pour ces paramètres.")}</p>`;
-  const head = data.columns.map((c) => `<th>${esc(c.label)}</th>`).join("");
+  const head = data.columns.map((c) => `<th>${esc(c.label ?? c.key)}</th>`).join("");
   const rows = data.rows.map((r) => `<tr>${r.map((v) => `<td>${esc(formatValue(v))}</td>`).join("")}</tr>`).join("");
   return `<table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>${data.truncated ? `<p class="hint">Affichage limité aux premières lignes.</p>` : ""}`;
 }
