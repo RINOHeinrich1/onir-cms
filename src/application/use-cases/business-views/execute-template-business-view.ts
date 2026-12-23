@@ -23,6 +23,8 @@ export type ExecuteTemplateBusinessViewInput = Readonly<{
   catalog: BusinessViewCatalog;
   sources: RuntimeParameterSourceValues;
   maxRows?: number;
+  expectedViewId?: string;
+  expectedAttachmentId?: string;
 }>;
 
 export type ExecuteTemplateBusinessViewDeps = Readonly<{
@@ -64,7 +66,9 @@ export async function executeTemplateBusinessView(
     };
   }
   const binding = resolved.binding;
-  if (binding.surface !== input.surface) {
+  if (binding.surface !== input.surface || binding.templateVersionId !== input.templateVersionId ||
+      binding.contractKey !== input.contractKey ||
+      (input.expectedAttachmentId !== undefined && input.expectedAttachmentId !== binding.attachmentId)) {
     return {
       ok: false,
       error: {
@@ -78,6 +82,8 @@ export async function executeTemplateBusinessView(
     {
       organizationId: input.organizationId,
       attachmentId: binding.attachmentId,
+      publishedBinding: binding,
+      ...(input.expectedViewId === undefined ? {} : { expectedViewId: input.expectedViewId }),
       chatLinkId: input.linkId,
       surface: input.surface,
       catalog: input.catalog,

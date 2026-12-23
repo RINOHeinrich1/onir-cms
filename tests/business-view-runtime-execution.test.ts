@@ -225,3 +225,20 @@ describe("politique effective de la vue", () => {
     if (!r.ok) expect(r.error.code).toBe("ATTACHMENT_NEEDS_VALIDATION");
   });
 });
+
+it("bloque une publication ancienne sur un attachement revalidé", async () => {
+  const d = deps();
+  const result = await executeBusinessViewForRuntime(d, {
+    organizationId: "org-a", attachmentId: "att-1", chatLinkId: "link-1",
+    surface: "page", catalog, sources: {},
+    publishedBinding: {
+      id: "b", organizationId: "org-a", attachmentId: "att-1", linkId: "link-1",
+      surface: "page", templateVersionId: "t", contractKey: "ventes",
+      validatedContractVersion: 1, validatedContractHash: "h1", validatedSemanticHash: "s1",
+      publishedAt: "2026-01-01", createdAt: "", updatedAt: "", createdBy: null,
+    },
+  });
+  expect(result.ok).toBe(false);
+  if (!result.ok) expect(result.error.code).toBe("ATTACHMENT_NEEDS_VALIDATION");
+  expect(d.executor.execute).not.toHaveBeenCalled();
+});

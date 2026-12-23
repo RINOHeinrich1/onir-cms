@@ -99,7 +99,11 @@ export async function loadTemplateData(
       message: "Ressource non déclarée par ce template",
     };
   }
-  if (deps.businessViews !== undefined) {
+  if (contract.provider === "business_view") {
+    if (!deps.businessViews) {
+      await record(null, "error", "DATA_PROVIDER_ERROR");
+      return { status: "error", code: "DATA_PROVIDER_ERROR", message: "Service de vues indisponible." };
+    }
     try {
       const bvBinding = await resolveTemplateBusinessViewBinding(
         { attachments: deps.businessViews.attachments },
@@ -152,6 +156,8 @@ export async function loadTemplateData(
             linkId: link.id,
             surface: runtimeSurface,
             catalog,
+            expectedAttachmentId: runtimeAttachment.id,
+            expectedViewId: runtimeView.id,
             sources: { template: {} },
           },
         );
@@ -192,8 +198,11 @@ export async function loadTemplateData(
           },
         };
       }
+      await record(null, "error", "DATA_UNBOUND");
+      return { status: "error", code: "DATA_UNBOUND", message: "Vue métier non liée." };
     } catch {
-      // Continue vers le fournisseur fiche si aucun binding vue métier exploitable.
+      await record(null, "error", "DATA_PROVIDER_ERROR");
+      return { status: "error", code: "DATA_PROVIDER_ERROR", message: "Chargement de la vue impossible." };
     }
   }
   if (deps.fiches === undefined) {

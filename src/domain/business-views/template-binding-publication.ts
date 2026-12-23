@@ -31,6 +31,9 @@ export function validateTemplateBindingForPublication(
     errors.push("Attachement introuvable.");
     return { ok: false, errors };
   }
+  if (input.binding.organizationId !== input.attachment.organizationId ||
+      (input.binding.linkId !== null && input.binding.linkId !== input.attachment.chatLinkId))
+    errors.push("Cet attachement appartient à un autre projet.");
   if (!input.attachment.enabled) errors.push("Attachement désactivé.");
   if (!input.attachment.surfaces.includes(input.expectedSurface))
     errors.push("Surface non autorisée pour cet attachement.");
@@ -42,7 +45,8 @@ export function validateTemplateBindingForPublication(
     errors.push("Binding incohérent avec l’attachement.");
   if (
     input.binding.validatedContractVersion !== input.currentContract.version ||
-    input.binding.validatedContractHash !== input.currentContract.contractHash
+    input.binding.validatedContractHash !== input.currentContract.contractHash ||
+    input.binding.validatedSemanticHash !== input.currentContract.semanticHash
   ) {
     errors.push("Binding à revalider pour le contrat courant.");
   }

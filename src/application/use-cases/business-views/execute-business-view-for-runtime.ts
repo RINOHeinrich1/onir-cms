@@ -63,6 +63,8 @@ export type ExecuteBusinessViewForRuntimeInput = Readonly<{
   sources: RuntimeParameterSourceValues;
   maxRows?: number;
   useCache?: boolean;
+  expectedViewId?: string;
+  publishedBinding?: import("@/domain/business-views/runtime-attachment").TemplateBusinessViewBinding;
 }>;
 
 export type ExecuteBusinessViewForRuntimeResult =
@@ -130,6 +132,18 @@ export async function executeBusinessViewForRuntime(
         message: "Surface non autorisée pour cet attachement.",
       },
     };
+  }
+  const binding = input.publishedBinding;
+  if ((input.expectedViewId !== undefined && attachment.businessViewId !== input.expectedViewId) ||
+      (binding && (!binding.publishedAt || binding.organizationId !== input.organizationId ||
+        binding.attachmentId !== attachment.id || binding.surface !== input.surface ||
+        (binding.linkId !== null && binding.linkId !== input.chatLinkId) ||
+        binding.validatedContractVersion !== attachment.validatedContractVersion ||
+        binding.validatedContractHash !== attachment.validatedContractHash ||
+        binding.validatedSemanticHash !== attachment.validatedSemanticHash))) {
+    return { ok: false, error: {
+      code: "ATTACHMENT_NEEDS_VALIDATION", message: "Republiez le binding pour ce contrat.",
+    } };
   }
   const view = await deps.views.findById(input.organizationId, attachment.businessViewId);
   if (view === null)

@@ -206,7 +206,7 @@ export function pgBusinessViewAttachmentRepository(pool: Pool): BusinessViewAtta
       const { rows } = await tenantQuery<BindingRow>(
         pool,
         organizationId,
-        `SELECT ${BINDING_COLUMNS} FROM template_business_view_bindings WHERE organization_id = $1 AND template_version_id = $2 AND contract_key = $3 AND surface = $4 ORDER BY link_id NULLS LAST`,
+        `SELECT ${BINDING_COLUMNS} FROM template_business_view_bindings WHERE organization_id = $1 AND template_version_id = $2 AND contract_key = $3 AND surface = $4 AND published_at IS NOT NULL ORDER BY link_id NULLS LAST`,
         [organizationId, templateVersionId, contractKey, surface],
       );
       return rows.map(toBinding);

@@ -105,6 +105,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         catalog: loaded.catalog,
         sources: { system, actor: actorValues, runtime: runtimeParameters },
         useCache: true,
+        expectedViewId: view.id,
         ...(typeof body.maxRows === "number" ? { maxRows: body.maxRows } : {}),
       },
     );
