@@ -1436,8 +1436,17 @@
             "semanticHash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
             "policyHash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
           },
-          "required": ["surface", "templateRef", "contractKey", "mode", "attachmentRef",
-            "contractVersion", "contractHash", "semanticHash", "policyHash"],
+          "required": [
+            "surface",
+            "templateRef",
+            "contractKey",
+            "mode",
+            "attachmentRef",
+            "contractVersion",
+            "contractHash",
+            "semanticHash",
+            "policyHash"
+          ],
           "additionalProperties": false
         },
         {

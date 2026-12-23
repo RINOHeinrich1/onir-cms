@@ -1,4 +1,3 @@
-import { serverSources } from "@/domain/business-views/runtime-context";
 import { NextResponse } from "next/server";
 import {
   type BusinessViewScopeInput,
@@ -7,6 +6,7 @@ import {
 import { resolveBusinessViewRuntimeParameters } from "@/application/use-cases/business-views/resolve-runtime-parameters";
 import type { BusinessViewPlan } from "@/domain/business-views/dsl";
 import type { BusinessViewParameterDefinition } from "@/domain/business-views/parameter-contract";
+import { serverSources } from "@/domain/business-views/runtime-context";
 import { pgBusinessViewRepository } from "@/infrastructure/db/business-views/business-view-repository";
 import { compileBusinessViewPlan } from "@/infrastructure/db/business-views/compile-business-view";
 import { pgBusinessViewExecutor } from "@/infrastructure/db/business-views/readonly-executor";
@@ -64,7 +64,8 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
         ? (body.parameters as Record<string, unknown>)
         : {};
     const { system, actor: actorValues } = serverSources(definitions, {
-      organizationId: actor.organizationId, actorId: actor.id,
+      organizationId: actor.organizationId,
+      actorId: actor.id,
     });
     const resolved = resolveBusinessViewRuntimeParameters({
       definitions,
@@ -101,7 +102,10 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     if (!compiled.ok) {
       await repo.updateStatus(actor.organizationId, id, "stale");
       return NextResponse.json(
-        { error: "Le calcul doit être recompilé.", errors: compiled.errors.map(({ code }) => ({ code })) },
+        {
+          error: "Le calcul doit être recompilé.",
+          errors: compiled.errors.map(({ code }) => ({ code })),
+        },
         { status: 409 },
       );
     }
@@ -113,11 +117,17 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       parameters: resolved.value.maskedValues,
       maxRows: loaded.catalog.maxLimit,
     });
-    const execution = outcome.status === "error" ? {
-      executionId: outcome.executionId, status: "error" as const, code: outcome.code,
-      executedAt: outcome.executedAt, ...(outcome.traceId ? { traceId: outcome.traceId } : {}),
-      message: "Le calcul de la vue a échoué.",
-    } : outcome;
+    const execution =
+      outcome.status === "error"
+        ? {
+            executionId: outcome.executionId,
+            status: "error" as const,
+            code: outcome.code,
+            executedAt: outcome.executedAt,
+            ...(outcome.traceId ? { traceId: outcome.traceId } : {}),
+            message: "Le calcul de la vue a échoué.",
+          }
+        : outcome;
     await repo.recordExecution({
       id: execution.executionId,
       organizationId: actor.organizationId,

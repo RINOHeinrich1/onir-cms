@@ -385,7 +385,16 @@ export function validateTemplateDataBlock(raw: unknown): DataContractValidation 
     const contract = record(entry);
     for (const key of Object.keys(contract)) {
       if (
-        !["key", "label", "description", "version", "loading", "inputs", "schema", "provider"].includes(key)
+        ![
+          "key",
+          "label",
+          "description",
+          "version",
+          "loading",
+          "inputs",
+          "schema",
+          "provider",
+        ].includes(key)
       ) {
         add(`${base}.${key}`, "clé non autorisée");
       }

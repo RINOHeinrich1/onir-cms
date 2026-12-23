@@ -88,8 +88,11 @@ export function BusinessViewAttachmentsPanel({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({}),
     });
-    const j = (await r.json()) as { error?: string; errors?: string[];
-      changes?: { status: string; code: string; parameter?: string }[] };
+    const j = (await r.json()) as {
+      error?: string;
+      errors?: string[];
+      changes?: { status: string; code: string; parameter?: string }[];
+    };
     setChanges(j.changes ?? []);
     if (r.ok) await load();
     else
@@ -168,8 +171,14 @@ export function BusinessViewAttachmentsPanel({
                     Modifier
                   </button>
                   {item.contractStatus === "needs_validation" && (
-                    <button type="button" onClick={() => void revalidate(item).catch(() =>
-                      setError("Revalidation indisponible."))}>Revalider le contrat</button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void revalidate(item).catch(() => setError("Revalidation indisponible."))
+                      }
+                    >
+                      Revalider le contrat
+                    </button>
                   )}
                   <button type="button" onClick={() => void toggle(item)}>
                     {item.enabled ? "Désactiver" : "Activer"}

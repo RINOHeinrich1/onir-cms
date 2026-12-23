@@ -1,12 +1,14 @@
-import { extractDefinitions } from "@/application/use-cases/business-views/execute-business-view-for-runtime";
-import { serverSources } from "@/domain/business-views/runtime-context";
 import { NextResponse } from "next/server";
 import {
   type BusinessViewScopeInput,
   loadBusinessViewCatalog,
 } from "@/application/use-cases/business-views/catalog-loader";
-import { executeBusinessViewForRuntime } from "@/application/use-cases/business-views/execute-business-view-for-runtime";
+import {
+  executeBusinessViewForRuntime,
+  extractDefinitions,
+} from "@/application/use-cases/business-views/execute-business-view-for-runtime";
 import type { BusinessViewSurface } from "@/domain/business-views/runtime-attachment";
+import { serverSources } from "@/domain/business-views/runtime-context";
 import { pgBusinessViewAttachmentRepository } from "@/infrastructure/db/business-views/business-view-attachment-repository";
 import { pgBusinessViewRepository } from "@/infrastructure/db/business-views/business-view-repository";
 import { pgBusinessViewExecutor } from "@/infrastructure/db/business-views/readonly-executor";
@@ -45,8 +47,12 @@ export async function POST(request: Request): Promise<NextResponse> {
     ) {
       return NextResponse.json({ error: "Requête runtime invalide." }, { status: 400 });
     }
-    if (body.pinnedVersion !== undefined && (typeof body.pinnedVersion !== "number" ||
-        !Number.isSafeInteger(body.pinnedVersion) || body.pinnedVersion < 1))
+    if (
+      body.pinnedVersion !== undefined &&
+      (typeof body.pinnedVersion !== "number" ||
+        !Number.isSafeInteger(body.pinnedVersion) ||
+        body.pinnedVersion < 1)
+    )
       return NextResponse.json({ error: "Version invalide." }, { status: 400 });
     const pool = getPool();
     const views = pgBusinessViewRepository(pool);
@@ -78,7 +84,9 @@ export async function POST(request: Request): Promise<NextResponse> {
         ? (body.parameters as Record<string, unknown>)
         : {};
     const { system, actor: actorValues } = serverSources(extractDefinitions(view.plan), {
-      organizationId: actor.organizationId, actorId: actor.id, linkId: attachment.chatLinkId,
+      organizationId: actor.organizationId,
+      actorId: actor.id,
+      linkId: attachment.chatLinkId,
     });
     const started = performance.now();
     const result = await executeBusinessViewForRuntime(

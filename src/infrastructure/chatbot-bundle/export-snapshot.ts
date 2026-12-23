@@ -1,4 +1,3 @@
-import { bundleViews } from "./business-view-policy";
 import type { Pool } from "pg";
 import type { Actor } from "@/application/actor";
 import { NotFoundError, ValidationError } from "@/application/errors";
@@ -20,6 +19,7 @@ import { pgTemplateFicheBindingRepository } from "@/infrastructure/db/template-f
 import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
 import { pgWebhookEndpointRepository } from "@/infrastructure/db/webhook-endpoint-repository";
 import { createArchiveCapture } from "./archive-transport";
+import { bundleViews } from "./business-view-policy";
 import { parseBundle } from "./parse-bundle";
 import { presentationAssetReader } from "./read-presentation-asset";
 import { recordAssetReader } from "./read-record-asset";

@@ -55,7 +55,12 @@ export async function GET(request: Request, context: RouteContext): Promise<Next
       if (v) {
         for (const contract of result.contracts) {
           if (contract.provider !== "business_view") continue;
-          const rows = await attachments.listTemplateBindings(organizationId, v.id, contract.key, surface);
+          const rows = await attachments.listTemplateBindings(
+            organizationId,
+            v.id,
+            contract.key,
+            surface,
+          );
           const binding = rows.find((b) => b.linkId === linkId);
           if (binding) businessViewBindings[contract.key] = binding.attachmentId;
         }

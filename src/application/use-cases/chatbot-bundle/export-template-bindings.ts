@@ -1,4 +1,3 @@
-import type { PortableView, ViewReader } from "./portable-view";
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { ValidationError } from "@/application/errors";
 import type { TemplateFicheBindingRepository } from "@/application/ports/template-fiche-data-repository";
@@ -26,6 +25,7 @@ import {
   type RecordExportOptions,
   type RecordExportReader,
 } from "./export-record-data";
+import type { PortableView, ViewReader } from "./portable-view";
 
 type Surface = "page" | "widget";
 type LinkProjection = Awaited<ReturnType<typeof exportLinkDependencies>>;
@@ -148,7 +148,11 @@ export async function exportTemplateBindings(
       if (contract.provider === "business_view") {
         if (!readers.businessViews) return unavailable();
         const policy = await readers.businessViews.published({
-          organizationId, surface, contractKey: contract.key, templateVersionId: version.id, linkId: link.id,
+          organizationId,
+          surface,
+          contractKey: contract.key,
+          templateVersionId: version.id,
+          linkId: link.id,
         });
         if (!policy) return unavailable();
         native.push({ ...key, ...policy, attachmentRef: "bv-" + (native.length + 1) });

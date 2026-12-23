@@ -109,17 +109,36 @@ function ViewSource({ fields }: { fields: SourceField[] }) {
   if (typeof serialized !== "string") return null;
   try {
     const { columns, rows } = JSON.parse(serialized) as { columns: string[]; rows: unknown[][] };
-    if (!Array.isArray(columns) || !columns.every((key) => typeof key === "string") ||
-        !Array.isArray(rows) || !rows.every(Array.isArray)) return null;
+    if (
+      !Array.isArray(columns) ||
+      !columns.every((key) => typeof key === "string") ||
+      !Array.isArray(rows) ||
+      !rows.every(Array.isArray)
+    )
+      return null;
     return (
       <div style={{ overflowX: "auto" }}>
         <table>
           <caption>{fields.find((f) => f.key === "rows")?.label}</caption>
-          <thead><tr>{columns.map((key) => <th key={key} scope="col">{key}</th>)}</tr></thead>
-          <tbody>{rows.map((row, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: résultat SQL immuable et sans identifiant
-            <tr key={i}>{columns.map((key, j) => <td key={key}>{String(row[j] ?? "—")}</td>)}</tr>
-          ))}</tbody>
+          <thead>
+            <tr>
+              {columns.map((key) => (
+                <th key={key} scope="col">
+                  {key}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: résultat SQL immuable et sans identifiant
+              <tr key={i}>
+                {columns.map((key, j) => (
+                  <td key={key}>{String(row[j] ?? "—")}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
         </table>
       </div>
     );
@@ -148,7 +167,9 @@ export function ConversationSourceList({
               <Fields fields={source.fields.filter((f) => f.key !== "rows")} onImage={onImage} />
               <ViewSource fields={source.fields} />
             </>
-          ) : <Fields fields={source.fields} onImage={onImage} />}
+          ) : (
+            <Fields fields={source.fields} onImage={onImage} />
+          )}
         </div>
       ))}
     </section>

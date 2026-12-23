@@ -106,7 +106,11 @@ export async function loadTemplateData(
   if (contract.provider === "business_view") {
     if (!deps.businessViews) {
       await record(null, "error", "DATA_PROVIDER_ERROR");
-      return { status: "error", code: "DATA_PROVIDER_ERROR", message: "Service de vues indisponible." };
+      return {
+        status: "error",
+        code: "DATA_PROVIDER_ERROR",
+        message: "Service de vues indisponible.",
+      };
     }
     try {
       const bvBinding = await resolveTemplateBusinessViewBinding(
@@ -146,19 +150,34 @@ export async function loadTemplateData(
         const runtime = declaredInputs(contract.inputs, input.inputs);
         if (!runtime) {
           await record(null, "invalid", "DATA_INPUT_INVALID");
-          return { status: "error", code: "DATA_INPUT_INVALID", message: "Entrées du template invalides." };
+          return {
+            status: "error",
+            code: "DATA_INPUT_INVALID",
+            message: "Entrées du template invalides.",
+          };
         }
         const definitions = extractDefinitions(runtimeView.plan);
         const context = serverSources(definitions, {
-          organizationId: link.organizationId, linkId: link.id,
+          organizationId: link.organizationId,
+          linkId: link.id,
           ...(input.appUserId ? { appUserId: input.appUserId } : {}),
         });
-        if (definitions.some((d) => d.allowedSources?.includes("actor") &&
-            !Object.hasOwn(context.actor, d.name))) {
+        if (
+          definitions.some(
+            (d) => d.allowedSources?.includes("actor") && !Object.hasOwn(context.actor, d.name),
+          )
+        ) {
           await record(null, "error", "DATA_UNAUTHORIZED");
-          return { status: "error", code: "DATA_UNAUTHORIZED", message: "Contexte utilisateur indisponible." };
+          return {
+            status: "error",
+            code: "DATA_UNAUTHORIZED",
+            message: "Contexte utilisateur indisponible.",
+          };
         }
-        const settings = resolveTemplateParams(spec.params, channelsForLink(link)[runtimeSurface].visualTemplateParams);
+        const settings = resolveTemplateParams(
+          spec.params,
+          channelsForLink(link)[runtimeSurface].visualTemplateParams,
+        );
         const template: Record<string, unknown> = Object.create(null);
         for (const b of runtimeAttachment.parameterBindings) {
           if (b.source === "template" && Object.hasOwn(settings, b.parameter))
@@ -211,9 +230,14 @@ export async function loadTemplateData(
             rowCount: result.value.rowCount,
             truncated: result.value.truncated,
             emptyResult: result.value.emptyResult,
-            resolvedParameters: Object.fromEntries(definitions
-              .filter((d) => !d.sensitive && !d.allowedSources?.some((s) => s === "actor" || s === "system"))
-              .map((d) => [d.name, result.value.resolvedParameters[d.name]])),
+            resolvedParameters: Object.fromEntries(
+              definitions
+                .filter(
+                  (d) =>
+                    !d.sensitive && !d.allowedSources?.some((s) => s === "actor" || s === "system"),
+                )
+                .map((d) => [d.name, result.value.resolvedParameters[d.name]]),
+            ),
             executedAt: result.value.executedAt,
             contractVersion: result.value.contractVersion,
           },
@@ -229,7 +253,11 @@ export async function loadTemplateData(
       return { status: "error", code: "DATA_UNBOUND", message: "Vue métier non liée." };
     } catch {
       await record(null, "error", "DATA_PROVIDER_ERROR");
-      return { status: "error", code: "DATA_PROVIDER_ERROR", message: "Chargement de la vue impossible." };
+      return {
+        status: "error",
+        code: "DATA_PROVIDER_ERROR",
+        message: "Chargement de la vue impossible.",
+      };
     }
   }
   if (deps.fiches === undefined) {

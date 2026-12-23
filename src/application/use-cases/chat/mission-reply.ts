@@ -255,11 +255,23 @@ async function runInform(
   ) {
     system = `${system}\n\n${DEGRADED_DATA_SOURCE_CONTEXT}`;
   }
-  const views = intent === "inform" ? await input.deps.businessViews?.({
-    organizationId: input.organizationId, linkId: input.link.id, conversationId: input.conversation.id,
-    appUserId: input.conversation.appUserId ?? null, question: input.content,
-    ai: withAiUsage(input.ai, input.recordUsage, aiOperation("data_source_immediate_selection")),
-  }).catch(() => ({ context: DEGRADED_DATA_SOURCE_CONTEXT, blocks: [] })) : undefined;
+  const views =
+    intent === "inform"
+      ? await input.deps
+          .businessViews?.({
+            organizationId: input.organizationId,
+            linkId: input.link.id,
+            conversationId: input.conversation.id,
+            appUserId: input.conversation.appUserId ?? null,
+            question: input.content,
+            ai: withAiUsage(
+              input.ai,
+              input.recordUsage,
+              aiOperation("data_source_immediate_selection"),
+            ),
+          })
+          .catch(() => ({ context: DEGRADED_DATA_SOURCE_CONTEXT, blocks: [] }))
+      : undefined;
   if (views?.context) system += "\n\n" + views.context;
   const context = sourceContext(results);
   if (context !== "") system = `${system}\n\nRésultats des sources :\n${context}`;

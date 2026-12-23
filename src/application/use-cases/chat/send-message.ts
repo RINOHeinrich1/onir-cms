@@ -531,11 +531,16 @@ ${attachmentContext}`;
     conversationId: conversation.id,
     ...(searchV2Turn === undefined ? {} : { searchV2Turn }),
   });
-  const views = await deps.businessViews?.({
-    organizationId, linkId: link.id, conversationId: conversation.id,
-    appUserId: conversation.appUserId ?? null, question: content,
-    ai: withAiUsage(ai, recordUsage, aiOperation("data_source_immediate_selection")),
-  }).catch(() => ({ context: DEGRADED_DATA_SOURCE_CONTEXT, blocks: [] }));
+  const views = await deps
+    .businessViews?.({
+      organizationId,
+      linkId: link.id,
+      conversationId: conversation.id,
+      appUserId: conversation.appUserId ?? null,
+      question: content,
+      ai: withAiUsage(ai, recordUsage, aiOperation("data_source_immediate_selection")),
+    })
+    .catch(() => ({ context: DEGRADED_DATA_SOURCE_CONTEXT, blocks: [] }));
   if (views?.context) systemEnrichi += "\n\n" + views.context;
   if (unified.context !== "") systemEnrichi = `${systemEnrichi}\n\n${unified.context}`;
   if (unified.degraded) systemEnrichi = `${systemEnrichi}\n\n${DEGRADED_DATA_SOURCE_CONTEXT}`;

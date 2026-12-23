@@ -70,7 +70,10 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       organizationId: actor.organizationId,
       businessViewId: id,
       definitions,
-      promotion: { expectedVersion: view.parameterContractVersion ?? 1, names: Object.keys(submitted) },
+      promotion: {
+        expectedVersion: view.parameterContractVersion ?? 1,
+        names: Object.keys(submitted),
+      },
       runtimeDefaults,
       createdBy: actor.id,
     });

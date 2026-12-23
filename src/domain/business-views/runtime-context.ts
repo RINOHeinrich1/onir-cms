@@ -1,5 +1,5 @@
-import type { BusinessViewParameterDefinition } from "./parameter-contract";
 import type { DataInputDeclaration } from "@/domain/data-contracts";
+import type { BusinessViewParameterDefinition } from "./parameter-contract";
 
 export type TrustedContext = {
   organizationId: string;
@@ -16,7 +16,9 @@ export function serverSources(
 ) {
   const now = instant.toISOString();
   const values: Record<string, string | undefined> = {
-    ...context, now, today: now.slice(0, 10),
+    ...context,
+    now,
+    today: now.slice(0, 10),
     start_of_month: now.slice(0, 7) + "-01",
     start_of_year: now.slice(0, 4) + "-01-01",
   };

@@ -1,4 +1,3 @@
-import { pgAssistantViews } from "@/infrastructure/db/business-views/assistant-views";
 import { NextResponse } from "next/server";
 import {
   AiNotConfiguredError,
@@ -13,6 +12,7 @@ import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
 import { getChatbotHotSet } from "@/infrastructure/cache/chatbot-hot-set";
 import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgAttachmentRepository } from "@/infrastructure/db/attachment-repository";
+import { pgAssistantViews } from "@/infrastructure/db/business-views/assistant-views";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgConversationFicheInstanceRepository } from "@/infrastructure/db/conversation-fiche-instance-repository";
@@ -92,8 +92,10 @@ export async function POST(request: Request): Promise<NextResponse> {
         )
           ? { createSearchV2Reader: (signal: AbortSignal) => pgSearchV2Reader(pool, signal) }
           : {}),
-        ...(process.env.ONIR_BUSINESS_VIEW_CHAT === "true" && authorizedConversation.accessMode === "public"
-          ? { businessViews: pgAssistantViews(pool) } : {}),
+        ...(process.env.ONIR_BUSINESS_VIEW_CHAT === "true" &&
+        authorizedConversation.accessMode === "public"
+          ? { businessViews: pgAssistantViews(pool) }
+          : {}),
         ficheRuntimeContext: pgFicheRuntimeContextRepository(pool),
       },
       {

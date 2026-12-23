@@ -1,4 +1,3 @@
-import { bundleViews } from "./business-view-policy";
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import type { Actor } from "@/application/actor";
@@ -18,6 +17,7 @@ import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-re
 import { pgStorageQuotaRepository } from "@/infrastructure/db/storage-quota-repository";
 import { pgTemplateFicheBindingRepository } from "@/infrastructure/db/template-fiche-data-repository";
 import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
+import { bundleViews } from "./business-view-policy";
 import { sha256BundleAsset } from "./hash-asset";
 import { parseBundle } from "./parse-bundle";
 import { planPrivateArchiveTemplate } from "./plan-private-template";

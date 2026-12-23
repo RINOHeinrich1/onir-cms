@@ -1,6 +1,4 @@
-import { computeParameterContractHashes } from "@/domain/business-views/parameter-contract";
 import { createHash } from "node:crypto";
-import { runtimeCacheEnabled, runtimeCacheGet, runtimeCacheKey, runtimeCacheSet } from "@/infrastructure/db/business-views/runtime-cache";
 import type { BusinessViewAttachmentRepository } from "@/application/ports/business-view-attachment-repository";
 import type { BusinessViewExecutor } from "@/application/ports/business-view-executor";
 import type {
@@ -10,6 +8,7 @@ import type {
 import type { BusinessViewCatalog } from "@/domain/business-views/catalog";
 import type { BusinessViewPlan } from "@/domain/business-views/dsl";
 import type { BusinessViewParameterDefinition } from "@/domain/business-views/parameter-contract";
+import { computeParameterContractHashes } from "@/domain/business-views/parameter-contract";
 import type {
   BusinessViewAttachment,
   BusinessViewSurface,
@@ -23,6 +22,12 @@ import type {
   RuntimeParameterSourceValues,
 } from "@/domain/business-views/runtime-parameters";
 import { compileBusinessViewPlan } from "@/infrastructure/db/business-views/compile-business-view";
+import {
+  runtimeCacheEnabled,
+  runtimeCacheGet,
+  runtimeCacheKey,
+  runtimeCacheSet,
+} from "@/infrastructure/db/business-views/runtime-cache";
 import { resolveBusinessViewRuntimeParameters } from "./resolve-runtime-parameters";
 
 export type RuntimeExecutionErrorCode =
@@ -137,43 +142,78 @@ export async function executeBusinessViewForRuntime(
     };
   }
   const binding = input.publishedBinding;
-  if ((input.expectedRevision !== undefined && attachment.updatedAt !== input.expectedRevision) ||
-      (input.expectedViewId !== undefined && attachment.businessViewId !== input.expectedViewId) ||
-      (binding && (!binding.publishedAt || binding.organizationId !== input.organizationId ||
-        binding.attachmentId !== attachment.id || binding.surface !== input.surface ||
+  if (
+    (input.expectedRevision !== undefined && attachment.updatedAt !== input.expectedRevision) ||
+    (input.expectedViewId !== undefined && attachment.businessViewId !== input.expectedViewId) ||
+    (binding &&
+      (!binding.publishedAt ||
+        binding.organizationId !== input.organizationId ||
+        binding.attachmentId !== attachment.id ||
+        binding.surface !== input.surface ||
         (binding.linkId !== null && binding.linkId !== input.chatLinkId) ||
         binding.validatedContractVersion !== attachment.validatedContractVersion ||
         binding.validatedContractHash !== attachment.validatedContractHash ||
-        binding.validatedSemanticHash !== attachment.validatedSemanticHash))) {
-    return { ok: false, error: {
-      code: "ATTACHMENT_NEEDS_VALIDATION", message: "Republiez le binding pour ce contrat.",
-    } };
+        binding.validatedSemanticHash !== attachment.validatedSemanticHash))
+  ) {
+    return {
+      ok: false,
+      error: {
+        code: "ATTACHMENT_NEEDS_VALIDATION",
+        message: "Republiez le binding pour ce contrat.",
+      },
+    };
   }
   let view = await deps.views.findById(input.organizationId, attachment.businessViewId);
   if (view === null)
     return { ok: false, error: { code: "VIEW_NOT_FOUND", message: "Vue métier introuvable." } };
   if (input.pinnedVersion !== undefined) {
     const version = input.pinnedVersion;
-    const incompatible = { ok: false, error: {
-      code: "CONTRACT_INCOMPATIBLE", message: "Version épinglée indisponible ou à revalider.",
-    } } as const;
-    if (version !== attachment.validatedContractVersion || input.surface === "chat" ||
-        version > (view.parameterContractVersion ?? 1)) return incompatible;
+    const incompatible = {
+      ok: false,
+      error: {
+        code: "CONTRACT_INCOMPATIBLE",
+        message: "Version épinglée indisponible ou à revalider.",
+      },
+    } as const;
+    if (
+      version !== attachment.validatedContractVersion ||
+      input.surface === "chat" ||
+      version > (view.parameterContractVersion ?? 1)
+    )
+      return incompatible;
     if (version !== view.parameterContractVersion) {
-      const snapshots = await deps.views.listParameterContractVersions?.(input.organizationId, view.id);
+      const snapshots = await deps.views.listParameterContractVersions?.(
+        input.organizationId,
+        view.id,
+      );
       const old = snapshots?.find((s) => s.version === version);
-      if (!old || old.contractHash !== attachment.validatedContractHash ||
-          old.semanticHash !== attachment.validatedSemanticHash) return incompatible;
+      if (
+        !old ||
+        old.contractHash !== attachment.validatedContractHash ||
+        old.semanticHash !== attachment.validatedSemanticHash
+      )
+        return incompatible;
       const snapshot = old.contract as { planHash?: unknown; runtimeDefaults?: unknown } | null;
       const defaults = snapshot?.runtimeDefaults;
-      if (!snapshot?.planHash || snapshot.planHash !== view.planHash ||
-          !defaults || typeof defaults !== "object" || Array.isArray(defaults)) return incompatible;
+      if (
+        !snapshot?.planHash ||
+        snapshot.planHash !== view.planHash ||
+        !defaults ||
+        typeof defaults !== "object" ||
+        Array.isArray(defaults)
+      )
+        return incompatible;
       // Never reuse an earlier definition or execute an unverified historical plan.
       const runtimeDefaults = defaults as Record<string, unknown>;
       const hashes = computeParameterContractHashes(extractDefinitions(view.plan), runtimeDefaults);
       if (hashes.semanticHash !== old.semanticHash) return incompatible;
-      view = { ...view, runtimeDefaults, parameterContractVersion: version,
-        parameterContractHash: old.contractHash, parameterSemanticHash: old.semanticHash };
+      view = {
+        ...view,
+        runtimeDefaults,
+        parameterContractVersion: version,
+        parameterContractHash: old.contractHash,
+        parameterSemanticHash: old.semanticHash,
+      };
     }
   }
   if (input.surface === "chat" && view.status !== "active") {
@@ -220,22 +260,38 @@ export async function executeBusinessViewForRuntime(
     const def = definitions.find((d) => d.name === b.parameter);
     return !def || !(def.allowedSources ?? ["runtime"]).includes(b.source);
   });
-  if (invalidBinding || attachment.exposedColumns.length === 0 ||
-      input.catalog.organizationId !== input.organizationId) {
-    return { ok: false, error: {
-      code: "CONTRACT_INCOMPATIBLE", message: "Configuration de la vue à revalider.",
-    } };
+  if (
+    invalidBinding ||
+    attachment.exposedColumns.length === 0 ||
+    input.catalog.organizationId !== input.organizationId
+  ) {
+    return {
+      ok: false,
+      error: {
+        code: "CONTRACT_INCOMPATIBLE",
+        message: "Configuration de la vue à revalider.",
+      },
+    };
   }
   // An empty policy accepts no supplied value. Defaults are not sources.
   for (const [source, supplied] of Object.entries(input.sources)) {
     for (const parameter of Object.keys(supplied ?? {})) {
       if (!definitions.some((d) => d.name === parameter)) continue;
       if (!bound.some((b) => b.parameter === parameter && b.source === source)) {
-        return { ok: false, error: {
-          code: "INVALID_PARAMETERS", message: "Source absente de l’attachement.",
-          parameterErrors: [{ code: "SOURCE_NOT_ALLOWED", parameter,
-            message: "Cette source est interdite par l’attachement." }],
-        } };
+        return {
+          ok: false,
+          error: {
+            code: "INVALID_PARAMETERS",
+            message: "Source absente de l’attachement.",
+            parameterErrors: [
+              {
+                code: "SOURCE_NOT_ALLOWED",
+                parameter,
+                message: "Cette source est interdite par l’attachement.",
+              },
+            ],
+          },
+        };
       }
     }
   }
@@ -273,24 +329,42 @@ export async function executeBusinessViewForRuntime(
   }
   const maxRows = Math.max(1, Math.min(input.maxRows ?? 1000, input.catalog.maxLimit));
   // Authorization, resolution and compilation must succeed even on cache hits.
-  const cacheable = input.useCache && runtimeCacheEnabled() && attachment.cacheTtlSeconds > 0 &&
+  const cacheable =
+    input.useCache &&
+    runtimeCacheEnabled() &&
+    attachment.cacheTtlSeconds > 0 &&
     !definitions.some((d) => d.sensitive || d.allowedSources?.includes("actor")) &&
     !attachment.parameterBindings.some((b) => b.source === "actor");
-  const key = cacheable ? createHash("sha256").update(runtimeCacheKey({
-    organizationId: input.organizationId,
-    attachmentId: attachment.id,
-    surface: input.surface,
-    contractHash: attachment.validatedContractHash,
-    parameters: {
-      link: attachment.chatLinkId, view: view.id, updated: view.updatedAt,
-      policy: attachment.updatedAt, ttl: attachment.cacheTtlSeconds,
-      columns: attachment.exposedColumns, bindings: attachment.parameterBindings,
-      version: attachment.validatedContractVersion, semantic: attachment.validatedSemanticHash,
-      plan: compiled.value.planHash, sql: compiled.value.sqlHash, args: compiled.value.params,
-      compiler: compiled.value.compilerVersion, models: compiled.value.modelVersions,
-      values: resolved.value.values, maxRows,
-    },
-  })).digest("hex") : null;
+  const key = cacheable
+    ? createHash("sha256")
+        .update(
+          runtimeCacheKey({
+            organizationId: input.organizationId,
+            attachmentId: attachment.id,
+            surface: input.surface,
+            contractHash: attachment.validatedContractHash,
+            parameters: {
+              link: attachment.chatLinkId,
+              view: view.id,
+              updated: view.updatedAt,
+              policy: attachment.updatedAt,
+              ttl: attachment.cacheTtlSeconds,
+              columns: attachment.exposedColumns,
+              bindings: attachment.parameterBindings,
+              version: attachment.validatedContractVersion,
+              semantic: attachment.validatedSemanticHash,
+              plan: compiled.value.planHash,
+              sql: compiled.value.sqlHash,
+              args: compiled.value.params,
+              compiler: compiled.value.compilerVersion,
+              models: compiled.value.modelVersions,
+              values: resolved.value.values,
+              maxRows,
+            },
+          }),
+        )
+        .digest("hex")
+    : null;
   if (key !== null) {
     const cached = runtimeCacheGet<RuntimeBusinessViewExecution>(key);
     if (cached !== null) return { ok: true, value: cached, cached: true };
@@ -303,32 +377,38 @@ export async function executeBusinessViewForRuntime(
     maxRows,
   });
   if (execution.status === "error") {
-    return { ok: false, error: { code: "EXECUTION_FAILED", message: "Le calcul de la vue a échoué." } };
+    return {
+      ok: false,
+      error: { code: "EXECUTION_FAILED", message: "Le calcul de la vue a échoué." },
+    };
   }
-  const exposed =
-    new Set(attachment.exposedColumns);
+  const exposed = new Set(attachment.exposedColumns);
   const indexes = execution.columns
     .map((column, index) => ({ column, index }))
     .filter(({ column }) => exposed.has(column.key));
   if (indexes.length !== exposed.size) {
-    return { ok: false, error: {
-      code: "CONTRACT_INCOMPATIBLE", message: "Colonnes exposées à revalider.",
-    } };
+    return {
+      ok: false,
+      error: {
+        code: "CONTRACT_INCOMPATIBLE",
+        message: "Colonnes exposées à revalider.",
+      },
+    };
   }
   const columns = indexes.map(({ column }) => column);
   const rows = execution.rows.map((row) => indexes.map(({ index }) => row[index] ?? null));
   const value: RuntimeBusinessViewExecution = {
-      attachmentId: attachment.id,
-      businessViewId: view.id,
-      contractVersion: view.parameterContractVersion ?? 1,
-      contractHash: view.parameterContractHash ?? "",
-      columns,
-      rows,
-      rowCount: rows.length,
-      truncated: execution.truncated,
-      emptyResult: execution.emptyResult,
-      resolvedParameters: resolved.value.maskedValues,
-      executedAt: execution.executedAt,
+    attachmentId: attachment.id,
+    businessViewId: view.id,
+    contractVersion: view.parameterContractVersion ?? 1,
+    contractHash: view.parameterContractHash ?? "",
+    columns,
+    rows,
+    rowCount: rows.length,
+    truncated: execution.truncated,
+    emptyResult: execution.emptyResult,
+    resolvedParameters: resolved.value.maskedValues,
+    executedAt: execution.executedAt,
   };
   if (key !== null) runtimeCacheSet(key, value, attachment.cacheTtlSeconds);
   return { ok: true, value };

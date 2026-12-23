@@ -31,8 +31,10 @@ export function validateTemplateBindingForPublication(
     errors.push("Attachement introuvable.");
     return { ok: false, errors };
   }
-  if (input.binding.organizationId !== input.attachment.organizationId ||
-      (input.binding.linkId !== null && input.binding.linkId !== input.attachment.chatLinkId))
+  if (
+    input.binding.organizationId !== input.attachment.organizationId ||
+    (input.binding.linkId !== null && input.binding.linkId !== input.attachment.chatLinkId)
+  )
     errors.push("Cet attachement appartient à un autre projet.");
   if (!input.attachment.enabled) errors.push("Attachement désactivé.");
   if (!input.attachment.surfaces.includes(input.expectedSurface))

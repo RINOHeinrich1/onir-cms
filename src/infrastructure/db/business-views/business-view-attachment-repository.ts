@@ -1,5 +1,5 @@
-import { ValidationError } from "@/application/errors";
 import type { Pool } from "pg";
+import { ValidationError } from "@/application/errors";
 import type {
   BusinessViewAttachmentRepository,
   ProjectBusinessViewDto,
@@ -190,7 +190,8 @@ export function pgBusinessViewAttachmentRepository(pool: Pool): BusinessViewAtta
           input.createdBy ?? null,
         ],
       );
-      if (!rows[0]) throw new ValidationError("Attachement déjà présent. Utilisez la modification explicite.");
+      if (!rows[0])
+        throw new ValidationError("Attachement déjà présent. Utilisez la modification explicite.");
       return toAttachment(rows[0]);
     },
     async setEnabled(organizationId, attachmentId, enabled) {

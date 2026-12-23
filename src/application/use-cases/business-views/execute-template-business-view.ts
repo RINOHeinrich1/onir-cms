@@ -66,9 +66,13 @@ export async function executeTemplateBusinessView(
     };
   }
   const binding = resolved.binding;
-  if (binding.surface !== input.surface || binding.templateVersionId !== input.templateVersionId ||
-      binding.contractKey !== input.contractKey ||
-      (input.expectedAttachmentId !== undefined && input.expectedAttachmentId !== binding.attachmentId)) {
+  if (
+    binding.surface !== input.surface ||
+    binding.templateVersionId !== input.templateVersionId ||
+    binding.contractKey !== input.contractKey ||
+    (input.expectedAttachmentId !== undefined &&
+      input.expectedAttachmentId !== binding.attachmentId)
+  ) {
     return {
       ok: false,
       error: {

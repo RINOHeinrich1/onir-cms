@@ -14,12 +14,17 @@ export type ViewScope = {
 };
 
 export type ViewReader = {
-  published(scope: ViewScope & { templateVersionId: string; linkId: string }):
-    Promise<Omit<PortableView, "attachmentRef"> | null>;
+  published(
+    scope: ViewScope & { templateVersionId: string; linkId: string },
+  ): Promise<Omit<PortableView, "attachmentRef"> | null>;
   matches(scope: ViewScope, attachmentId: string, expected: PortableView): Promise<boolean>;
 };
 
 export function samePolicy(a: Omit<PortableView, "attachmentRef">, b: PortableView) {
-  return a.contractVersion === b.contractVersion && a.contractHash === b.contractHash &&
-    a.semanticHash === b.semanticHash && a.policyHash === b.policyHash;
+  return (
+    a.contractVersion === b.contractVersion &&
+    a.contractHash === b.contractHash &&
+    a.semanticHash === b.semanticHash &&
+    a.policyHash === b.policyHash
+  );
 }

@@ -91,8 +91,10 @@ export async function POST(request: Request): Promise<NextResponse> {
         { status: 404 },
       );
     }
-    const registered = channel.identificationMode === "registered"
-      ? await requireRegisteredLinkAccess(link, request, channelKind) : null;
+    const registered =
+      channel.identificationMode === "registered"
+        ? await requireRegisteredLinkAccess(link, request, channelKind)
+        : null;
     const spec = await loadTemplateSpec(
       {
         visualTemplates: pgVisualTemplateRepository(pool),
