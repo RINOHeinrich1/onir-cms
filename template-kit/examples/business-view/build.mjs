@@ -5,10 +5,11 @@ import { join } from "node:path";
 const root = process.argv[2];
 if (!root) throw new Error("Indiquez le répertoire de sortie.");
 const read = (name) => readFile(new URL(name, import.meta.url), "utf8");
+const organization = process.argv.includes("--organization");
 const sources = (await read("renderers.mjs")).replaceAll("export function ", "function ");
 const component = await read("element.js");
 for (const mode of ["table", "graph"]) {
-  const id = "vue-ventes-" + mode;
+  const id = "vue-ventes-" + mode + (organization ? "-org" : "");
   const element = "onirtech-template-" + id;
   const entry = "(() => {\n" + sources + "\n" + component
     .replaceAll("__ELEMENT__", element).replaceAll("__MODE__", mode) + "\n})();\n";
@@ -16,9 +17,9 @@ for (const mode of ["table", "graph"]) {
     schemaVersion: 1, kind: "template", id, version: "1.0.0",
     name: mode === "table" ? "Ventes par catégorie · Tableau" : "Ventes par catégorie · Graphique",
     description: "Exemple de vue métier avec filtre facultatif.",
-    publisher: { id: "exemples", name: "Exemples", trustLevel: "verified" },
+    publisher: { id: "exemples", name: "Exemples", trustLevel: organization ? "community" : "verified" },
     compatibility: { hostProtocol: "onirtech.template-host.v1" },
-    ui: { mode: "web-component", element, entry: "./index.js", shadowDom: "open",
+    ui: { mode: organization ? "iframe" : "web-component", element, entry: "./index.js", shadowDom: "open",
       integrity: "sha256-" + createHash("sha256").update(entry).digest("base64") },
     capabilities: ["data"], network: [],
     data: { contracts: [{ key: "ventes", label: "Ventes", description: "Vue métier Ventes par catégorie", provider: "business_view",
