@@ -1,3 +1,4 @@
+import { computeParameterContractHashes } from "@/domain/business-views/parameter-contract";
 import { createHash } from "node:crypto";
 import { runtimeCacheEnabled, runtimeCacheGet, runtimeCacheKey, runtimeCacheSet } from "@/infrastructure/db/business-views/runtime-cache";
 import type { BusinessViewAttachmentRepository } from "@/application/ports/business-view-attachment-repository";
@@ -63,6 +64,7 @@ export type ExecuteBusinessViewForRuntimeInput = Readonly<{
   sources: RuntimeParameterSourceValues;
   maxRows?: number;
   useCache?: boolean;
+  pinnedVersion?: number;
   expectedViewId?: string;
   publishedBinding?: import("@/domain/business-views/runtime-attachment").TemplateBusinessViewBinding;
 }>;
@@ -73,7 +75,7 @@ export type ExecuteBusinessViewForRuntimeResult =
 
 export type RuntimeExecutionDeps = {
   attachments: Pick<BusinessViewAttachmentRepository, "findForRuntime">;
-  views: Pick<BusinessViewRepository, "findById">;
+  views: Pick<BusinessViewRepository, "findById" | "listParameterContractVersions">;
   executor: BusinessViewExecutor;
 };
 
@@ -145,9 +147,33 @@ export async function executeBusinessViewForRuntime(
       code: "ATTACHMENT_NEEDS_VALIDATION", message: "Republiez le binding pour ce contrat.",
     } };
   }
-  const view = await deps.views.findById(input.organizationId, attachment.businessViewId);
+  let view = await deps.views.findById(input.organizationId, attachment.businessViewId);
   if (view === null)
     return { ok: false, error: { code: "VIEW_NOT_FOUND", message: "Vue métier introuvable." } };
+  if (input.pinnedVersion !== undefined) {
+    const version = input.pinnedVersion;
+    const incompatible = { ok: false, error: {
+      code: "CONTRACT_INCOMPATIBLE", message: "Version épinglée indisponible ou à revalider.",
+    } } as const;
+    if (version !== attachment.validatedContractVersion || input.surface === "chat" ||
+        version > (view.parameterContractVersion ?? 1)) return incompatible;
+    if (version !== view.parameterContractVersion) {
+      const snapshots = await deps.views.listParameterContractVersions?.(input.organizationId, view.id);
+      const old = snapshots?.find((s) => s.version === version);
+      if (!old || old.contractHash !== attachment.validatedContractHash ||
+          old.semanticHash !== attachment.validatedSemanticHash) return incompatible;
+      const snapshot = old.contract as { planHash?: unknown; runtimeDefaults?: unknown } | null;
+      const defaults = snapshot?.runtimeDefaults;
+      if (!snapshot?.planHash || snapshot.planHash !== view.planHash ||
+          !defaults || typeof defaults !== "object" || Array.isArray(defaults)) return incompatible;
+      // Never reuse an earlier definition or execute an unverified historical plan.
+      const runtimeDefaults = defaults as Record<string, unknown>;
+      const hashes = computeParameterContractHashes(extractDefinitions(view.plan), runtimeDefaults);
+      if (hashes.semanticHash !== old.semanticHash) return incompatible;
+      view = { ...view, runtimeDefaults, parameterContractVersion: version,
+        parameterContractHash: old.contractHash, parameterSemanticHash: old.semanticHash };
+    }
+  }
   const compatibility = validateAttachmentContract(attachment, {
     version: view.parameterContractVersion ?? 1,
     contractHash: view.parameterContractHash ?? "",

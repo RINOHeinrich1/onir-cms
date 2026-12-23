@@ -45,6 +45,9 @@ export async function POST(request: Request): Promise<NextResponse> {
     ) {
       return NextResponse.json({ error: "Requête runtime invalide." }, { status: 400 });
     }
+    if (body.pinnedVersion !== undefined && (typeof body.pinnedVersion !== "number" ||
+        !Number.isSafeInteger(body.pinnedVersion) || body.pinnedVersion < 1))
+      return NextResponse.json({ error: "Version invalide." }, { status: 400 });
     const pool = getPool();
     const views = pgBusinessViewRepository(pool);
     const attachments = pgBusinessViewAttachmentRepository(pool);
@@ -89,6 +92,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         sources: { system, actor: actorValues, runtime: runtimeParameters },
         useCache: true,
         expectedViewId: view.id,
+        ...(typeof body.pinnedVersion === "number" ? { pinnedVersion: body.pinnedVersion } : {}),
         ...(typeof body.maxRows === "number" ? { maxRows: body.maxRows } : {}),
       },
     );

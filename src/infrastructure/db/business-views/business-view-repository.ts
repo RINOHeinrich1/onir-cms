@@ -195,7 +195,7 @@ export function pgBusinessViewRepository(pool: Pool): BusinessViewRepository {
           view.id,
           input.organizationId,
           contractVersion,
-          JSON.stringify({ definitions, runtimeDefaults }),
+          JSON.stringify({ definitions, runtimeDefaults, planHash: input.planHash }),
           view.parameter_contract_hash,
           view.parameter_semantic_hash,
           input.createdBy ?? null,
@@ -285,9 +285,10 @@ export function pgBusinessViewRepository(pool: Pool): BusinessViewRepository {
           parameter_contract_hash: string | null;
           parameter_semantic_hash: string | null;
           plan: unknown;
+          plan_hash: string;
           runtime_defaults: unknown;
         }>(
-          `SELECT id, parameter_contract_version, parameter_contract_hash, parameter_semantic_hash, plan, runtime_defaults
+          `SELECT id, parameter_contract_version, parameter_contract_hash, parameter_semantic_hash, plan, plan_hash, runtime_defaults
              FROM business_views WHERE organization_id = $1 AND id = $2 FOR UPDATE`,
           [input.organizationId, input.businessViewId],
         );
@@ -341,7 +342,7 @@ export function pgBusinessViewRepository(pool: Pool): BusinessViewRepository {
             input.businessViewId,
             input.organizationId,
             publication.version,
-            JSON.stringify({ definitions, runtimeDefaults: input.runtimeDefaults }),
+            JSON.stringify({ definitions, runtimeDefaults: input.runtimeDefaults, planHash: row.plan_hash }),
             publication.contractHash,
             publication.semanticHash,
             publication.status,

@@ -29,7 +29,7 @@ export type ExecuteTemplateBusinessViewInput = Readonly<{
 
 export type ExecuteTemplateBusinessViewDeps = Readonly<{
   attachments: Pick<BusinessViewAttachmentRepository, "listTemplateBindings" | "findForRuntime">;
-  views: Pick<BusinessViewRepository, "findById">;
+  views: Pick<BusinessViewRepository, "findById" | "listParameterContractVersions">;
   executor: BusinessViewExecutor;
 }>;
 
@@ -83,6 +83,7 @@ export async function executeTemplateBusinessView(
       organizationId: input.organizationId,
       attachmentId: binding.attachmentId,
       publishedBinding: binding,
+      pinnedVersion: binding.validatedContractVersion,
       ...(input.expectedViewId === undefined ? {} : { expectedViewId: input.expectedViewId }),
       chatLinkId: input.linkId,
       surface: input.surface,

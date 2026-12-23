@@ -38,7 +38,7 @@ export type TemplateDataFicheDependencies = {
 
 export type TemplateDataBusinessViewDependencies = {
   attachments: Pick<BusinessViewAttachmentRepository, "listTemplateBindings" | "findForRuntime">;
-  views: Pick<BusinessViewRepository, "findById">;
+  views: Pick<BusinessViewRepository, "findById" | "listParameterContractVersions">;
   executor: BusinessViewExecutor;
   loadCatalog: (
     organizationId: string,
