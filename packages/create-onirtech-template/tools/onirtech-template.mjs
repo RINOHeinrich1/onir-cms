@@ -160,12 +160,52 @@ function checkParams(params) {
   return errors;
 }
 
+
+const DATA_KEY = /^[a-z][a-z0-9_]{1,40}$/;
+const DATA_INPUT_TYPES = ["string", "number", "integer", "boolean"];
+
+function checkData(m) {
+  const errors = [];
+  if (m.capabilities?.includes("data") && !m.data) errors.push("data.contracts requis avec capabilities=data");
+  if (m.data === undefined) return errors;
+  if (m.data === null || typeof m.data !== "object" || !Array.isArray(m.data.contracts)) {
+    return ["data.contracts doit être une liste"];
+  }
+  if (m.data.contracts.length > 20) errors.push("data.contracts : 20 contrats maximum");
+  const keys = new Set();
+  m.data.contracts.forEach((contract, index) => {
+    const at = `data.contracts[${index}]`;
+    if (contract === null || typeof contract !== "object" || Array.isArray(contract)) {
+      errors.push(`${at} : objet attendu`);
+      return;
+    }
+    if (typeof contract.key !== "string" || !DATA_KEY.test(contract.key)) errors.push(`${at}.key invalide`);
+    else if (keys.has(contract.key)) errors.push(`${at}.key dupliquée`);
+    else keys.add(contract.key);
+    if (!Number.isInteger(contract.version) || contract.version < 1 || contract.version > 1000) errors.push(`${at}.version invalide`);
+    if (contract.provider !== undefined && !["fiche_model", "business_view"].includes(contract.provider)) errors.push(`${at}.provider inconnu`);
+    if (contract.loading !== undefined && !["lazy", "eager"].includes(contract.loading)) errors.push(`${at}.loading invalide`);
+    if (contract.inputs !== undefined) {
+      if (!Array.isArray(contract.inputs)) errors.push(`${at}.inputs doit être une liste`);
+      else for (const [inputIndex, input] of contract.inputs.entries()) {
+        const inputAt = `${at}.inputs[${inputIndex}]`;
+        if (input === null || typeof input !== "object" || typeof input.key !== "string" || !DATA_KEY.test(input.key)) errors.push(`${inputAt}.key invalide`);
+        if (!DATA_INPUT_TYPES.includes(input?.type)) errors.push(`${inputAt}.type invalide`);
+        if (typeof input?.required !== "boolean") errors.push(`${inputAt}.required booléen attendu`);
+      }
+    }
+    if (contract.schema === null || typeof contract.schema !== "object" || Array.isArray(contract.schema)) errors.push(`${at}.schema objet attendu`);
+  });
+  return errors;
+}
+
 function checkManifest(m, entryBuf) {
   const errors = [];
   if (m.schemaVersion !== 1) errors.push("schemaVersion doit valoir 1");
   if (m.kind !== "template") errors.push('kind doit valoir "template"');
   if (m.compatibility?.hostProtocol !== HOST_PROTOCOL) errors.push(`hostProtocol ≠ ${HOST_PROTOCOL}`);
   errors.push(...checkParams(m.params));
+  errors.push(...checkData(m));
   if (m.publisher?.trustLevel === "community" && m.ui?.mode === "web-component") {
     errors.push("un template community ne peut pas utiliser ui.mode web-component (→ iframe)");
   }

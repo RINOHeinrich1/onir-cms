@@ -161,8 +161,9 @@ function hostPage(manifest, opts = {}) {
   const on = (event, cb) => { const s = listeners.get(event) || new Set(); s.add(cb); listeners.set(event, s); return () => s.delete(cb); };
   const fixtures = ${JSON.stringify(opts.data ?? {})};
   const data = {
-    load: async (contract) => {
-      const value = fixtures[contract];
+    load: async (contract, options) => {
+      const entry = fixtures[contract];
+      const value = entry && typeof entry === "object" && Object.hasOwn(entry, "default") ? entry.default : entry;
       if (value === undefined) {
         return { status: "error", code: "DATA_UNBOUND", message: "Aucune fixture pour " + contract };
       }

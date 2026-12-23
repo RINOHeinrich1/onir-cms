@@ -1,7 +1,7 @@
 {
   "name": "@onirtech/create-onirtech-template",
-  "version": "0.1.0",
-  "description": "Générateur de projets de templates visuels Onirtech (vanilla, React, Vue).",
+  "version": "0.2.0",
+  "description": "G\u00e9n\u00e9rateur de projets de templates visuels Onirtech (vanilla, React, Vue).",
   "type": "module",
   "bin": {
     "create-onirtech-template": "./bin/create-onirtech-template.mjs"
@@ -12,7 +12,8 @@
     "harness",
     "tools",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "smoke": "node bin/smoke-create-template.mjs"

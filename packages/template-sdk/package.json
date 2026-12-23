@@ -1,6 +1,6 @@
 {
   "name": "@onirtech/template-sdk",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "SDK TypeScript des templates visuels ONIRTECH (contrat onirtech.template-host.v1).",
   "license": "MIT",
   "type": "module",
@@ -19,7 +19,8 @@
   "files": [
     "dist",
     "LICENSE",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md"
   ],
   "exports": {
     ".": {
