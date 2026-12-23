@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { errorResponse } from "@/app/api/_lib/errors";
 import { requireRole } from "@/app/api/_lib/require-user";
 import type { BusinessViewParameterDefinition } from "@/domain/business-views/parameter-contract";
-import { validateBusinessViewParameterValue } from "@/domain/business-views/validation";
+import { validateAttachmentRuntimeDefaults } from "@/domain/business-views/runtime-attachment";
 import { pgBusinessViewRepository } from "@/infrastructure/db/business-views/business-view-repository";
 import { getPool } from "@/infrastructure/db/pool";
 
@@ -40,27 +40,16 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     if (view === null)
       return NextResponse.json({ error: "Vue métier introuvable" }, { status: 404 });
     const definitions = extractDefinitions(view.plan);
-    const byName = new Map(definitions.map((definition) => [definition.name, definition]));
     const submitted = body.defaults as Record<string, unknown>;
+    const defaultErrors = validateAttachmentRuntimeDefaults(definitions, submitted);
+    if (defaultErrors.length > 0) {
+      return NextResponse.json(
+        { error: defaultErrors.join(" "), errors: defaultErrors },
+        { status: 400 },
+      );
+    }
     const runtimeDefaults: Record<string, unknown> = { ...(view.runtimeDefaults ?? {}) };
     for (const [name, value] of Object.entries(submitted)) {
-      const definition = byName.get(name);
-      if (definition === undefined) {
-        return NextResponse.json({ error: `Paramètre inconnu : ${name}` }, { status: 400 });
-      }
-      const sources = definition.allowedSources ?? ["runtime"];
-      if (sources.includes("system") || sources.includes("actor")) {
-        return NextResponse.json(
-          { error: `Valeur par défaut interdite pour ${name}.` },
-          { status: 400 },
-        );
-      }
-      if (!validateBusinessViewParameterValue(definition, value)) {
-        return NextResponse.json(
-          { error: `Valeur par défaut invalide pour ${name}.` },
-          { status: 400 },
-        );
-      }
       runtimeDefaults[name] = value;
     }
     if (repo.publishParameterContract === undefined) {

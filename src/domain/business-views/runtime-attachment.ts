@@ -55,11 +55,56 @@ export function validateAttachmentShape(input: AttachmentValidationInput): strin
   return errors;
 }
 
-export type AttachmentParameterDefinition = Readonly<{
-  name: string;
-  type?: BusinessViewParameterDefinition["type"];
-  allowedSources?: readonly ParameterSource[];
-}>;
+export type AttachmentParameterDefinition = BusinessViewParameterDefinition;
+
+export function businessViewOutputColumns(plan: unknown): string[] {
+  if (plan === null || typeof plan !== "object" || Array.isArray(plan)) return [];
+  const env = plan as Record<string, unknown>;
+  const body =
+    env.plan !== null && typeof env.plan === "object" && !Array.isArray(env.plan)
+      ? (env.plan as Record<string, unknown>)
+      : env;
+  const items = [
+    ...(Array.isArray(body.select) ? body.select : []),
+    ...(Array.isArray(body.metrics) ? body.metrics : []),
+  ] as { alias?: string }[];
+  return items.map((item) => item.alias).filter((v): v is string => typeof v === "string");
+}
+
+export function validateAttachmentConfiguration(input: {
+  definitions: readonly AttachmentParameterDefinition[];
+  viewColumns: readonly string[];
+  surfaces: readonly BusinessViewSurface[];
+  runtimeDefaults: Readonly<Record<string, unknown>>;
+  exposedColumns: readonly string[];
+  parameterBindings: readonly { parameter?: unknown; source?: unknown }[];
+  cacheTtlSeconds: number;
+}): string[] {
+  const errors = [
+    ...validateAttachmentShape({
+      enabled: true,
+      surfaces: input.surfaces,
+      runtimeDefaults: input.runtimeDefaults,
+      exposedColumns: input.exposedColumns,
+    }),
+    ...validateAttachmentRuntimeDefaults(input.definitions, input.runtimeDefaults),
+    ...validateAttachmentParameterBindings(input.definitions, input.parameterBindings),
+  ];
+  if (
+    !Number.isInteger(input.cacheTtlSeconds) ||
+    input.cacheTtlSeconds < 0 ||
+    input.cacheTtlSeconds > 3600
+  ) {
+    errors.push("Durée du cache invalide (entier entre 0 et 3600 secondes).");
+  }
+  const viewColumns = new Set(input.viewColumns);
+  for (const column of input.exposedColumns) {
+    if (!viewColumns.has(column)) {
+      errors.push(`Colonne exposée absente du contrat courant : ${column}`);
+    }
+  }
+  return errors;
+}
 
 export function validateAttachmentParameterBindings(
   definitions: readonly AttachmentParameterDefinition[],
@@ -103,19 +148,7 @@ export function validateAttachmentRuntimeDefaults(
       errors.push(`Valeur par défaut interdite pour ${name}.`);
       continue;
     }
-    if (
-      definition.type === undefined ||
-      !validateBusinessViewParameterValue(
-        {
-          name,
-          type: definition.type,
-          ...(definition.allowedSources === undefined
-            ? {}
-            : { allowedSources: definition.allowedSources }),
-        },
-        value,
-      )
-    ) {
+    if (!validateBusinessViewParameterValue(definition, value)) {
       errors.push(`Valeur par défaut invalide pour ${name}.`);
     }
   }

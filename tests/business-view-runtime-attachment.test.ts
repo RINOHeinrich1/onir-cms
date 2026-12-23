@@ -3,6 +3,7 @@ import {
   attachmentAllowsSurface,
   type BusinessViewAttachment,
   resolveTemplateBinding,
+  validateAttachmentConfiguration,
   validateAttachmentContract,
   validateAttachmentParameterBindings,
   validateAttachmentRuntimeDefaults,
@@ -73,6 +74,71 @@ describe("runtime attachment", () => {
     expect(validateAttachmentRuntimeDefaults(definitions, { appUserId: "bob" })).toEqual([
       "Valeur par défaut interdite pour appUserId.",
     ]);
+  });
+
+  it("valide les runtimeDefaults avec la définition complète du paramètre", () => {
+    const definitions = [
+      { name: "seuil", type: "integer" as const, min: 1, max: 10 },
+      { name: "statut", type: "enum" as const, options: [{ value: "ok", label: "OK" }] },
+      {
+        name: "tags",
+        type: "multi" as const,
+        maxItems: 2,
+        options: [
+          { value: "a", label: "A" },
+          { value: "b", label: "B" },
+          { value: "c", label: "C" },
+        ],
+      },
+      { name: "code", type: "string" as const, pattern: "^[A-Z]{3}$" },
+      { name: "note", type: "string" as const, nullable: true },
+    ];
+    expect(validateAttachmentRuntimeDefaults(definitions, { seuil: 11 })).toContain(
+      "Valeur par défaut invalide pour seuil.",
+    );
+    expect(validateAttachmentRuntimeDefaults(definitions, { seuil: 5 })).toEqual([]);
+    expect(validateAttachmentRuntimeDefaults(definitions, { statut: "ok" })).toEqual([]);
+    expect(validateAttachmentRuntimeDefaults(definitions, { statut: "inconnu" })).toContain(
+      "Valeur par défaut invalide pour statut.",
+    );
+    expect(validateAttachmentRuntimeDefaults(definitions, { note: null })).toEqual([]);
+    expect(
+      validateAttachmentRuntimeDefaults([{ name: "x", type: "string" }], { x: null }),
+    ).toContain("Valeur par défaut invalide pour x.");
+    expect(validateAttachmentRuntimeDefaults(definitions, { tags: ["a", "b"] })).toEqual([]);
+    expect(validateAttachmentRuntimeDefaults(definitions, { tags: ["a", "b", "c"] })).toContain(
+      "Valeur par défaut invalide pour tags.",
+    );
+    expect(validateAttachmentRuntimeDefaults(definitions, { tags: ["a", "a"] })).toContain(
+      "Valeur par défaut invalide pour tags.",
+    );
+    expect(validateAttachmentRuntimeDefaults(definitions, { tags: ["z"] })).toContain(
+      "Valeur par défaut invalide pour tags.",
+    );
+    expect(validateAttachmentRuntimeDefaults(definitions, { code: "ABC" })).toEqual([]);
+    expect(validateAttachmentRuntimeDefaults(definitions, { code: "abc" })).toContain(
+      "Valeur par défaut invalide pour code.",
+    );
+    expect(
+      validateAttachmentRuntimeDefaults(
+        [{ name: "appUserId", type: "string", allowedSources: ["runtime"] }],
+        { appUserId: "x" },
+      ),
+    ).toEqual(["Valeur par défaut interdite pour appUserId."]);
+  });
+
+  it("valide la configuration complète (colonnes contrat et cache)", () => {
+    const errors = validateAttachmentConfiguration({
+      definitions: [],
+      viewColumns: ["nom"],
+      surfaces: ["page"],
+      runtimeDefaults: {},
+      exposedColumns: ["inconnue"],
+      parameterBindings: [],
+      cacheTtlSeconds: 3601,
+    });
+    expect(errors).toContain("Colonne exposée absente du contrat courant : inconnue");
+    expect(errors).toContain("Durée du cache invalide (entier entre 0 et 3600 secondes).");
   });
 
   it("classe compatible / needs_validation / incompatible", () => {
