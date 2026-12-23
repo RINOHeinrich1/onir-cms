@@ -104,6 +104,30 @@ function Fields({
   });
 }
 
+function ViewSource({ fields }: { fields: SourceField[] }) {
+  const serialized = fields.find((f) => f.key === "rows")?.value;
+  if (typeof serialized !== "string") return null;
+  try {
+    const { columns, rows } = JSON.parse(serialized) as { columns: string[]; rows: unknown[][] };
+    if (!Array.isArray(columns) || !columns.every((key) => typeof key === "string") ||
+        !Array.isArray(rows) || !rows.every(Array.isArray)) return null;
+    return (
+      <div style={{ overflowX: "auto" }}>
+        <table>
+          <caption>{fields.find((f) => f.key === "rows")?.label}</caption>
+          <thead><tr>{columns.map((key) => <th key={key} scope="col">{key}</th>)}</tr></thead>
+          <tbody>{rows.map((row, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: résultat SQL immuable et sans identifiant
+            <tr key={i}>{columns.map((key, j) => <td key={key}>{String(row[j] ?? "—")}</td>)}</tr>
+          ))}</tbody>
+        </table>
+      </div>
+    );
+  } catch {
+    return <p>{serialized}</p>;
+  }
+}
+
 export function ConversationSourceList({
   message,
   onImage,
@@ -117,8 +141,14 @@ export function ConversationSourceList({
     <section className="chat-sources" aria-label="Sources de la réponse">
       {sources.map((source) => (
         <div className="chat-source-card" key={`${source.modelKey}:${source.id}`}>
+          {source.modelKey === "business_view" && <span className="badge">Vue métier</span>}
           <strong>{source.label}</strong>
-          <Fields fields={source.fields} onImage={onImage} />
+          {source.modelKey === "business_view" ? (
+            <>
+              <Fields fields={source.fields.filter((f) => f.key !== "rows")} onImage={onImage} />
+              <ViewSource fields={source.fields} />
+            </>
+          ) : <Fields fields={source.fields} onImage={onImage} />}
         </div>
       ))}
     </section>

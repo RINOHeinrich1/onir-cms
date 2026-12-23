@@ -1,3 +1,5 @@
+import { assistantViews } from "@/application/use-cases/business-views/assistant-views";
+import { computeParameterContractHashes } from "@/domain/business-views/parameter-contract";
 import { describe, expect, it, vi } from "vitest";
 import type { BusinessViewExecutor } from "@/application/ports/business-view-executor";
 import type { BusinessViewRecord } from "@/application/ports/business-view-repository";
@@ -241,4 +243,52 @@ it("bloque une publication ancienne sur un attachement revalidé", async () => {
   expect(result.ok).toBe(false);
   if (!result.ok) expect(result.error.code).toBe("ATTACHMENT_NEEDS_VALIDATION");
   expect(d.executor.execute).not.toHaveBeenCalled();
+});
+
+it("ne présente au chat que les colonnes projetées et refuse une sélection hors catalogue", async () => {
+  const d = deps();
+  const audit = vi.fn(async () => {});
+  const run = assistantViews({
+    ...d,
+    attachments: { ...d.attachments, listForProject: async () => [attachment] },
+    views: { findById: async () => ({ ...view, scope: { type: "models", ids: ["mdl-p"] } }) },
+    catalog: async () => catalog, audit,
+  });
+  const ask = (attachmentId: string) => run({
+    organizationId: "org-a", linkId: "link-1", appUserId: null, conversationId: "c",
+    question: "Quels produits ?", ai: { complete: async () =>
+      JSON.stringify({ views: [{ attachmentId, parameters: {} }] }) },
+  });
+  expect((await ask("autre")).blocks).toHaveLength(0);
+  expect(d.executor.execute).not.toHaveBeenCalled();
+  const ok = await ask("att-1");
+  expect(ok.context).toContain("Granola");
+  expect(ok.context).not.toContain("18000");
+  expect(ok.blocks[0]?.sources[0]?.modelKey).toBe("business_view");
+  expect(audit).toHaveBeenCalledTimes(1);
+});
+
+it("épingle uniquement une version attestée du même plan", async () => {
+  const runtimeDefaults = { nom: "Ancien" };
+  const hashes = computeParameterContractHashes(planEnvelope.plan.parameters ?? [], runtimeDefaults);
+  const old = { ...attachment, validatedContractVersion: 1,
+    validatedContractHash: hashes.contractHash, validatedSemanticHash: hashes.semanticHash };
+  const d = deps(old);
+  const run = (planHash: string) => executeBusinessViewForRuntime({
+    ...d, views: {
+      findById: async () => ({ ...view, planHash: "plan-a", runtimeDefaults: { nom: "Actuel" } }),
+      listParameterContractVersions: async () => [{
+        id: "p", businessViewId: view.id, organizationId: view.organizationId, version: 1,
+        ...hashes, contract: { runtimeDefaults, planHash }, compatibilityStatus: null,
+        publishedAt: "", createdBy: null,
+      }],
+    },
+  }, {
+    organizationId: "org-a", attachmentId: "att-1", chatLinkId: "link-1", surface: "page",
+    pinnedVersion: 1, catalog, sources: {},
+  });
+  expect((await run("plan-b")).ok).toBe(false);
+  const r = await run("plan-a");
+  expect(r.ok).toBe(true);
+  if (r.ok) expect(r.value.resolvedParameters.nom).toBe("Ancien");
 });

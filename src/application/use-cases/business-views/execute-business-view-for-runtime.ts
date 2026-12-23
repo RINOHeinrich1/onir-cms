@@ -66,6 +66,7 @@ export type ExecuteBusinessViewForRuntimeInput = Readonly<{
   useCache?: boolean;
   pinnedVersion?: number;
   expectedViewId?: string;
+  expectedRevision?: string;
   publishedBinding?: import("@/domain/business-views/runtime-attachment").TemplateBusinessViewBinding;
 }>;
 
@@ -136,7 +137,8 @@ export async function executeBusinessViewForRuntime(
     };
   }
   const binding = input.publishedBinding;
-  if ((input.expectedViewId !== undefined && attachment.businessViewId !== input.expectedViewId) ||
+  if ((input.expectedRevision !== undefined && attachment.updatedAt !== input.expectedRevision) ||
+      (input.expectedViewId !== undefined && attachment.businessViewId !== input.expectedViewId) ||
       (binding && (!binding.publishedAt || binding.organizationId !== input.organizationId ||
         binding.attachmentId !== attachment.id || binding.surface !== input.surface ||
         (binding.linkId !== null && binding.linkId !== input.chatLinkId) ||
@@ -173,6 +175,9 @@ export async function executeBusinessViewForRuntime(
       view = { ...view, runtimeDefaults, parameterContractVersion: version,
         parameterContractHash: old.contractHash, parameterSemanticHash: old.semanticHash };
     }
+  }
+  if (input.surface === "chat" && view.status !== "active") {
+    return { ok: false, error: { code: "VIEW_NOT_FOUND", message: "Vue inactive." } };
   }
   const compatibility = validateAttachmentContract(attachment, {
     version: view.parameterContractVersion ?? 1,

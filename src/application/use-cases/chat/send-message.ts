@@ -76,6 +76,7 @@ import { completePlainReply } from "./complete-plain-reply";
 import { createSearchV2Turn } from "./search-v2-turn";
 
 export type SendMessageDependencies = {
+  businessViews?: import("../business-views/assistant-views").AssistantViews;
   organizations: OrganizationRepository;
   quotas?: Pick<OrganizationAiQuotaRepository, "consumeMessage">;
   links: ChatLinkRepository;
@@ -530,6 +531,12 @@ ${attachmentContext}`;
     conversationId: conversation.id,
     ...(searchV2Turn === undefined ? {} : { searchV2Turn }),
   });
+  const views = await deps.businessViews?.({
+    organizationId, linkId: link.id, conversationId: conversation.id,
+    appUserId: conversation.appUserId ?? null, question: content,
+    ai: withAiUsage(ai, recordUsage, aiOperation("data_source_immediate_selection")),
+  }).catch(() => ({ context: DEGRADED_DATA_SOURCE_CONTEXT, blocks: [] }));
+  if (views?.context) systemEnrichi += "\n\n" + views.context;
   if (unified.context !== "") systemEnrichi = `${systemEnrichi}\n\n${unified.context}`;
   if (unified.degraded) systemEnrichi = `${systemEnrichi}\n\n${DEGRADED_DATA_SOURCE_CONTEXT}`;
   unifiedCandidates = unified.candidates;
@@ -607,7 +614,7 @@ ${attachmentContext}`;
   }
 
   answer = sanitizeAssistantContent(answer, fieldLabels);
-  blocks = sanitizeAssistantBlocks(blocks, fieldLabels);
+  blocks = sanitizeAssistantBlocks([...blocks, ...(views?.blocks ?? [])], fieldLabels);
   const message = await deps.conversations.appendMessage(
     organizationId,
     conversation.id,

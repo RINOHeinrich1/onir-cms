@@ -1,3 +1,4 @@
+import { pgAssistantViews } from "@/infrastructure/db/business-views/assistant-views";
 import { NextResponse } from "next/server";
 import {
   AiNotConfiguredError,
@@ -91,6 +92,8 @@ export async function POST(request: Request): Promise<NextResponse> {
         )
           ? { createSearchV2Reader: (signal: AbortSignal) => pgSearchV2Reader(pool, signal) }
           : {}),
+        ...(process.env.ONIR_BUSINESS_VIEW_CHAT === "true" && authorizedConversation.accessMode === "public"
+          ? { businessViews: pgAssistantViews(pool) } : {}),
         ficheRuntimeContext: pgFicheRuntimeContextRepository(pool),
       },
       {
