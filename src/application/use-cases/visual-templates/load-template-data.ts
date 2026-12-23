@@ -1,3 +1,7 @@
+import { extractDefinitions } from "@/application/use-cases/business-views/execute-business-view-for-runtime";
+import { declaredInputs, serverSources } from "@/domain/business-views/runtime-context";
+import { channelsForLink } from "@/domain/entities/chat";
+import { resolveTemplateParams } from "@/domain/template-params";
 /**
  * Chargement d'une ressource de données de template depuis un binding de fiches.
  * Aucun SQL : résolution du binding publié, projection serveur et audit.
@@ -15,7 +19,6 @@ import type {
 import type { BusinessViewScopeInput } from "@/application/use-cases/business-views/catalog-loader";
 import { executeTemplateBusinessView } from "@/application/use-cases/business-views/execute-template-business-view";
 import type { BusinessViewCatalog } from "@/domain/business-views/catalog";
-import type { TemplateBusinessViewData } from "@/domain/business-views/template-business-view-data";
 import type { ChatLink, ChatLinkSurface } from "@/domain/entities/chat";
 import type { TemplateSpec } from "@/domain/template-contract";
 import type { TemplateDataErrorCode, TemplateDataResult } from "@/domain/template-data";
@@ -55,6 +58,7 @@ export type LoadTemplateDataInput = {
   contractKey: string;
   surface?: ChatLinkSurface;
   inputs?: unknown;
+  appUserId?: string;
   preview?: boolean;
   skipAudit?: boolean;
 };
@@ -139,6 +143,27 @@ export async function loadTemplateData(
             code: "DATA_PROVIDER_ERROR",
             message: "Vue métier ou périmètre introuvable",
           };
+        const runtime = declaredInputs(contract.inputs, input.inputs);
+        if (!runtime) {
+          await record(null, "invalid", "DATA_INPUT_INVALID");
+          return { status: "error", code: "DATA_INPUT_INVALID", message: "Entrées du template invalides." };
+        }
+        const definitions = extractDefinitions(runtimeView.plan);
+        const context = serverSources(definitions, {
+          organizationId: link.organizationId, linkId: link.id,
+          ...(input.appUserId ? { appUserId: input.appUserId } : {}),
+        });
+        if (definitions.some((d) => d.allowedSources?.includes("actor") &&
+            !Object.hasOwn(context.actor, d.name))) {
+          await record(null, "error", "DATA_UNAUTHORIZED");
+          return { status: "error", code: "DATA_UNAUTHORIZED", message: "Contexte utilisateur indisponible." };
+        }
+        const settings = resolveTemplateParams(spec.params, channelsForLink(link)[runtimeSurface].visualTemplateParams);
+        const template: Record<string, unknown> = Object.create(null);
+        for (const b of runtimeAttachment.parameterBindings) {
+          if (b.source === "template" && Object.hasOwn(settings, b.parameter))
+            template[b.parameter] = settings[b.parameter];
+        }
         const catalog = await deps.businessViews.loadCatalog(
           link.organizationId,
           runtimeView.scope as BusinessViewScopeInput,
@@ -158,7 +183,7 @@ export async function loadTemplateData(
             catalog,
             expectedAttachmentId: runtimeAttachment.id,
             expectedViewId: runtimeView.id,
-            sources: { template: {} },
+            sources: { ...context, runtime, template },
           },
         );
         if (!result.ok) {
@@ -186,7 +211,9 @@ export async function loadTemplateData(
             rowCount: result.value.rowCount,
             truncated: result.value.truncated,
             emptyResult: result.value.emptyResult,
-            resolvedParameters: result.value.resolvedParameters,
+            resolvedParameters: Object.fromEntries(definitions
+              .filter((d) => !d.sensitive && !d.allowedSources?.some((s) => s === "actor" || s === "system"))
+              .map((d) => [d.name, result.value.resolvedParameters[d.name]])),
             executedAt: result.value.executedAt,
             contractVersion: result.value.contractVersion,
           },

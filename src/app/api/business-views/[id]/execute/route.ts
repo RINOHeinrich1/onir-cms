@@ -1,3 +1,4 @@
+import { serverSources } from "@/domain/business-views/runtime-context";
 import { NextResponse } from "next/server";
 import {
   type BusinessViewScopeInput,
@@ -62,21 +63,9 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       !Array.isArray(body.parameters)
         ? (body.parameters as Record<string, unknown>)
         : {};
-    const systemCandidates: Record<string, unknown> = {
-      organizationId: actor.organizationId,
-      now: new Date().toISOString(),
-      today: new Date().toISOString().slice(0, 10),
-    };
-    const actorCandidates: Record<string, unknown> = { actorId: actor.id };
-    const system: Record<string, unknown> = {};
-    const actorValues: Record<string, unknown> = {};
-    for (const definition of definitions) {
-      const allowed = definition.allowedSources ?? ["runtime"];
-      if (allowed.includes("system") && Object.hasOwn(systemCandidates, definition.name))
-        system[definition.name] = systemCandidates[definition.name];
-      if (allowed.includes("actor") && Object.hasOwn(actorCandidates, definition.name))
-        actorValues[definition.name] = actorCandidates[definition.name];
-    }
+    const { system, actor: actorValues } = serverSources(definitions, {
+      organizationId: actor.organizationId, actorId: actor.id,
+    });
     const resolved = resolveBusinessViewRuntimeParameters({
       definitions,
       runtimeDefaultsView: view.runtimeDefaults ?? {},

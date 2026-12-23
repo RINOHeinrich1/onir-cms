@@ -1,3 +1,5 @@
+import { extractDefinitions } from "@/application/use-cases/business-views/execute-business-view-for-runtime";
+import { serverSources } from "@/domain/business-views/runtime-context";
 import { NextResponse } from "next/server";
 import {
   type BusinessViewScopeInput,
@@ -72,28 +74,9 @@ export async function POST(request: Request): Promise<NextResponse> {
       !Array.isArray(body.parameters)
         ? (body.parameters as Record<string, unknown>)
         : {};
-    const systemCandidates: Record<string, unknown> = {
-      organizationId: actor.organizationId,
-      now: new Date().toISOString(),
-      today: new Date().toISOString().slice(0, 10),
-    };
-    const actorCandidates: Record<string, unknown> = { actorId: actor.id };
-    const definitions =
-      view.plan !== null && typeof view.plan === "object" && !Array.isArray(view.plan)
-        ? (((view.plan as Record<string, unknown>).plan ?? view.plan) as Record<string, unknown>)
-        : {};
-    const defs = Array.isArray(definitions.parameters)
-      ? (definitions.parameters as { name: string; allowedSources?: string[] }[])
-      : [];
-    const system: Record<string, unknown> = {};
-    const actorValues: Record<string, unknown> = {};
-    for (const d of defs) {
-      const allowed = d.allowedSources ?? ["runtime"];
-      if (allowed.includes("system") && Object.hasOwn(systemCandidates, d.name))
-        system[d.name] = systemCandidates[d.name];
-      if (allowed.includes("actor") && Object.hasOwn(actorCandidates, d.name))
-        actorValues[d.name] = actorCandidates[d.name];
-    }
+    const { system, actor: actorValues } = serverSources(extractDefinitions(view.plan), {
+      organizationId: actor.organizationId, actorId: actor.id, linkId: attachment.chatLinkId,
+    });
     const started = performance.now();
     const result = await executeBusinessViewForRuntime(
       { attachments, views, executor: pgBusinessViewExecutor(pool) },

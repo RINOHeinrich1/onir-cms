@@ -17,8 +17,9 @@ import { getPool } from "@/infrastructure/db/pool";
 export async function requireRegisteredLinkAccess(
   link: ChatLink,
   request: Request,
+  surface: "page" | "widget" = "page",
 ): Promise<AppUserSessionState | null> {
-  const channel = channelsForLink(link).page;
+  const channel = channelsForLink(link)[surface];
   if (channel.identificationMode !== "registered") return null;
   const pool = getPool();
   const state = await getAppUserSessionState(

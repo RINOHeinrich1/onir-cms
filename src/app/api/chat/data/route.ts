@@ -22,7 +22,7 @@ export const dynamic = "force-dynamic";
  * POST /api/chat/data — chargement public d'une ressource de données de template
  * (ADR-0026). Le template fournit le jeton du lien et la clé du contrat ; l'hôte
  * résout le binding, exécute la requête et valide la sortie. Aucun SQL côté
- * client, aucun paramètre de requête fourni par le visiteur.
+ * client, seules les entrées déclarées sont transmises au runtime des vues.
  */
 export async function POST(request: Request): Promise<NextResponse> {
   try {
@@ -91,9 +91,8 @@ export async function POST(request: Request): Promise<NextResponse> {
         { status: 404 },
       );
     }
-    if (channel.identificationMode === "registered") {
-      await requireRegisteredLinkAccess(link, request);
-    }
+    const registered = channel.identificationMode === "registered"
+      ? await requireRegisteredLinkAccess(link, request, channelKind) : null;
     const spec = await loadTemplateSpec(
       {
         visualTemplates: pgVisualTemplateRepository(pool),
@@ -117,6 +116,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       contractKey: contract,
       surface: channelKind,
       inputs: body.inputs,
+      ...(registered ? { appUserId: registered.appUser.id } : {}),
     });
     return NextResponse.json(result, { status: 200 });
   } catch (error) {
