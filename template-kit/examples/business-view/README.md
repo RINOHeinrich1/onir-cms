@@ -19,3 +19,19 @@ Publier le contrat ventes sur la page du lien. Exposer les alias categorie et to
 Pour activer le filtre, lier categorie à runtime et autoriser cette source sur la vue.
 Une saisie vide omet le filtre et laisse agir les défauts. Une colonne manquante ou
 un total négatif déclenche le tableau. Les rendus échappent les contenus des cellules.
+
+
+## Variantes plateforme et organisation
+
+```bash
+node build.mjs /chemin/sortie
+node build.mjs /chemin/sortie --organization
+```
+
+- Sans option : variantes plateforme `vue-ventes-table` / `vue-ventes-graph`, mode
+  `web-component`, `trustLevel: verified`, import via
+  `POST /api/visual-templates/import`.
+- `--organization` : variantes `vue-ventes-table-org` / `vue-ventes-graph-org`,
+  mode `iframe`, `trustLevel: community`, import via
+  `POST /api/organization/visual-templates/import` (ADR-0091 §12).
+Chaque variante génère `onirtech.template.json`, `index.js` et `harness-data.json`.
