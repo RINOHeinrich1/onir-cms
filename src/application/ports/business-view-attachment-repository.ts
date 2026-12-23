@@ -44,6 +44,19 @@ export type ViewAttachmentDto = Readonly<{
 
 export type ProjectBusinessViewDto = ViewAttachmentDto & Readonly<{ viewQuestion: string }>;
 
+export type PublishTemplateBindingInput = Readonly<{
+  organizationId: string;
+  templateVersionId: string;
+  contractKey: string;
+  linkId: string | null;
+  surface: BusinessViewSurface;
+  attachmentId: string;
+  validatedContractVersion: number;
+  validatedContractHash: string;
+  validatedSemanticHash: string;
+  createdBy?: string | null;
+}>;
+
 export type BusinessViewAttachmentRepository = {
   findForRuntime(
     organizationId: string,
@@ -73,4 +86,9 @@ export type BusinessViewAttachmentRepository = {
     organizationId: string,
     chatLinkId: string,
   ): Promise<ProjectBusinessViewDto[]>;
+  findAttachmentById(
+    organizationId: string,
+    attachmentId: string,
+  ): Promise<BusinessViewAttachment | null>;
+  publishTemplateBinding(input: PublishTemplateBindingInput): Promise<TemplateBusinessViewBinding>;
 };

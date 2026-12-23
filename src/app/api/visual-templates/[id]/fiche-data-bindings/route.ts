@@ -3,6 +3,9 @@ import {
   listTemplateFicheBindings,
   publishTemplateFicheBinding,
 } from "@/application/use-cases/visual-templates/manage-template-fiche-bindings";
+import { publishTemplateBusinessViewBinding } from "@/application/use-cases/visual-templates/publish-template-business-view-binding";
+import { pgBusinessViewAttachmentRepository } from "@/infrastructure/db/business-views/business-view-attachment-repository";
+import { pgBusinessViewRepository } from "@/infrastructure/db/business-views/business-view-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { getPool } from "@/infrastructure/db/pool";
@@ -22,6 +25,8 @@ function deps() {
     models: pgFicheCollecteRepository(pool),
     links: pgChatLinkRepository(pool),
     templates: pgVisualTemplateRepository(pool),
+    attachments: pgBusinessViewAttachmentRepository(pool),
+    views: pgBusinessViewRepository(pool),
   };
 }
 
@@ -54,7 +59,10 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     const { id } = await context.params;
     const body = await readJsonObject(request);
     if (body === null) return NextResponse.json({ error: "Requête invalide" }, { status: 400 });
-    const binding = await publishTemplateFicheBinding(deps(), actor, id, body);
+    const binding =
+      body.provider === "business_view"
+        ? await publishTemplateBusinessViewBinding(deps(), actor, id, body)
+        : await publishTemplateFicheBinding(deps(), actor, id, body);
     return NextResponse.json({ binding });
   } catch (error) {
     return errorResponse(error);

@@ -2,6 +2,7 @@ import type { Pool } from "pg";
 import type {
   BusinessViewAttachmentRepository,
   ProjectBusinessViewDto,
+  PublishTemplateBindingInput,
   UpsertAttachmentInput,
   ViewAttachmentDto,
 } from "@/application/ports/business-view-attachment-repository";
@@ -214,6 +215,35 @@ export function pgBusinessViewAttachmentRepository(pool: Pool): BusinessViewAtta
         [organizationId, businessViewId],
       );
       return rows.map((row) => toReadable(row));
+    },
+    async findAttachmentById(organizationId, attachmentId) {
+      const { rows } = await tenantQuery<AttachmentRow>(
+        pool,
+        organizationId,
+        `SELECT ${ATTACHMENT_COLUMNS} FROM business_view_attachments WHERE organization_id = $1 AND id = $2`,
+        [organizationId, attachmentId],
+      );
+      return rows[0] === undefined ? null : toAttachment(rows[0]);
+    },
+    async publishTemplateBinding(input: PublishTemplateBindingInput) {
+      const { rows } = await tenantQuery<BindingRow>(
+        pool,
+        input.organizationId,
+        `INSERT INTO template_business_view_bindings (organization_id, template_version_id, contract_key, link_id, surface, attachment_id, validated_contract_version, validated_contract_hash, validated_semantic_hash, published_at, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,now(),$10) ON CONFLICT (template_version_id, contract_key, link_id, surface) DO UPDATE SET attachment_id = EXCLUDED.attachment_id, validated_contract_version = EXCLUDED.validated_contract_version, validated_contract_hash = EXCLUDED.validated_contract_hash, validated_semantic_hash = EXCLUDED.validated_semantic_hash, published_at = now(), updated_at = now() RETURNING ${BINDING_COLUMNS}`,
+        [
+          input.organizationId,
+          input.templateVersionId,
+          input.contractKey,
+          input.linkId,
+          input.surface,
+          input.attachmentId,
+          input.validatedContractVersion,
+          input.validatedContractHash,
+          input.validatedSemanticHash,
+          input.createdBy ?? null,
+        ],
+      );
+      return toBinding(rows[0]!);
     },
     async listProjectBusinessViewsReadable(organizationId, chatLinkId) {
       const { rows } = await tenantQuery<ReadableRow>(
