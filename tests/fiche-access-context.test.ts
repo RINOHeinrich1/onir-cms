@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { ficheAccessFor, withFicheAccess } from "@/application/fiche-access-context";
+import {
+  ficheAccessFor,
+  verifiedFicheAccessFor,
+  verifiedRegisteredAppUserIdFor,
+  withFicheAccess,
+} from "@/application/fiche-access-context";
 
 const ORG = "org-1";
 const OTHER_ORG = "org-2";
@@ -38,6 +43,20 @@ describe("contexte d'accès des fiches", () => {
           linkId: "link-1",
           appUserId: "alice",
         }),
+    );
+  });
+
+  it("expose l'identité vérifiée même quand le flag de propriété des fiches est off", () => {
+    process.env.ONIR_FICHE_OWNERSHIP = "false";
+    withFicheAccess(
+      { kind: "registered", organizationId: ORG, linkId: "link-1", appUserId: "alice" },
+      () => {
+        expect(ficheAccessFor(ORG)).toBeUndefined();
+        expect(verifiedFicheAccessFor(ORG)?.kind).toBe("registered");
+        expect(verifiedRegisteredAppUserIdFor(ORG, "link-1")).toBe("alice");
+        expect(verifiedRegisteredAppUserIdFor(ORG, "other-link")).toBeNull();
+        expect(verifiedRegisteredAppUserIdFor(OTHER_ORG, "link-1")).toBeNull();
+      },
     );
   });
 

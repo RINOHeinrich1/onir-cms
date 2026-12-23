@@ -262,7 +262,6 @@ async function runInform(
             organizationId: input.organizationId,
             linkId: input.link.id,
             conversationId: input.conversation.id,
-            appUserId: input.conversation.appUserId ?? null,
             question: input.content,
             ai: withAiUsage(
               input.ai,

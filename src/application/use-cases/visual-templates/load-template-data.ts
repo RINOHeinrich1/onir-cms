@@ -1,3 +1,4 @@
+import { verifiedRegisteredAppUserIdFor } from "@/application/fiche-access-context";
 import { extractDefinitions } from "@/application/use-cases/business-views/execute-business-view-for-runtime";
 import { declaredInputs, serverSources } from "@/domain/business-views/runtime-context";
 import { channelsForLink } from "@/domain/entities/chat";
@@ -157,10 +158,11 @@ export async function loadTemplateData(
           };
         }
         const definitions = extractDefinitions(runtimeView.plan);
+        const verifiedAppUserId = verifiedRegisteredAppUserIdFor(link.organizationId, link.id);
         const context = serverSources(definitions, {
           organizationId: link.organizationId,
           linkId: link.id,
-          ...(input.appUserId ? { appUserId: input.appUserId } : {}),
+          ...(verifiedAppUserId === null ? {} : { appUserId: verifiedAppUserId }),
         });
         if (
           definitions.some(

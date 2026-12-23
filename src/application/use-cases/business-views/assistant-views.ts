@@ -1,3 +1,4 @@
+import { verifiedRegisteredAppUserIdFor } from "@/application/fiche-access-context";
 import type { AiClient } from "@/application/ports/ai-client";
 import type { BusinessViewAttachmentRepository } from "@/application/ports/business-view-attachment-repository";
 import type { BusinessViewCatalog } from "@/domain/business-views/catalog";
@@ -15,7 +16,6 @@ type AssistantInput = {
   organizationId: string;
   linkId: string;
   conversationId: string;
-  appUserId: string | null;
   question: string;
   ai: AiClient;
 };
@@ -77,11 +77,12 @@ export async function listAssistantViews(deps: Dependencies, input: AssistantInp
     )
       continue;
     const definitions = extractDefinitions(view.plan);
+    const verifiedAppUserId = verifiedRegisteredAppUserIdFor(input.organizationId, input.linkId);
     const trusted = serverSources(definitions, {
       organizationId: input.organizationId,
       linkId: input.linkId,
       conversationId: input.conversationId,
-      ...(input.appUserId ? { appUserId: input.appUserId } : {}),
+      ...(verifiedAppUserId === null ? {} : { appUserId: verifiedAppUserId }),
     });
     if (
       definitions.some(

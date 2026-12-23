@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { withFicheAccess } from "@/application/fiche-access-context";
 import type { BusinessViewExecutor } from "@/application/ports/business-view-executor";
 import type { BusinessViewRecord } from "@/application/ports/business-view-repository";
 import { assistantViews } from "@/application/use-cases/business-views/assistant-views";
@@ -199,6 +200,53 @@ describe("executeBusinessViewForRuntime", () => {
   });
 });
 
+describe("vue métier propriétaire", () => {
+  const ownerCatalog: BusinessViewCatalog = {
+    ...catalog,
+    models: catalog.models.map((model) => ({ ...model, ownershipPolicy: "owner" as const })),
+  };
+  const request = {
+    organizationId: "org-a",
+    attachmentId: "att-1",
+    chatLinkId: "link-1",
+    surface: "page" as const,
+    catalog: ownerCatalog,
+    sources: { runtime: { nom: "Granola" } },
+    useCache: true,
+  };
+  it("refuse sans contexte registered vérifié pour le bon lien", async () => {
+    const d = deps();
+    expect((await executeBusinessViewForRuntime(d, request)).ok).toBe(false);
+    const wrongLink = await withFicheAccess(
+      { kind: "registered", organizationId: "org-a", linkId: "link-other", appUserId: "alice" },
+      () => executeBusinessViewForRuntime(d, request),
+    );
+    expect(wrongLink.ok).toBe(false);
+    expect(d.executor.execute).not.toHaveBeenCalled();
+  });
+  it("autorise avec contexte vérifié et n'utilise pas de cache partagé", async () => {
+    const previous = process.env.ONIR_FICHE_OWNERSHIP;
+    process.env.ONIR_FICHE_OWNERSHIP = "true";
+    const d = deps();
+    try {
+      const alice = await withFicheAccess(
+        { kind: "registered", organizationId: "org-a", linkId: "link-1", appUserId: "alice" },
+        () => executeBusinessViewForRuntime(d, request),
+      );
+      const bob = await withFicheAccess(
+        { kind: "registered", organizationId: "org-a", linkId: "link-1", appUserId: "bob" },
+        () => executeBusinessViewForRuntime(d, request),
+      );
+      expect(alice.ok).toBe(true);
+      expect(bob.ok).toBe(true);
+      expect(d.executor.execute).toHaveBeenCalledTimes(2);
+    } finally {
+      if (previous === undefined) delete process.env.ONIR_FICHE_OWNERSHIP;
+      else process.env.ONIR_FICHE_OWNERSHIP = previous;
+    }
+  });
+});
+
 describe("politique effective de la vue", () => {
   const request = {
     organizationId: "org-a",
@@ -277,7 +325,6 @@ it("ne présente au chat que les colonnes projetées et refuse une sélection ho
     run({
       organizationId: "org-a",
       linkId: "link-1",
-      appUserId: null,
       conversationId: "c",
       question: "Quels produits ?",
       ai: { complete: async () => JSON.stringify({ views: [{ attachmentId, parameters: {} }] }) },

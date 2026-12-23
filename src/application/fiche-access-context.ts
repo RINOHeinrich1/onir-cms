@@ -11,10 +11,22 @@ export function withFicheAccess<T>(context: FicheAccessContext | undefined, run:
   return storage.run(context, run);
 }
 
-export function ficheAccessFor(organizationId: string): FicheAccessContext | undefined {
+export function verifiedFicheAccessFor(organizationId: string): FicheAccessContext | undefined {
   const context = storage.getStore();
-  if (context?.organizationId !== organizationId) return undefined;
-  if (context.kind === "registered" && process.env.ONIR_FICHE_OWNERSHIP !== "true")
+  return context?.organizationId === organizationId ? context : undefined;
+}
+
+export function verifiedRegisteredAppUserIdFor(
+  organizationId: string,
+  linkId: string,
+): string | null {
+  const context = verifiedFicheAccessFor(organizationId);
+  return context?.kind === "registered" && context.linkId === linkId ? context.appUserId : null;
+}
+
+export function ficheAccessFor(organizationId: string): FicheAccessContext | undefined {
+  const context = verifiedFicheAccessFor(organizationId);
+  if (context?.kind === "registered" && process.env.ONIR_FICHE_OWNERSHIP !== "true")
     return undefined;
   return context;
 }

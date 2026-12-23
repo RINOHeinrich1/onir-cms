@@ -6,6 +6,7 @@ import {
   UnprocessableError,
   ValidationError,
 } from "@/application/errors";
+import { verifiedRegisteredAppUserIdFor } from "@/application/fiche-access-context";
 import type { AiTokenUsage } from "@/application/ports/ai-client";
 import type { AiClientFactory } from "@/application/ports/ai-client-factory";
 import type { AppUserRepository } from "@/application/ports/app-user-repository";
@@ -221,6 +222,7 @@ export async function sendMessage(
   if (link === null || !link.actif) {
     throw new NotFoundError("Lien invalide ou révoqué");
   }
+  const verifiedAppUserId = verifiedRegisteredAppUserIdFor(organizationId, link.id);
   assertChatLinkAvailable(link);
   const config = await resolveCurrentConfig(deps.configs, organizationId, link);
   // 08.A précède 08.B : ne jamais assimiler un snapshot historique à une
@@ -392,7 +394,7 @@ export async function sendMessage(
         conversationId: conversation.id,
         organizationId,
         events: deps.ficheEvents,
-        appUserId: conversation.appUserId,
+        appUserId: verifiedAppUserId,
       });
     }
     const activeFiche = activeInstance === null ? null : findFiche(config, activeInstance.ficheKey);
@@ -536,7 +538,6 @@ ${attachmentContext}`;
       organizationId,
       linkId: link.id,
       conversationId: conversation.id,
-      appUserId: conversation.appUserId ?? null,
       question: content,
       ai: withAiUsage(ai, recordUsage, aiOperation("data_source_immediate_selection")),
     })
