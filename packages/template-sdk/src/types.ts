@@ -153,6 +153,8 @@ export type JsonSchemaNode = {
 /** Type scalaire d'une entrée de contrat. */
 export type DataInputType = "string" | "number" | "integer" | "boolean";
 
+export type TemplateDataInputValue = string | number | boolean | null;
+
 export type DataInputDeclaration = {
   key: string;
   type: DataInputType;
@@ -522,7 +524,7 @@ export type TemplateAction =
       payload: {
         requestId: string;
         contract: string;
-        inputs?: Record<string, string | number | boolean>;
+        inputs?: Record<string, TemplateDataInputValue>;
       };
     }
   | { action: "openMedia"; payload: { url: string } }
@@ -564,7 +566,7 @@ export type TemplateContextPayload = TemplateContext;
 export type TemplateDataApi = {
   load<T = unknown>(
     key: string,
-    options?: { inputs?: Record<string, string | number | boolean> },
+    options?: { inputs?: Record<string, TemplateDataInputValue> },
   ): Promise<DataResult<T>>;
 };
 

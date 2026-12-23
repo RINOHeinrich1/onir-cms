@@ -1,5 +1,5 @@
 import type { ConversationSource } from "@/domain/conversation-sources";
-import type { TemplateDataContract } from "@/domain/data-contracts";
+import type { DataInputValue, TemplateDataContract } from "@/domain/data-contracts";
 import type { ConnaissanceRef } from "@/domain/entities/connaissance";
 import type { UserState } from "@/domain/entities/user-state";
 import {
@@ -293,7 +293,7 @@ export type TemplateAction =
       payload: {
         requestId: string;
         contract: string;
-        inputs?: Record<string, string | number | boolean>;
+        inputs?: Record<string, DataInputValue>;
       };
     }
   | { action: "openMedia"; payload: { url: string } }
@@ -510,20 +510,26 @@ export function parseTemplateAction(
         return { ok: false, error: "contract invalide" };
       }
       const rawInputs = payload.inputs;
-      let inputs: Record<string, string | number | boolean> | undefined;
+      let inputs: Record<string, DataInputValue> | undefined;
       if (rawInputs !== undefined) {
         if (rawInputs === null || typeof rawInputs !== "object" || Array.isArray(rawInputs)) {
           return { ok: false, error: "inputs invalides" };
         }
         inputs = {};
         for (const [key, value] of Object.entries(rawInputs as Record<string, unknown>)) {
-          if (typeof key !== "string" || key === "" || key.length > 64) continue;
+          if (typeof key !== "string" || key === "" || key.length > 64) {
+            return { ok: false, error: "inputs invalides" };
+          }
           if (
+            value !== null &&
             typeof value !== "string" &&
             typeof value !== "number" &&
             typeof value !== "boolean"
           ) {
-            continue;
+            return { ok: false, error: "inputs invalides" };
+          }
+          if (typeof value === "number" && !Number.isFinite(value)) {
+            return { ok: false, error: "inputs invalides" };
           }
           inputs[key] = value;
         }

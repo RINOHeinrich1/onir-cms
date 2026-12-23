@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
+import type { DataInputValue } from "@/domain/data-contracts";
 import { isUserState } from "@/domain/entities/user-state";
 import type { TemplateCapability } from "@/domain/entities/visual-template";
 import {
@@ -75,7 +76,7 @@ type TemplateActions = {
 type TemplateDataApi = {
   load<T = unknown>(
     key: string,
-    options?: { inputs?: Record<string, string | number | boolean> },
+    options?: { inputs?: Record<string, DataInputValue> },
   ): Promise<TemplateDataResult<T>>;
 };
 
@@ -1398,7 +1399,7 @@ export function TemplateHost({
   const loadData = useCallback(
     async <T,>(
       key: string,
-      options?: { inputs?: Record<string, string | number | boolean> },
+      options?: { inputs?: Record<string, DataInputValue> },
     ): Promise<TemplateDataResult<T>> => {
       if (preview) {
         const eager = baseContext.resources.data?.[key];

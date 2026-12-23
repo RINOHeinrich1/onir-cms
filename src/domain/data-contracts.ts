@@ -27,6 +27,7 @@ export type DataContractLoading = (typeof DATA_CONTRACT_LOADING)[number];
 
 export const DATA_INPUT_TYPES = ["string", "number", "integer", "boolean"] as const;
 export type DataInputType = (typeof DATA_INPUT_TYPES)[number];
+export type DataInputValue = string | number | boolean | null;
 
 export const JSON_SCHEMA_TYPES = [
   "object",
