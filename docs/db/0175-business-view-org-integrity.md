@@ -7,8 +7,9 @@ historique éventuellement incohérent. Aucune donnée n'est corrigée automatiq
 
 ## 1. Audit non destructif
 
-Exécuter `scripts/audit-0175-business-view-org-integrity.sql` et vérifier que
-chaque `offending_rows` vaut `0` :
+Exécuter `scripts/audit-0175-business-view-org-integrity.sql` avec le rôle
+migration/owner (BYPASSRLS), sinon RLS peut masquer les lignes d’une autre
+organisation, et vérifier que chaque `offending_rows` vaut `0` :
 
 ```sql
 -- Détail des lignes en écart, si un compteur est non nul

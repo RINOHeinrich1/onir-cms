@@ -410,6 +410,83 @@ describe("M03 — atomicité et concurrence des vues métier", () => {
     }
   });
 
+  it("0175 : les trois autres contraintes composites refusent chacune leur incohérence", async () => {
+    const f = await fixture();
+    const orgB = await makeOrganization(owner, `Org B ${Math.random().toString(36).slice(2)}`);
+    const linkB = await one<{ id: string }>(
+      "INSERT INTO chat_links (organization_id, token_hash, type) VALUES ($1,$2,'standard') RETURNING id",
+      [orgB, `hash-b-${Math.random().toString(36).slice(2)}`],
+    );
+    const viewB = await one<{ id: string }>(
+      `INSERT INTO business_views (organization_id,title,question,plan,compiled_sql,plan_hash,sql_hash,compiler_version,parameter_contract_version,parameter_contract_hash,parameter_semantic_hash)
+       VALUES ($1,'Vue B','Question','{}','SELECT 1','ph','sh','v',1,'h1','s1') RETURNING id`,
+      [orgB],
+    );
+    const attB = await one<{ id: string }>(
+      `INSERT INTO business_view_attachments (organization_id,business_view_id,chat_link_id,validated_contract_version,validated_contract_hash,validated_semantic_hash)
+       VALUES ($1,$2,$3,1,'h1','s1') RETURNING id`,
+      [orgB, viewB.id, linkB.id],
+    );
+    const client = await owner.connect();
+    const validateRejects = async (sql: string) => {
+      await expect(owner.query(sql)).rejects.toThrow();
+    };
+    try {
+      // link_org_fk : attachement org A vers lien org B
+      await client.query("SET session_replication_role = replica");
+      const badLink = await client.query<{ id: string }>(
+        `INSERT INTO business_view_attachments (organization_id,business_view_id,chat_link_id,validated_contract_version,validated_contract_hash,validated_semantic_hash)
+         VALUES ($1,$2,$3,1,'h','s') RETURNING id`,
+        [f.org, f.viewId, linkB.id],
+      );
+      await client.query("SET session_replication_role = origin");
+      await validateRejects(
+        "ALTER TABLE business_view_attachments VALIDATE CONSTRAINT business_view_attachments_link_org_fk",
+      );
+      await owner.query("DELETE FROM business_view_attachments WHERE id=$1", [badLink.rows[0]?.id]);
+      await owner.query(
+        "ALTER TABLE business_view_attachments VALIDATE CONSTRAINT business_view_attachments_link_org_fk",
+      );
+      // binding_attachment_org_fk : binding org A vers attachement org B
+      await client.query("SET session_replication_role = replica");
+      const badAtt = await client.query<{ id: string }>(
+        `INSERT INTO template_business_view_bindings (organization_id,template_version_id,contract_key,surface,attachment_id,validated_contract_version,validated_contract_hash,validated_semantic_hash)
+         VALUES ($1,gen_random_uuid(),'ventes','page',$2,1,'h1','s1') RETURNING id`,
+        [f.org, attB.id],
+      );
+      await client.query("SET session_replication_role = origin");
+      await validateRejects(
+        "ALTER TABLE template_business_view_bindings VALIDATE CONSTRAINT template_bv_bindings_attachment_org_fk",
+      );
+      await owner.query("DELETE FROM template_business_view_bindings WHERE id=$1", [
+        badAtt.rows[0]?.id,
+      ]);
+      await owner.query(
+        "ALTER TABLE template_business_view_bindings VALIDATE CONSTRAINT template_bv_bindings_attachment_org_fk",
+      );
+      // binding_link_org_fk : binding org A vers lien org B
+      await client.query("SET session_replication_role = replica");
+      const badBindingLink = await client.query<{ id: string }>(
+        `INSERT INTO template_business_view_bindings (organization_id,template_version_id,contract_key,link_id,surface,attachment_id,validated_contract_version,validated_contract_hash,validated_semantic_hash)
+         VALUES ($1,gen_random_uuid(),'ventes',$2,'page',$3,1,'h1','s1') RETURNING id`,
+        [f.org, linkB.id, f.attachmentId],
+      );
+      await client.query("SET session_replication_role = origin");
+      await validateRejects(
+        "ALTER TABLE template_business_view_bindings VALIDATE CONSTRAINT template_bv_bindings_link_org_fk",
+      );
+      await owner.query("DELETE FROM template_business_view_bindings WHERE id=$1", [
+        badBindingLink.rows[0]?.id,
+      ]);
+      await owner.query(
+        "ALTER TABLE template_business_view_bindings VALIDATE CONSTRAINT template_bv_bindings_link_org_fk",
+      );
+    } finally {
+      await client.release();
+    }
+    expect(attB.id).toBeTruthy();
+  });
+
   it("contexte RLS transaction-local : aucun résidu après COMMIT ou ROLLBACK", async () => {
     const f = await fixture();
     const single = new PgPool({ connectionString: runtimeUrl, max: 1 });

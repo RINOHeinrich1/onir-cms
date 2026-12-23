@@ -1,5 +1,6 @@
 -- Audit non destructif des contraintes composites 0175 (ADR-0193 / M01 / M03).
--- Exécuter en lecture seule avant toute validation sur un environnement partagé.
+-- Exécuter en lecture seule avec le rôle migration/owner (BYPASSRLS) : un rôle
+-- applicatif soumis à RLS pourrait masquer des lignes d’une autre organisation.
 WITH
 view_mismatch AS (
   SELECT a.id
