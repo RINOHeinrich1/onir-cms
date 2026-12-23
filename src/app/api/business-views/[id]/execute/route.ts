@@ -112,18 +112,23 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     if (!compiled.ok) {
       await repo.updateStatus(actor.organizationId, id, "stale");
       return NextResponse.json(
-        { error: "Le calcul doit être recompilé.", errors: compiled.errors },
+        { error: "Le calcul doit être recompilé.", errors: compiled.errors.map(({ code }) => ({ code })) },
         { status: 409 },
       );
     }
     const executor = pgBusinessViewExecutor(pool);
-    const execution = await executor.execute({
+    const outcome = await executor.execute({
       organizationId: actor.organizationId,
       sql: compiled.value.sql,
       compiled: compiled.value,
       parameters: resolved.value.maskedValues,
       maxRows: loaded.catalog.maxLimit,
     });
+    const execution = outcome.status === "error" ? {
+      executionId: outcome.executionId, status: "error" as const, code: outcome.code,
+      executedAt: outcome.executedAt, ...(outcome.traceId ? { traceId: outcome.traceId } : {}),
+      message: "Le calcul de la vue a échoué.",
+    } : outcome;
     await repo.recordExecution({
       id: execution.executionId,
       organizationId: actor.organizationId,

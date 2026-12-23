@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { runtimeCacheEnabled, runtimeCacheGet, runtimeCacheKey, runtimeCacheSet } from "@/infrastructure/db/business-views/runtime-cache";
 import type { BusinessViewAttachmentRepository } from "@/application/ports/business-view-attachment-repository";
 import type { BusinessViewExecutor } from "@/application/ports/business-view-executor";
 import type {
@@ -60,10 +62,11 @@ export type ExecuteBusinessViewForRuntimeInput = Readonly<{
   catalog: BusinessViewCatalog;
   sources: RuntimeParameterSourceValues;
   maxRows?: number;
+  useCache?: boolean;
 }>;
 
 export type ExecuteBusinessViewForRuntimeResult =
-  | { ok: true; value: RuntimeBusinessViewExecution }
+  | { ok: true; value: RuntimeBusinessViewExecution; cached?: boolean }
   | { ok: false; error: RuntimeExecutionError };
 
 export type RuntimeExecutionDeps = {
@@ -200,6 +203,29 @@ export async function executeBusinessViewForRuntime(
     };
   }
   const maxRows = Math.max(1, Math.min(input.maxRows ?? 1000, input.catalog.maxLimit));
+  // Authorization, resolution and compilation must succeed even on cache hits.
+  const cacheable = input.useCache && runtimeCacheEnabled() && attachment.cacheTtlSeconds > 0 &&
+    !definitions.some((d) => d.sensitive || d.allowedSources?.includes("actor")) &&
+    !attachment.parameterBindings.some((b) => b.source === "actor");
+  const key = cacheable ? createHash("sha256").update(runtimeCacheKey({
+    organizationId: input.organizationId,
+    attachmentId: attachment.id,
+    surface: input.surface,
+    contractHash: attachment.validatedContractHash,
+    parameters: {
+      link: attachment.chatLinkId, view: view.id, updated: view.updatedAt,
+      policy: attachment.updatedAt, ttl: attachment.cacheTtlSeconds,
+      columns: attachment.exposedColumns, bindings: attachment.parameterBindings,
+      version: attachment.validatedContractVersion, semantic: attachment.validatedSemanticHash,
+      plan: compiled.value.planHash, sql: compiled.value.sqlHash, args: compiled.value.params,
+      compiler: compiled.value.compilerVersion, models: compiled.value.modelVersions,
+      values: resolved.value.values, maxRows,
+    },
+  })).digest("hex") : null;
+  if (key !== null) {
+    const cached = runtimeCacheGet<RuntimeBusinessViewExecution>(key);
+    if (cached !== null) return { ok: true, value: cached, cached: true };
+  }
   const execution = await deps.executor.execute({
     organizationId: input.organizationId,
     sql: compiled.value.sql,
@@ -208,7 +234,7 @@ export async function executeBusinessViewForRuntime(
     maxRows,
   });
   if (execution.status === "error") {
-    return { ok: false, error: { code: "EXECUTION_FAILED", message: execution.message } };
+    return { ok: false, error: { code: "EXECUTION_FAILED", message: "Le calcul de la vue a échoué." } };
   }
   const exposed =
     attachment.exposedColumns.length === 0 ? null : new Set(attachment.exposedColumns);
@@ -217,9 +243,7 @@ export async function executeBusinessViewForRuntime(
     .filter(({ column }) => exposed === null || exposed.has(column.key));
   const columns = indexes.map(({ column }) => column);
   const rows = execution.rows.map((row) => indexes.map(({ index }) => row[index] ?? null));
-  return {
-    ok: true,
-    value: {
+  const value: RuntimeBusinessViewExecution = {
       attachmentId: attachment.id,
       businessViewId: view.id,
       contractVersion: view.parameterContractVersion ?? 1,
@@ -231,6 +255,7 @@ export async function executeBusinessViewForRuntime(
       emptyResult: execution.emptyResult,
       resolvedParameters: resolved.value.maskedValues,
       executedAt: execution.executedAt,
-    },
   };
+  if (key !== null) runtimeCacheSet(key, value, attachment.cacheTtlSeconds);
+  return { ok: true, value };
 }

@@ -8,12 +8,6 @@ import type { BusinessViewSurface } from "@/domain/business-views/runtime-attach
 import { pgBusinessViewAttachmentRepository } from "@/infrastructure/db/business-views/business-view-attachment-repository";
 import { pgBusinessViewRepository } from "@/infrastructure/db/business-views/business-view-repository";
 import { pgBusinessViewExecutor } from "@/infrastructure/db/business-views/readonly-executor";
-import {
-  runtimeCacheEnabled,
-  runtimeCacheGet,
-  runtimeCacheKey,
-  runtimeCacheSet,
-} from "@/infrastructure/db/business-views/runtime-cache";
 import { getPool } from "@/infrastructure/db/pool";
 import { tenantQuery } from "@/infrastructure/db/tenant-transaction";
 import { errorResponse } from "../../../_lib/errors";
@@ -100,17 +94,6 @@ export async function POST(request: Request): Promise<NextResponse> {
       if (allowed.includes("actor") && Object.hasOwn(actorCandidates, d.name))
         actorValues[d.name] = actorCandidates[d.name];
     }
-    const cacheKey = runtimeCacheKey({
-      organizationId: actor.organizationId,
-      attachmentId: attachment.id,
-      surface: body.surface,
-      contractHash: attachment.validatedContractHash,
-      parameters: runtimeParameters,
-    });
-    if (runtimeCacheEnabled()) {
-      const cached = runtimeCacheGet<unknown>(cacheKey);
-      if (cached !== null) return NextResponse.json({ result: cached, cached: true });
-    }
     const started = performance.now();
     const result = await executeBusinessViewForRuntime(
       { attachments, views, executor: pgBusinessViewExecutor(pool) },
@@ -121,6 +104,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         surface: body.surface,
         catalog: loaded.catalog,
         sources: { system, actor: actorValues, runtime: runtimeParameters },
+        useCache: true,
         ...(typeof body.maxRows === "number" ? { maxRows: body.maxRows } : {}),
       },
     );
@@ -139,7 +123,7 @@ export async function POST(request: Request): Promise<NextResponse> {
           view.parameterContractVersion ?? 1,
           view.parameterContractHash ?? null,
           result.error.code,
-          JSON.stringify(runtimeParameters),
+          JSON.stringify({}),
           durationMs,
           actor.id,
         ],
@@ -182,8 +166,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         actor.id,
       ],
     ).catch(() => undefined);
-    runtimeCacheSet(cacheKey, result.value, attachment.cacheTtlSeconds);
-    return NextResponse.json({ result: result.value });
+    return NextResponse.json({ result: result.value, cached: result.cached === true });
   } catch (error) {
     return errorResponse(error);
   }
