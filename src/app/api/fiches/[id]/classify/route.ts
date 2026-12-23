@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { withFicheAccess } from "@/application/fiche-access-context";
 import {
   assignFicheClass,
   classifyFicheWithAi,
@@ -26,24 +27,24 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     const pool = getPool();
     const classes = pgClassificationRepository(pool);
     const fiches = pgFicheRepository(pool);
+    const organizationId = actor.organizationId;
     const classId = typeof body?.classId === "string" ? body.classId.trim() : "";
-    const selected =
-      classId !== ""
-        ? await assignFicheClass({ fiches, classes }, actor.organizationId, id, classId, "user")
-        : await classifyFicheWithAi(
-            {
-              fiches,
-              classes,
-              ai: await resolveClassificationAiClient(
-                pgAiClientFactory(pool),
-                actor.organizationId,
-              ),
-            },
-            actor.organizationId,
-            id,
-          );
-    const fiche = await fiches.findById(actor.organizationId, id);
-    return NextResponse.json({ classe: selected, fiche });
+    return withFicheAccess({ kind: "backoffice", organizationId }, async () => {
+      const selected =
+        classId !== ""
+          ? await assignFicheClass({ fiches, classes }, organizationId, id, classId, "user")
+          : await classifyFicheWithAi(
+              {
+                fiches,
+                classes,
+                ai: await resolveClassificationAiClient(pgAiClientFactory(pool), organizationId),
+              },
+              organizationId,
+              id,
+            );
+      const fiche = await fiches.findById(organizationId, id);
+      return NextResponse.json({ classe: selected, fiche });
+    });
   } catch (error) {
     return errorResponse(error);
   }

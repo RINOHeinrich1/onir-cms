@@ -10,6 +10,7 @@ import {
   normalizeClassificationLabel,
   validateClassificationLabel,
 } from "@/domain/classification/classification";
+import { setFicheAccess } from "@/infrastructure/db/fiche-access-context";
 import { tenantQuery } from "@/infrastructure/db/tenant-transaction";
 
 type ClassRow = {
@@ -129,6 +130,7 @@ export function pgClassificationRepository(pool: Pool): ClassificationRepository
       try {
         await client.query("BEGIN");
         await client.query("SELECT set_config('app.organization_id', $1, true)", [organizationId]);
+        await setFicheAccess(client, organizationId);
         const current = await client.query<{ classe_id: string | null }>(
           "SELECT classe_id FROM fiches WHERE organization_id = $1 AND id = $2 FOR UPDATE",
           [organizationId, ficheId],
