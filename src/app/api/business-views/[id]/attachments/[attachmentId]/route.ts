@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { errorResponse } from "@/app/api/_lib/errors";
 import { requireRole } from "@/app/api/_lib/require-user";
 import {
+  type AttachmentParameterDefinition,
   type BusinessViewSurface,
+  validateAttachmentParameterBindings,
+  validateAttachmentRuntimeDefaults,
   validateAttachmentShape,
 } from "@/domain/business-views/runtime-attachment";
 import { pgBusinessViewAttachmentRepository } from "@/infrastructure/db/business-views/business-view-attachment-repository";
@@ -65,26 +68,24 @@ export async function PATCH(request: Request, context: Ctx): Promise<NextRespons
         ? (((view.plan as Record<string, unknown>).plan ?? view.plan) as Record<string, unknown>)
         : {};
     const patchDefs = Array.isArray(patchPlan.parameters)
-      ? (patchPlan.parameters as { name: string; allowedSources?: string[] }[])
+      ? (patchPlan.parameters as AttachmentParameterDefinition[])
       : [];
+    const defaultErrors = validateAttachmentRuntimeDefaults(patchDefs, nextDefaults);
+    if (defaultErrors.length > 0) {
+      return NextResponse.json(
+        { error: defaultErrors.join(" "), errors: defaultErrors },
+        { status: 400 },
+      );
+    }
     const patchBindings = Array.isArray(body.parameterBindings)
       ? (body.parameterBindings as { parameter?: unknown; source?: unknown }[])
       : [];
-    for (const binding of patchBindings) {
-      if (typeof binding.parameter !== "string" || typeof binding.source !== "string")
-        return NextResponse.json({ error: "Binding de paramètre invalide." }, { status: 400 });
-      const def = patchDefs.find((d) => d.name === binding.parameter);
-      if (def === undefined)
-        return NextResponse.json(
-          { error: `Paramètre inconnu dans le binding : ${binding.parameter}` },
-          { status: 400 },
-        );
-      const allowed = def.allowedSources ?? ["runtime"];
-      if (!allowed.includes(binding.source))
-        return NextResponse.json(
-          { error: `Source non autorisée pour ${binding.parameter} : ${binding.source}` },
-          { status: 400 },
-        );
+    const bindingErrors = validateAttachmentParameterBindings(patchDefs, patchBindings);
+    if (bindingErrors.length > 0) {
+      return NextResponse.json(
+        { error: bindingErrors.join(" "), errors: bindingErrors },
+        { status: 400 },
+      );
     }
     const updated = await pgBusinessViewAttachmentRepository(pool).upsert({
       id: attachmentId,

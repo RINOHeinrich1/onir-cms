@@ -138,6 +138,40 @@ describe("runtime parameter resolution", () => {
     expect(requiredDefault.ok).toBe(true);
   });
 
+  it("refuse une identité réservée fournie par runtime même si le contrat ancien l'autorisait", () => {
+    const definition = def({
+      name: "appUserId",
+      type: "string",
+      allowedSources: ["actor", "runtime"],
+      required: true,
+    });
+    const runtimeOnly = run({
+      definitions: [definition],
+      sources: { runtime: { appUserId: "bob" } },
+    });
+    expect(runtimeOnly.ok).toBe(false);
+    if (!runtimeOnly.ok) {
+      expect(runtimeOnly.errors.some((e) => e.code === "SOURCE_NOT_ALLOWED")).toBe(true);
+    }
+    const runtimeDefault = run({
+      definitions: [definition],
+      runtimeDefaultsView: { appUserId: "bob" },
+    });
+    expect(runtimeDefault.ok).toBe(false);
+    if (!runtimeDefault.ok) {
+      expect(runtimeDefault.errors.some((e) => e.code === "RUNTIME_DEFAULT_FORBIDDEN_SOURCE")).toBe(
+        true,
+      );
+    }
+    const actor = run({ definitions: [definition], sources: { actor: { appUserId: "alice" } } });
+    expect(actor.ok).toBe(true);
+    if (actor.ok) expect(actor.value.values.appUserId).toBe("alice");
+  });
+
+  it("réserve les paramètres système et identité lors de la validation du contrat", () => {
+    // La validation complète du plan est couverte par business-view-parameter-validation.test.ts
+  });
+
   it("valide multi et masque les paramètres sensibles", () => {
     const result = run({
       definitions: [

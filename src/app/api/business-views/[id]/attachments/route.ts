@@ -3,11 +3,15 @@ import { errorResponse } from "@/app/api/_lib/errors";
 import { requireRole } from "@/app/api/_lib/require-user";
 import { listViewAttachments } from "@/application/use-cases/business-views/list-view-attachments";
 import {
+  type AttachmentParameterDefinition,
   type BusinessViewSurface,
+  validateAttachmentParameterBindings,
+  validateAttachmentRuntimeDefaults,
   validateAttachmentShape,
 } from "@/domain/business-views/runtime-attachment";
 import { pgBusinessViewAttachmentRepository } from "@/infrastructure/db/business-views/business-view-attachment-repository";
 import { pgBusinessViewRepository } from "@/infrastructure/db/business-views/business-view-repository";
+import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { getPool } from "@/infrastructure/db/pool";
 
 export const dynamic = "force-dynamic";
@@ -61,6 +65,12 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     const view = await repo.findById(actor.organizationId, id);
     if (view === null)
       return NextResponse.json({ error: "Vue métier introuvable" }, { status: 404 });
+    const chatLink = await pgChatLinkRepository(getPool()).findById(
+      actor.organizationId,
+      body.chatLinkId,
+    );
+    if (chatLink === null)
+      return NextResponse.json({ error: "Projet IA introuvable" }, { status: 404 });
     const surfaceList = surfaces(body.surfaces);
     const runtimeDefaults = obj(body.runtimeDefaults);
     const exposedColumns = strArray(body.exposedColumns);
@@ -75,51 +85,29 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
         { error: shapeErrors.join(" "), errors: shapeErrors },
         { status: 400 },
       );
-    if (runtimeDefaults && Object.keys(runtimeDefaults).length > 0) {
-      const plan =
-        view.plan !== null && typeof view.plan === "object"
-          ? (((view.plan as Record<string, unknown>).plan ?? view.plan) as Record<string, unknown>)
-          : {};
-      const defs = Array.isArray(plan.parameters)
-        ? (plan.parameters as { name: string; allowedSources?: string[] }[])
-        : [];
-      for (const name of Object.keys(runtimeDefaults)) {
-        const def = defs.find((d) => d.name === name);
-        if (def === undefined)
-          return NextResponse.json({ error: `Paramètre inconnu : ${name}` }, { status: 400 });
-        const sources = def.allowedSources ?? ["runtime"];
-        if (sources.includes("system") || sources.includes("actor"))
-          return NextResponse.json(
-            { error: `Valeur par défaut interdite pour ${name}.` },
-            { status: 400 },
-          );
-      }
-    }
     const planBody =
       view.plan !== null && typeof view.plan === "object"
         ? (((view.plan as Record<string, unknown>).plan ?? view.plan) as Record<string, unknown>)
         : {};
-    const defsForBindings = Array.isArray(planBody.parameters)
-      ? (planBody.parameters as { name: string; allowedSources?: string[] }[])
+    const defs = Array.isArray(planBody.parameters)
+      ? (planBody.parameters as AttachmentParameterDefinition[])
       : [];
+    const defaultErrors = validateAttachmentRuntimeDefaults(defs, runtimeDefaults);
+    if (defaultErrors.length > 0) {
+      return NextResponse.json(
+        { error: defaultErrors.join(" "), errors: defaultErrors },
+        { status: 400 },
+      );
+    }
     const bindingInput = Array.isArray(body.parameterBindings)
       ? (body.parameterBindings as { parameter?: unknown; source?: unknown }[])
       : [];
-    for (const binding of bindingInput) {
-      if (typeof binding.parameter !== "string" || typeof binding.source !== "string")
-        return NextResponse.json({ error: "Binding de paramètre invalide." }, { status: 400 });
-      const def = defsForBindings.find((d) => d.name === binding.parameter);
-      if (def === undefined)
-        return NextResponse.json(
-          { error: `Paramètre inconnu dans le binding : ${binding.parameter}` },
-          { status: 400 },
-        );
-      const allowed = def.allowedSources ?? ["runtime"];
-      if (!allowed.includes(binding.source))
-        return NextResponse.json(
-          { error: `Source non autorisée pour ${binding.parameter} : ${binding.source}` },
-          { status: 400 },
-        );
+    const bindingErrors = validateAttachmentParameterBindings(defs, bindingInput);
+    if (bindingErrors.length > 0) {
+      return NextResponse.json(
+        { error: bindingErrors.join(" "), errors: bindingErrors },
+        { status: 400 },
+      );
     }
     const created = await pgBusinessViewAttachmentRepository(getPool()).upsert({
       organizationId: actor.organizationId,

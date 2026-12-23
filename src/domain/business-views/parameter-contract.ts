@@ -49,6 +49,55 @@ export type BusinessViewParameterDefinition = Readonly<{
 export type ParameterRuntimeDefaults = Readonly<Record<string, unknown>>;
 
 export const DEFAULT_PARAMETER_SOURCES: readonly ParameterSource[] = ["runtime"];
+export const RESERVED_SYSTEM_PARAMETER_NAMES = [
+  "organizationId",
+  "now",
+  "today",
+  "start_of_month",
+  "start_of_year",
+] as const;
+export const RESERVED_ACTOR_PARAMETER_NAMES = [
+  "actorId",
+  "appUserId",
+  "conversationId",
+  "linkId",
+] as const;
+
+export type ReservedParameterKind = "system" | "actor";
+
+export function reservedParameterKind(name: string): ReservedParameterKind | undefined {
+  if ((RESERVED_SYSTEM_PARAMETER_NAMES as readonly string[]).includes(name)) return "system";
+  if ((RESERVED_ACTOR_PARAMETER_NAMES as readonly string[]).includes(name)) return "actor";
+  return undefined;
+}
+
+/** Sources réellement exploitables : un paramètre réservé ne peut venir que de son autorité serveur. */
+export function effectiveParameterSources(
+  definition: Pick<BusinessViewParameterDefinition, "name" | "allowedSources">,
+): readonly ParameterSource[] {
+  const allowed = definition.allowedSources ?? DEFAULT_PARAMETER_SOURCES;
+  const reserved = reservedParameterKind(definition.name);
+  if (reserved === "system") return allowed.includes("system") ? ["system"] : [];
+  if (reserved === "actor") return allowed.includes("actor") ? ["actor"] : [];
+  return allowed;
+}
+
+export function parameterSourceAllowed(
+  definition: Pick<BusinessViewParameterDefinition, "name" | "allowedSources">,
+  source: ParameterSource,
+): boolean {
+  return effectiveParameterSources(definition).includes(source);
+}
+
+export function reservedParameterSourcesError(
+  definition: Pick<BusinessViewParameterDefinition, "name" | "allowedSources">,
+): string | null {
+  const reserved = reservedParameterKind(definition.name);
+  if (reserved === undefined) return null;
+  const allowed = definition.allowedSources ?? DEFAULT_PARAMETER_SOURCES;
+  if (allowed.length === 1 && allowed[0] === reserved) return null;
+  return `Le paramètre réservé '${definition.name}' doit avoir allowedSources exactement ['${reserved}'].`;
+}
 
 export type ParameterCompatibilityStatus = "compatible" | "needs_validation" | "incompatible";
 
@@ -188,14 +237,12 @@ function compareOptions(
   for (const [value, option] of nextByValue) {
     const before = previousByValue.get(value);
     if (before === undefined) {
-      if (previousByValue.size > 0 || true) {
-        changes.push({
-          status: "compatible",
-          code: "OPTION_ADDED",
-          parameter: name,
-          detail: value,
-        });
-      }
+      changes.push({
+        status: "compatible",
+        code: "OPTION_ADDED",
+        parameter: name,
+        detail: value,
+      });
       continue;
     }
     if (before.label !== option.label || before.description !== option.description) {

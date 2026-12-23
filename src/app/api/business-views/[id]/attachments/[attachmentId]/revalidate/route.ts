@@ -5,7 +5,11 @@ import {
   type BusinessViewParameterDefinition,
   diffParameterContracts,
 } from "@/domain/business-views/parameter-contract";
-import { validateBusinessViewParameterValue } from "@/domain/business-views/validation";
+import {
+  type AttachmentParameterDefinition,
+  validateAttachmentParameterBindings,
+  validateAttachmentRuntimeDefaults,
+} from "@/domain/business-views/runtime-attachment";
 import { pgBusinessViewAttachmentRepository } from "@/infrastructure/db/business-views/business-view-attachment-repository";
 import { pgBusinessViewRepository } from "@/infrastructure/db/business-views/business-view-repository";
 import { getPool } from "@/infrastructure/db/pool";
@@ -91,29 +95,18 @@ export async function POST(request: Request, context: Ctx): Promise<NextResponse
     for (const column of exposed)
       if (!columns.has(column))
         errors.push(`Colonne exposée absente du contrat courant : ${column}`);
-    const defsByName = new Map(currentDefs.map((d) => [d.name, d]));
-    for (const binding of attachment.parameterBindings ?? []) {
-      const def = defsByName.get(binding.parameter);
-      if (def === undefined) {
-        errors.push(`Paramètre absent du contrat courant : ${binding.parameter}`);
-        continue;
-      }
-      const allowed = def.allowedSources ?? ["runtime"];
-      if (!allowed.includes(binding.source as never))
-        errors.push(`Source non autorisée pour ${binding.parameter} : ${binding.source}`);
-    }
-    for (const [name, value] of Object.entries(attachment.runtimeDefaults ?? {})) {
-      const def = defsByName.get(name);
-      if (def === undefined) {
-        errors.push(`Valeur par défaut sur paramètre inconnu : ${name}`);
-        continue;
-      }
-      const sources = def.allowedSources ?? ["runtime"];
-      if (sources.includes("system") || sources.includes("actor"))
-        errors.push(`Valeur par défaut interdite pour ${name}`);
-      else if (!validateBusinessViewParameterValue(def, value))
-        errors.push(`Valeur par défaut invalide pour ${name}`);
-    }
+    errors.push(
+      ...validateAttachmentParameterBindings(
+        currentDefs as AttachmentParameterDefinition[],
+        attachment.parameterBindings ?? [],
+      ),
+    );
+    errors.push(
+      ...validateAttachmentRuntimeDefaults(
+        currentDefs as AttachmentParameterDefinition[],
+        attachment.runtimeDefaults ?? {},
+      ),
+    );
     if (diff.status === "incompatible")
       errors.push("Le nouveau contrat est incompatible avec cet attachement.");
     if (errors.length > 0 || diff.status === "incompatible") {

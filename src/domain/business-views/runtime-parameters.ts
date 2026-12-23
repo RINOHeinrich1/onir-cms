@@ -1,9 +1,12 @@
 import {
   type BusinessViewParameterDefinition,
+  effectiveParameterSources,
   MAX_BUSINESS_VIEW_PARAMETER_PAYLOAD_BYTES,
   MAX_BUSINESS_VIEW_PARAMETERS,
   type ParameterRuntimeDefaults,
   type ParameterSource,
+  parameterSourceAllowed,
+  reservedParameterKind,
 } from "./parameter-contract";
 import { validateBusinessViewParameterValue } from "./validation";
 
@@ -95,7 +98,11 @@ function validateDefault(
   errors: RuntimeParameterError[],
 ): boolean {
   const sources = def.allowedSources ?? ["runtime"];
-  if (sources.includes("system") || sources.includes("actor")) {
+  if (
+    reservedParameterKind(def.name) !== undefined ||
+    sources.includes("system") ||
+    sources.includes("actor")
+  ) {
     errors.push({
       code: "RUNTIME_DEFAULT_FORBIDDEN_SOURCE",
       parameter: def.name,
@@ -162,8 +169,7 @@ export function resolveRuntimeParameters(
         });
         continue;
       }
-      const allowed = def.allowedSources ?? ["runtime"];
-      if (!allowed.includes(sourceKey as ParameterSource)) {
+      if (!parameterSourceAllowed(def, sourceKey as ParameterSource)) {
         errors.push({
           code: "SOURCE_NOT_ALLOWED",
           parameter: name,
@@ -207,7 +213,7 @@ export function resolveRuntimeParameters(
   const maskedValues: Record<string, unknown> = {};
 
   for (const def of definitions) {
-    const allowed = def.allowedSources ?? ["runtime"];
+    const allowed = effectiveParameterSources(def);
     let found = false;
     for (const source of RUNTIME_PARAMETER_SOURCES) {
       if (!allowed.includes(source)) continue;

@@ -18,6 +18,7 @@ import {
   type MetricOp,
   type ParameterSource,
 } from "./dsl";
+import { reservedParameterSourcesError } from "./parameter-contract";
 
 export type ValidatedBusinessViewPlan = BusinessViewPlan & { __validated: true };
 
@@ -986,6 +987,16 @@ function parseParameters(raw: unknown, scope: Scope): Map<string, BusinessViewPa
         );
         continue;
       }
+    }
+    const reservedError = reservedParameterSourcesError({
+      name: entry.name,
+      ...(entry.allowedSources === undefined
+        ? {}
+        : { allowedSources: entry.allowedSources as ParameterSource[] }),
+    });
+    if (reservedError !== null) {
+      err(scope.errors, "SOURCE_NOT_ALLOWED", `${path}.allowedSources`, reservedError);
+      continue;
     }
     const optionsRaw = entry.options;
     const options: { value: string; label: string; description?: string }[] = [];

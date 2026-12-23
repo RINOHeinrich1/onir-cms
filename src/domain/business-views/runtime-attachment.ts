@@ -1,4 +1,11 @@
-import type { ParameterRuntimeDefaults, ParameterSource } from "./parameter-contract";
+import {
+  type BusinessViewParameterDefinition,
+  type ParameterRuntimeDefaults,
+  type ParameterSource,
+  parameterSourceAllowed,
+  reservedParameterKind,
+} from "./parameter-contract";
+import { validateBusinessViewParameterValue } from "./validation";
 
 export type BusinessViewSurface = "page" | "widget" | "chat";
 export const BUSINESS_VIEW_SURFACES: readonly BusinessViewSurface[] = ["page", "widget", "chat"];
@@ -44,6 +51,73 @@ export function validateAttachmentShape(input: AttachmentValidationInput): strin
     errors.push("Au moins une colonne exposée est obligatoire.");
   if (new Set(input.exposedColumns).size !== input.exposedColumns.length) {
     errors.push("Les colonnes exposées contiennent un doublon.");
+  }
+  return errors;
+}
+
+export type AttachmentParameterDefinition = Readonly<{
+  name: string;
+  type?: BusinessViewParameterDefinition["type"];
+  allowedSources?: readonly ParameterSource[];
+}>;
+
+export function validateAttachmentParameterBindings(
+  definitions: readonly AttachmentParameterDefinition[],
+  bindings: readonly { parameter?: unknown; source?: unknown }[],
+): string[] {
+  const errors: string[] = [];
+  for (const binding of bindings) {
+    if (typeof binding.parameter !== "string" || typeof binding.source !== "string") {
+      errors.push("Binding de paramètre invalide.");
+      continue;
+    }
+    const definition = definitions.find((item) => item.name === binding.parameter);
+    if (definition === undefined) {
+      errors.push(`Paramètre inconnu dans le binding : ${binding.parameter}`);
+      continue;
+    }
+    if (!parameterSourceAllowed(definition, binding.source as ParameterSource)) {
+      errors.push(`Source non autorisée pour ${binding.parameter} : ${binding.source}`);
+    }
+  }
+  return errors;
+}
+
+export function validateAttachmentRuntimeDefaults(
+  definitions: readonly AttachmentParameterDefinition[],
+  defaults: Readonly<Record<string, unknown>>,
+): string[] {
+  const errors: string[] = [];
+  for (const [name, value] of Object.entries(defaults)) {
+    const definition = definitions.find((item) => item.name === name);
+    if (definition === undefined) {
+      errors.push(`Paramètre inconnu : ${name}`);
+      continue;
+    }
+    const sources = definition.allowedSources ?? ["runtime"];
+    if (
+      reservedParameterKind(name) !== undefined ||
+      sources.includes("system") ||
+      sources.includes("actor")
+    ) {
+      errors.push(`Valeur par défaut interdite pour ${name}.`);
+      continue;
+    }
+    if (
+      definition.type === undefined ||
+      !validateBusinessViewParameterValue(
+        {
+          name,
+          type: definition.type,
+          ...(definition.allowedSources === undefined
+            ? {}
+            : { allowedSources: definition.allowedSources }),
+        },
+        value,
+      )
+    ) {
+      errors.push(`Valeur par défaut invalide pour ${name}.`);
+    }
   }
   return errors;
 }

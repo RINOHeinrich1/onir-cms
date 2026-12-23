@@ -9,7 +9,10 @@ import type {
 import type { BusinessViewCatalog } from "@/domain/business-views/catalog";
 import type { BusinessViewPlan } from "@/domain/business-views/dsl";
 import type { BusinessViewParameterDefinition } from "@/domain/business-views/parameter-contract";
-import { computeParameterContractHashes } from "@/domain/business-views/parameter-contract";
+import {
+  computeParameterContractHashes,
+  parameterSourceAllowed,
+} from "@/domain/business-views/parameter-contract";
 import type {
   BusinessViewAttachment,
   BusinessViewSurface,
@@ -259,7 +262,7 @@ export async function executeBusinessViewForRuntime(
   const bound = attachment.parameterBindings;
   const invalidBinding = bound.some((b) => {
     const def = definitions.find((d) => d.name === b.parameter);
-    return !def || !(def.allowedSources ?? ["runtime"]).includes(b.source);
+    return !def || !parameterSourceAllowed(def, b.source);
   });
   if (
     invalidBinding ||

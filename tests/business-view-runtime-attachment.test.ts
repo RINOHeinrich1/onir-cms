@@ -4,6 +4,8 @@ import {
   type BusinessViewAttachment,
   resolveTemplateBinding,
   validateAttachmentContract,
+  validateAttachmentParameterBindings,
+  validateAttachmentRuntimeDefaults,
   validateAttachmentShape,
 } from "@/domain/business-views/runtime-attachment";
 
@@ -54,6 +56,25 @@ describe("runtime attachment", () => {
       }),
     ).toContain("Les colonnes exposées contiennent un doublon.");
   });
+  it("refuse les sources non privilégiées pour les paramètres réservés", () => {
+    const definitions = [
+      { name: "appUserId", type: "string" as const, allowedSources: ["actor", "runtime"] as const },
+    ];
+    expect(
+      validateAttachmentParameterBindings(definitions, [
+        { parameter: "appUserId", source: "runtime" },
+      ]),
+    ).toEqual(["Source non autorisée pour appUserId : runtime"]);
+    expect(
+      validateAttachmentParameterBindings(definitions, [
+        { parameter: "appUserId", source: "actor" },
+      ]),
+    ).toEqual([]);
+    expect(validateAttachmentRuntimeDefaults(definitions, { appUserId: "bob" })).toEqual([
+      "Valeur par défaut interdite pour appUserId.",
+    ]);
+  });
+
   it("classe compatible / needs_validation / incompatible", () => {
     expect(validateAttachmentContract(attachment, current).status).toBe("compatible");
     expect(validateAttachmentContract(attachment, { ...current, version: 3 }).status).toBe(
