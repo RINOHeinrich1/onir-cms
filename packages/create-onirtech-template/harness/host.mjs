@@ -160,7 +160,22 @@ function hostPage(manifest, opts = {}) {
     resize: () => {},
   };
   const on = (event, cb) => { const s = listeners.get(event) || new Set(); s.add(cb); listeners.set(event, s); return () => s.delete(cb); };
-  const live = () => ({ ...clone(ctx), actions, on });
+  const fixtures = ${JSON.stringify(opts.data ?? {})};
+  const data = {
+    load: async (contract) => {
+      const entry = fixtures[contract];
+      const value = entry && typeof entry === "object" && Object.hasOwn(entry, "default") ? entry.default : entry;
+      if (value === undefined) {
+        return { status: "error", code: "DATA_UNBOUND", message: "Aucune fixture pour " + contract };
+      }
+      return {
+        status: "ok",
+        data: value,
+        meta: { cached: false, generatedAt: new Date().toISOString(), revision: 1, truncated: false },
+      };
+    },
+  };
+  const live = () => ({ ...clone(ctx), actions, on, data });
 
   await import("/template/" + manifest.ui.entry.replace(/^\\.\\//, ""));
   const host = document.getElementById("host");
@@ -192,10 +207,17 @@ const server = createServer(async (req, res) => {
           }
         }
       }
+      let fixtures = {};
+      try {
+        fixtures = JSON.parse(await readFile(join(templateDir, "harness-data.json"), "utf8"));
+      } catch {
+        // Pas de fixtures : data.load renvoie DATA_UNBOUND.
+      }
       const opts = {
         phase: url.searchParams.get("phase") || "identity",
         consent: url.searchParams.get("consent") !== "0",
         params,
+        data: fixtures,
       };
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(hostPage(manifest, opts));

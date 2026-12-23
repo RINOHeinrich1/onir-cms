@@ -23,9 +23,8 @@ for (const mode of ["table", "graph"]) {
     capabilities: ["data"], network: [],
     data: { contracts: [{ key: "ventes", label: "Ventes", description: "Vue métier Ventes par catégorie", provider: "business_view",
       version: 1, loading: "lazy", inputs: [{ key: "categorie", type: "string", required: false }],
-      schema: { type: "object", additionalProperties: true, required: ["columns", "rows", "rowCount", "truncated", "emptyResult", "resolvedParameters", "executedAt", "contractVersion"], properties: {
+      schema: { type: "object", additionalProperties: true, required: ["columns", "rowCount", "truncated", "emptyResult", "resolvedParameters", "executedAt", "contractVersion"], properties: {
         columns: { type: "array", items: { type: "object", additionalProperties: true, required: ["key", "type"], properties: { key: { type: "string" }, label: { type: "string" }, type: { type: "string" } } } },
-        rows: { type: "array", items: { type: "array", items: { type: "string" } } },
         rowCount: { type: "integer" }, truncated: { type: "boolean" }, emptyResult: { type: "boolean" },
         resolvedParameters: { type: "object", additionalProperties: true },
         executedAt: { type: "string" }, contractVersion: { type: "integer" },
