@@ -15,6 +15,7 @@ import type {
   TemplateFicheCondition,
   TemplateFicheConditionOperator,
 } from "@/domain/template-fiche-conditions";
+import { TemplateBusinessViewBindingEditor } from "./TemplateBusinessViewBindingEditor";
 
 type FicheBinding = {
   id: string;
@@ -139,6 +140,18 @@ export function LinkDataBindingsField({
               entry.contractKey === contract.key && entry.linkId === null && entry.surface === null,
           );
           const binding = specificBinding ?? defaultBinding;
+          if (contract.provider === "business_view") {
+            return (
+              <TemplateBusinessViewBindingEditor
+                key={`${templateId}-${templateVersion}-${linkId}-${surface}-${contract.key}`}
+                templateId={templateId}
+                templateVersion={templateVersion}
+                contract={contract}
+                linkId={linkId}
+                surface={surface}
+              />
+            );
+          }
           return (
             <FicheBindingEditor
               key={`${templateId}-${templateVersion}-${linkId}-${surface}-${contract.key}`}
