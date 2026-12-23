@@ -15,7 +15,7 @@ vers la prod ; l'intégration réelle passe par l'**admin** (panneau « Template
 
 ## Prérequis
 
-- Node.js ≥ 20.
+- Node.js 22.12+ (cible officielle des scaffolds et de Vitest 5 ; utiliser le tarball local du SDK tant que 0.5.0 n’est pas publié).
 
 ## Cycle de développement
 

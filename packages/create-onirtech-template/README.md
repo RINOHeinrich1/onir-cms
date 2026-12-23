@@ -39,7 +39,7 @@ Le projet cible `@onirtech/template-sdk` en `^0.5.0`. Cette version n’est pas 
 
 ## Prérequis
 
-- Node.js 20.19+ ou 22.12+ (Vite pour React/Vue).
+- Node.js 22.12+ (Vite pour React/Vue). Utilisez le tarball local du SDK tant que 0.5.0 n’est pas publié.
 - npm.
 
 ## Licence

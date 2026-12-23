@@ -80,7 +80,7 @@ npm run validate
 npm run pack     # release/<id>-<version>.onirtech-template
 ```
 
-Prérequis : Node.js 20.19+ (recommandé 22), npm.
+Prérequis : Node.js 22.12+ (LTS 22), npm. Utilisez le tarball local du SDK tant que 0.5.0 n’est pas publié.
 
 ## Structure d'un projet
 
