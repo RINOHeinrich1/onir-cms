@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { withFicheAccess } from "@/application/fiche-access-context";
 import {
   type BusinessViewScopeInput,
   loadBusinessViewCatalog,
@@ -59,9 +60,12 @@ export async function POST(request: Request): Promise<NextResponse> {
     const ai = await resolveBusinessViewAiClient(pgAiClientFactory(pool), actor.organizationId);
     if (ai === null)
       return NextResponse.json({ error: "Service IA indisponible." }, { status: 503 });
-    const result = await generateBusinessView(
-      { ai, executor: pgBusinessViewExecutor(pool) },
-      { organizationId: actor.organizationId, question, catalog: loaded.catalog },
+    const organizationId = actor.organizationId;
+    const result = await withFicheAccess({ kind: "backoffice", organizationId }, () =>
+      generateBusinessView(
+        { ai, executor: pgBusinessViewExecutor(pool) },
+        { organizationId, question, catalog: loaded.catalog },
+      ),
     );
     if (!result.ok) {
       return NextResponse.json(

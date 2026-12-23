@@ -26,7 +26,7 @@ export type ManageFicheCollectesDependencies = {
 const MAX_FICHE_DEPTH = 3;
 
 function assertFicheGraph(
-  fiches: readonly Pick<FicheCollecteInput, "key" | "label" | "fields">[],
+  fiches: readonly Pick<FicheCollecteInput, "key" | "label" | "fields" | "ownershipPolicy">[],
 ): void {
   const byKey = new Map(fiches.map((fiche) => [fiche.key, fiche]));
   for (const fiche of fiches) {
@@ -37,6 +37,8 @@ function assertFicheGraph(
           `Fiche « ${fiche.label} » : sous-fiche introuvable (${field.ficheKey ?? "vide"})`,
         );
       }
+      if (field.ficheKey !== undefined && byKey.get(field.ficheKey)?.ownershipPolicy === "owner")
+        throw new ValidationError("Un modèle individuel doit rester un modèle racine");
     }
   }
   const visit = (key: string, path: readonly string[], depth: number): void => {
@@ -92,6 +94,7 @@ export async function listFicheCollecteVersions(
 
 function sameFiche(existing: FicheCollecte, input: FicheCollecteInput): boolean {
   return (
+    (existing.ownershipPolicy ?? "shared") === (input.ownershipPolicy ?? "shared") &&
     existing.label === input.label &&
     existing.description === input.description &&
     existing.intent === input.intent &&
@@ -116,6 +119,10 @@ async function publishFiche(
 ): Promise<string> {
   if (seen.has(fiche.key)) {
     throw new ValidationError(`Cycle de sous-fiches détecté autour de « ${fiche.label} »`);
+  }
+  if (fiche.sourceFicheId) {
+    const sourceModel = await deps.fiches.findById(organizationId, fiche.sourceFicheId);
+    if (sourceModel?.ownershipPolicy === "owner") return sourceModel.key;
   }
   const nextSeen = new Set(seen).add(fiche.key);
   const childKeys = new Map<string, string>();
@@ -171,6 +178,8 @@ export async function createFicheCollecte(
   const organizationId = organizationOf(actor);
   const validated = validateFicheCollecte(input);
   if (!validated.ok) throw new ValidationError(validated.errors.join(" ; "));
+  if (validated.value.ownershipPolicy === "owner" && process.env.ONIR_FICHE_OWNERSHIP !== "true")
+    throw new ForbiddenError("Propriété individuelle non activée");
   let key = validated.value.key;
   let suffix = 2;
   while ((await deps.fiches.findByKey(organizationId, key)) !== null) {
@@ -199,7 +208,13 @@ export async function updateFicheCollecte(
     input !== null && typeof input === "object" && !Array.isArray(input)
       ? (input as Record<string, unknown>)
       : {};
+  if (
+    source.ownershipPolicy !== undefined &&
+    source.ownershipPolicy !== (current.ownershipPolicy ?? "shared")
+  )
+    throw new ValidationError("Politique de propriété immuable : créez un nouveau modèle");
   const validated = validateFicheCollecte({
+    ownershipPolicy: current.ownershipPolicy ?? "shared",
     key: "key" in source ? source.key : current.key,
     label: "label" in source ? source.label : current.label,
     description: "description" in source ? source.description : current.description,

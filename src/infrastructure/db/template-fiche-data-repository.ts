@@ -7,6 +7,7 @@ import type { TemplateDefinition } from "@/domain/entities/chat-template";
 import type { TemplateFicheCondition } from "@/domain/template-fiche-conditions";
 import type { TemplateFicheBinding, TemplateFicheBindingScope } from "@/domain/template-fiche-data";
 import { TEMPLATE_FICHE_LIMITS, TemplateFicheError } from "@/domain/template-fiche-mapping";
+import { setFicheAccess } from "@/infrastructure/db/fiche-access-context";
 import { FICHE_RUNTIME_SCOPE_SQL } from "@/infrastructure/db/fiche-runtime-scope";
 import { tenantQuery } from "@/infrastructure/db/tenant-transaction";
 
@@ -230,6 +231,7 @@ export function pgTemplateFicheReader(pool: Pool): TemplateFicheReader {
           input.organizationId,
         ]);
         await client.query("SET LOCAL statement_timeout = '2s'");
+        await setFicheAccess(client, input.organizationId);
         const current = await client.query<{
           version: number;
         }>(

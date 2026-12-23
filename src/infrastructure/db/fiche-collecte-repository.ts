@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from "pg";
-import { ConflictError } from "@/application/errors";
+import { ConflictError, ValidationError } from "@/application/errors";
 import type { BundleModelCreation } from "@/application/ports/chatbot-bundle-structural-writer";
 import type {
   FicheCollecteRepository,
@@ -37,6 +37,7 @@ type Row = {
   chat_link_ids: string[] | null;
   default_scope_mode: string;
   default_chat_link_ids: string[] | null;
+  ownership_policy: "shared" | "owner";
 };
 
 type VersionRow = {
@@ -56,7 +57,7 @@ type VersionRow = {
 };
 
 const COLUMNS =
-  "id, organization_id, key, label, description, intent, fields, statuses, render_template, instructions, version, created_by, created_at, updated_at, is_default, locked, retrieval, scope_mode, chat_link_ids, default_scope_mode, default_chat_link_ids";
+  "id, organization_id, key, label, description, intent, fields, statuses, render_template, instructions, version, created_by, created_at, updated_at, is_default, locked, retrieval, scope_mode, chat_link_ids, default_scope_mode, default_chat_link_ids, ownership_policy";
 function parseFields(value: unknown): TemplateField[] {
   return Array.isArray(value) ? (value as TemplateField[]) : [];
 }
@@ -84,6 +85,7 @@ function toEntity(row: Row): FicheCollecte {
     ...(row.retrieval === null
       ? {}
       : { retrieval: row.retrieval as NonNullable<FicheCollecte["retrieval"]> }),
+    ...(row.ownership_policy === "owner" ? { ownershipPolicy: "owner" as const } : {}),
     scopeMode: row.scope_mode === "restricted" ? "restricted" : "global",
     chatLinkIds: row.chat_link_ids ?? [],
     defaultScopeMode:
@@ -163,11 +165,13 @@ async function insertModel(
   createdBy: string | null,
   version = 1,
 ): Promise<Row> {
+  if (input.ownershipPolicy === "owner" && process.env.ONIR_FICHE_OWNERSHIP !== "true")
+    throw new ValidationError("Propriété individuelle non activée");
   const inserted = await client.query<Row>(
     `INSERT INTO fiche_collectes
        (organization_id, key, label, description, intent, fields,
-        statuses, render_template, instructions, version, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9, $11, $10)
+        statuses, render_template, instructions, version, created_by, ownership_policy)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9, $11, $10, $12)
      RETURNING ${COLUMNS}`,
     [
       organizationId,
@@ -181,6 +185,7 @@ async function insertModel(
       input.instructions,
       createdBy,
       version,
+      input.ownershipPolicy ?? "shared",
     ],
   );
   const row = inserted.rows[0];

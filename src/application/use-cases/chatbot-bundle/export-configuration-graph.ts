@@ -148,6 +148,8 @@ export async function exportConfigurationGraph(
     return register(model);
   }
   async function visit(model: FicheCollecte, ancestors: string[] = []): Promise<void> {
+    if (model.ownershipPolicy === "owner")
+      throw new ValidationError("Export d’un modèle individuel non pris en charge");
     if (ancestors.includes(model.key) || ancestors.length > 3)
       throw new ValidationError("Composition de modèles non portable");
     // Check every path in a shared DAG (not only the first encounter).

@@ -1,5 +1,6 @@
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { NotFoundError, ValidationError } from "@/application/errors";
+import { withFicheAccess } from "@/application/fiche-access-context";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
 import type { FicheRepository, UpdateFicheInput } from "@/application/ports/fiche-repository";
 import type { FieldDefaultRepository } from "@/application/ports/field-default-repository";
@@ -80,6 +81,8 @@ export async function createFiche(
     ficheCollecteId !== null && deps.ficheCollectes !== undefined
       ? await deps.ficheCollectes.findById(organizationId, ficheCollecteId)
       : null;
+  if (model?.ownershipPolicy === "owner")
+    throw new ValidationError("Créez cette fiche depuis une session d’utilisateur inscrit");
   const scopeMode = parseScopeMode(source.scopeMode) ?? model?.defaultScopeMode ?? "inherit";
   const chatLinkIds =
     source.chatLinkIds !== undefined
@@ -133,56 +136,61 @@ export async function updateFiche(
   input: unknown,
 ): Promise<Fiche> {
   assertCan(actor, "project:write");
-  const organizationId = organizationOf(actor);
-  const existing = await deps.fiches.findById(organizationId, id);
-  if (existing === null) throw new NotFoundError("Fiche introuvable");
-  const source =
-    input !== null && typeof input === "object" && !Array.isArray(input)
-      ? (input as Record<string, unknown>)
-      : {};
-  const patch: UpdateFicheInput = {};
-  if (typeof source.archivee === "boolean") patch.archivee = source.archivee;
+  return withFicheAccess(
+    { kind: "backoffice", organizationId: organizationOf(actor) },
+    async () => {
+      const organizationId = organizationOf(actor);
+      const existing = await deps.fiches.findById(organizationId, id);
+      if (existing === null) throw new NotFoundError("Fiche introuvable");
+      const source =
+        input !== null && typeof input === "object" && !Array.isArray(input)
+          ? (input as Record<string, unknown>)
+          : {};
+      const patch: UpdateFicheInput = {};
+      if (typeof source.archivee === "boolean") patch.archivee = source.archivee;
 
-  if (source.data !== undefined) {
-    const rawData =
-      source.data !== null && typeof source.data === "object" && !Array.isArray(source.data)
-        ? (source.data as Record<string, unknown>)
-        : {};
-    const definition = existing.definition ?? MANUAL_FICHE_DEFINITION;
-    const defaulted = await applyFicheFieldDefaults({
-      definition,
-      data: rawData,
-      mode: "update",
-      organizationId,
-      ficheCollecteId: existing.ficheCollecteId ?? "",
-      ...(deps.fieldDefaults === undefined ? {} : { repository: deps.fieldDefaults }),
-    });
-    const validated = validateTemplateData(definition, defaulted.data, {}, true);
-    if (!validated.ok) throw new ValidationError(validated.errors.join(" ; "));
-    await validateDataResources(
-      definition,
-      validated.value,
-      organizationId,
-      deps.readResourceMetadata,
-      existing.data,
-    );
-    patch.data = validated.value;
-  }
-  if (source.scopeMode !== undefined) {
-    const scopeMode = parseScopeMode(source.scopeMode);
-    if (scopeMode === null) throw new ValidationError("Portée invalide");
-    patch.scopeMode = scopeMode;
-  }
-  if (source.chatLinkIds !== undefined) patch.chatLinkIds = stringIds(source.chatLinkIds);
-  if (patch.scopeMode === "restricted") {
-    const linkIds = patch.chatLinkIds ?? existing.chatLinkIds ?? [];
-    if (linkIds.length === 0) {
-      throw new ValidationError("Une fiche restreinte doit cibler au moins un chatbot");
-    }
-  }
-  const updated = await deps.fiches.update(organizationId, id, patch);
-  if (updated === null) throw new NotFoundError("Fiche introuvable");
-  return updated;
+      if (source.data !== undefined) {
+        const rawData =
+          source.data !== null && typeof source.data === "object" && !Array.isArray(source.data)
+            ? (source.data as Record<string, unknown>)
+            : {};
+        const definition = existing.definition ?? MANUAL_FICHE_DEFINITION;
+        const defaulted = await applyFicheFieldDefaults({
+          definition,
+          data: rawData,
+          mode: "update",
+          organizationId,
+          ficheCollecteId: existing.ficheCollecteId ?? "",
+          ...(deps.fieldDefaults === undefined ? {} : { repository: deps.fieldDefaults }),
+        });
+        const validated = validateTemplateData(definition, defaulted.data, {}, true);
+        if (!validated.ok) throw new ValidationError(validated.errors.join(" ; "));
+        await validateDataResources(
+          definition,
+          validated.value,
+          organizationId,
+          deps.readResourceMetadata,
+          existing.data,
+        );
+        patch.data = validated.value;
+      }
+      if (source.scopeMode !== undefined) {
+        const scopeMode = parseScopeMode(source.scopeMode);
+        if (scopeMode === null) throw new ValidationError("Portée invalide");
+        patch.scopeMode = scopeMode;
+      }
+      if (source.chatLinkIds !== undefined) patch.chatLinkIds = stringIds(source.chatLinkIds);
+      if (patch.scopeMode === "restricted") {
+        const linkIds = patch.chatLinkIds ?? existing.chatLinkIds ?? [];
+        if (linkIds.length === 0) {
+          throw new ValidationError("Une fiche restreinte doit cibler au moins un chatbot");
+        }
+      }
+      const updated = await deps.fiches.update(organizationId, id, patch);
+      if (updated === null) throw new NotFoundError("Fiche introuvable");
+      return updated;
+    },
+  );
 }
 
 /** Met à jour la permission appliquée aux nouvelles fiches du modèle. */
@@ -289,7 +297,12 @@ export async function listFiches(
   statusKeys: string[] | null = null,
 ): Promise<Fiche[]> {
   assertCan(actor, "project:read");
-  return deps.fiches.list(organizationOf(actor), filter, linkLabel, statusKeys);
+  return withFicheAccess(
+    { kind: "backoffice", organizationId: organizationOf(actor) },
+    async () => {
+      return deps.fiches.list(organizationOf(actor), filter, linkLabel, statusKeys);
+    },
+  );
 }
 
 /** US-FICHE-002 — archive / désarchive une fiche (admin/marketeur). */
@@ -300,11 +313,16 @@ export async function setFicheArchivee(
   archivee: boolean,
 ): Promise<Fiche> {
   assertCan(actor, "project:write");
-  const updated = await deps.fiches.setArchivee(organizationOf(actor), id, archivee);
-  if (updated === null) {
-    throw new NotFoundError("Fiche introuvable");
-  }
-  return updated;
+  return withFicheAccess(
+    { kind: "backoffice", organizationId: organizationOf(actor) },
+    async () => {
+      const updated = await deps.fiches.setArchivee(organizationOf(actor), id, archivee);
+      if (updated === null) {
+        throw new NotFoundError("Fiche introuvable");
+      }
+      return updated;
+    },
+  );
 }
 
 /** US-FICHE-001 — lecture d'une fiche (lecture tous rôles). */
@@ -314,12 +332,16 @@ export async function getFiche(
   id: string,
 ): Promise<Fiche> {
   assertCan(actor, "project:read");
-
-  const fiche = await deps.fiches.findById(organizationOf(actor), id);
-  if (fiche === null) {
-    throw new NotFoundError("Fiche introuvable");
-  }
-  return fiche;
+  return withFicheAccess(
+    { kind: "backoffice", organizationId: organizationOf(actor) },
+    async () => {
+      const fiche = await deps.fiches.findById(organizationOf(actor), id);
+      if (fiche === null) {
+        throw new NotFoundError("Fiche introuvable");
+      }
+      return fiche;
+    },
+  );
 }
 
 /** Suppression limitée aux fiches créées temporairement par cet acteur. */
@@ -329,5 +351,12 @@ export async function deleteTemporaryFiche(
   id: string,
 ): Promise<boolean> {
   assertCan(actor, "project:write");
-  return (await deps.fiches.deleteTemporaryDraft?.(organizationOf(actor), id, actor.id)) === true;
+  return withFicheAccess(
+    { kind: "backoffice", organizationId: organizationOf(actor) },
+    async () => {
+      return (
+        (await deps.fiches.deleteTemporaryDraft?.(organizationOf(actor), id, actor.id)) === true
+      );
+    },
+  );
 }

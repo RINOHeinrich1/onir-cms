@@ -19,6 +19,8 @@ export async function resolveProfileModelId(
   if (deps.fiches !== undefined) {
     const model = await deps.fiches.findById(organizationId, modelId);
     if (model === null) throw new ValidationError("Modèle de profil introuvable");
+    if (model.ownershipPolicy === "owner")
+      throw new ValidationError("Un modèle de données individuelles ne peut pas servir de profil");
   }
   if (deps.links !== undefined) {
     const links = await deps.links.list(organizationId);

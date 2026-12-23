@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { withFicheAccess } from "@/application/fiche-access-context";
 import {
   type BusinessViewScopeInput,
   loadBusinessViewCatalog,
@@ -110,13 +111,16 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       );
     }
     const executor = pgBusinessViewExecutor(pool);
-    const outcome = await executor.execute({
-      organizationId: actor.organizationId,
-      sql: compiled.value.sql,
-      compiled: compiled.value,
-      parameters: resolved.value.maskedValues,
-      maxRows: loaded.catalog.maxLimit,
-    });
+    const organizationId = actor.organizationId;
+    const outcome = await withFicheAccess({ kind: "backoffice", organizationId }, () =>
+      executor.execute({
+        organizationId,
+        sql: compiled.value.sql,
+        compiled: compiled.value,
+        parameters: resolved.value.maskedValues,
+        maxRows: loaded.catalog.maxLimit,
+      }),
+    );
     const execution =
       outcome.status === "error"
         ? {

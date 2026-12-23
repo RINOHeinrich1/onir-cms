@@ -1,4 +1,5 @@
 import { ficheResourceResponse } from "@/app/api/_lib/fiche-resource-response";
+import { withFicheAccess } from "@/application/fiche-access-context";
 import { readFicheResource } from "@/application/use-cases/fiches/resources/read-fiche-resource";
 import { loadTemplateSpec } from "@/application/use-cases/visual-templates/link-template";
 import { resolveTemplateFicheBinding } from "@/application/use-cases/visual-templates/resolve-template-fiche-binding";
@@ -21,6 +22,7 @@ import {
   verifyTemplateResourceAccess,
 } from "@/lib/template-resource-token";
 import { errorResponse } from "../../_lib/errors";
+import { requireRegisteredLinkAccess } from "../../_lib/registered-link-access";
 
 export const dynamic = "force-dynamic";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -105,17 +107,37 @@ export async function GET(request: Request): Promise<Response> {
       binding.modelId !== access.modelId
     )
       return notFound();
-    const key = await resolveProjectedTemplateResource(
-      { models: pgFicheCollecteRepository(pool), reader: pgTemplateFicheReader(pool) },
-      {
-        organizationId: access.organizationId,
-        linkId: access.linkId,
-        templateVersionId: access.templateVersionId,
-        surface: access.surface,
-        contract,
-        binding,
-      },
-      access,
+    const model = await pgFicheCollecteRepository(pool).findById(
+      access.organizationId,
+      access.modelId,
+    );
+    if (!model) return notFound();
+    const registered =
+      model.ownershipPolicy === "owner"
+        ? await requireRegisteredLinkAccess(link, request, access.surface)
+        : null;
+    const key = await withFicheAccess(
+      registered
+        ? {
+            kind: "registered",
+            organizationId: link.organizationId,
+            linkId: link.id,
+            appUserId: registered.appUser.id,
+          }
+        : undefined,
+      () =>
+        resolveProjectedTemplateResource(
+          { models: pgFicheCollecteRepository(pool), reader: pgTemplateFicheReader(pool) },
+          {
+            organizationId: access.organizationId,
+            linkId: access.linkId,
+            templateVersionId: access.templateVersionId,
+            surface: access.surface,
+            contract,
+            binding,
+          },
+          access,
+        ),
     );
     if (key === null) return notFound();
     const file = await readFicheResource(

@@ -88,6 +88,8 @@ export async function importFicheModel(
     keys.add(model.key);
     const result = validateFicheCollecte(model);
     if (!result.ok) throw new ValidationError(result.errors.join(" ; "));
+    if (result.value.ownershipPolicy === "owner")
+      throw new ValidationError("Import d’un modèle individuel non pris en charge");
     if (result.value.key !== model.key) throw new ValidationError("Clé de modèle non canonique");
     validated.push({ model, input: result.value });
   }

@@ -77,6 +77,7 @@ type Draft = {
   statuses: StatusDraft[];
   defaultScopeMode: "global" | "restricted" | "none";
   defaultChatLinkIds: string[];
+  ownershipPolicy: "shared" | "owner";
 };
 
 function newId(): string {
@@ -152,6 +153,7 @@ function draftFromFiche(fiche: FicheCollecteDto | null): Draft {
         },
       ],
       statuses: [],
+      ownershipPolicy: "shared",
       defaultScopeMode: "global",
       defaultChatLinkIds: [],
     };
@@ -164,6 +166,7 @@ function draftFromFiche(fiche: FicheCollecteDto | null): Draft {
     renderTemplate: fiche.renderTemplate,
     instructions: fiche.instructions,
     statuses: fiche.statuses,
+    ownershipPolicy: fiche.ownershipPolicy ?? "shared",
     defaultScopeMode: fiche.defaultScopeMode ?? "global",
     defaultChatLinkIds: fiche.defaultChatLinkIds ?? [],
     fields: fiche.fields.map((field) => ({
@@ -292,6 +295,7 @@ function payload(draft: Draft): Record<string, unknown> {
       : fields.map((field) => `- **${field.label}** : {{${field.name}}}`).join("\n")) +
     "\n";
   return {
+    ownershipPolicy: draft.ownershipPolicy,
     key: draft.key.trim(),
     label: draft.label.trim(),
     description: draft.description.trim(),
@@ -471,6 +475,25 @@ export function FicheCollecteForm({
         />
       </label>
 
+      <label className="field">
+        Propriété des données
+        <UiSelect
+          value={draft.ownershipPolicy}
+          disabled={fiche !== null}
+          onChange={(event) =>
+            setDraft({ ...draft, ownershipPolicy: event.target.value as Draft["ownershipPolicy"] })
+          }
+        >
+          <option value="shared">Données partagées (permissions existantes)</option>
+          <option value="owner">Données individuelles (utilisateur inscrit)</option>
+        </UiSelect>
+      </label>
+      {draft.ownershipPolicy === "owner" ? (
+        <p className="hint">
+          owner_id : identité système en lecture seule, attribuée à la création depuis la session de
+          l’utilisateur inscrit. Politique immuable après création.
+        </p>
+      ) : null}
       <label className="field">
         Permission par défaut des nouvelles fiches
         <UiSelect

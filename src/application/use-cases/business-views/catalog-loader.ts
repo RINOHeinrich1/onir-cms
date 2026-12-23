@@ -112,8 +112,23 @@ export async function loadBusinessViewCatalog(
                 ],
       });
     }
+    if (model.ownershipPolicy === "owner") {
+      fields.push({
+        alias: "owner_id",
+        path: "owner_id",
+        column: "app_user_id",
+        label: "Propriétaire (utilisateur inscrit)",
+        type: "string",
+        nullable: true,
+        filterable: true,
+        groupable: false,
+        aggregatable: false,
+        operators: ["eq", "neq", "isNull", "notNull"],
+      });
+    }
     return {
       modelId: model.id,
+      ...(model.ownershipPolicy === "owner" ? { ownershipPolicy: "owner" as const } : {}),
       modelVersion: model.version,
       label: model.label,
       fields,

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { withFicheAccess } from "@/application/fiche-access-context";
 import { loadTemplateSpec } from "@/application/use-cases/visual-templates/link-template";
 import {
   loadTemplateData,
@@ -112,14 +113,25 @@ export async function POST(request: Request): Promise<NextResponse> {
 
     const deps: TemplateDataDependencies = await templateDataDependencies(pool);
 
-    const result = await loadTemplateData(deps, {
-      link,
-      spec,
-      contractKey: contract,
-      surface: channelKind,
-      inputs: body.inputs,
-      ...(registered ? { appUserId: registered.appUser.id } : {}),
-    });
+    const result = await withFicheAccess(
+      registered
+        ? {
+            kind: "registered",
+            organizationId: link.organizationId,
+            linkId: link.id,
+            appUserId: registered.appUser.id,
+          }
+        : undefined,
+      () =>
+        loadTemplateData(deps, {
+          link,
+          spec,
+          contractKey: contract,
+          surface: channelKind,
+          inputs: body.inputs,
+          ...(registered ? { appUserId: registered.appUser.id } : {}),
+        }),
+    );
     return NextResponse.json(result, { status: 200 });
   } catch (error) {
     return errorResponse(error);

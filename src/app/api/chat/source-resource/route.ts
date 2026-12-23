@@ -1,4 +1,5 @@
 import { ficheResourceResponse } from "@/app/api/_lib/fiche-resource-response";
+import { withFicheAccess } from "@/application/fiche-access-context";
 import { readFicheResource } from "@/application/use-cases/fiches/resources/read-fiche-resource";
 import { resolveSourcePathUsage } from "@/domain/conversation-source-fields";
 import { ficheResourceForField } from "@/domain/fiche-resource";
@@ -18,6 +19,7 @@ import {
 } from "@/lib/conversation-source-token";
 import { sourceResourceDigest } from "@/lib/source-resource-digest";
 import { errorResponse } from "../../_lib/errors";
+import { requireRegisteredLinkAccess } from "../../_lib/registered-link-access";
 
 export const dynamic = "force-dynamic";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -78,11 +80,26 @@ export async function GET(request: Request): Promise<Response> {
       resolveSourcePathUsage(selection, access.fieldKey) !== "context_and_source"
     )
       return notFound();
-    const rows = await pgFicheRepository(pool).listForModelRuntime?.(
-      access.organizationId,
-      access.linkId,
-      access.modelKey,
-      [access.sourceId],
+    const registered =
+      model.ownershipPolicy === "owner"
+        ? await requireRegisteredLinkAccess(link, request, link.surface)
+        : null;
+    const rows = await withFicheAccess(
+      registered
+        ? {
+            kind: "registered",
+            organizationId: link.organizationId,
+            linkId: link.id,
+            appUserId: registered.appUser.id,
+          }
+        : undefined,
+      () =>
+        pgFicheRepository(pool).listForModelRuntime?.(
+          access.organizationId,
+          access.linkId,
+          access.modelKey,
+          [access.sourceId],
+        ),
     );
     const fiche = rows?.find((entry) => entry.id === access.sourceId);
     if (

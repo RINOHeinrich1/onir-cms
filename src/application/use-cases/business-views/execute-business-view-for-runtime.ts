@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { ficheAccessFor } from "@/application/fiche-access-context";
 import type { BusinessViewAttachmentRepository } from "@/application/ports/business-view-attachment-repository";
 import type { BusinessViewExecutor } from "@/application/ports/business-view-executor";
 import type {
@@ -295,6 +296,18 @@ export async function executeBusinessViewForRuntime(
       }
     }
   }
+  const ownerScoped = input.catalog.models.some((model) => model.ownershipPolicy === "owner");
+  if (ownerScoped) {
+    const access = ficheAccessFor(input.organizationId);
+    if (access?.kind !== "registered" || access.linkId !== input.chatLinkId)
+      return {
+        ok: false,
+        error: {
+          code: "INVALID_PARAMETERS",
+          message: "Session d’utilisateur inscrit requise pour une vue individuelle.",
+        },
+      };
+  }
   const resolved = resolveBusinessViewRuntimeParameters({
     definitions,
     runtimeDefaultsView: view.runtimeDefaults ?? {},
@@ -331,6 +344,8 @@ export async function executeBusinessViewForRuntime(
   // Authorization, resolution and compilation must succeed even on cache hits.
   const cacheable =
     input.useCache &&
+    !ownerScoped &&
+    ficheAccessFor(input.organizationId)?.kind !== "registered" &&
     runtimeCacheEnabled() &&
     attachment.cacheTtlSeconds > 0 &&
     !definitions.some((d) => d.sensitive || d.allowedSources?.includes("actor")) &&

@@ -5,6 +5,7 @@ import type {
   BusinessViewExecutor,
   ExecuteBusinessViewInput,
 } from "@/application/ports/business-view-executor";
+import { setFicheAccess } from "@/infrastructure/db/fiche-access-context";
 
 const FORBIDDEN_SQL =
   /\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|REVOKE|COPY|CALL|DO|VACUUM|ANALYZE|REINDEX|CLUSTER|SET|RESET|LISTEN|NOTIFY|PREPARE|EXECUTE|DEALLOCATE)\b/i;
@@ -69,6 +70,7 @@ export function pgBusinessViewExecutor(pool: Pool): BusinessViewExecutor {
         await client.query("SELECT set_config('app.organization_id', $1, true)", [
           input.organizationId,
         ]);
+        await setFicheAccess(client, input.organizationId);
         const values = input.compiled.params.map((param) => param.value);
         const result = await client.query({
           text: input.sql,

@@ -46,6 +46,7 @@ export type FicheCollecte = {
   /** Permission appliquée aux nouvelles fiches du modèle. */
   defaultScopeMode?: "global" | "restricted" | "none";
   defaultChatLinkIds?: string[];
+  ownershipPolicy?: "shared" | "owner";
   createdBy: string | null;
   createdAt: string;
   updatedAt: string;
@@ -60,6 +61,7 @@ export type FicheCollecteInput = {
   statuses: FicheStatusDefinition[];
   renderTemplate: string;
   instructions: string;
+  ownershipPolicy?: "shared" | "owner";
 };
 
 export type FicheCollecteValidationError = string;
@@ -99,6 +101,15 @@ export function validateFicheCollecte(
     renderTemplate,
   });
   if (!validated.ok) errors.push(...validated.errors);
+  const ownershipPolicy = source.ownershipPolicy === undefined ? "shared" : source.ownershipPolicy;
+  if (ownershipPolicy !== "shared" && ownershipPolicy !== "owner")
+    errors.push("Politique de propriété invalide");
+  if (
+    ownershipPolicy === "owner" &&
+    validated.ok &&
+    validated.value.fields.some((field) => field.name === "owner_id")
+  )
+    errors.push("owner_id est une métadonnée système réservée");
   if (errors.length > 0) return { ok: false, errors };
 
   return {
@@ -106,6 +117,9 @@ export function validateFicheCollecte(
     value: {
       key,
       label,
+      ...(source.ownershipPolicy === undefined
+        ? {}
+        : { ownershipPolicy: ownershipPolicy as "shared" | "owner" }),
       description: text(source.description).slice(0, MAX_TEXT),
       intent: text(source.intent).slice(0, MAX_TEXT),
       fields: validated.ok ? validated.value.fields : [],

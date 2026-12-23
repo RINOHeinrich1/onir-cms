@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ChatbotBlockedError } from "@/application/errors";
+import { withFicheAccess } from "@/application/fiche-access-context";
 import { finishConversation } from "@/application/use-cases/chat/finish-conversation";
 import { recordConversationIncident } from "@/application/use-cases/conversations/conversation-incidents";
 import { pgAiClientFactory } from "@/infrastructure/ai/ai-client-factory";
@@ -39,29 +40,31 @@ export async function POST(request: Request): Promise<NextResponse> {
       return NextResponse.json({ error: "Conversation manquante" }, { status: 400 });
     }
     conversationId = parsedConversationId;
-    await requireConversationAccess(conversationId, request);
+    const authorized = await requireConversationAccess(conversationId, request);
     const abandonPending = body?.abandonPending === true;
     const pool = getPool();
-    const finished = await finishConversation(
-      {
-        organizations: pgOrganizationRepository(pool),
-        links: pgChatLinkRepository(pool),
-        conversations: pgConversationRepository(pool),
-        appUsers: pgAppUserRepository(pool),
-        fiches: pgFicheRepository(pool),
-        attachments: pgAttachmentRepository(pool),
-        ai: pgAiClientFactory(pool),
-        conversationFields: pgConversationFieldRepository(pool),
-        configs: pgChatbotConfigRepository(pool),
-        ficheInstances: pgConversationFicheInstanceRepository(pool),
-        ficheEvents: {
-          endpoints: pgWebhookEndpointRepository(pool),
-          events: pgFicheEventRepository(pool),
+    const finished = await withFicheAccess(authorized.ficheAccess, () =>
+      finishConversation(
+        {
+          organizations: pgOrganizationRepository(pool),
+          links: pgChatLinkRepository(pool),
+          conversations: pgConversationRepository(pool),
+          appUsers: pgAppUserRepository(pool),
+          fiches: pgFicheRepository(pool),
           attachments: pgAttachmentRepository(pool),
+          ai: pgAiClientFactory(pool),
+          conversationFields: pgConversationFieldRepository(pool),
+          configs: pgChatbotConfigRepository(pool),
+          ficheInstances: pgConversationFicheInstanceRepository(pool),
+          ficheEvents: {
+            endpoints: pgWebhookEndpointRepository(pool),
+            events: pgFicheEventRepository(pool),
+            attachments: pgAttachmentRepository(pool),
+          },
         },
-      },
-      conversationId,
-      { abandonPending },
+        authorized.id,
+        { abandonPending },
+      ),
     );
 
     const fiches = await Promise.all(

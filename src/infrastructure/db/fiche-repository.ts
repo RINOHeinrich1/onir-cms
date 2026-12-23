@@ -8,6 +8,7 @@ import type {
 import type { RecordExportReader } from "@/application/use-cases/chatbot-bundle/export-record-data";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
 import type { Fiche, FicheArchiveFilter } from "@/domain/entities/fiche";
+import { setFicheAccess } from "@/infrastructure/db/fiche-access-context";
 import { FICHE_RUNTIME_SCOPE_SQL } from "@/infrastructure/db/fiche-runtime-scope";
 import { tenantQuery } from "@/infrastructure/db/tenant-transaction";
 
@@ -242,6 +243,7 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
       try {
         await client.query("BEGIN");
         await client.query("SELECT set_config('app.organization_id', $1, true)", [organizationId]);
+        await setFicheAccess(client, organizationId);
         const fiche = await insertFicheInTransaction(client, organizationId, input);
         await client.query("COMMIT");
         return fiche;
@@ -258,6 +260,7 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
       try {
         await client.query("BEGIN");
         await client.query("SELECT set_config('app.organization_id', $1, true)", [organizationId]);
+        await setFicheAccess(client, organizationId);
         const current = await client.query<{ id: string }>(
           `SELECT id FROM fiches WHERE organization_id = $1 AND id = $2 FOR UPDATE`,
           [organizationId, id],
@@ -354,6 +357,7 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
       try {
         await client.query("BEGIN");
         await client.query("SELECT set_config('app.organization_id', $1, true)", [organizationId]);
+        await setFicheAccess(client, organizationId);
         const existing = await client.query<{ id: string }>(
           `SELECT id FROM fiches WHERE organization_id = $1 AND id = ANY($2::uuid[]) FOR UPDATE`,
           [organizationId, unique],
@@ -424,6 +428,7 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
       try {
         await client.query("BEGIN");
         await client.query("SELECT set_config('app.organization_id', $1, true)", [organizationId]);
+        await setFicheAccess(client, organizationId);
         await client.query(
           "SELECT id FROM fiches WHERE organization_id = $1 AND id::text = $2 FOR UPDATE",
           [organizationId, id],

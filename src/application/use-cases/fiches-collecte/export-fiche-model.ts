@@ -51,6 +51,8 @@ export async function exportFicheModel(
     seen.add(model.key);
     if (model.scopeMode === "restricted" || model.defaultScopeMode === "restricted")
       warnings.push(`${model.key} : portée restreinte non portable, exportée en none.`);
+    if (model.ownershipPolicy === "owner")
+      throw new ValidationError("Export d’un modèle individuel non pris en charge");
     ordered.push(exportedModel(model));
   };
   visit(root);

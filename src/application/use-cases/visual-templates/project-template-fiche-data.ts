@@ -1,3 +1,4 @@
+import { ficheAccessFor } from "@/application/fiche-access-context";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
 import type { TemplateFicheReader } from "@/application/ports/template-fiche-data-repository";
 import type { TemplateDataContract } from "@/domain/data-contracts";
@@ -43,6 +44,18 @@ export async function projectTemplateFicheData(
   const root = await deps.models.findById(input.organizationId, binding.modelId);
   if (!root || root.id !== binding.modelId || root.organizationId !== input.organizationId)
     throw new TemplateFicheError("DATA_UNAUTHORIZED", "$", "Modèle hors périmètre");
+  if (root.ownershipPolicy === "owner") {
+    const access = ficheAccessFor(input.organizationId);
+    if (
+      access?.kind !== "backoffice" &&
+      (access?.kind !== "registered" || access.linkId !== input.linkId)
+    )
+      throw new TemplateFicheError(
+        "DATA_UNAUTHORIZED",
+        "$",
+        "Session d’utilisateur inscrit requise",
+      );
+  }
   // Collecte bornée des IDs déclarés. Aucun chargement de l'ensemble des modèles.
   const models = new Map<string, FicheCollecte>([[root.id, root]]);
   const ids = new Set<string>();
@@ -66,6 +79,12 @@ export async function projectTemplateFicheData(
     const model = await deps.models.findById(input.organizationId, id);
     if (!model || model.id !== id || model.organizationId !== input.organizationId)
       throw new TemplateFicheError("DATA_UNAUTHORIZED", "$", "Sous-modèle hors périmètre");
+    if (model.ownershipPolicy === "owner")
+      throw new TemplateFicheError(
+        "DATA_UNAUTHORIZED",
+        "$",
+        "Modèle individuel imbriqué non pris en charge",
+      );
     models.set(id, model);
   }
   const compiled = compileFicheMapping({

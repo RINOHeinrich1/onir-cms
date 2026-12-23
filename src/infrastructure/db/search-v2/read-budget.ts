@@ -1,5 +1,10 @@
 import type { Pool, QueryResult, QueryResultRow } from "pg";
+import { ficheAccessFor } from "@/application/fiche-access-context";
 import type { SearchReadErrorCode } from "@/application/ports/search-v2-reader";
+import {
+  FICHE_ACCESS_SETTINGS_SQL,
+  ficheAccessSettings,
+} from "@/infrastructure/db/fiche-access-context";
 
 export const SEARCH_READ_LIMITS = Object.freeze({
   totalMs: 8000,
@@ -183,6 +188,7 @@ export async function withSearchReadTransaction<T>(
         "SELECT set_config('statement_timeout', $1, true), set_config('app.organization_id', $2, true)",
         [`${Math.min(SEARCH_READ_LIMITS.statementMs, remaining(deadline, signal))}ms`, tenant],
       );
+      if (ficheAccessFor(tenant)) await raw(FICHE_ACCESS_SETTINGS_SQL, ficheAccessSettings(tenant));
       const result = await run({
         query: async <R extends QueryResultRow>(text: string, values?: readonly unknown[]) => {
           await raw("SELECT set_config('statement_timeout', $1, true)", [

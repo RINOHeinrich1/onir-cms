@@ -7,7 +7,6 @@ import type {
 } from "@/domain/business-views/catalog";
 import type {
   BusinessViewPlan,
-  BusinessViewPlanBody,
   CompareOp,
   Expr,
   Metric,
@@ -185,6 +184,12 @@ function fieldSql(
     };
   }
   ctx.sourceModes.add("jsonb");
+  if (
+    model.ownershipPolicy === "owner" &&
+    field.alias === "owner_id" &&
+    field.column === "app_user_id"
+  )
+    return { sql: `${alias}.app_user_id::text`, type: "string", field, model };
   const json = jsonbValueExpr(alias, field.path);
   const text = jsonbTextExpr(alias, field.path);
   if (field.type === "number") {

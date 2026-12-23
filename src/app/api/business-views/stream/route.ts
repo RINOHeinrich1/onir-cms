@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { withFicheAccess } from "@/application/fiche-access-context";
 import {
   type BusinessViewScopeInput,
   loadBusinessViewCatalog,
@@ -84,22 +85,24 @@ export async function POST(request: Request): Promise<Response> {
               typeof body?.maxAttempts === "number" && Number.isInteger(body.maxAttempts)
                 ? Math.max(1, Math.min(8, body.maxAttempts))
                 : 3;
-            const result = await generateBusinessView(
-              {
-                ai,
-                executor: pgBusinessViewExecutor(pool),
-                onEvent: (event) => {
-                  traceEvents.push(event);
-                  send("trace", event);
+            const result = await withFicheAccess({ kind: "backoffice", organizationId }, () =>
+              generateBusinessView(
+                {
+                  ai,
+                  executor: pgBusinessViewExecutor(pool),
+                  onEvent: (event) => {
+                    traceEvents.push(event);
+                    send("trace", event);
+                  },
                 },
-              },
-              {
-                organizationId,
-                question,
-                catalog: loaded.catalog,
-                maxAttempts,
-                ...(retryGuidance === undefined ? {} : { retryGuidance }),
-              },
+                {
+                  organizationId,
+                  question,
+                  catalog: loaded.catalog,
+                  maxAttempts,
+                  ...(retryGuidance === undefined ? {} : { retryGuidance }),
+                },
+              ),
             );
             if (!result.ok) {
               let runId: string | null = null;

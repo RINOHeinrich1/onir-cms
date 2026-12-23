@@ -1,5 +1,6 @@
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { ConflictError, NotFoundError, ValidationError } from "@/application/errors";
+import { withFicheAccess } from "@/application/fiche-access-context";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
 import type { TemplateFicheBindingRepository } from "@/application/ports/template-fiche-data-repository";
@@ -103,6 +104,7 @@ export async function previewTemplateFicheBinding(
   const models = await deps.models.list(organizationId);
   const root = models.find((model) => model.id === modelId);
   if (root === undefined) throw new ValidationError("Modèle introuvable");
+  if (root.ownershipPolicy === "owner") assertCan(actor, "project:read");
   const maxRows = typeof body.maxRows === "number" ? body.maxRows : 100;
   const mapping = body.mapping;
   if (mapping === null || mapping === undefined) throw new ValidationError("Mapping requis");
@@ -114,38 +116,40 @@ export async function previewTemplateFicheBinding(
     if (error instanceof Error) throw new ValidationError(error.message);
     throw error;
   }
-  const result = await projectTemplateFicheData(
-    {
-      models: deps.models,
-      reader: deps.reader,
-      resolveResource: async (resource) => {
-        const url = ficheDashboardResourceUrl(resource.reference);
-        if (url === null) throw new ValidationError("Ressource invalide");
-        return new URL(url, appUrl()).toString();
+  const result = await withFicheAccess({ kind: "backoffice", organizationId }, () =>
+    projectTemplateFicheData(
+      {
+        models: deps.models,
+        reader: deps.reader,
+        resolveResource: async (resource) => {
+          const url = ficheDashboardResourceUrl(resource.reference);
+          if (url === null) throw new ValidationError("Ressource invalide");
+          return new URL(url, appUrl()).toString();
+        },
       },
-    },
-    {
-      organizationId,
-      linkId,
-      templateVersionId: templateVersion.id,
-      surface,
-      contract,
-      binding: {
+      {
         organizationId,
-        templateVersionId: templateVersion.id,
-        contractKey,
         linkId,
+        templateVersionId: templateVersion.id,
         surface,
-        id: "preview",
-        revision: 0,
-        mode: "fiche_model",
-        modelId: root.id,
-        modelVersion: root.version,
-        mapping,
-        conditions,
-        maxRows,
+        contract,
+        binding: {
+          organizationId,
+          templateVersionId: templateVersion.id,
+          contractKey,
+          linkId,
+          surface,
+          id: "preview",
+          revision: 0,
+          mode: "fiche_model",
+          modelId: root.id,
+          modelVersion: root.version,
+          mapping,
+          conditions,
+          maxRows,
+        },
       },
-    },
+    ),
   );
   return result;
 }

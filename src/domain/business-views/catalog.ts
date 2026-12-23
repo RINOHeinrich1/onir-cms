@@ -24,6 +24,7 @@ export type SemanticRelation = Readonly<{
 export type SemanticModel = Readonly<{
   modelId: string;
   modelVersion: number;
+  ownershipPolicy?: "shared" | "owner";
   label: string;
   view?: Readonly<{ schema: string; table: string }>;
   fields: readonly SemanticField[];

@@ -1,4 +1,5 @@
 import type { Pool, PoolClient, QueryResult, QueryResultRow } from "pg";
+import { setFicheAccess } from "@/infrastructure/db/fiche-access-context";
 
 /**
  * Exécute `fn` dans une transaction avec le contexte tenant positionné
@@ -15,6 +16,7 @@ export async function withTenantTransaction<T>(
   try {
     await client.query("BEGIN");
     await client.query("SELECT set_config('app.organization_id', $1, true)", [organizationId]);
+    await setFicheAccess(client, organizationId);
     const result = await fn(client);
     await client.query("COMMIT");
     return result;

@@ -4,6 +4,7 @@ import {
   AiProviderUnavailableError,
   BadGatewayError,
 } from "@/application/errors";
+import { withFicheAccess } from "@/application/fiche-access-context";
 import { toPublicChatMessage } from "@/application/use-cases/attachments/attachment-dto";
 import { searchV2PilotEnabled } from "@/application/use-cases/chat/search-v2-turn";
 import { sendMessage } from "@/application/use-cases/chat/send-message";
@@ -65,46 +66,48 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
 
     const pool = getPool();
-    const result = await sendMessage(
-      {
-        organizations: pgOrganizationRepository(pool),
-        quotas: pgOrganizationAiQuotaRepository(pool),
-        links: pgChatLinkRepository(pool),
-        conversations: pgConversationRepository(pool),
-        appUsers: pgAppUserRepository(pool),
-        attachments: pgAttachmentRepository(pool),
-        ai: pgAiClientFactory(pool),
-        configs: pgChatbotConfigRepository(pool),
-        hotSet: getChatbotHotSet() ?? undefined,
-        ficheInstances: pgConversationFicheInstanceRepository(pool),
-        ficheEvents: {
-          endpoints: pgWebhookEndpointRepository(pool),
-          events: pgFicheEventRepository(pool),
+    const result = await withFicheAccess(authorizedConversation.ficheAccess, () =>
+      sendMessage(
+        {
+          organizations: pgOrganizationRepository(pool),
+          quotas: pgOrganizationAiQuotaRepository(pool),
+          links: pgChatLinkRepository(pool),
+          conversations: pgConversationRepository(pool),
+          appUsers: pgAppUserRepository(pool),
           attachments: pgAttachmentRepository(pool),
+          ai: pgAiClientFactory(pool),
+          configs: pgChatbotConfigRepository(pool),
+          hotSet: getChatbotHotSet() ?? undefined,
+          ficheInstances: pgConversationFicheInstanceRepository(pool),
+          ficheEvents: {
+            endpoints: pgWebhookEndpointRepository(pool),
+            events: pgFicheEventRepository(pool),
+            attachments: pgAttachmentRepository(pool),
+          },
+          ficheCollectes: pgFicheCollecteRepository(pool),
+          fiches: pgFicheRepository(pool),
+          ...(authorizedConversation.accessMode === "public" &&
+          searchV2PilotEnabled(
+            authorizedConversation.organizationId,
+            process.env.ONIR_SEARCH_V2_ENABLED,
+            process.env.ONIR_SEARCH_V2_ORGANIZATIONS,
+          )
+            ? { createSearchV2Reader: (signal: AbortSignal) => pgSearchV2Reader(pool, signal) }
+            : {}),
+          ...(process.env.ONIR_BUSINESS_VIEW_CHAT === "true" &&
+          authorizedConversation.accessMode === "public"
+            ? { businessViews: pgAssistantViews(pool) }
+            : {}),
+          ficheRuntimeContext: pgFicheRuntimeContextRepository(pool),
         },
-        ficheCollectes: pgFicheCollecteRepository(pool),
-        fiches: pgFicheRepository(pool),
-        ...(authorizedConversation.accessMode === "public" &&
-        searchV2PilotEnabled(
-          authorizedConversation.organizationId,
-          process.env.ONIR_SEARCH_V2_ENABLED,
-          process.env.ONIR_SEARCH_V2_ORGANIZATIONS,
-        )
-          ? { createSearchV2Reader: (signal: AbortSignal) => pgSearchV2Reader(pool, signal) }
-          : {}),
-        ...(process.env.ONIR_BUSINESS_VIEW_CHAT === "true" &&
-        authorizedConversation.accessMode === "public"
-          ? { businessViews: pgAssistantViews(pool) }
-          : {}),
-        ficheRuntimeContext: pgFicheRuntimeContextRepository(pool),
-      },
-      {
-        conversationId,
-        content: body.content,
-        attachmentIds: body.attachmentIds,
-        clientMessageId: body.clientMessageId,
-        signal: request.signal,
-      },
+        {
+          conversationId: authorizedConversation.id,
+          content: body.content,
+          attachmentIds: body.attachmentIds,
+          clientMessageId: body.clientMessageId,
+          signal: request.signal,
+        },
+      ),
     );
     publishChatEvent(conversationId, { type: "message", message: result.userMessage });
     if (result.message !== null) {

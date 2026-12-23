@@ -1,4 +1,5 @@
 import { NotFoundError, UnauthorizedError } from "@/application/errors";
+import type { FicheAccessContext } from "@/application/fiche-access-context";
 import {
   getAppUserSessionState,
   sessionTokenFromHeaders,
@@ -23,7 +24,7 @@ import { getSessionContext } from "@/infrastructure/session/current-user";
 export async function requireConversationAccess(
   conversationId: string,
   request?: Request,
-): Promise<Conversation> {
+): Promise<Conversation & { ficheAccess?: FicheAccessContext }> {
   const pool = getPool();
   const conversation = await pgConversationRepository(pool).findByIdPublic(conversationId);
   if (conversation === null) throw new NotFoundError("Conversation introuvable");
@@ -49,7 +50,11 @@ export async function requireConversationAccess(
   );
   if (link === null) throw new NotFoundError("Conversation introuvable");
   const channel = channelsForLink(link)[conversation.channel ?? "page"];
-  if (channel.identificationMode !== "registered") return conversation;
+  if (channel.identificationMode !== "registered") {
+    if (conversation.identificationMode === "registered")
+      throw new UnauthorizedError("Application inscrite indisponible");
+    return conversation;
+  }
 
   if (request === undefined) {
     throw new UnauthorizedError("Session utilisateur requise");
@@ -72,5 +77,14 @@ export async function requireConversationAccess(
   if (session === null || conversation.appUserId !== session.appUser.id) {
     throw new UnauthorizedError("Session utilisateur requise ou inscription inactive");
   }
-  return conversation;
+  if (conversation.identificationMode !== "registered") return conversation;
+  return {
+    ...conversation,
+    ficheAccess: {
+      kind: "registered",
+      organizationId: session.session.organizationId,
+      linkId: session.session.linkId,
+      appUserId: session.appUser.id,
+    },
+  };
 }
