@@ -793,3 +793,26 @@ Le **template** porte :
 
 Un skill ne peut jamais fournir d’identifiant, contourner le schéma, appeler un
 service externe ou exécuter du code.
+
+
+## 16. Vues métier (`business_view`)
+
+- Un contrat de données peut déclarer `provider: "business_view"` (défaut
+  historique `fiche_model`). Déclarer `capabilities: ["data"]` et le contrat
+  correspondant dans `data.contracts[]`.
+- Le chargement utilise l’API officielle unique `ctx.data.load(key, options?)`
+  (ou `ctx.resources.data?.[key]` pour `eager`). Les entrées acceptent
+  `string | number | boolean | null` ; `null` explicite est distinct de
+  l’absence, de `0`, `false` et `""`.
+- Le résultat `TemplateBusinessViewData` expose `columns`, `rows`, `rowCount`,
+  `truncated`, `emptyResult`, `resolvedParameters`, `executedAt`,
+  `contractVersion` et éventuellement `visualizationHint`.
+- Le template ne recalcule aucun filtre, agrégat ou règle métier ; il affiche
+  les colonnes/lignes et gère chargement, vide, tronqué, erreur, accès refusé et
+  contrat incompatible.
+- Les sources `system` et `actor` (identité vérifiée, organisation, lien, dates)
+  sont fournies exclusivement par le serveur ; le template ne peut ni les
+  inventer ni les passer en entrée.
+- Une vue individuelle exige une session `registered` vérifiée côté serveur. Les
+  résultats conversationnels restent consommés via `message.sources`, séparément
+  du contrat direct.

@@ -66,3 +66,48 @@ Exécuter les commandes réelles du projet : installation si nécessaire, tests,
 Ne pas toucher au backend, au cache, aux moteurs de recherche ou aux migrations. Ne pas déployer ni importer sans autorisation. Si les accès, dépendances ou fixtures nécessaires manquent, le signaler et ne pas déclarer les contrôles comme réussis.
 
 Livrer : inventaire avant/après des dépendances supprimées, fichiers modifiés, version et archive `.onirtech-template`, signatures générées, résultats exacts des tests (y compris non exécutés), mappings à configurer dans le CMS, éventuels replis de lecture maintenus et procédure de retour à la version précédente. Ne pas créer une implémentation parallèle si un renderer générique plus complet existe déjà.
+
+
+## 6. Adaptation aux vues métier (`business_view`)
+
+Avant de modifier le template :
+
+- inventorier les usages existants (contrats `data.contracts`, bindings,
+  paramètres, sources conversationnelles, appels `ctx.data.load`, états vides et
+  erreurs) ;
+- déterminer si le besoin relève d’une **consommation directe** d’une vue métier
+  (`provider: "business_view"` dans `data.contracts`) ou de **sources
+  conversationnelles** (`message.sources`) ; ne pas mélanger les deux ;
+- réutiliser le SDK et les API officielles (`ctx.data.load`,
+  `ctx.resources.data`, `message.sources`) ; ne pas créer de seconde API ni
+  appeler de route métier.
+
+Pour une vue métier directe :
+
+- déclarer `capabilities: ["data"]` et un contrat `provider: "business_view"`
+  avec clé, libellé, version, `inputs` et schéma compatible ;
+- préserver le design, les fonctionnalités et les paramètres existants ;
+- consommer `TemplateBusinessViewData` (`columns`, `rows`, `rowCount`,
+  `truncated`, `emptyResult`, `resolvedParameters`, `executedAt`,
+  `contractVersion`) sans recalculer filtres, agrégats ou règles métier ;
+- distinguer absence d’entrée, `null` explicite, `0`, `false` et `""` ;
+- ne jamais fournir `system`/`actor` (identité, organisation, lien, dates) :
+  ils viennent du serveur ;
+- rendre chargement, succès, vide, tronqué, erreur, refus et contrat
+  incompatible ;
+- respecter version de contrat, colonnes exposées et autorisations ; prévoir une
+  session `registered` pour une vue individuelle.
+
+Pour une source conversationnelle, vérifier que `message.sources` reste rendu
+par le renderer générique existant sans recalcul métier ; ne pas ajouter de
+tableau de bord si le template n’en a pas.
+
+Validation et livraison :
+
+- utiliser une version de SDK réellement disponible ou un tarball local validé
+  (`npm pack`), ne pas supposer une version npm non publiée ;
+- préparer une **nouvelle version** du template sans écraser une version
+  publiée ; régénérer signatures SRI et archives via l’outillage officiel ;
+- mettre à jour fixtures/tests, exécuter tests, build, validate, pack et vérifier
+  les états vide/erreur/refus/incompatible avant livraison ;
+- ne pas migrer automatiquement tous les templates publiés.

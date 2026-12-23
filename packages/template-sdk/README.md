@@ -4,8 +4,8 @@ SDK TypeScript des **templates visuels ONIRTECH** (contrat `onirtech.template-ho
 ADR-0024). Le SDK est **embarqué dans le bundle du template** : l'hôte ne sert aucun
 runtime partagé (les templates sont isolés).
 
-> **Version du dépôt : 0.4.1.** Les nouveaux scaffolds ciblent `^0.4.1`.
-> Vérifiez la disponibilité sur npm (`npm view @onirtech/template-sdk@0.4.1 version`)
+> **Version du dépôt : 0.5.0 (non publiée).** Les nouveaux scaffolds ciblent `^0.5.0` ; tant que la version n’est pas publiée sur npm, installez le tarball local.
+> Vérifiez la disponibilité sur npm (`npm view @onirtech/template-sdk@0.5.0 version`)
 > et la publication du générateur actualisé. À défaut, générez le projet depuis
 > `template-kit/bin/create-onirtech-template.mjs`, construisez et empaquetez le SDK
 > localement (`npm install`, `npm run build`, `npm pack` dans `packages/template-sdk`),
@@ -14,7 +14,7 @@ runtime partagé (les templates sont isolés).
 ## Installation
 
 ```bash
-npm install @onirtech/template-sdk@^0.4.1
+npm install @onirtech/template-sdk@^0.5.0
 ```
 
 `react`, `react-dom`, `vue` et `vite` sont des **peer dependencies optionnelles** :
@@ -436,3 +436,33 @@ sans credentials ; les endpoints dashboard restent privés. Prévoir un
 téléchargement ou un état indisponible en repli. Ne jamais exécuter un fichier
 ou injecter du HTML non fiable. Une extension déclarée ne certifie pas le
 contenu ; le parseur doit valider les octets.
+
+
+## Vues métier (`business_view`)
+
+Un contrat déclaré avec `provider: "business_view"` se charge exactement comme
+un contrat `fiche_model` : `capabilities: ["data"]`, contrat dans
+`data.contracts[]`, puis `ctx.data.load(key, { inputs })` (ou
+`ctx.resources.data?.[key]` pour `eager`). Le retour `ok` contient
+`TemplateBusinessViewData` :
+
+```ts
+type TemplateBusinessViewData = {
+  columns: { key: string; label?: string; type: string }[];
+  rows: (readonly unknown[])[];
+  rowCount: number;
+  truncated: boolean;
+  emptyResult: boolean;
+  resolvedParameters: Record<string, unknown>;
+  executedAt: string;
+  contractVersion: number;
+  visualizationHint?: Record<string, unknown>;
+};
+```
+
+Les entrées acceptent `string | number | boolean | null`. `null` explicite est
+transporté sans être confondu avec l’absence ; `system` et `actor` restent
+exclusivement fournis par le serveur. Le template rend les colonnes/lignes et
+les états chargement, vide, tronqué, erreur, refusé (`DATA_UNAUTHORIZED`) et
+incompatible, sans recalculer la logique métier. Les sources conversationnelles
+restent consommées via `message.sources`, distinctement du contrat direct.

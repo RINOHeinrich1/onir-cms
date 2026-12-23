@@ -318,3 +318,21 @@ utiliser deux SQL différents pour le même contrat, sans dupliquer le template.
   timeout, troncature, paramètres).
 - CI : `validate-core` exécute les deux suites ; le déploiement applique la
   migration.
+
+
+## 11. Vues métier (`business_view`)
+
+Un contrat peut être fourni par une vue métier via `provider: "business_view"`.
+Le binding est configuré côté CMS (attachement vue métier ↔ projet IA) et
+versionné. Le template consomme le résultat public `TemplateBusinessViewData`
+via `ctx.data.load` ou `ctx.resources.data` avec les mêmes règles que
+`fiche_model` : pas de seconde API, colonnes exposées respectées, états
+chargement/vide/tronqué/erreur/refusé/incompatible gérés.
+
+Les entrées de contrat acceptent `string | number | boolean | null` ; `null`
+explicite est transporté par l’action `loadData` et validé par le contrat
+serveur, sans être confondu avec une entrée absente. Les paramètres `system` et
+`actor` sont injectés par le serveur (jamais par le template). Une vue
+individuelle exige une session inscrite vérifiée et ne doit jamais utiliser de
+cache partagé. Les sources conversationnelles `business_view` restent des
+`message.sources` distinctes d’un contrat de données direct.

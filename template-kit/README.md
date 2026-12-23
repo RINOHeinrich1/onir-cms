@@ -65,7 +65,7 @@ npm run pack       # release/<id>-<version>.onirtech-template
 | `react` | Vite | `dist/index.js` | `styles.css?inline` |
 | `vue` | Vite | `dist/index.js` | `styles.css?inline` |
 
-Les projets générés ciblent le SDK `^0.4.0` du dépôt et rendent les champs
+Les projets générés ciblent le SDK `^0.5.0` du dépôt (à installer via tarball local tant qu’il n’est pas publié) et rendent les champs
 `message.sources` par type (`src/sources.js`, testé par `tests/sources.test.js`).
 Vérifiez la publication npm de cette version et du générateur actualisé avant
 l'installation. Sinon, construisez le SDK (`npm install`, `npm run build`,
@@ -104,3 +104,14 @@ pour `community`) mais **le contrat logique est identique**.
 
 `template/` est un template **complet et fonctionnel** (formulaire d'identification,
 chat, affichage des sources génériques) : servez-vous en comme point de départ.
+
+
+## Vues métier (`business_view`)
+
+Deux exemples A/B de consommation directe d’une même vue métier sont fournis
+dans `template-kit/examples/business-view/` (rendu tableau et graphique), avec
+leur manifeste `provider: "business_view"` et leur fixture `harness-data.json`.
+Le harness local charge les fixtures via `ctx.data.load` en acceptant `null`
+ explicite dans `inputs`. Ces exemples illustrent le contrat
+`TemplateBusinessViewData` ; les résultats conversationnels `business_view`
+restent rendus via `message.sources` par les templates Starter et Immersive.

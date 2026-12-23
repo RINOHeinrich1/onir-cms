@@ -730,3 +730,75 @@ sans credentials ; les endpoints dashboard restent privés. Prévoir un
 téléchargement ou un état indisponible en repli. Ne jamais exécuter un fichier
 ou injecter du HTML non fiable. Une extension déclarée ne certifie pas le
 contenu ; le parseur doit valider les octets.
+
+
+## Vues métier (`business_view`) — contrat de données
+
+Une vue métier est un contrat de données public `TemplateBusinessViewData`.
+Elle se consomme **uniquement** via `ctx.data.load(key, options?)` (ou
+`ctx.resources.data?.[key]` pour un contrat `eager`), comme un contrat
+`fiche_model` ; ne jamais créer une seconde API de chargement.
+
+### Distinguer les fournisseurs
+
+- `provider: "fiche_model"` (ou absent) : projection de fiches configurée dans
+  les bindings de données du template.
+- `provider: "business_view"` : résultat d’une vue métier préparée et autorisée
+  par l’exploitant (attachement vue métier ↔ projet IA). Déclarer `capabilities:
+  ["data"]`, le contrat dans `data.contracts[]` avec `provider: "business_view"`,
+  la clé du contrat, sa version, ses `inputs` et un schéma compatible.
+
+### Forme réellement retournée par le runtime
+
+```ts
+type TemplateBusinessViewData = {
+  columns: { key: string; label?: string; type: string }[];
+  rows: (readonly unknown[])[];
+  rowCount: number;
+  truncated: boolean;
+  emptyResult: boolean;
+  resolvedParameters: Record<string, unknown>;
+  executedAt: string;
+  contractVersion: number;
+  visualizationHint?: Record<string, unknown>;
+};
+```
+
+Le template reçoit `result.data` tel quel : afficher les colonnes et les lignes
+selon `columns[]`, sans recalculer la logique métier, les agrégats, les filtres
+ou les règles de l’exploitant. Ne pas déduire de totaux d’un extrait tronqué.
+
+### Paramètres et valeurs
+
+- Déclarer les `inputs` dans le contrat ; ils sont validés par le serveur.
+- Distinguer **absence** (`input` omis), **`null` explicite** (`null` est
+  transporté et le contrat décide de sa validité), `0`, `false` et `""`.
+- `system` et `actor` (identité authentifiée, organisation, lien, dates) sont
+  fournis exclusivement par le serveur : un template ne peut jamais les inventer
+  ni les passer comme entrée.
+- Les valeurs par défaut sont appliquées côté hôte ; ne pas les simuler.
+
+### États à rendre
+
+Prévoir explicitement : chargement, succès, **vide** (`emptyResult` ou
+`rowCount === 0`), **tronqué** (`truncated`), erreur (`status: "error"` avec
+`code`/`message`), accès refusé (`DATA_UNAUTHORIZED`), contrat incompatible
+(`DATA_CONTRACT_INVALID`/`DATA_PROVIDER_ERROR`) et absence de binding
+(`DATA_UNBOUND`). En cas d’erreur, afficher un message humain sans données
+inventées.
+
+### Direct vs conversationnel
+
+- **Vue métier directe** : contrat `provider: "business_view"` dans
+  `data.contracts` + `ctx.data.load`.
+- **Sources conversationnelles** : `message.sources` (capacité `messages`) ;
+  ne pas utiliser un contrat de données pour compléter artificiellement une
+  réponse. Les sources génériques restent rendues par le renderer de sources.
+
+### Versionnement et autorisations
+
+Respecter la version du contrat, les colonnes exposées et les autorisations
+définies dans le CMS. Une vue individuelle exige une session `registered`
+vérifiée ; ne jamais contourner l’hôte ni appeler une API métier directe. Pour
+toute nouvelle version de template, incrémenter sa version et repacker sans
+écraser une version publiée.

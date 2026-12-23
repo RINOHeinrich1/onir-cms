@@ -35,7 +35,7 @@ npm run validate
 npm run pack     # release/<id>-<version>.onirtech-template
 ```
 
-Le projet cible `@onirtech/template-sdk` en `^0.4.0`. Vérifiez la publication de cette version et du générateur actualisé. Sinon utilisez le générateur du dépôt et installez le tarball du SDK construit localement.
+Le projet cible `@onirtech/template-sdk` en `^0.5.0`. Cette version n’est pas publiée par ce dépôt sans approbation : utilisez le générateur du dépôt et installez le tarball du SDK construit localement (`npm pack`), ou une version réellement publiée compatible.
 
 ## Prérequis
 
@@ -45,3 +45,16 @@ Le projet cible `@onirtech/template-sdk` en `^0.4.0`. Vérifiez la publication d
 ## Licence
 
 MIT.
+
+
+## Vues métier (`business_view`)
+
+Le générateur produit un projet avec `capabilities: ["data"]` possible et un
+harness local (fixtures `harness-data.json`). Pour consommer une vue métier,
+déclarez dans le manifeste source un contrat `data.contracts[]` avec
+`provider: "business_view"`, clé, version, `inputs` et schéma compatible, puis
+utilisez `ctx.data.load(key, { inputs })`. Les entrées acceptent `null`
+explicite ; `system`/`actor` sont fournis par le serveur. Validez et empaquetez
+avec `npm run validate` et `npm run pack`. Le SDK cible `^0.5.0` (non publié par
+ce dépôt tant qu’aucune publication npm n’est approuvée) : utilisez le tarball
+local du SDK pour les essais.

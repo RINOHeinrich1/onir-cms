@@ -927,6 +927,21 @@ export default function SdkDocsPage() {
         </dd>
       </dl>
 
+      <h2 id="vues-metier">Vues métier (business_view)</h2>
+      <p>
+        Un contrat de données peut utiliser <code>provider: &quot;business_view&quot;</code> et se
+        charge via la même API <code>ctx.data.load(key, options?)</code>. Le résultat
+        <code>TemplateBusinessViewData</code> contient <code>columns</code>, <code>rows</code>,{" "}
+        <code>rowCount</code>, <code>truncated</code>, <code>emptyResult</code>,{" "}
+        <code>resolvedParameters</code>, <code>executedAt</code> et <code>contractVersion</code>.
+        Les entrées acceptent <code>null</code> explicite, distinct de l’absence, de <code>0</code>,
+        <code>false</code> et <code>&quot;&quot;</code>. Les sources <code>system</code> et{" "}
+        <code>actor</code> restent fournies exclusivement par le serveur ; le template rend les
+        colonnes/lignes et les états vide, tronqué, erreur, refusé et incompatible sans recalculer
+        la logique métier. Les sources conversationnelles restent consommées via{" "}
+        <code>message.sources</code>.
+      </p>
+
       <h2 id="references">12. Références</h2>
       <ul>
         <li>ADR-0024 — SDK JavaScript des templates visuels (API complète).</li>

@@ -971,6 +971,18 @@ export default function TemplateDocsPage() {
         </li>
       </ol>
 
+      <h2>Vues métier (business_view)</h2>
+      <p>
+        Un contrat de données peut déclarer <code>provider: &quot;business_view&quot;</code> ; il se
+        consomme avec l’API unique <code>ctx.data.load(key, options?)</code>. Les entrées acceptent
+        <code>string | number | boolean | null</code> : <code>null</code> explicite n’est pas une
+        absence. Le résultat <code>TemplateBusinessViewData</code> fournit colonnes, lignes,
+        compteur, troncature et état vide ; le template ne recalcule aucune règle métier et gère les
+        états erreur, refusé et contrat incompatible. L’identité <code>actor</code> et les valeurs{" "}
+        <code>system</code> sont injectées par le serveur. Les sources conversationnelles{" "}
+        <code>business_view</code> restent distinctes et passent par <code>message.sources</code>.
+      </p>
+
       <h2>13. Références</h2>
       <ul>
         <li>
