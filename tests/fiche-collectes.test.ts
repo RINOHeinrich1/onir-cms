@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { Actor } from "@/application/actor";
 import type {
   FicheCollecteRepository,
@@ -127,6 +127,31 @@ function memoryRepository(): FicheCollecteRepository {
 }
 
 describe("fiches de collecte réutilisables", () => {
+  const originalOwnershipFlag = process.env.ONIR_FICHE_OWNERSHIP;
+
+  afterEach(() => {
+    if (originalOwnershipFlag === undefined) delete process.env.ONIR_FICHE_OWNERSHIP;
+    else process.env.ONIR_FICHE_OWNERSHIP = originalOwnershipFlag;
+  });
+
+  it("refuse la création d'un modèle individuel quand le flag est désactivé", async () => {
+    delete process.env.ONIR_FICHE_OWNERSHIP;
+    const deps = { fiches: memoryRepository() };
+    await expect(
+      createFicheCollecte(deps, ACTOR, input({ ownershipPolicy: "owner" })),
+    ).rejects.toThrow("Propriété individuelle non activée");
+  });
+
+  it("accepte la création d'un modèle individuel quand le flag est activé", async () => {
+    process.env.ONIR_FICHE_OWNERSHIP = "true";
+    const deps = { fiches: memoryRepository() };
+    const created = await createFicheCollecte(deps, ACTOR, input({ ownershipPolicy: "owner" }));
+    expect(created.ownershipPolicy).toBe("owner");
+    await expect(
+      updateFicheCollecte(deps, ACTOR, created.id, { ownershipPolicy: "shared" }),
+    ).rejects.toThrow("Politique de propriété immuable");
+  });
+
   it("valide une fiche et refuse une clé invalide", () => {
     expect(validateFicheCollecte(input()).ok).toBe(true);
     const invalid = validateFicheCollecte(input({ key: "Hôtel !" }));
