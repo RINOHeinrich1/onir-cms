@@ -235,3 +235,21 @@ describe("isSafeRelativePath / mimeByExtension", () => {
     expect(mimeByExtension("data.bin")).toBe("application/octet-stream");
   });
 });
+
+describe("fournisseur de données du manifeste", () => {
+  const contract = { key: "ventes", label: "Ventes", version: 1,
+    schema: { type: "object", properties: { total: { type: "number" } } } };
+  for (const provider of ["business_view", "fiche_model", undefined]) {
+    it(`conserve le fournisseur ${provider ?? "historique"}`, () => {
+      const result = validateTemplateManifest(manifest({ capabilities: ["messages", "data"],
+        data: { contracts: [provider ? { ...contract, provider } : contract] } }));
+      expect(result.ok).toBe(true);
+      if (result.ok) expect(result.value.dataContracts[0]?.provider).toBe(provider);
+    });
+  }
+  it("refuse un fournisseur inconnu", () => {
+    const result = validateTemplateManifest(manifest({ capabilities: ["messages", "data"],
+      data: { contracts: [{ ...contract, provider: "unknown" }] } }));
+    expect(result.ok).toBe(false);
+  });
+});

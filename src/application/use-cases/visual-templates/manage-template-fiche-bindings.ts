@@ -98,6 +98,8 @@ export async function previewTemplateFicheBinding(
     (entry) => entry.key === contractKey,
   );
   if (contract === undefined) throw new ValidationError("Contrat introuvable");
+  if (contract.provider === "business_view")
+    throw new ValidationError("Ce contrat exige une vue métier.");
   const models = await deps.models.list(organizationId);
   const root = models.find((model) => model.id === modelId);
   if (root === undefined) throw new ValidationError("Modèle introuvable");
@@ -194,6 +196,8 @@ export async function publishTemplateFicheBinding(
     (entry) => entry.key === contractKey,
   );
   if (contract === undefined) throw new ValidationError("Contrat de données introuvable");
+  if (contract.provider === "business_view")
+    throw new ValidationError("Ce contrat exige une vue métier.");
   let scope: TemplateFicheBindingScope;
   if (linkId === null) {
     scope = {

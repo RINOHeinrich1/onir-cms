@@ -160,7 +160,37 @@ export type DataInputDeclaration = {
 };
 
 /** Contrat de données exposé par un template (bloc `data.contracts[]`). */
+export type TemplateBusinessViewBinding = Readonly<{
+  provider: "business_view";
+  contractKey: string;
+  surface: "page" | "widget";
+  attachmentId: string;
+  linkId: string;
+  version: string;
+}>;
+
+/** Contrat de données public d'une vue métier exposée à un template.
+ * Le cœur fournit uniquement les données ; le rendu UI reste au template. */
+export type TemplateBusinessViewColumn = Readonly<{
+  key: string;
+  label?: string;
+  type: "string" | "number" | "boolean" | "date" | "datetime" | "multi" | "select";
+}>;
+
+export type TemplateBusinessViewData = Readonly<{
+  columns: readonly TemplateBusinessViewColumn[];
+  rows: readonly (readonly unknown[])[];
+  rowCount: number;
+  truncated: boolean;
+  emptyResult: boolean;
+  resolvedParameters: Readonly<Record<string, unknown>>;
+  executedAt: string;
+  contractVersion: number;
+  visualizationHint?: Readonly<Record<string, unknown>>;
+}>;
+
 export type TemplateDataContract = {
+  provider?: "fiche_model" | "business_view";
   key: string;
   label: string;
   description: string;

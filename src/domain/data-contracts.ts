@@ -385,10 +385,14 @@ export function validateTemplateDataBlock(raw: unknown): DataContractValidation 
     const contract = record(entry);
     for (const key of Object.keys(contract)) {
       if (
-        !["key", "label", "description", "version", "loading", "inputs", "schema"].includes(key)
+        !["key", "label", "description", "version", "loading", "inputs", "schema", "provider"].includes(key)
       ) {
         add(`${base}.${key}`, "clé non autorisée");
       }
+    }
+    const provider = contract.provider;
+    if (provider !== undefined && provider !== "business_view" && provider !== "fiche_model") {
+      add(`${base}.provider`, "fournisseur inconnu");
     }
     const key = typeof contract.key === "string" ? contract.key : "";
     if (!KEY.test(key)) add(`${base}.key`, "clé attendue : ^[a-z][a-z0-9_]{1,40}$");
@@ -447,6 +451,7 @@ export function validateTemplateDataBlock(raw: unknown): DataContractValidation 
       schema.ok
     ) {
       value.push({
+        ...(provider === "business_view" || provider === "fiche_model" ? { provider } : {}),
         key,
         label,
         description,
