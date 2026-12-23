@@ -43,11 +43,12 @@ export async function provisionBundleInTransaction(
 ) {
   const org = organizationOf(actor);
   const linkId = prepared.mapping.futureLinkId;
-  const db: Pick<Pool, "query" | "connect"> = {
+  const db: Pick<Pool, "query" | "connect"> & { transactional: true } = {
     query: client.query.bind(client),
     connect(): never {
       throw new Error("Nested connection forbidden in bundle import");
     },
+    transactional: true,
   };
   const models = pgFicheCollecteRepository(db, { bypassCache: true });
   const templates = pgVisualTemplateRepository(db);

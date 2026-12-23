@@ -226,11 +226,12 @@ async function withBundleRollback<T>(
     );
     if (locked.rowCount !== 1) throw new ConflictError("Organisation indisponible");
     const futureLinkId = randomUUID();
-    const db: Pick<Pool, "query" | "connect"> = {
+    const db: Pick<Pool, "query" | "connect"> & { transactional: true } = {
       query: client.query.bind(client),
       connect(): never {
         throw new Error("Nested connection forbidden in bundle import");
       },
+      transactional: true,
     };
     const prepared = await materializeStructuralDependencies(
       bundleInspectionReaders(db),

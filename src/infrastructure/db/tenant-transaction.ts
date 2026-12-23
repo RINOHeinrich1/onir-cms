@@ -32,11 +32,14 @@ export const withTenant = withTenantTransaction;
 
 /** Exécute une requête unique dans une transaction avec contexte tenant. */
 export async function tenantQuery<T extends QueryResultRow = QueryResultRow>(
-  pool: Pick<Pool, "connect">,
+  pool: Pick<Pool, "connect"> & { query?: Pool["query"]; transactional?: boolean },
   organizationId: string,
   text: string,
   values: readonly unknown[] = [],
 ): Promise<QueryResult<T>> {
+  if (pool.transactional === true && pool.query !== undefined) {
+    return pool.query<T>(text, [...values]) as Promise<QueryResult<T>>;
+  }
   return withTenantTransaction(pool, organizationId, (client) =>
     client.query<T>(text, [...values]),
   );

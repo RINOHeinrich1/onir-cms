@@ -63,14 +63,39 @@ export async function makeUser(
   email: string,
   options: { superAdmin?: boolean; role?: Role } = {},
 ): Promise<string> {
-  const { rows } = await pool.query<{ id: string }>(
-    `INSERT INTO users (email, password_hash, role, is_super_admin)
-     VALUES ($1, 'test-hash', $2, $3) RETURNING id`,
-    [email, options.role ?? "admin", options.superAdmin ?? false],
-  );
-  const row = rows[0];
-  if (!row) throw new Error("Échec de création de l'utilisateur de test");
-  return row.id;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query<{ id: string }>(
+      `INSERT INTO users (email, password_hash, role, is_super_admin)
+       VALUES ($1, 'test-hash', $2, $3) RETURNING id`,
+      [email, options.role ?? "admin", options.superAdmin ?? false],
+    );
+    const row = rows[0];
+    if (!row) throw new Error("Échec de création de l'utilisateur de test");
+    const org = await client.query<{ id: string }>(
+      "INSERT INTO organizations (name, created_by) VALUES ($1, $2) RETURNING id",
+      [`Org personnelle ${email}`, row.id],
+    );
+    const organizationId = org.rows[0]?.id;
+    if (!organizationId) throw new Error("Échec de création de l'organisation de test");
+    await client.query(
+      `INSERT INTO organization_members (organization_id, user_id, role, created_by)
+       VALUES ($1, $2, 'admin', $2)`,
+      [organizationId, row.id],
+    );
+    await client.query("UPDATE users SET last_active_organization_id = $1 WHERE id = $2", [
+      organizationId,
+      row.id,
+    ]);
+    await client.query("COMMIT");
+    return row.id;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function addMembership(
@@ -81,7 +106,8 @@ export async function addMembership(
 ): Promise<void> {
   await pool.query(
     `INSERT INTO organization_members (organization_id, user_id, role, created_by)
-     VALUES ($1, $2, $3, $2)`,
+     VALUES ($1, $2, $3, $2)
+     ON CONFLICT (organization_id, user_id) DO UPDATE SET role = EXCLUDED.role`,
     [organizationId, userId, role],
   );
 }

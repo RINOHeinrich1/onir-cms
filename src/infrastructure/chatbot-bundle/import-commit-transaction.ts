@@ -617,7 +617,8 @@ export async function commitBundleImport(
           connect(): never {
             throw new Error("Nested connection forbidden in bundle import");
           },
-        } as Pick<Pool, "query" | "connect">;
+          transactional: true,
+        } as Pick<Pool, "query" | "connect"> & { transactional: true };
         const preComposed = await composeChatbotImport(
           bundleInspectionReaders(db),
           preActor,
@@ -727,7 +728,8 @@ export async function commitBundleImport(
       connect(): never {
         throw new Error("Nested connection forbidden in bundle import");
       },
-    } as Pick<Pool, "query" | "connect">;
+      transactional: true,
+    } as Pick<Pool, "query" | "connect"> & { transactional: true };
     const readers = bundleInspectionReaders(db);
     const composed = await composeChatbotImport(
       readers,

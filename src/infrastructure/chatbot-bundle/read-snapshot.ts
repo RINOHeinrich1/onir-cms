@@ -24,11 +24,12 @@ export async function withBundleReadSnapshot<T>(
     await client.query("SET LOCAL idle_in_transaction_session_timeout = '30s'");
     // Preserve the native repository queries and decoders, but never provide
     // a real pool or permit a repository to acquire another connection.
-    const db: Pick<Pool, "query" | "connect"> = {
+    const db: Pick<Pool, "query" | "connect"> & { transactional: true } = {
       query: client.query.bind(client),
       connect(): never {
         throw new Error("Nested connection forbidden in bundle export snapshot");
       },
+      transactional: true,
     };
     const result = await read(db);
     if (discard) throw new Error("Bundle read connection lost");

@@ -7,11 +7,15 @@ import { isCustomFileExtension } from "@/domain/file-formats";
 import { resolveResourceLocation, resourcePolicyPath } from "@/domain/source-resource-locator";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
-import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
+import {
+  pgFicheCollecteRepository,
+  readFicheModelByKey,
+} from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { pgFicheResourceRepository } from "@/infrastructure/db/fiche-resource-repository";
 import { pgOrganizationRepository } from "@/infrastructure/db/organization-repository";
 import { getPool } from "@/infrastructure/db/pool";
+import { withTenantTransaction } from "@/infrastructure/db/tenant-transaction";
 import { mediaStorage } from "@/infrastructure/storage";
 import {
   type SourceResourceAccess,
@@ -62,7 +66,9 @@ export async function GET(request: Request): Promise<Response> {
         access.organizationId,
         access.linkId,
       ),
-      pgFicheCollecteRepository(pool).findByKey(access.organizationId, access.modelKey),
+      withTenantTransaction(pool, access.organizationId, (client) =>
+        readFicheModelByKey(client, access.organizationId, access.modelKey),
+      ),
     ]);
     if (
       organization === null ||
