@@ -6,36 +6,33 @@ import {
   diffParameterContracts,
 } from "@/domain/business-views/parameter-contract";
 import {
-  type AttachmentParameterDefinition,
-  validateAttachmentParameterBindings,
-  validateAttachmentRuntimeDefaults,
+  businessViewOutputColumns,
+  validateAttachmentConfiguration,
 } from "@/domain/business-views/runtime-attachment";
-import { pgBusinessViewAttachmentRepository } from "@/infrastructure/db/business-views/business-view-attachment-repository";
-import { pgBusinessViewRepository } from "@/infrastructure/db/business-views/business-view-repository";
+import {
+  insertRevalidationAuditInTransaction,
+  lockAttachmentForViewInTransaction,
+  updateAttachmentValidationInTransaction,
+} from "@/infrastructure/db/business-views/business-view-attachment-repository";
+import {
+  listParameterContractVersionsInTransaction,
+  lockBusinessViewForRevalidationInTransaction,
+} from "@/infrastructure/db/business-views/business-view-repository";
 import { getPool } from "@/infrastructure/db/pool";
-import { tenantQuery } from "@/infrastructure/db/tenant-transaction";
+import { withTenantTransaction } from "@/infrastructure/db/tenant-transaction";
 
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string; attachmentId: string }> };
 function definitionsOf(plan: unknown): BusinessViewParameterDefinition[] {
-  if (plan === null || typeof plan !== "object") return [];
+  if (plan === null || typeof plan !== "object" || Array.isArray(plan)) return [];
   const env = plan as Record<string, unknown>;
   const body =
-    env.plan !== null && typeof env.plan === "object" ? (env.plan as Record<string, unknown>) : env;
+    env.plan !== null && typeof env.plan === "object" && !Array.isArray(env.plan)
+      ? (env.plan as Record<string, unknown>)
+      : env;
   return Array.isArray(body.parameters)
     ? (body.parameters as BusinessViewParameterDefinition[])
     : [];
-}
-function outputColumns(plan: unknown): string[] {
-  if (plan === null || typeof plan !== "object") return [];
-  const env = plan as Record<string, unknown>;
-  const body =
-    env.plan !== null && typeof env.plan === "object" ? (env.plan as Record<string, unknown>) : env;
-  const items = [
-    ...(Array.isArray(body.select) ? body.select : []),
-    ...(Array.isArray(body.metrics) ? body.metrics : []),
-  ] as { alias?: string }[];
-  return items.map((item) => item.alias).filter((v): v is string => typeof v === "string");
 }
 
 export async function POST(request: Request, context: Ctx): Promise<NextResponse> {
@@ -44,119 +41,111 @@ export async function POST(request: Request, context: Ctx): Promise<NextResponse
     if (actor.organizationId === null)
       return NextResponse.json({ error: "Introuvable" }, { status: 404 });
     const { id, attachmentId } = await context.params;
-    const pool = getPool();
-    const attachments = pgBusinessViewAttachmentRepository(pool);
-    const attachment = (await attachments.listForView(actor.organizationId, id)).find(
-      (a) => a.id === attachmentId,
-    );
-    if (attachment === undefined)
-      return NextResponse.json({ error: "Attachement introuvable" }, { status: 404 });
-    const views = pgBusinessViewRepository(pool);
-    const view = await views.findById(actor.organizationId, id);
-    if (view === null)
+    const organizationId = actor.organizationId;
+    const outcome = await withTenantTransaction(getPool(), organizationId, async (client) => {
+      const view = await lockBusinessViewForRevalidationInTransaction(client, organizationId, id);
+      if (view === null) return { kind: "view_not_found" as const };
+      const attachment = await lockAttachmentForViewInTransaction(
+        client,
+        organizationId,
+        id,
+        attachmentId,
+      );
+      if (attachment === null) return { kind: "attachment_not_found" as const };
+      const snapshots = await listParameterContractVersionsInTransaction(
+        client,
+        organizationId,
+        id,
+      );
+      const previous = snapshots.find((s) => s.version === attachment.validatedContractVersion);
+      if (
+        previous === undefined ||
+        previous.contractHash !== attachment.validatedContractHash ||
+        previous.semanticHash !== attachment.validatedSemanticHash
+      ) {
+        return { kind: "inconsistent_snapshot" as const };
+      }
+      const currentDefs = definitionsOf(view.plan);
+      const prevDefs =
+        previous.contract !== null && typeof previous.contract === "object"
+          ? (((previous.contract as Record<string, unknown>)
+              .definitions as BusinessViewParameterDefinition[]) ?? [])
+          : currentDefs;
+      const prevDefaults =
+        previous.contract !== null && typeof previous.contract === "object"
+          ? (((previous.contract as Record<string, unknown>).runtimeDefaults as Record<
+              string,
+              unknown
+            >) ?? {})
+          : {};
+      const diff = diffParameterContracts(
+        prevDefs,
+        currentDefs,
+        prevDefaults,
+        view.runtimeDefaults ?? {},
+      );
+      const errors = validateAttachmentConfiguration({
+        definitions: currentDefs,
+        viewColumns: businessViewOutputColumns(view.plan),
+        surfaces: attachment.surfaces,
+        runtimeDefaults: attachment.runtimeDefaults,
+        exposedColumns: attachment.exposedColumns,
+        parameterBindings: attachment.parameterBindings,
+        cacheTtlSeconds: attachment.cacheTtlSeconds,
+      });
+      if (diff.status === "incompatible")
+        errors.push("Le nouveau contrat est incompatible avec cet attachement.");
+      if (errors.length > 0 || diff.status === "incompatible") {
+        return {
+          kind: "incompatible" as const,
+          errors,
+          compatibility: diff.status,
+          changes: diff.changes,
+        };
+      }
+      const updated = await updateAttachmentValidationInTransaction(client, {
+        organizationId,
+        id: attachment.id,
+        validatedContractVersion: view.parameterContractVersion ?? 1,
+        validatedContractHash: view.parameterContractHash ?? "",
+        validatedSemanticHash: view.parameterSemanticHash ?? "",
+      });
+      if (updated === null) throw new Error("Mise à jour de l’attachement impossible");
+      await insertRevalidationAuditInTransaction(client, {
+        organizationId,
+        attachmentId: updated.id,
+        businessViewId: id,
+        chatLinkId: updated.chatLinkId,
+        contractVersion: updated.validatedContractVersion,
+        contractHash: updated.validatedContractHash,
+        createdBy: actor.id,
+      });
+      return { kind: "ok" as const, updated, diff };
+    });
+    if (outcome.kind === "view_not_found")
       return NextResponse.json({ error: "Vue métier introuvable" }, { status: 404 });
-    const currentDefs = definitionsOf(view.plan);
-    const snapshots = views.listParameterContractVersions
-      ? await views.listParameterContractVersions(actor.organizationId, id)
-      : [];
-    const previous = snapshots.find((s) => s.version === attachment.validatedContractVersion);
-    if (
-      !previous ||
-      previous.contractHash !== attachment.validatedContractHash ||
-      previous.semanticHash !== attachment.validatedSemanticHash
-    ) {
+    if (outcome.kind === "attachment_not_found")
+      return NextResponse.json({ error: "Attachement introuvable" }, { status: 404 });
+    if (outcome.kind === "inconsistent_snapshot")
       return NextResponse.json(
         { error: "Version validée absente ou incohérente." },
         { status: 409 },
       );
-    }
-    const prevDefs =
-      previous !== undefined && previous.contract !== null && typeof previous.contract === "object"
-        ? (((previous.contract as Record<string, unknown>)
-            .definitions as BusinessViewParameterDefinition[]) ?? [])
-        : currentDefs;
-    const prevDefaults =
-      previous !== undefined && previous.contract !== null && typeof previous.contract === "object"
-        ? (((previous.contract as Record<string, unknown>).runtimeDefaults as Record<
-            string,
-            unknown
-          >) ?? {})
-        : {};
-    const diff = diffParameterContracts(
-      prevDefs,
-      currentDefs,
-      prevDefaults,
-      view.runtimeDefaults ?? {},
-    );
-    const errors: string[] = [];
-    const columns = new Set(outputColumns(view.plan));
-    const exposed = attachment.exposedColumns ?? [];
-    if (exposed.length === 0) errors.push("Aucune colonne exposée.");
-    for (const column of exposed)
-      if (!columns.has(column))
-        errors.push(`Colonne exposée absente du contrat courant : ${column}`);
-    errors.push(
-      ...validateAttachmentParameterBindings(
-        currentDefs as AttachmentParameterDefinition[],
-        attachment.parameterBindings ?? [],
-      ),
-    );
-    errors.push(
-      ...validateAttachmentRuntimeDefaults(
-        currentDefs as AttachmentParameterDefinition[],
-        attachment.runtimeDefaults ?? {},
-      ),
-    );
-    if (diff.status === "incompatible")
-      errors.push("Le nouveau contrat est incompatible avec cet attachement.");
-    if (errors.length > 0 || diff.status === "incompatible") {
+    if (outcome.kind === "incompatible") {
       return NextResponse.json(
         {
           error: "Revalidation impossible : configuration incompatible avec le contrat courant.",
-          errors,
-          compatibility: diff.status,
-          changes: diff.changes,
+          errors: outcome.errors,
+          compatibility: outcome.compatibility,
+          changes: outcome.changes,
         },
         { status: 409 },
       );
     }
-    const updated = await attachments.upsert({
-      id: attachment.id,
-      organizationId: actor.organizationId,
-      businessViewId: id,
-      chatLinkId: attachment.chatLinkId,
-      enabled: attachment.enabled,
-      surfaces: attachment.surfaces,
-      parameterBindings: attachment.parameterBindings,
-      runtimeDefaults: attachment.runtimeDefaults,
-      exposedColumns: exposed,
-      cacheTtlSeconds: attachment.cacheTtlSeconds,
-      validatedContractVersion: view.parameterContractVersion ?? 1,
-      validatedContractHash: view.parameterContractHash ?? "",
-      validatedSemanticHash: view.parameterSemanticHash ?? "",
-      createdBy: actor.id,
-    });
-    await tenantQuery(
-      pool,
-      actor.organizationId,
-      `INSERT INTO runtime_business_view_audits
-         (organization_id, attachment_id, business_view_id, chat_link_id, event_type,
-          contract_version, contract_hash, created_by)
-       VALUES ($1,$2,$3,$4,'revalidated',$5,$6,$7)`,
-      [
-        actor.organizationId,
-        updated.id,
-        id,
-        updated.chatLinkId,
-        updated.validatedContractVersion,
-        updated.validatedContractHash,
-        actor.id,
-      ],
-    );
     return NextResponse.json({
-      attachment: updated,
-      compatibility: diff.status,
-      changes: diff.changes,
+      attachment: outcome.updated,
+      compatibility: outcome.diff.status,
+      changes: outcome.diff.changes,
     });
   } catch (error) {
     return errorResponse(error);

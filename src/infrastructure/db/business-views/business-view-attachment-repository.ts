@@ -1,11 +1,10 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { ValidationError } from "@/application/errors";
 import type {
   BusinessViewAttachmentRepository,
   ProjectBusinessViewDto,
   PublishTemplateBindingInput,
   UpsertAttachmentInput,
-  ViewAttachmentDto,
 } from "@/application/ports/business-view-attachment-repository";
 import {
   type BusinessViewAttachment,
@@ -262,4 +261,125 @@ export function pgBusinessViewAttachmentRepository(pool: Pool): BusinessViewAtta
       return rows.map((row) => toReadable(row));
     },
   };
+}
+
+export async function lockAttachmentForViewInTransaction(
+  client: PoolClient,
+  organizationId: string,
+  businessViewId: string,
+  attachmentId: string,
+): Promise<BusinessViewAttachment | null> {
+  const { rows } = await client.query<AttachmentRow>(
+    `SELECT ${ATTACHMENT_COLUMNS} FROM business_view_attachments
+      WHERE organization_id = $1 AND business_view_id = $2 AND id = $3 FOR UPDATE`,
+    [organizationId, businessViewId, attachmentId],
+  );
+  return rows[0] === undefined ? null : toAttachment(rows[0]);
+}
+
+export async function updateAttachmentConfigurationInTransaction(
+  client: PoolClient,
+  input: Pick<
+    UpsertAttachmentInput,
+    | "id"
+    | "organizationId"
+    | "enabled"
+    | "surfaces"
+    | "parameterBindings"
+    | "runtimeDefaults"
+    | "exposedColumns"
+    | "cacheTtlSeconds"
+  > & { id: string },
+): Promise<BusinessViewAttachment | null> {
+  const { rows } = await client.query<AttachmentRow>(
+    `UPDATE business_view_attachments
+        SET enabled = $3, surfaces = $4, parameter_bindings = $5::jsonb,
+            runtime_defaults = $6::jsonb, exposed_columns = $7::jsonb,
+            cache_ttl_seconds = $8, updated_at = now()
+      WHERE organization_id = $1 AND id = $2
+      RETURNING ${ATTACHMENT_COLUMNS}`,
+    [
+      input.organizationId,
+      input.id,
+      input.enabled,
+      input.surfaces,
+      JSON.stringify(input.parameterBindings),
+      JSON.stringify(input.runtimeDefaults),
+      JSON.stringify(input.exposedColumns),
+      input.cacheTtlSeconds,
+    ],
+  );
+  return rows[0] === undefined ? null : toAttachment(rows[0]);
+}
+
+export async function updateAttachmentValidationInTransaction(
+  client: PoolClient,
+  input: {
+    organizationId: string;
+    id: string;
+    validatedContractVersion: number;
+    validatedContractHash: string;
+    validatedSemanticHash: string;
+  },
+): Promise<BusinessViewAttachment | null> {
+  const { rows } = await client.query<AttachmentRow>(
+    `UPDATE business_view_attachments
+        SET validated_contract_version = $3, validated_contract_hash = $4,
+            validated_semantic_hash = $5, updated_at = now()
+      WHERE organization_id = $1 AND id = $2
+      RETURNING ${ATTACHMENT_COLUMNS}`,
+    [
+      input.organizationId,
+      input.id,
+      input.validatedContractVersion,
+      input.validatedContractHash,
+      input.validatedSemanticHash,
+    ],
+  );
+  return rows[0] === undefined ? null : toAttachment(rows[0]);
+}
+
+export async function setAttachmentEnabledForViewInTransaction(
+  client: PoolClient,
+  organizationId: string,
+  businessViewId: string,
+  attachmentId: string,
+  enabled: boolean,
+): Promise<BusinessViewAttachment | null> {
+  const { rows } = await client.query<AttachmentRow>(
+    `UPDATE business_view_attachments SET enabled = $4, updated_at = now()
+      WHERE organization_id = $1 AND business_view_id = $2 AND id = $3
+      RETURNING ${ATTACHMENT_COLUMNS}`,
+    [organizationId, businessViewId, attachmentId, enabled],
+  );
+  return rows[0] === undefined ? null : toAttachment(rows[0]);
+}
+
+export async function insertRevalidationAuditInTransaction(
+  client: PoolClient,
+  input: {
+    organizationId: string;
+    attachmentId: string;
+    businessViewId: string;
+    chatLinkId: string;
+    contractVersion: number;
+    contractHash: string;
+    createdBy: string | null;
+  },
+): Promise<void> {
+  await client.query(
+    `INSERT INTO runtime_business_view_audits
+       (organization_id, attachment_id, business_view_id, chat_link_id, event_type,
+        contract_version, contract_hash, created_by, parameters_masked)
+     VALUES ($1,$2,$3,$4,'revalidated',$5,$6,$7,'{}'::jsonb)`,
+    [
+      input.organizationId,
+      input.attachmentId,
+      input.businessViewId,
+      input.chatLinkId,
+      input.contractVersion,
+      input.contractHash,
+      input.createdBy,
+    ],
+  );
 }

@@ -1,4 +1,4 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { ValidationError } from "@/application/errors";
 import type {
   BusinessViewExecutionRecord,
@@ -441,4 +441,71 @@ export function pgBusinessViewRepository(pool: Pool): BusinessViewRepository {
       return rows.map(toExecution);
     },
   };
+}
+
+export async function lockBusinessViewForRevalidationInTransaction(
+  client: PoolClient,
+  organizationId: string,
+  businessViewId: string,
+): Promise<BusinessViewRecord | null> {
+  const { rows } = await client.query<ViewRow>(
+    `SELECT ${VIEW_COLUMNS} FROM business_views
+      WHERE organization_id = $1 AND id = $2 FOR SHARE`,
+    [organizationId, businessViewId],
+  );
+  return rows[0] === undefined ? null : toView(rows[0]);
+}
+
+export async function listParameterContractVersionsInTransaction(
+  client: PoolClient,
+  organizationId: string,
+  businessViewId: string,
+): Promise<
+  Array<{
+    id: string;
+    businessViewId: string;
+    organizationId: string;
+    version: number;
+    contract: unknown;
+    contractHash: string;
+    semanticHash: string;
+    compatibilityStatus: "compatible" | "needs_validation" | "incompatible" | null;
+    publishedAt: string;
+    createdBy: string | null;
+  }>
+> {
+  const { rows } = await client.query<{
+    id: string;
+    business_view_id: string;
+    organization_id: string;
+    version: number;
+    contract: unknown;
+    contract_hash: string;
+    semantic_hash: string;
+    compatibility_status: string | null;
+    published_at: Date | string;
+    created_by: string | null;
+  }>(
+    `SELECT id, business_view_id, organization_id, version, contract, contract_hash,
+            semantic_hash, compatibility_status, published_at, created_by
+       FROM business_view_parameter_contracts
+      WHERE organization_id = $1 AND business_view_id = $2 ORDER BY version DESC`,
+    [organizationId, businessViewId],
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    businessViewId: row.business_view_id,
+    organizationId: row.organization_id,
+    version: row.version,
+    contract: row.contract,
+    contractHash: row.contract_hash,
+    semanticHash: row.semantic_hash,
+    compatibilityStatus: row.compatibility_status as
+      | "compatible"
+      | "needs_validation"
+      | "incompatible"
+      | null,
+    publishedAt: iso(row.published_at) ?? new Date().toISOString(),
+    createdBy: row.created_by,
+  }));
 }
