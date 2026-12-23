@@ -32,6 +32,7 @@ export type AttachmentDto = {
   contractVersion: number;
   contractStatus: "compatible" | "needs_validation" | "incompatible";
   cacheTtlSeconds: number;
+  updatedAt?: string;
 };
 type Editable = AttachmentDto & {
   exposedColumns: string[];
@@ -135,6 +136,7 @@ export function BusinessViewAttachmentEditor({
             runtimeDefaults,
             cacheTtlSeconds: cacheTtl,
             enabled,
+            ...(existing?.updatedAt === undefined ? {} : { expectedUpdatedAt: existing.updatedAt }),
           }),
         },
       );

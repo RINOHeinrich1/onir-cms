@@ -7,9 +7,14 @@ import {
   businessViewOutputColumns,
   validateAttachmentConfiguration,
 } from "@/domain/business-views/runtime-attachment";
-import { pgBusinessViewAttachmentRepository } from "@/infrastructure/db/business-views/business-view-attachment-repository";
-import { pgBusinessViewRepository } from "@/infrastructure/db/business-views/business-view-repository";
+import {
+  lockAttachmentForViewInTransaction,
+  setAttachmentEnabledForViewInTransaction,
+  updateAttachmentConfigurationInTransaction,
+} from "@/infrastructure/db/business-views/business-view-attachment-repository";
+import { lockBusinessViewForRevalidationInTransaction } from "@/infrastructure/db/business-views/business-view-repository";
 import { getPool } from "@/infrastructure/db/pool";
+import { withTenantTransaction } from "@/infrastructure/db/tenant-transaction";
 
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string; attachmentId: string }> };
@@ -42,14 +47,6 @@ export async function PATCH(request: Request, context: Ctx): Promise<NextRespons
     const { id, attachmentId } = await context.params;
     const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
     if (body === null) return NextResponse.json({ error: "Requête invalide." }, { status: 400 });
-    const pool = getPool();
-    const attachments = await pgBusinessViewAttachmentRepository(pool).listForView(
-      actor.organizationId,
-      id,
-    );
-    const existing = attachments.find((item) => item.id === attachmentId);
-    if (existing === undefined)
-      return NextResponse.json({ error: "Attachement introuvable" }, { status: 404 });
     if (body.enabled !== undefined && typeof body.enabled !== "boolean") {
       return NextResponse.json({ error: "État actif invalide." }, { status: 400 });
     }
@@ -79,55 +76,84 @@ export async function PATCH(request: Request, context: Ctx): Promise<NextRespons
     ) {
       return NextResponse.json({ error: "Durée du cache invalide." }, { status: 400 });
     }
-    const nextSurfaces = parsedSurfaces ?? existing.surfaces;
-    const nextColumns = parsedColumns ?? existing.exposedColumns;
-    const nextDefaults = parsedDefaults ?? existing.runtimeDefaults;
-    const nextBindings = parsedBindings ?? existing.parameterBindings;
-    const nextTtl =
-      typeof body.cacheTtlSeconds === "number" ? body.cacheTtlSeconds : existing.cacheTtlSeconds;
-    const nextEnabled = typeof body.enabled === "boolean" ? body.enabled : existing.enabled;
-    const view = await pgBusinessViewRepository(pool).findById(actor.organizationId, id);
-    if (view === null)
-      return NextResponse.json({ error: "Vue métier introuvable" }, { status: 404 });
-    const patchPlan =
-      view.plan !== null && typeof view.plan === "object" && !Array.isArray(view.plan)
-        ? (((view.plan as Record<string, unknown>).plan ?? view.plan) as Record<string, unknown>)
-        : {};
-    const patchDefs = Array.isArray(patchPlan.parameters)
-      ? (patchPlan.parameters as BusinessViewParameterDefinition[])
-      : [];
-    const configErrors = validateAttachmentConfiguration({
-      definitions: patchDefs,
-      viewColumns: businessViewOutputColumns(view.plan),
-      surfaces: nextSurfaces,
-      runtimeDefaults: nextDefaults,
-      exposedColumns: nextColumns,
-      parameterBindings: nextBindings,
-      cacheTtlSeconds: nextTtl,
+    let expectedUpdatedAt: number | null = null;
+    if (body.expectedUpdatedAt !== undefined) {
+      if (typeof body.expectedUpdatedAt !== "string") {
+        return NextResponse.json({ error: "Version de l’attachement invalide." }, { status: 400 });
+      }
+      const parsed = Date.parse(body.expectedUpdatedAt);
+      if (Number.isNaN(parsed)) {
+        return NextResponse.json({ error: "Version de l’attachement invalide." }, { status: 400 });
+      }
+      expectedUpdatedAt = parsed;
+    }
+    const organizationId = actor.organizationId;
+    const outcome = await withTenantTransaction(getPool(), organizationId, async (client) => {
+      const view = await lockBusinessViewForRevalidationInTransaction(client, organizationId, id);
+      if (view === null) return { kind: "view_not_found" as const };
+      const existing = await lockAttachmentForViewInTransaction(
+        client,
+        organizationId,
+        id,
+        attachmentId,
+      );
+      if (existing === null) return { kind: "attachment_not_found" as const };
+      if (expectedUpdatedAt !== null && expectedUpdatedAt !== Date.parse(existing.updatedAt)) {
+        return { kind: "conflict" as const };
+      }
+      const nextSurfaces = parsedSurfaces ?? existing.surfaces;
+      const nextColumns = parsedColumns ?? existing.exposedColumns;
+      const nextDefaults = parsedDefaults ?? existing.runtimeDefaults;
+      const nextBindings = parsedBindings ?? existing.parameterBindings;
+      const nextTtl =
+        typeof body.cacheTtlSeconds === "number" ? body.cacheTtlSeconds : existing.cacheTtlSeconds;
+      const nextEnabled = typeof body.enabled === "boolean" ? body.enabled : existing.enabled;
+      const planBody =
+        view.plan !== null && typeof view.plan === "object" && !Array.isArray(view.plan)
+          ? (((view.plan as Record<string, unknown>).plan ?? view.plan) as Record<string, unknown>)
+          : {};
+      const definitions = Array.isArray(planBody.parameters)
+        ? (planBody.parameters as BusinessViewParameterDefinition[])
+        : [];
+      const errors = validateAttachmentConfiguration({
+        definitions,
+        viewColumns: businessViewOutputColumns(view.plan),
+        surfaces: nextSurfaces,
+        runtimeDefaults: nextDefaults,
+        exposedColumns: nextColumns,
+        parameterBindings: nextBindings,
+        cacheTtlSeconds: nextTtl,
+      });
+      if (errors.length > 0) return { kind: "invalid" as const, errors };
+      const updated = await updateAttachmentConfigurationInTransaction(client, {
+        id: attachmentId,
+        organizationId,
+        enabled: nextEnabled,
+        surfaces: nextSurfaces,
+        parameterBindings: nextBindings as { parameter: string; source: string }[],
+        runtimeDefaults: nextDefaults,
+        exposedColumns: nextColumns,
+        cacheTtlSeconds: nextTtl,
+      });
+      if (updated === null) return { kind: "attachment_not_found" as const };
+      return { kind: "ok" as const, updated };
     });
-    if (configErrors.length > 0) {
+    if (outcome.kind === "view_not_found")
+      return NextResponse.json({ error: "Vue métier introuvable" }, { status: 404 });
+    if (outcome.kind === "attachment_not_found")
+      return NextResponse.json({ error: "Attachement introuvable" }, { status: 404 });
+    if (outcome.kind === "conflict")
       return NextResponse.json(
-        { error: configErrors.join(" "), errors: configErrors },
+        { error: "Attachement modifié entre-temps. Rechargez avant d’enregistrer." },
+        { status: 409 },
+      );
+    if (outcome.kind === "invalid") {
+      return NextResponse.json(
+        { error: outcome.errors.join(" "), errors: outcome.errors },
         { status: 400 },
       );
     }
-    const updated = await pgBusinessViewAttachmentRepository(pool).upsert({
-      id: attachmentId,
-      organizationId: actor.organizationId,
-      businessViewId: id,
-      chatLinkId: existing.chatLinkId,
-      enabled: nextEnabled,
-      surfaces: nextSurfaces,
-      parameterBindings: nextBindings as { parameter: string; source: string }[],
-      runtimeDefaults: nextDefaults,
-      exposedColumns: nextColumns,
-      cacheTtlSeconds: nextTtl,
-      validatedContractVersion: existing.validatedContractVersion,
-      validatedContractHash: existing.validatedContractHash,
-      validatedSemanticHash: existing.validatedSemanticHash,
-      createdBy: actor.id,
-    });
-    return NextResponse.json({ attachment: updated });
+    return NextResponse.json({ attachment: outcome.updated });
   } catch (error) {
     return errorResponse(error);
   }
@@ -139,13 +165,18 @@ export async function DELETE(request: Request, context: Ctx): Promise<NextRespon
     if (actor.organizationId === null)
       return NextResponse.json({ error: "Introuvable" }, { status: 404 });
     const { id, attachmentId } = await context.params;
-    const repo = pgBusinessViewAttachmentRepository(getPool());
-    const existing = (await repo.listForView(actor.organizationId, id)).find(
-      (item) => item.id === attachmentId,
-    );
-    if (existing === undefined)
-      return NextResponse.json({ error: "Attachement introuvable" }, { status: 404 });
-    const updated = await repo.setEnabled(actor.organizationId, attachmentId, false);
+    const organizationId = actor.organizationId;
+    const updated = await withTenantTransaction(getPool(), organizationId, async (client) => {
+      const view = await lockBusinessViewForRevalidationInTransaction(client, organizationId, id);
+      if (view === null) return null;
+      return setAttachmentEnabledForViewInTransaction(
+        client,
+        organizationId,
+        id,
+        attachmentId,
+        false,
+      );
+    });
     if (updated === null)
       return NextResponse.json({ error: "Attachement introuvable" }, { status: 404 });
     return NextResponse.json({ attachment: updated });

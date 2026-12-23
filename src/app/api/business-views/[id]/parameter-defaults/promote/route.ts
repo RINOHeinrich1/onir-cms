@@ -52,6 +52,13 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     for (const [name, value] of Object.entries(submitted)) {
       runtimeDefaults[name] = value;
     }
+    const effectiveErrors = validateAttachmentRuntimeDefaults(definitions, runtimeDefaults);
+    if (effectiveErrors.length > 0) {
+      return NextResponse.json(
+        { error: effectiveErrors.join(" "), errors: effectiveErrors },
+        { status: 400 },
+      );
+    }
     if (repo.publishParameterContract === undefined) {
       return NextResponse.json({ error: "Publication indisponible" }, { status: 501 });
     }
