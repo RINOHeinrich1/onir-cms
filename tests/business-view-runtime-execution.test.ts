@@ -68,7 +68,7 @@ const attachment: BusinessViewAttachment = {
   chatLinkId: "link-1",
   enabled: true,
   surfaces: ["page", "chat"],
-  parameterBindings: [],
+  parameterBindings: [{ parameter: "nom", source: "runtime" }],
   runtimeDefaults: {},
   exposedColumns: ["nom"],
   cacheTtlSeconds: 60,
@@ -194,5 +194,34 @@ describe("executeBusinessViewForRuntime", () => {
       expect(result.value.columns.map((c) => c.key)).toEqual(["nom"]);
       expect(result.value.rows[0]).toHaveLength(1);
     }
+  });
+});
+
+describe("politique effective de la vue", () => {
+  const request = {
+    organizationId: "org-a", attachmentId: "att-1", chatLinkId: "link-1",
+    surface: "page" as const, catalog, sources: { runtime: { nom: "Granola" } },
+    useCache: true,
+  };
+  it("applique les bindings même après un premier calcul", async () => {
+    const good = deps();
+    expect((await executeBusinessViewForRuntime(good, request)).ok).toBe(true);
+    const denied = deps({ ...attachment, parameterBindings: [] });
+    const result = await executeBusinessViewForRuntime(denied, request);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.parameterErrors?.[0]?.code).toBe("SOURCE_NOT_ALLOWED");
+    expect(denied.executor.execute).not.toHaveBeenCalled();
+  });
+  it("refuse une projection vide", async () => {
+    const d = deps({ ...attachment, exposedColumns: [] });
+    expect((await executeBusinessViewForRuntime(d, request)).ok).toBe(false);
+    expect(d.executor.execute).not.toHaveBeenCalled();
+  });
+  it("refuse le cache si la version validée est ancienne", async () => {
+    await executeBusinessViewForRuntime(deps(), request);
+    const d = deps({ ...attachment, validatedContractVersion: 1 });
+    const r = await executeBusinessViewForRuntime(d, request);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.code).toBe("ATTACHMENT_NEEDS_VALIDATION");
   });
 });

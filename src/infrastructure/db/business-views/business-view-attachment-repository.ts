@@ -1,3 +1,4 @@
+import { ValidationError } from "@/application/errors";
 import type { Pool } from "pg";
 import type {
   BusinessViewAttachmentRepository,
@@ -169,7 +170,9 @@ export function pgBusinessViewAttachmentRepository(pool: Pool): BusinessViewAtta
       const { rows } = await tenantQuery<AttachmentRow>(
         pool,
         input.organizationId,
-        `INSERT INTO business_view_attachments (id, organization_id, business_view_id, chat_link_id, enabled, surfaces, parameter_bindings, runtime_defaults, exposed_columns, cache_ttl_seconds, validated_contract_version, validated_contract_hash, validated_semantic_hash, created_by) VALUES (COALESCE($1::uuid, gen_random_uuid()), $2, $3, $4, $5, $6::text[], $7::jsonb, $8::jsonb, $9::jsonb, $10, $11, $12, $13, $14) ON CONFLICT (organization_id, business_view_id, chat_link_id) DO UPDATE SET enabled = EXCLUDED.enabled, surfaces = EXCLUDED.surfaces, parameter_bindings = EXCLUDED.parameter_bindings, runtime_defaults = EXCLUDED.runtime_defaults, exposed_columns = EXCLUDED.exposed_columns, cache_ttl_seconds = EXCLUDED.cache_ttl_seconds, validated_contract_version = EXCLUDED.validated_contract_version, validated_contract_hash = EXCLUDED.validated_contract_hash, validated_semantic_hash = EXCLUDED.validated_semantic_hash, updated_at = now() RETURNING ${ATTACHMENT_COLUMNS}`,
+        `INSERT INTO business_view_attachments (id, organization_id, business_view_id, chat_link_id, enabled, surfaces, parameter_bindings, runtime_defaults, exposed_columns, cache_ttl_seconds, validated_contract_version, validated_contract_hash, validated_semantic_hash, created_by) VALUES (COALESCE($1::uuid, gen_random_uuid()), $2, $3, $4, $5, $6::text[], $7::jsonb, $8::jsonb, $9::jsonb, $10, $11, $12, $13, $14) ON CONFLICT (organization_id, business_view_id, chat_link_id) DO UPDATE SET enabled = EXCLUDED.enabled, surfaces = EXCLUDED.surfaces, parameter_bindings = EXCLUDED.parameter_bindings, runtime_defaults = EXCLUDED.runtime_defaults, exposed_columns = EXCLUDED.exposed_columns, cache_ttl_seconds = EXCLUDED.cache_ttl_seconds, validated_contract_version = EXCLUDED.validated_contract_version, validated_contract_hash = EXCLUDED.validated_contract_hash, validated_semantic_hash = EXCLUDED.validated_semantic_hash, updated_at = now()
+          WHERE business_view_attachments.id = $1::uuid
+          RETURNING ${ATTACHMENT_COLUMNS}`,
         [
           input.id ?? null,
           input.organizationId,
@@ -187,7 +190,8 @@ export function pgBusinessViewAttachmentRepository(pool: Pool): BusinessViewAtta
           input.createdBy ?? null,
         ],
       );
-      return toAttachment(rows[0]!);
+      if (!rows[0]) throw new ValidationError("Attachement déjà présent. Utilisez la modification explicite.");
+      return toAttachment(rows[0]);
     },
     async setEnabled(organizationId, attachmentId, enabled) {
       const { rows } = await tenantQuery<AttachmentRow>(

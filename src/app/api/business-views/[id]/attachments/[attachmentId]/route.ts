@@ -47,7 +47,7 @@ export async function PATCH(request: Request, context: Ctx): Promise<NextRespons
     const nextDefaults =
       body.runtimeDefaults === undefined ? existing.runtimeDefaults : obj(body.runtimeDefaults);
     const shapeErrors = validateAttachmentShape({
-      enabled: body.enabled !== false,
+      enabled: typeof body.enabled === "boolean" ? body.enabled : existing.enabled,
       surfaces: nextSurfaces,
       runtimeDefaults: nextDefaults,
       exposedColumns: nextColumns,
@@ -91,7 +91,7 @@ export async function PATCH(request: Request, context: Ctx): Promise<NextRespons
       organizationId: actor.organizationId,
       businessViewId: id,
       chatLinkId: existing.chatLinkId,
-      enabled: body.enabled !== false,
+      enabled: typeof body.enabled === "boolean" ? body.enabled : existing.enabled,
       surfaces: nextSurfaces,
       parameterBindings: Array.isArray(body.parameterBindings)
         ? (body.parameterBindings as { parameter: string; source: string }[])
@@ -100,9 +100,9 @@ export async function PATCH(request: Request, context: Ctx): Promise<NextRespons
       exposedColumns: nextColumns,
       cacheTtlSeconds:
         typeof body.cacheTtlSeconds === "number" ? body.cacheTtlSeconds : existing.cacheTtlSeconds,
-      validatedContractVersion: view.parameterContractVersion ?? 1,
-      validatedContractHash: view.parameterContractHash ?? "",
-      validatedSemanticHash: view.parameterSemanticHash ?? "",
+      validatedContractVersion: existing.validatedContractVersion,
+      validatedContractHash: existing.validatedContractHash,
+      validatedSemanticHash: existing.validatedSemanticHash,
       createdBy: actor.id,
     });
     return NextResponse.json({ attachment: updated });

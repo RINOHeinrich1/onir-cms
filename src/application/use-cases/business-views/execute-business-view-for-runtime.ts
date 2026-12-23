@@ -75,7 +75,7 @@ export type RuntimeExecutionDeps = {
   executor: BusinessViewExecutor;
 };
 
-function extractDefinitions(plan: unknown): BusinessViewParameterDefinition[] {
+export function extractDefinitions(plan: unknown): BusinessViewParameterDefinition[] {
   if (plan === null || typeof plan !== "object" || Array.isArray(plan)) return [];
   const envelope = plan as Record<string, unknown>;
   const body =
@@ -170,6 +170,30 @@ export async function executeBusinessViewForRuntime(
     };
   }
   const definitions = extractDefinitions(view.plan);
+  const bound = attachment.parameterBindings;
+  const invalidBinding = bound.some((b) => {
+    const def = definitions.find((d) => d.name === b.parameter);
+    return !def || !(def.allowedSources ?? ["runtime"]).includes(b.source);
+  });
+  if (invalidBinding || attachment.exposedColumns.length === 0 ||
+      input.catalog.organizationId !== input.organizationId) {
+    return { ok: false, error: {
+      code: "CONTRACT_INCOMPATIBLE", message: "Configuration de la vue à revalider.",
+    } };
+  }
+  // An empty policy accepts no supplied value. Defaults are not sources.
+  for (const [source, supplied] of Object.entries(input.sources)) {
+    for (const parameter of Object.keys(supplied ?? {})) {
+      if (!definitions.some((d) => d.name === parameter)) continue;
+      if (!bound.some((b) => b.parameter === parameter && b.source === source)) {
+        return { ok: false, error: {
+          code: "INVALID_PARAMETERS", message: "Source absente de l’attachement.",
+          parameterErrors: [{ code: "SOURCE_NOT_ALLOWED", parameter,
+            message: "Cette source est interdite par l’attachement." }],
+        } };
+      }
+    }
+  }
   const resolved = resolveBusinessViewRuntimeParameters({
     definitions,
     runtimeDefaultsView: view.runtimeDefaults ?? {},
@@ -237,10 +261,15 @@ export async function executeBusinessViewForRuntime(
     return { ok: false, error: { code: "EXECUTION_FAILED", message: "Le calcul de la vue a échoué." } };
   }
   const exposed =
-    attachment.exposedColumns.length === 0 ? null : new Set(attachment.exposedColumns);
+    new Set(attachment.exposedColumns);
   const indexes = execution.columns
     .map((column, index) => ({ column, index }))
-    .filter(({ column }) => exposed === null || exposed.has(column.key));
+    .filter(({ column }) => exposed.has(column.key));
+  if (indexes.length !== exposed.size) {
+    return { ok: false, error: {
+      code: "CONTRACT_INCOMPATIBLE", message: "Colonnes exposées à revalider.",
+    } };
+  }
   const columns = indexes.map(({ column }) => column);
   const rows = execution.rows.map((row) => indexes.map(({ index }) => row[index] ?? null));
   const value: RuntimeBusinessViewExecution = {
