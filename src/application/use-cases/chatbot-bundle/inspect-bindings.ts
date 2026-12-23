@@ -1,3 +1,4 @@
+import type { PortableView, ViewReader } from "./portable-view";
 import { type Actor, actorCan, assertCan, organizationOf } from "@/application/actor";
 import { ValidationError } from "@/application/errors";
 import type { TemplateFicheBindingRepository } from "@/application/ports/template-fiche-data-repository";
@@ -21,6 +22,7 @@ import type { BundleIssue } from "./validate-bundle";
 // B03.B2: internal read-only inspection. Never persist the temporary model IDs
 // or versions used by the compiler. B04 must remap and compile again on real rows.
 export type BindingInspectionReaders = FunctionalInspectionReaders & {
+  businessViews?: ViewReader;
   bindings: Pick<TemplateFicheBindingRepository, "findPublished">;
 };
 type Surface = "page" | "widget";
@@ -36,6 +38,7 @@ type PortableNode =
     };
 type PortableBinding = Key &
   (
+    | PortableView
     | { mode: "disabled" }
     | { mode: "unbound" }
     | {
@@ -77,7 +80,8 @@ export type BindingInspection =
       functional: Extract<FunctionalInspection, { ok: true }>;
       decisions: Decision[];
       // Portable instructions only; all overrides are scoped to the future new link.
-      overrides: (PortableBinding & { mode: "disabled" | "fiche_model" })[];
+      overrides: ((PortableBinding & { mode: "disabled" | "fiche_model" }) |
+        (Key & PortableView & { localAttachmentId: string }))[];
       exposureReviewRequired: string[];
     };
 function definition(input: FicheCollecteInput): FicheCollecteInput {
@@ -103,6 +107,16 @@ export async function inspectBindings(
   const parsed = readers.parse(text);
   if (!parsed.ok) return parsed;
   const bundle = parsed.bundle as BindingBundle;
+  if (!input || typeof input !== "object" || Array.isArray(input)) return invalid();
+  const { businessViewTargets = {}, ...functionalInput } = input as Record<string, unknown>;
+  if (!businessViewTargets || typeof businessViewTargets !== "object" || Array.isArray(businessViewTargets))
+    return invalid();
+  const targets = businessViewTargets as Record<string, unknown>;
+  for (const [ref, id] of Object.entries(targets)) {
+    if (typeof id !== "string" || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) ||
+        !bundle.bindings?.some((item) => item.mode === "business_view" && item.attachmentRef === ref))
+      return invalid();
+  }
   const functional = await inspectFunctionalDependencies(
     {
       ...readers,
@@ -113,7 +127,7 @@ export async function inspectBindings(
     },
     actor,
     text,
-    input,
+    functionalInput,
   );
   if (!functional.ok) return functional;
   const structural = functional.structural;
@@ -289,6 +303,26 @@ export async function inspectBindings(
         (b) => b.surface === surface && b.templateRef === ref && b.contractKey === contract.key,
       );
       if (binding) processed.add(binding);
+      if (contract.provider === "business_view" || binding?.mode === "business_view") {
+        if (binding?.mode !== "business_view" || contract.provider !== "business_view" ||
+            !actorCan(actor, "visualtemplates:create") || !readers.businessViews) {
+          decide(key, "blocked", "binding_view_unresolved");
+          continue;
+        }
+        const target = targets[binding.attachmentRef];
+        if (typeof target !== "string") {
+          decide(key, "choice_required", "binding_view_target_required");
+          continue;
+        }
+        if (!await readers.businessViews.matches({ organizationId, surface, contractKey: contract.key },
+          target, binding)) {
+          decide(key, "blocked", "binding_view_policy_mismatch");
+          continue;
+        }
+        result.overrides.push({ ...binding, localAttachmentId: target });
+        decide(key, "publish", "binding_view_approved");
+        continue;
+      }
       if (!binding || binding.mode === "unbound") {
         // Missing optional bindings mean no requested data access. Check the
         // target default using the native resolver, never read any actual rows.

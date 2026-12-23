@@ -1,3 +1,4 @@
+import type { PortableView, ViewReader } from "./portable-view";
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { ValidationError } from "@/application/errors";
 import type { TemplateFicheBindingRepository } from "@/application/ports/template-fiche-data-repository";
@@ -32,6 +33,7 @@ type Seed = { modelId: string; modelVersion: number };
 type BindingKey = { surface: Surface; templateRef: string; contractKey: string };
 type NativeBinding = BindingKey &
   (
+    | PortableView
     | { mode: "disabled" | "unbound" }
     | {
         mode: "fiche_model";
@@ -65,6 +67,7 @@ export async function exportTemplateBindings(
   readers: {
     templates: Pick<VisualTemplateRepository, "findVersionForOrganization">;
     fiches: TemplateFicheBindingRepository;
+    businessViews?: ViewReader;
     models: ConfigurationGraphReader;
   },
   actor: Actor,
@@ -142,6 +145,15 @@ export async function exportTemplateBindings(
       unavailable();
     for (const contract of contracts) {
       const key = { surface, templateRef: portable.ref, contractKey: contract.key };
+      if (contract.provider === "business_view") {
+        if (!readers.businessViews) return unavailable();
+        const policy = await readers.businessViews.published({
+          organizationId, surface, contractKey: contract.key, templateVersionId: version.id, linkId: link.id,
+        });
+        if (!policy) return unavailable();
+        native.push({ ...key, ...policy, attachmentRef: "bv-" + (native.length + 1) });
+        continue;
+      }
       const resolved = await resolveTemplateFicheBinding(
         { fiches: readers.fiches },
         {
@@ -272,6 +284,7 @@ export async function exportTemplateBindings(
   }
   const bindings = native.map((b) => {
     const key = { surface: b.surface, templateRef: b.templateRef, contractKey: b.contractKey };
+    if (b.mode === "business_view") return b;
     if (b.mode !== "fiche_model") return { ...key, mode: b.mode };
     return {
       ...key,

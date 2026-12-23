@@ -1,3 +1,4 @@
+import { bundleViews } from "./business-view-policy";
 import type { Pool } from "pg";
 import type { Actor } from "@/application/actor";
 import { NotFoundError, ValidationError } from "@/application/errors";
@@ -65,6 +66,7 @@ export async function exportChatbotSnapshot(
         aiProviders: pgAiProviderRepository(db),
         aiModels: pgAiProviderModelRepository(db),
         webhooks: pgWebhookEndpointRepository(db),
+        businessViews: bundleViews(db),
         fiches: pgTemplateFicheBindingRepository(db),
         models: pgFicheCollecteRepository(db, { bypassCache: true }),
         ...(options.includeRecords ? { records: bundleRecordReader(db) } : {}),

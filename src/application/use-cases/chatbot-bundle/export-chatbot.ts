@@ -11,7 +11,7 @@ import { BUNDLE_LIMITS, type BundleValidation } from "./validate-bundle";
 
 type BindingReaders = Parameters<typeof exportTemplateBindings>[0];
 export type ChatbotExportReaders = LinkDependencyReaders &
-  Pick<BindingReaders, "fiches" | "models"> & {
+  Pick<BindingReaders, "fiches" | "models" | "businessViews"> & {
     records?: RecordExportReader;
     recordAssets?: RecordAssetReader;
   };

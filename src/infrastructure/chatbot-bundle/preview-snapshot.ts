@@ -1,3 +1,4 @@
+import { bundleViews } from "./business-view-policy";
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import type { Actor } from "@/application/actor";
@@ -47,6 +48,7 @@ export function bundleInspectionReaders(
     privacy: pgConfidentialiteRepository(db),
     aiProviders: pgAiProviderRepository(db),
     aiModels: pgAiProviderModelRepository(db),
+    businessViews: bundleViews(db),
     bindings: pgTemplateFicheBindingRepository(db),
     recordTargets: bundleRecordTargetReader(db),
     chatbotCapacity: pgChatbotBundleCapacityReader(db),

@@ -1,3 +1,6 @@
+import { assertCan } from "@/application/actor";
+import type { PortableView } from "@/application/use-cases/chatbot-bundle/portable-view";
+import { bundleViews } from "./business-view-policy";
 import type { Pool, PoolClient } from "pg";
 import { type Actor, organizationOf } from "@/application/actor";
 import { ConflictError } from "@/application/errors";
@@ -53,6 +56,7 @@ export async function provisionBundleInTransaction(
   let link: Parameters<typeof insertBundleLinkInTransaction>[1]["link"] | undefined;
   let configured = false;
   const modelIds = new Set([...prepared.mapping.models.values()].map((m) => m.id));
+  const copied = new Map<string, { id: string; origin: string }>();
   const writer: BundleProvisioningWriter = {
     async createLink(input) {
       if (
@@ -134,6 +138,51 @@ export async function provisionBundleInTransaction(
         (input.surface !== "page" && input.surface !== "widget")
       )
         throw new ConflictError("Binding d'importation hors périmètre");
+      if ("mode" in input && input.mode === "business_view") {
+        assertCan(actor, "project:write");
+        assertCan(actor, "visualtemplates:create");
+        const item = input as unknown as PortableView & {
+          version: string; contractKey: string; localAttachmentId: string; surface: "page" | "widget";
+        };
+        const version = await templates.findVersionForOrganization(org, templateId, item.version);
+        const scope = { organizationId: org, surface: item.surface, contractKey: item.contractKey };
+        if (!version || !version.manifest.dataContracts.some((c) =>
+          c.key === item.contractKey && c.provider === "business_view") ||
+          !await bundleViews(db, true).matches(scope, item.localAttachmentId, item))
+          throw new ConflictError("Politique locale modifiée ou indisponible.");
+        const origin = item.localAttachmentId;
+        const source = (await client.query<{ business_view_id: string }>(
+          "SELECT business_view_id FROM business_view_attachments WHERE organization_id=$1 AND id=$2",
+          [org, origin])).rows[0];
+        if (!source) throw new ConflictError("Attachement absent.");
+        const existing = copied.get(source.business_view_id);
+        if (existing && existing.origin !== origin) throw new ConflictError("Politiques locales distinctes.");
+        let id = existing?.id;
+        if (!id) {
+          id = (await client.query<{ id: string }>(`INSERT INTO business_view_attachments
+            (organization_id, business_view_id, chat_link_id, surfaces, parameter_bindings,
+             runtime_defaults, exposed_columns, cache_ttl_seconds, validated_contract_version,
+             validated_contract_hash, validated_semantic_hash, created_by)
+            SELECT organization_id, business_view_id, $3, ARRAY[$4]::text[], parameter_bindings,
+              runtime_defaults, exposed_columns, cache_ttl_seconds, validated_contract_version,
+              validated_contract_hash, validated_semantic_hash, $5
+            FROM business_view_attachments WHERE organization_id=$1 AND id=$2 RETURNING id`,
+            [org, origin, linkId, item.surface, actor.id])).rows[0]?.id;
+          if (!id) throw new ConflictError("Attachement non créé.");
+          copied.set(source.business_view_id, { origin, id });
+        } else {
+          await client.query(`UPDATE business_view_attachments SET surfaces=array_append(surfaces,$4)
+            WHERE organization_id=$1 AND id=$2 AND chat_link_id=$3 AND NOT ($4=ANY(surfaces))`,
+            [org, id, linkId, item.surface]);
+        }
+        await client.query(`INSERT INTO template_business_view_bindings
+          (organization_id,template_version_id,contract_key,link_id,surface,attachment_id,
+           validated_contract_version,validated_contract_hash,validated_semantic_hash,published_at,created_by)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,now(),$10)`,
+          [org,version.id,item.contractKey,linkId,item.surface,id,item.contractVersion,
+           item.contractHash,item.semanticHash,actor.id]);
+        return;
+      }
       await publishTemplateFicheBinding(
         {
           templates,

@@ -1426,6 +1426,23 @@
         {
           "type": "object",
           "properties": {
+            "surface": { "enum": ["page", "widget"] },
+            "templateRef": { "$ref": "#/$defs/reference" },
+            "contractKey": { "$ref": "#/$defs/safeKey" },
+            "mode": { "const": "business_view" },
+            "attachmentRef": { "$ref": "#/$defs/reference" },
+            "contractVersion": { "type": "integer", "minimum": 1 },
+            "contractHash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+            "semanticHash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+            "policyHash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+          },
+          "required": ["surface", "templateRef", "contractKey", "mode", "attachmentRef",
+            "contractVersion", "contractHash", "semanticHash", "policyHash"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
             "surface": {
               "enum": ["page", "widget"]
             },

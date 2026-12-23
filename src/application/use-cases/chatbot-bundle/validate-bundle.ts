@@ -93,6 +93,7 @@ type Binding = {
   templateRef: string;
   contractKey: string;
   mode: string;
+  attachmentRef?: string;
   modelRef?: string;
   modelVersionRef?: string;
   mapping?: {
@@ -622,6 +623,7 @@ function validateReferences(bundle: Bundle, uses?: PortableAssetUse[]): BundleIs
   });
   if (!native.ok) add("chatbot_config_invalid", "/chatbot/config");
   const bindingKeys = new Set<string>();
+  const viewRefs = new Set<string>();
   function mapping(
     nodes: Record<string, MappingNode>,
     fields: readonly TemplateField[],
@@ -654,6 +656,10 @@ function validateReferences(bundle: Bundle, uses?: PortableAssetUse[]): BundleIs
     resolve(templates, b.templateRef, `${path}/templateRef`);
     if (bundle.chatbot.channels[b.surface].templateRef !== b.templateRef)
       add("binding_channel_mismatch", `${path}/templateRef`);
+    if (b.mode === "business_view") {
+      if (!b.attachmentRef || viewRefs.has(b.attachmentRef)) add("duplicate_binding", path);
+      else viewRefs.add(b.attachmentRef);
+    }
     if (b.mode === "fiche_model") {
       resolve(models, b.modelRef, `${path}/modelRef`);
       const v = versionFor(b.modelRef, b.modelVersionRef, `${path}/modelVersionRef`);

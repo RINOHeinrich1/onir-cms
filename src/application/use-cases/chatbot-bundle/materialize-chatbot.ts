@@ -426,6 +426,10 @@ export async function materializeChatbot(
       surface: binding.surface,
       expectedRevision: 0,
     };
+    if (binding.mode === "business_view") {
+      await writer.publishBinding(template.templateId, { ...binding, ...common });
+      continue;
+    }
     if (binding.mode === "disabled") {
       await writer.publishBinding(template.templateId, { ...common, mode: "disabled" });
       continue;
