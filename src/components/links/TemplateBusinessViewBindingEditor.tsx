@@ -9,18 +9,22 @@ type AttachmentOption = {
   id: string;
   viewTitle: string;
   viewQuestion: string;
+  exposedColumns: string[];
+  contractVersion: number;
   projectName: string;
   surfaces: string[];
   enabled: boolean;
   contractStatus: "compatible" | "needs_validation" | "incompatible";
 };
 export function TemplateBusinessViewBindingEditor({
+  initialId = "",
   templateId,
   templateVersion,
   contract,
   linkId,
   surface,
 }: {
+  initialId?: string;
   templateId: string;
   templateVersion: string;
   contract: TemplateDataContract;
@@ -29,21 +33,31 @@ export function TemplateBusinessViewBindingEditor({
 }) {
   const toast = useToast();
   const [items, setItems] = useState<AttachmentOption[]>([]);
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState(initialId);
+  const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useToastOnMessage(error);
   useEffect(() => {
-    void fetch(`/api/links/${linkId}/business-view-attachments`, { cache: "no-store" })
-      .then(async (r) => (r.ok ? r.json() : { views: [] }))
-      .then((j: { views?: AttachmentOption[] }) => setItems(j.views ?? []));
+    const abort = new AbortController();
+    setLoading(true);
+    void fetch(`/api/links/${linkId}/business-view-attachments`, { cache: "no-store", signal: abort.signal })
+      .then(async (r) => {
+        if (!r.ok) throw new Error();
+        const json = (await r.json()) as { views: AttachmentOption[] };
+        if (!abort.signal.aborted) setItems(json.views);
+      })
+      .catch(() => { if (!abort.signal.aborted) setError("Chargement des vues impossible."); })
+      .finally(() => { if (!abort.signal.aborted) setLoading(false); });
+    return () => abort.abort();
   }, [linkId]);
   const compatible = items.filter(
     (item) =>
       item.enabled &&
       item.contractStatus === "compatible" &&
-      (surface === "chat" || item.surfaces.includes(surface)),
+      item.surfaces.includes(surface),
   );
+  const preview = compatible.find((item) => item.id === selected);
   async function publish(): Promise<void> {
     if (selected === "") {
       setError("Sélectionnez une vue métier attachée.");
@@ -95,17 +109,24 @@ export function TemplateBusinessViewBindingEditor({
           </option>
         ))}
       </UiSelect>
-      {compatible.length === 0 ? (
+      <div role="status" aria-live="polite">
+        {loading ? "Chargement des vues…" : preview ? (
+          <><strong>{preview.viewTitle} · v{preview.contractVersion}</strong>
+            <p>{preview.viewQuestion}</p>
+            <p>Colonnes visibles — {preview.exposedColumns.join(", ")}</p></>
+        ) : selected ? "La vue publiée est indisponible ou à revalider." : null}
+      </div>
+      {!loading && !error && compatible.length === 0 ? (
         <span className="hint">
           Aucune vue métier compatible sur cette surface. Vérifiez les attachements du projet IA.
         </span>
       ) : null}
-      {error !== null ? <p className="alert error">{error}</p> : null}
+      {error !== null ? <p role="alert" className="alert error">{error}</p> : null}
       <div>
         <button
           type="button"
           className="btn small"
-          disabled={pending || compatible.length === 0}
+          disabled={pending || loading || !preview}
           onClick={() => void publish()}
         >
           {pending ? "Publication…" : "Publier le binding"}

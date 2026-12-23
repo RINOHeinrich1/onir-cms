@@ -47,7 +47,21 @@ export async function GET(request: Request, context: RouteContext): Promise<Next
       linkId === null || linkId === "" ? null : linkId,
       surface,
     );
-    return NextResponse.json(result);
+    const businessViewBindings: Record<string, string> = Object.create(null);
+    if (actor.organizationId && linkId && (surface === "page" || surface === "widget")) {
+      const { templates, attachments } = deps();
+      const organizationId = actor.organizationId;
+      const v = await templates.findVersionForOrganization(organizationId, id, version);
+      if (v) {
+        for (const contract of result.contracts) {
+          if (contract.provider !== "business_view") continue;
+          const rows = await attachments.listTemplateBindings(organizationId, v.id, contract.key, surface);
+          const binding = rows.find((b) => b.linkId === linkId);
+          if (binding) businessViewBindings[contract.key] = binding.attachmentId;
+        }
+      }
+    }
+    return NextResponse.json({ ...result, businessViewBindings });
   } catch (error) {
     return errorResponse(error);
   }

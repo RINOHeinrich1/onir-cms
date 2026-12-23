@@ -63,6 +63,7 @@ export function LinkDataBindingsField({
   linkId = null,
   surface = null,
 }: Props) {
+  const [published, setPublished] = useState<Record<string, string>>({});
   const [contracts, setContracts] = useState<TemplateDataContract[]>([]);
   const [models, setModels] = useState<FicheCollecteDto[]>([]);
   const [ficheBindings, setFicheBindings] = useState<FicheBinding[]>([]);
@@ -94,10 +95,12 @@ export function LinkDataBindingsField({
           contracts: TemplateDataContract[];
           models: FicheCollecteDto[];
           bindings: FicheBinding[];
+          businessViewBindings?: Record<string, string>;
         };
       })
       .then((json) => {
         if (cancelled) return;
+        setPublished(json.businessViewBindings ?? {});
         setContracts(json.contracts ?? []);
         setModels(json.models ?? []);
         setFicheBindings(json.bindings ?? []);
@@ -143,6 +146,7 @@ export function LinkDataBindingsField({
           if (contract.provider === "business_view") {
             return (
               <TemplateBusinessViewBindingEditor
+                initialId={published[contract.key] ?? ""}
                 key={`${templateId}-${templateVersion}-${linkId}-${surface}-${contract.key}`}
                 templateId={templateId}
                 templateVersion={templateVersion}

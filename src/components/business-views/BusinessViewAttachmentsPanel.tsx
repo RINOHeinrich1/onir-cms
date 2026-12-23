@@ -88,7 +88,9 @@ export function BusinessViewAttachmentsPanel({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({}),
     });
-    const j = (await r.json()) as { error?: string; errors?: string[] };
+    const j = (await r.json()) as { error?: string; errors?: string[];
+      changes?: { status: string; code: string; parameter?: string }[] };
+    setChanges(j.changes ?? []);
     if (r.ok) await load();
     else
       setError(
@@ -104,17 +106,8 @@ export function BusinessViewAttachmentsPanel({
     if (r.ok) await load();
     else setError("Action impossible");
   }
-  async function openEdit(item: AttachmentDto): Promise<void> {
-    const r = await fetch(`/api/business-views/${viewId}/attachments`, { cache: "no-store" });
-    const j = (await r.json()) as { attachments?: AttachmentDto[] };
-    void j;
-    setEditing({
-      ...item,
-      exposedColumns: [],
-      parameterBindings: [],
-      runtimeDefaults: {},
-      cacheTtlSeconds: item.cacheTtlSeconds,
-    });
+  function openEdit(item: AttachmentDto): void {
+    setEditing({ ...item });
   }
   return (
     <section style={{ display: "grid", gap: "0.75rem" }}>
@@ -174,6 +167,10 @@ export function BusinessViewAttachmentsPanel({
                   <button type="button" onClick={() => openEdit(item)}>
                     Modifier
                   </button>
+                  {item.contractStatus === "needs_validation" && (
+                    <button type="button" onClick={() => void revalidate(item).catch(() =>
+                      setError("Revalidation indisponible."))}>Revalider le contrat</button>
+                  )}
                   <button type="button" onClick={() => void toggle(item)}>
                     {item.enabled ? "Désactiver" : "Activer"}
                   </button>

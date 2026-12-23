@@ -36,10 +36,8 @@ export async function GET(request: Request, context: RouteContext): Promise<Next
     if (actor.organizationId === null)
       return NextResponse.json({ error: "Introuvable" }, { status: 404 });
     const { id } = await context.params;
-    const attachments = await pgBusinessViewAttachmentRepository(getPool()).listForView(
-      actor.organizationId,
-      id,
-    );
+    const attachments = await listViewAttachments(pgBusinessViewAttachmentRepository(getPool()),
+      actor.organizationId, id);
     return NextResponse.json({ attachments });
   } catch (error) {
     return errorResponse(error);
