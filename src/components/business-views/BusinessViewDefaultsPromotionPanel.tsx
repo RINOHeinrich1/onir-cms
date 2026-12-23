@@ -4,7 +4,13 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
 import type { BusinessViewParameterDefinition } from "@/domain/business-views/parameter-contract";
-import { formatParameterValue, parameterDisplayLabel } from "./business-view-parameters";
+import {
+  formatParameterDefaultInput,
+  formatParameterValue,
+  isServerOnlyParameter,
+  parameterDisplayLabel,
+  parseParameterDefaultInput,
+} from "./business-view-parameters";
 
 export function BusinessViewDefaultsPromotionPanel({
   viewId,
@@ -21,13 +27,14 @@ export function BusinessViewDefaultsPromotionPanel({
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<Record<string, boolean>>({});
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [values, setValues] = useState<Record<string, unknown>>({});
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useToastOnMessage(error);
 
   const candidates = definitions.filter(
     (definition) =>
+      !isServerOnlyParameter(definition) &&
       Object.hasOwn(testVariables, definition.name) &&
       !Object.hasOwn(runtimeDefaults, definition.name),
   );
@@ -35,23 +42,24 @@ export function BusinessViewDefaultsPromotionPanel({
 
   function toggle(name: string): void {
     setSelected((current) => ({ ...current, [name]: !current[name] }));
-    setValues((current) => ({ ...current, [name]: current[name] ?? String(testVariables[name]) }));
+    setValues((current) => ({
+      ...current,
+      [name]: Object.hasOwn(current, name) ? current[name] : testVariables[name],
+    }));
   }
 
   async function submit(): Promise<void> {
     const defaults: Record<string, unknown> = {};
     for (const definition of candidates) {
       if (selected[definition.name] !== true) continue;
-      const raw = values[definition.name] ?? "";
-      if (definition.type === "integer" || definition.type === "number")
-        defaults[definition.name] = Number(raw);
-      else if (definition.type === "boolean") defaults[definition.name] = raw === "true";
-      else if (definition.type === "multi")
-        defaults[definition.name] = raw
-          .split(",")
-          .map((item) => item.trim())
-          .filter(Boolean);
-      else defaults[definition.name] = raw;
+      const value = Object.hasOwn(values, definition.name)
+        ? values[definition.name]
+        : testVariables[definition.name];
+      if (value === undefined) {
+        setError(`Valeur par défaut manquante pour ${parameterDisplayLabel(definition)}.`);
+        return;
+      }
+      defaults[definition.name] = value;
     }
     if (Object.keys(defaults).length === 0) {
       setError("Sélectionnez au moins une valeur à promouvoir.");
@@ -99,7 +107,8 @@ export function BusinessViewDefaultsPromotionPanel({
           {candidates.map((definition) => {
             const name = definition.name;
             const checked = selected[name] === true;
-            const raw = values[name] ?? String(testVariables[name]);
+            const raw = Object.hasOwn(values, name) ? values[name] : testVariables[name];
+            const rawText = formatParameterDefaultInput(definition, raw);
             return (
               <div key={name} className="field">
                 <label>
@@ -113,11 +122,18 @@ export function BusinessViewDefaultsPromotionPanel({
                 {checked ? (
                   definition.type === "enum" ? (
                     <select
-                      value={raw}
+                      value={raw === null ? "__null__" : rawText}
                       onChange={(event) =>
-                        setValues((current) => ({ ...current, [name]: event.target.value }))
+                        setValues((current) => ({
+                          ...current,
+                          [name]:
+                            event.target.value === "__null__"
+                              ? null
+                              : parseParameterDefaultInput(definition, event.target.value),
+                        }))
                       }
                     >
+                      {definition.nullable === true ? <option value="__null__">NULL</option> : null}
                       {(definition.options ?? []).map((option) => (
                         <option key={option.value} value={option.value}>
                           {option.label}
@@ -131,9 +147,13 @@ export function BusinessViewDefaultsPromotionPanel({
                           ? "number"
                           : "text"
                       }
-                      value={raw}
+                      value={rawText}
+                      placeholder={raw === null ? "NULL (valeur nulle)" : undefined}
                       onChange={(event) =>
-                        setValues((current) => ({ ...current, [name]: event.target.value }))
+                        setValues((current) => ({
+                          ...current,
+                          [name]: parseParameterDefaultInput(definition, event.target.value),
+                        }))
                       }
                     />
                   )

@@ -7,9 +7,9 @@ import type {
   BusinessViewParameterDefinition,
   ParameterRuntimeDefaults,
 } from "@/domain/business-views/parameter-contract";
-import { parameterDisplayLabel } from "./business-view-parameters";
+import { formatParameterValue, parameterDisplayLabel } from "./business-view-parameters";
 
-type FormValue = string | string[] | boolean | undefined;
+type FormValue = string | string[] | boolean | null | undefined;
 
 export type RuntimeExecutionResult = {
   status: "ok" | "empty" | "error";
@@ -51,22 +51,27 @@ export function BusinessViewRuntimeParametersForm({
   };
 
   const hasDefault = (name: string): boolean => Object.hasOwn(runtimeDefaults, name);
-  const isEmpty = (value: FormValue): boolean =>
-    value === undefined || value === "" || (Array.isArray(value) && value.length === 0);
 
   async function execute(): Promise<void> {
     const nextErrors: Record<string, string> = {};
     const payload: Record<string, unknown> = {};
     for (const def of definitions) {
       const value = values[def.name];
-      if (isEmpty(value)) {
+      if (
+        value === undefined ||
+        (typeof value === "string" && value === "" && def.type !== "string")
+      ) {
         if (def.required === true && !hasDefault(def.name)) {
           nextErrors[def.name] = `« ${parameterDisplayLabel(def)} » est obligatoire.`;
         }
         continue;
       }
+      if (value === null) {
+        payload[def.name] = null;
+        continue;
+      }
       if (def.type === "integer" || def.type === "number") {
-        const numeric = Number(value);
+        const numeric = typeof value === "number" ? value : Number(value);
         if (!Number.isFinite(numeric)) {
           nextErrors[def.name] = "Veuillez saisir un nombre valide.";
           continue;
@@ -75,7 +80,8 @@ export function BusinessViewRuntimeParametersForm({
       } else if (def.type === "boolean") {
         payload[def.name] = value === true || value === "true";
       } else if (def.type === "multi") {
-        payload[def.name] = Array.isArray(value) ? value : [String(value)];
+        if (!Array.isArray(value) || value.length === 0) continue;
+        payload[def.name] = value;
       } else {
         payload[def.name] = value;
       }
@@ -137,7 +143,9 @@ export function BusinessViewRuntimeParametersForm({
         definitions.map((def) => {
           const label = parameterDisplayLabel(def);
           const current = values[def.name];
-          const defaultLabel = hasDefault(def.name) ? String(runtimeDefaults[def.name]) : null;
+          const defaultLabel = hasDefault(def.name)
+            ? formatParameterValue(def, runtimeDefaults[def.name])
+            : null;
           const inputId = `bv-param-${def.name}`;
           return (
             <div key={def.name} className="field">
@@ -156,8 +164,11 @@ export function BusinessViewRuntimeParametersForm({
               {def.type === "enum" ? (
                 <UiSelect
                   id={inputId}
+                  disabled={current === null}
                   value={typeof current === "string" ? current : ""}
-                  onChange={(event) => setValue(def.name, event.target.value)}
+                  onChange={(event) =>
+                    setValue(def.name, event.target.value === "" ? undefined : event.target.value)
+                  }
                 >
                   <option value="">
                     {defaultLabel !== null ? `Par défaut (${defaultLabel})` : "Choisir…"}
@@ -180,12 +191,10 @@ export function BusinessViewRuntimeParametersForm({
                         aria-pressed={selected}
                         onClick={() => {
                           const previous = Array.isArray(current) ? current : [];
-                          setValue(
-                            def.name,
-                            selected
-                              ? previous.filter((v) => v !== option.value)
-                              : [...previous, option.value],
-                          );
+                          const next = selected
+                            ? previous.filter((v) => v !== option.value)
+                            : [...previous, option.value];
+                          setValue(def.name, next.length === 0 ? undefined : next);
                         }}
                       >
                         {selected ? "✓ " : ""}
@@ -197,8 +206,19 @@ export function BusinessViewRuntimeParametersForm({
               ) : def.type === "boolean" ? (
                 <UiSelect
                   id={inputId}
-                  value={typeof current === "string" ? current : ""}
-                  onChange={(event) => setValue(def.name, event.target.value)}
+                  disabled={current === null}
+                  value={
+                    current === true
+                      ? "true"
+                      : current === false
+                        ? "false"
+                        : typeof current === "string"
+                          ? current
+                          : ""
+                  }
+                  onChange={(event) =>
+                    setValue(def.name, event.target.value === "" ? undefined : event.target.value)
+                  }
                 >
                   <option value="">
                     {defaultLabel !== null ? `Par défaut (${defaultLabel})` : "Non renseigné"}
@@ -224,9 +244,22 @@ export function BusinessViewRuntimeParametersForm({
                           ? "datetime-local"
                           : "text"
                   }
-                  value={typeof current === "string" ? current : ""}
+                  value={
+                    current === null
+                      ? ""
+                      : typeof current === "string"
+                        ? current
+                        : current === undefined
+                          ? ""
+                          : String(current)
+                  }
+                  disabled={current === null}
                   placeholder={defaultLabel !== null ? `Par défaut : ${defaultLabel}` : undefined}
-                  onChange={(event) => setValue(def.name, event.target.value)}
+                  onChange={(event) => {
+                    const raw = event.target.value;
+                    if (def.type === "string") setValue(def.name, raw);
+                    else setValue(def.name, raw === "" ? undefined : raw);
+                  }}
                 />
               )}
               {def.min !== undefined || def.max !== undefined ? (
@@ -235,6 +268,18 @@ export function BusinessViewRuntimeParametersForm({
                   {def.min !== undefined && def.max !== undefined ? " · " : ""}
                   {def.max !== undefined ? `Maximum : ${def.max}` : ""}
                 </span>
+              ) : null}
+              {def.nullable === true ? (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={current === null}
+                    onChange={(event) =>
+                      setValue(def.name, event.target.checked ? null : undefined)
+                    }
+                  />{" "}
+                  Valeur nulle explicite (NULL)
+                </label>
               ) : null}
               {errors[def.name] !== undefined ? (
                 <p className="alert error">{errors[def.name]}</p>

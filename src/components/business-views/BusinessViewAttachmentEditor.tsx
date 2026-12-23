@@ -4,8 +4,18 @@ import { useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
 import { UiSelect } from "@/components/ui/UiSelect";
-import type { BusinessViewParameterDefinition } from "@/domain/business-views/parameter-contract";
-import { parameterDisplayLabel } from "./business-view-parameters";
+import type {
+  BusinessViewParameterDefinition,
+  ParameterSource,
+} from "@/domain/business-views/parameter-contract";
+import {
+  cloneRuntimeDefaults,
+  effectiveDisplaySources,
+  formatParameterDefaultInput,
+  isServerOnlyParameter,
+  parameterDisplayLabel,
+  parseParameterDefaultInput,
+} from "./business-view-parameters";
 
 export type ProjectOption = { id: string; label: string };
 export type AttachmentDto = {
@@ -54,16 +64,11 @@ export function BusinessViewAttachmentEditor({
   const [exposed, setExposed] = useState<string[]>(
     existing?.exposedColumns ?? columns.filter((c) => !/secret|sensible|interne/i.test(c)),
   );
-  const [bindings, setBindings] = useState<Record<string, string>>(() =>
-    Object.fromEntries((existing?.parameterBindings ?? []).map((b) => [b.parameter, b.source])),
+  const [bindings, setBindings] = useState<{ parameter: string; source: string }[]>(() =>
+    (existing?.parameterBindings ?? []).map((binding) => ({ ...binding })),
   );
-  const [defaults, setDefaults] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      Object.entries(existing?.runtimeDefaults ?? {}).map(([k, v]) => [
-        k,
-        Array.isArray(v) ? v.join(", ") : String(v ?? ""),
-      ]),
-    ),
+  const [defaults, setDefaults] = useState<Record<string, unknown>>(() =>
+    cloneRuntimeDefaults(existing?.runtimeDefaults),
   );
   const [cacheTtl, setCacheTtl] = useState(existing?.cacheTtlSeconds ?? 60);
   const [enabled, setEnabled] = useState(existing?.enabled ?? true);
@@ -79,6 +84,23 @@ export function BusinessViewAttachmentEditor({
     setExposed((current) =>
       current.includes(column) ? current.filter((c) => c !== column) : [...current, column],
     );
+  const hasBinding = (parameter: string, source: string) =>
+    bindings.some((binding) => binding.parameter === parameter && binding.source === source);
+  const toggleBinding = (parameter: string, source: ParameterSource) =>
+    setBindings((current) => {
+      const index = current.findIndex(
+        (binding) => binding.parameter === parameter && binding.source === source,
+      );
+      if (index >= 0) return current.filter((_, itemIndex) => itemIndex !== index);
+      return [...current, { parameter, source }];
+    });
+  const setDefault = (name: string, value: unknown | undefined) =>
+    setDefaults((current) => {
+      const next = { ...current };
+      if (value === undefined) delete next[name];
+      else next[name] = value;
+      return next;
+    });
 
   async function submit(): Promise<void> {
     if (projectId === "") {
@@ -93,25 +115,8 @@ export function BusinessViewAttachmentEditor({
       setError("Sélectionnez au moins une colonne exposée.");
       return;
     }
-    const runtimeDefaults: Record<string, unknown> = {};
-    for (const def of definitions) {
-      const raw = defaults[def.name];
-      if (raw === undefined || raw === "") continue;
-      const allowed = def.allowedSources ?? ["runtime"];
-      if (allowed.includes("system") || allowed.includes("actor")) continue;
-      if (def.type === "integer" || def.type === "number") runtimeDefaults[def.name] = Number(raw);
-      else if (def.type === "boolean") runtimeDefaults[def.name] = raw === "true";
-      else if (def.type === "multi")
-        runtimeDefaults[def.name] = raw
-          .split(",")
-          .map((x) => x.trim())
-          .filter(Boolean);
-      else runtimeDefaults[def.name] = raw;
-    }
-    const parameterBindings = definitions.map((def) => ({
-      parameter: def.name,
-      source: bindings[def.name] ?? def.allowedSources?.[0] ?? "runtime",
-    }));
+    const runtimeDefaults = cloneRuntimeDefaults(defaults);
+    const parameterBindings = bindings.map((binding) => ({ ...binding }));
     setPending(true);
     setError(null);
     try {
@@ -227,10 +232,22 @@ export function BusinessViewAttachmentEditor({
         <div className="field">
           <span>4. Paramètres</span>
           {definitions.map((def) => {
-            const allowed = def.allowedSources ?? ["runtime"];
-            const locked =
-              allowed.length === 1 || allowed.every((s) => s === "system" || s === "actor");
-            const currentSource = bindings[def.name] ?? allowed[0] ?? "runtime";
+            const allowed = effectiveDisplaySources(def);
+            const serverOnly = isServerOnlyParameter(def);
+            const hasDefault = Object.hasOwn(defaults, def.name);
+            const rawDefault = defaults[def.name];
+            const sourceLabel = (source: string) =>
+              source === "runtime"
+                ? "Utilisateur"
+                : source === "template"
+                  ? "Données du template"
+                  : source === "assistant"
+                    ? "Assistant IA"
+                    : source === "system"
+                      ? "Contexte serveur"
+                      : source === "actor"
+                        ? "Contexte acteur"
+                        : source;
             return (
               <div
                 key={def.name}
@@ -241,39 +258,88 @@ export function BusinessViewAttachmentEditor({
                   {parameterDisplayLabel(def)}
                   {def.required === true ? " *" : ""}
                 </strong>
-                {locked ? (
+                {serverOnly ? (
                   <span className="badge muted">
                     {allowed.includes("system")
                       ? "Contexte serveur (verrouillé)"
                       : "Contexte acteur (verrouillé)"}
                   </span>
-                ) : (
-                  <UiSelect
-                    value={currentSource}
-                    aria-label={`Source pour ${parameterDisplayLabel(def)}`}
-                    onChange={(e) => setBindings((c) => ({ ...c, [def.name]: e.target.value }))}
-                  >
-                    {allowed.map((source) => (
-                      <option key={source} value={source}>
-                        {source === "runtime"
-                          ? "Utilisateur"
-                          : source === "template"
-                            ? "Données du template"
-                            : source === "assistant"
-                              ? "Assistant IA"
-                              : source}
-                      </option>
-                    ))}
-                  </UiSelect>
-                )}
-                {!allowed.includes("system") && !allowed.includes("actor") ? (
-                  <input
-                    type={def.type === "integer" || def.type === "number" ? "number" : "text"}
-                    placeholder="Aucune valeur par défaut"
-                    disabled={locked}
-                    value={defaults[def.name] ?? ""}
-                    onChange={(e) => setDefaults((c) => ({ ...c, [def.name]: e.target.value }))}
-                  />
+                ) : null}
+                <div
+                  className="tools"
+                  role="group"
+                  aria-label={`Sources pour ${parameterDisplayLabel(def)}`}
+                >
+                  {allowed.map((source) => (
+                    <label key={source}>
+                      <input
+                        type="checkbox"
+                        checked={hasBinding(def.name, source)}
+                        onChange={() => toggleBinding(def.name, source)}
+                      />{" "}
+                      {sourceLabel(source)}
+                    </label>
+                  ))}
+                </div>
+                {!serverOnly ? (
+                  <div style={{ display: "grid", gap: "0.25rem" }}>
+                    {def.type === "boolean" || def.type === "enum" ? (
+                      <UiSelect
+                        value={
+                          !hasDefault ? "" : rawDefault === null ? "__null__" : String(rawDefault)
+                        }
+                        aria-label={`Valeur par défaut pour ${parameterDisplayLabel(def)}`}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          if (value === "") setDefault(def.name, undefined);
+                          else if (value === "__null__") setDefault(def.name, null);
+                          else if (def.type === "boolean") setDefault(def.name, value === "true");
+                          else setDefault(def.name, value);
+                        }}
+                      >
+                        <option value="">Aucune valeur par défaut</option>
+                        {def.nullable === true ? <option value="__null__">NULL</option> : null}
+                        {def.type === "boolean" ? (
+                          <>
+                            <option value="true">Oui</option>
+                            <option value="false">Non</option>
+                          </>
+                        ) : (
+                          (def.options ?? []).map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))
+                        )}
+                      </UiSelect>
+                    ) : (
+                      <input
+                        type={def.type === "integer" || def.type === "number" ? "number" : "text"}
+                        placeholder={
+                          hasDefault && rawDefault === null
+                            ? "NULL (valeur nulle)"
+                            : "Aucune valeur par défaut"
+                        }
+                        value={formatParameterDefaultInput(def, rawDefault)}
+                        aria-label={`Valeur par défaut pour ${parameterDisplayLabel(def)}`}
+                        onChange={(event) =>
+                          setDefault(def.name, parseParameterDefaultInput(def, event.target.value))
+                        }
+                      />
+                    )}
+                    {hasDefault ? (
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        onClick={() => setDefault(def.name, undefined)}
+                      >
+                        Supprimer la valeur par défaut
+                      </button>
+                    ) : null}
+                    {hasDefault && rawDefault === null ? (
+                      <span className="hint">Valeur nulle explicite</span>
+                    ) : null}
+                  </div>
                 ) : null}
               </div>
             );
@@ -288,6 +354,9 @@ export function BusinessViewAttachmentEditor({
                 value={String(cacheTtl)}
                 onChange={(e) => setCacheTtl(Number(e.target.value))}
               >
+                {![0, 30, 60, 300].includes(cacheTtl) ? (
+                  <option value={String(cacheTtl)}>{cacheTtl} s</option>
+                ) : null}
                 <option value="0">Désactivé</option>
                 <option value="30">30 s</option>
                 <option value="60">60 s</option>

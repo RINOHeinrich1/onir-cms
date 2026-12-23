@@ -1,4 +1,8 @@
-import type { BusinessViewParameterDefinition } from "@/domain/business-views/parameter-contract";
+import {
+  type BusinessViewParameterDefinition,
+  effectiveParameterSources,
+  reservedParameterKind,
+} from "@/domain/business-views/parameter-contract";
 
 export function extractBusinessViewParameterDefinitions(
   plan: unknown,
@@ -33,4 +37,58 @@ export function formatParameterValue(
     return labels.get(String(value)) ?? String(value);
   }
   return String(value);
+}
+
+export function cloneRuntimeDefaults(
+  defaults: Readonly<Record<string, unknown>> | undefined,
+): Record<string, unknown> {
+  return JSON.parse(JSON.stringify(defaults ?? {})) as Record<string, unknown>;
+}
+
+export function effectiveDisplaySources(definition: BusinessViewParameterDefinition) {
+  return effectiveParameterSources(definition);
+}
+
+export function isServerOnlyParameter(definition: BusinessViewParameterDefinition): boolean {
+  if (reservedParameterKind(definition.name) !== undefined) return true;
+  return effectiveParameterSources(definition).every(
+    (source) => source === "system" || source === "actor",
+  );
+}
+
+export function formatParameterDefaultInput(
+  definition: BusinessViewParameterDefinition,
+  value: unknown,
+): string {
+  if (value === null || value === undefined) return "";
+  if (Array.isArray(value)) return value.map(String).join(", ");
+  if (definition.type === "boolean") return value === true ? "true" : "false";
+  return String(value);
+}
+
+export function parseParameterDefaultInput(
+  definition: BusinessViewParameterDefinition,
+  raw: string,
+): unknown | undefined {
+  if (definition.type === "integer") {
+    if (raw.trim() === "") return undefined;
+    return Number(raw);
+  }
+  if (definition.type === "number") {
+    if (raw.trim() === "") return undefined;
+    return Number(raw);
+  }
+  if (definition.type === "boolean") {
+    if (raw === "true") return true;
+    if (raw === "false") return false;
+    return undefined;
+  }
+  if (definition.type === "multi") {
+    if (raw.trim() === "") return undefined;
+    return raw
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  return raw;
 }
