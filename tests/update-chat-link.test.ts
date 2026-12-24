@@ -278,3 +278,91 @@ describe("updateChatLink", () => {
     ).rejects.toThrow(/introuvable/);
   });
 });
+
+describe("updateChatLink — découplage sources / identification", () => {
+  function repo(current: ChatLink | null) {
+    return {
+      findById: async () => current,
+      findByTokenHash: async () => null,
+      list: async () => [],
+      create: async () => linkRow(null),
+      recordVisit: async () => undefined,
+      getTokenEnc: async () => null,
+      setLinkToken: async () => null,
+      updateDetails: vi.fn(
+        async (
+          _organizationId: string,
+          _id: string,
+          patch: Parameters<ChatLinkRepository["updateDetails"]>[2],
+        ) => (current === null ? null : { ...current, ...patch }),
+      ),
+      delete: async () => false,
+    } satisfies ChatLinkRepository;
+  }
+
+  it("enregistre les sources sans transmettre ni exiger le profil d'un lien historique", async () => {
+    const current: ChatLink = {
+      ...linkRow(null),
+      identificationMode: "registered",
+      profileModelId: null,
+      registrationRequiresApproval: true,
+      registrationTwoFactorRequired: true,
+    };
+    const links = repo(current);
+    const configs = {
+      currentForLink: async () => null,
+      findById: async () => null,
+      listVersions: async () => [],
+      createVersion: vi.fn(async (...args: unknown[]) => {
+        const input = args[2] as { informationSources?: unknown };
+        return {
+          ...input,
+          collectionMode: "ai",
+          organizationId: "org-1",
+          chatLinkId: "link-1",
+          createdBy: "admin-1",
+          id: "cfg-2",
+          version: 2,
+          createdAt: new Date(0).toISOString(),
+        };
+      }),
+    } as never;
+    const updated = await updateChatLink({ links, visualTemplates, configs }, ACTOR, "link-1", {
+      config: {
+        mission: "inform",
+        informationSources: {
+          dataSources: { models: { commandes: { enabled: true, mode: "all", ficheIds: [] } } },
+        },
+        behaviorMode: "expert",
+        systemPrompt: "Informe.",
+        simple: {
+          role: "assistant",
+          objective: "informer",
+          language: { mode: "auto" },
+          tone: "",
+          guardrails: [],
+          extraInstructions: "",
+        },
+        fiches: [],
+      },
+    });
+    expect(updated.currentConfigId).toBe("cfg-2");
+    expect(updated.profileModelId).toBeNull();
+    expect(updated.registrationRequiresApproval).toBe(true);
+    expect(updated.registrationTwoFactorRequired).toBe(true);
+    const patch = links.updateDetails.mock.calls[0]?.[2];
+    expect(patch).not.toHaveProperty("profileModelId");
+    expect(patch).not.toHaveProperty("registrationRequiresApproval");
+    expect(patch).not.toHaveProperty("registrationTwoFactorRequired");
+  });
+
+  it("refuse toujours l'activation du mode inscrit sans modèle de profil", async () => {
+    const links = repo(linkRow(null));
+    await expect(
+      updateChatLink({ links, visualTemplates }, ACTOR, "link-1", {
+        channels: { page: { identificationMode: "registered" } },
+      }),
+    ).rejects.toThrow(/modèle de fiches de profil/);
+    expect(links.updateDetails).not.toHaveBeenCalled();
+  });
+});

@@ -210,22 +210,50 @@ export async function updateChatLinkForOrganization(
         ? source.registrationTwoFactorRequired
         : existing.registrationTwoFactorRequired,
   });
-  const profileModelId = await resolveProfileModelId(
-    {
-      links: deps.links,
-      ...(deps.ficheCollectes === undefined ? {} : { fiches: deps.ficheCollectes }),
-    },
-    organizationId,
-    "profileModelId" in source ? source.profileModelId : existing.profileModelId,
-    existing.id,
-  );
-  const channels = await resolveLinkChannels({
-    type: existing.type,
-    source,
-    existing: existingChannels,
-    visualTemplates: deps.visualTemplates,
-    organizationId,
-  });
+  const channelFieldsChanged = [
+    "channels",
+    "surface",
+    "identificationMode",
+    "confidentialiteId",
+    "visualTemplateId",
+    "visualTemplateVersion",
+    "visualTemplateConfig",
+    "visualTemplateParams",
+    "widgetConfig",
+  ].some((key) => key in source);
+  const channels = channelFieldsChanged
+    ? await resolveLinkChannels({
+        type: existing.type,
+        source,
+        existing: existingChannels,
+        visualTemplates: deps.visualTemplates,
+        organizationId,
+      })
+    : existingChannels;
+
+  const profileEdited = "profileModelId" in source;
+  const registrationEdited =
+    "registrationRequiresApproval" in source || "registrationTwoFactorRequired" in source;
+  const registeredActivation =
+    channels.page.identificationMode === "registered" &&
+    (existingChannels.page.identificationMode !== "registered" ||
+      (channels.page.enabled && !existingChannels.page.enabled) ||
+      (source.actif === true && !existing.actif));
+  const validateProfile =
+    profileEdited ||
+    registeredActivation ||
+    (channels.page.identificationMode === "registered" && registrationEdited);
+  const profileModelId = validateProfile
+    ? await resolveProfileModelId(
+        {
+          links: deps.links,
+          ...(deps.ficheCollectes === undefined ? {} : { fiches: deps.ficheCollectes }),
+        },
+        organizationId,
+        profileEdited ? source.profileModelId : existing.profileModelId,
+        existing.id,
+      )
+    : (existing.profileModelId ?? null);
   const summary = legacyChannelFields(channels);
 
   // La configuration est validée AVANT toute écriture : un refus de garde ne
@@ -249,7 +277,11 @@ export async function updateChatLinkForOrganization(
     parsedConfig = parsed.value;
   }
 
-  if (channels.page.identificationMode === "registered" && profileModelId === null) {
+  if (
+    validateProfile &&
+    channels.page.identificationMode === "registered" &&
+    profileModelId === null
+  ) {
     throw new ValidationError(
       "Choisissez un modèle de fiches de profil pour activer le mode Utilisateur inscrit",
     );
@@ -272,8 +304,13 @@ export async function updateChatLinkForOrganization(
         ? parseUserStateEnabled(source.userStateEnabled)
         : existing.userStateEnabled,
     channels,
-    ...registrationSettings,
-    profileModelId,
+    ...("registrationRequiresApproval" in source
+      ? { registrationRequiresApproval: registrationSettings.registrationRequiresApproval }
+      : {}),
+    ...("registrationTwoFactorRequired" in source
+      ? { registrationTwoFactorRequired: registrationSettings.registrationTwoFactorRequired }
+      : {}),
+    ...(profileEdited ? { profileModelId } : {}),
     aiProviderId: aiAssignment === null ? existing.aiProviderId : aiAssignment.aiProviderId,
     aiModel: aiAssignment === null ? existing.aiModel : aiAssignment.aiModel,
     ...quotas,

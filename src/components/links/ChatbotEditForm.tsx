@@ -4,9 +4,7 @@ import { useEffect, useState } from "react";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
 import type { AiLinkTarget, AiLinkUsage } from "@/domain/entities/ai-usage";
 import {
-  type ChatLinkChannel,
   type ChatLinkSources,
-  type ChatLinkSurface,
   channelsForLink,
   chatLinkQuota,
   isPublicChatLink,
@@ -42,9 +40,6 @@ import {
   previousChatbotStep,
   visibleChatbotStepIndices,
 } from "./chatbot-steps";
-import { InternalChatAccessField } from "./InternalChatAccessField";
-import { type ChannelDrafts, channelApiPayload, LinkChannelsFields } from "./LinkChannelsFields";
-import { LinkDataBindingsField } from "./LinkDataBindingsField";
 import { type LinkQuotaDraft, LinkQuotaFields } from "./LinkQuotaFields";
 import { ProjectBusinessViewsPanel } from "./ProjectBusinessViewsPanel";
 import type {
@@ -54,24 +49,6 @@ import type {
   VisualTemplateOption,
 } from "./types";
 import { UserStateField } from "./UserStateField";
-import {
-  parseVisualTemplateSelection,
-  widgetDisplayForSelection,
-} from "./visual-template-selection";
-
-function channelDraft(channel: ChatLinkChannel): ChannelDrafts["page"] {
-  return {
-    enabled: channel.enabled,
-    identificationMode: channel.identificationMode,
-    confidentialiteId: channel.confidentialiteId ?? "",
-    visualTemplate:
-      channel.visualTemplateId === null
-        ? ""
-        : `${channel.visualTemplateId}@${channel.visualTemplateVersion ?? ""}`,
-    params: { ...channel.visualTemplateParams },
-    widgetPosition: channel.widgetConfig.position ?? "bottom-right",
-  };
-}
 
 /**
  * Modale d'édition globale d'un lien : libellé + expiration (US-LIENS-001).
@@ -79,8 +56,6 @@ function channelDraft(channel: ChatLinkChannel): ChannelDrafts["page"] {
  */
 export function ChatbotEditForm({
   link,
-  confidentialites,
-  visualTemplates,
   aiProviders,
   canAssignAi,
   onSaved,
@@ -96,29 +71,15 @@ export function ChatbotEditForm({
   onCancel: () => void;
   initialStep?: number;
 }) {
-  const initialChannels = channelsForLink(link);
+  // Identification et templates sont édités sur leurs pages dédiées.
+  const channels = channelsForLink(link);
   const initialQuota = chatLinkQuota(link);
   const [label, setLabel] = useState(link.label);
-  const [channels, setChannels] = useState<ChannelDrafts>({
-    page: channelDraft(initialChannels.page),
-    widget: channelDraft(initialChannels.widget),
-  });
-  const [activeChannel, setActiveChannel] = useState<ChatLinkSurface>(
-    initialChannels.page.enabled || !initialChannels.widget.enabled ? "page" : "widget",
-  );
-  const [configTab, setConfigTab] = useState<"static" | "dynamic">("static");
   const [expiresAt, setExpiresAt] = useState(
     link.expiresAt === null ? "" : link.expiresAt.slice(0, 10),
   );
   const [sources] = useState<ChatLinkSources>({ ...link.sources });
   const [userStateEnabled, setUserStateEnabled] = useState<boolean>(link.userStateEnabled);
-  const [registrationRequiresApproval, setRegistrationRequiresApproval] = useState(
-    link.registrationRequiresApproval === true,
-  );
-  const [registrationTwoFactorRequired, setRegistrationTwoFactorRequired] = useState(
-    link.registrationTwoFactorRequired === true,
-  );
-  const [profileModelId, setProfileModelId] = useState(link.profileModelId ?? "");
   const [quota, setQuota] = useState<LinkQuotaDraft>({
     maxFiches: initialQuota.maxFiches === null ? "" : String(initialQuota.maxFiches),
     maxTokens: initialQuota.maxTokens === null ? "" : String(initialQuota.maxTokens),
@@ -144,8 +105,6 @@ export function ChatbotEditForm({
   const [step, setStep] = useState(initialStep);
   const [stepError, setStepError] = useState<string | null>(null);
   useToastOnMessage(stepError);
-  const activeTemplate = parseVisualTemplateSelection(channels[activeChannel].visualTemplate);
-  const widgetDisplay = widgetDisplayForSelection(visualTemplates, channels.widget.visualTemplate);
   const publicLink = isPublicChatLink(channels);
 
   useEffect(() => {
@@ -295,9 +254,6 @@ export function ChatbotEditForm({
           expiresAt,
           sources,
           userStateEnabled,
-          registrationRequiresApproval,
-          registrationTwoFactorRequired,
-          profileModelId: profileModelId === "" ? null : profileModelId,
           maxFiches: quota.maxFiches === "" ? null : Number(quota.maxFiches),
           maxTokens: quota.maxTokens === "" ? null : Number(quota.maxTokens),
           tokenResetMode: quota.tokenResetMode,
@@ -307,10 +263,6 @@ export function ChatbotEditForm({
               : null,
           aiProviderId: ai.aiProviderId,
           aiModel: ai.aiModel,
-          channels: {
-            page: channelApiPayload(channels.page),
-            widget: channelApiPayload(channels.widget),
-          },
           ...(config === null
             ? {}
             : { config: chatbotConfigPayload(config, { publicLink, sources }) }),
