@@ -67,11 +67,11 @@ describe("contexte d'accès des fiches", () => {
       withFicheAccess(
         { kind: "registered", organizationId: ORG, linkId: "link-1", appUserId: user },
         async () => {
-          const before =
-            ficheAccessFor(ORG)?.kind === "registered" ? ficheAccessFor(ORG)?.appUserId : null;
+          const ctxBefore = ficheAccessFor(ORG);
+          const before = ctxBefore?.kind === "registered" ? ctxBefore.appUserId : null;
           await wait(ms);
-          const after =
-            ficheAccessFor(ORG)?.kind === "registered" ? ficheAccessFor(ORG)?.appUserId : null;
+          const ctxAfter = ficheAccessFor(ORG);
+          const after = ctxAfter?.kind === "registered" ? ctxAfter.appUserId : null;
           return [before, after];
         },
       );
