@@ -60,6 +60,27 @@ describe("contexte d'accès des fiches", () => {
     );
   });
 
+  it("isole deux contextes asynchrones concurrents et ne laisse aucun résidu", async () => {
+    process.env.ONIR_FICHE_OWNERSHIP = "true";
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const run = (user: string, ms: number) =>
+      withFicheAccess(
+        { kind: "registered", organizationId: ORG, linkId: "link-1", appUserId: user },
+        async () => {
+          const before =
+            ficheAccessFor(ORG)?.kind === "registered" ? ficheAccessFor(ORG)?.appUserId : null;
+          await wait(ms);
+          const after =
+            ficheAccessFor(ORG)?.kind === "registered" ? ficheAccessFor(ORG)?.appUserId : null;
+          return [before, after];
+        },
+      );
+    const [alice, bob] = await Promise.all([run("alice", 25), run("bob", 5)]);
+    expect(alice).toEqual(["alice", "alice"]);
+    expect(bob).toEqual(["bob", "bob"]);
+    expect(ficheAccessFor(ORG)).toBeUndefined();
+  });
+
   it("restaure le contexte imbriqué à la sortie", () => {
     process.env.ONIR_FICHE_OWNERSHIP = "true";
     withFicheAccess({ kind: "backoffice", organizationId: ORG }, () => {
