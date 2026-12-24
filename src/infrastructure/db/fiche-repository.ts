@@ -1,4 +1,6 @@
+import { isDeepStrictEqual } from "node:util";
 import type { Pool, PoolClient } from "pg";
+import { ConflictError } from "@/application/errors";
 import type {
   BulkUpdateFichesInput,
   CreateFicheInput,
@@ -261,13 +263,37 @@ export function pgFicheRepository(pool: Pool): FicheRepository {
         await client.query("BEGIN");
         await client.query("SELECT set_config('app.organization_id', $1, true)", [organizationId]);
         await setFicheAccess(client, organizationId);
-        const current = await client.query<{ id: string }>(
-          `SELECT id FROM fiches WHERE organization_id = $1 AND id = $2 FOR UPDATE`,
+        const current = await client.query<{
+          id: string;
+          definition: unknown;
+          data: unknown;
+          fiche_collecte_id: string | null;
+        }>(
+          `SELECT id, definition, data, fiche_collecte_id
+             FROM fiches WHERE organization_id = $1 AND id = $2 FOR UPDATE`,
           [organizationId, id],
         );
         if (current.rowCount === 0) {
           await client.query("ROLLBACK");
           return null;
+        }
+        if (input.recoverDefinition !== undefined) {
+          const repair = input.recoverDefinition;
+          const row = current.rows[0];
+          if (
+            row === undefined ||
+            row.fiche_collecte_id !== repair.expectedModelId ||
+            toDefinition(row.definition) !== null ||
+            !isDeepStrictEqual(row.data, repair.expectedData)
+          ) {
+            throw new ConflictError(
+              "La fiche a changé entre-temps. Rechargez-la avant de la modifier.",
+            );
+          }
+          await client.query(
+            `UPDATE fiches SET definition = $1::jsonb WHERE organization_id = $2 AND id = $3`,
+            [JSON.stringify(repair.definition), organizationId, id],
+          );
         }
         if (input.archivee !== undefined) {
           await client.query(

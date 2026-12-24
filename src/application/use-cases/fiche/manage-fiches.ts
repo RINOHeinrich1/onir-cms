@@ -1,5 +1,6 @@
+import { isDeepStrictEqual } from "node:util";
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
-import { NotFoundError, ValidationError } from "@/application/errors";
+import { ConflictError, NotFoundError, ValidationError } from "@/application/errors";
 import { withFicheAccess } from "@/application/fiche-access-context";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
 import type { FicheRepository, UpdateFicheInput } from "@/application/ports/fiche-repository";
@@ -154,7 +155,7 @@ export async function updateFiche(
           source.data !== null && typeof source.data === "object" && !Array.isArray(source.data)
             ? (source.data as Record<string, unknown>)
             : {};
-        const definition = existing.definition ?? MANUAL_FICHE_DEFINITION;
+        const definition = await resolveUpdateDefinition(deps, organizationId, existing, patch);
         const defaulted = await applyFicheFieldDefaults({
           definition,
           data: rawData,
@@ -191,6 +192,76 @@ export async function updateFiche(
       return updated;
     },
   );
+}
+
+/**
+ * Un snapshot historique utilisable reste la référence. Une fiche rattachée
+ * sans snapshot ne doit jamais être validée par la fiche de prospection legacy.
+ * La reconstruction automatique est limitée aux modèles de première version
+ * dont les données existantes correspondent exactement au schéma.
+ */
+async function resolveUpdateDefinition(
+  deps: ManageFichesDependencies,
+  organizationId: string,
+  existing: Fiche,
+  patch: UpdateFicheInput,
+): Promise<TemplateDefinition> {
+  const modelId = existing.ficheCollecteId ?? null;
+  if (existing.definition != null) {
+    if (
+      modelId !== null &&
+      existing.definition.key === MANUAL_FICHE_KEY &&
+      existing.definition.sourceFicheId !== modelId
+    ) {
+      throw new ConflictError(
+        "Snapshot de fiche incohérent avec le modèle associé. Réparation requise.",
+      );
+    }
+    return existing.definition;
+  }
+  if (modelId === null) {
+    if (existing.ficheKey != null && existing.ficheKey !== MANUAL_FICHE_KEY) {
+      throw new ConflictError(
+        "Snapshot de fiche absent et modèle associé introuvable. Réparation requise.",
+      );
+    }
+    return MANUAL_FICHE_DEFINITION;
+  }
+  const repository = deps.ficheCollectes;
+  const model = await repository?.findById(organizationId, modelId);
+  if (
+    repository === undefined ||
+    model == null ||
+    model.id !== modelId ||
+    model.organizationId !== organizationId
+  ) {
+    throw new ConflictError("Modèle de la fiche introuvable. Réparation requise.");
+  }
+  if (model.version !== 1) {
+    throw new ConflictError(
+      "Snapshot absent : le modèle a évolué. Une réparation historique est requise.",
+    );
+  }
+  const definition = withSystemTimestampFields(
+    await resolveModelDefinition(repository, organizationId, model),
+  );
+  if (definition.subFiches?.length) {
+    throw new ConflictError(
+      "Snapshot absent : fiche composée. Une réparation historique est requise.",
+    );
+  }
+  const previous = validateTemplateData(definition, existing.data, {}, true);
+  if (!previous.ok || !isDeepStrictEqual(previous.value, existing.data)) {
+    throw new ConflictError(
+      "Snapshot absent : les données historiques ne correspondent pas exactement au modèle. Réparation requise.",
+    );
+  }
+  patch.recoverDefinition = {
+    definition,
+    expectedModelId: modelId,
+    expectedData: existing.data,
+  };
+  return definition;
 }
 
 /** Met à jour la permission appliquée aux nouvelles fiches du modèle. */

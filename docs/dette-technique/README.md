@@ -66,3 +66,30 @@ La restauration complète reste bloquée par l’orphelin
 - Interdire ou tracer les restaurations avec triggers désactivés.
 - Nettoyer les orphelins historiques par lots validés métier, puis revalider.
 - Ajouter un contrôle de restauration périodique sur une base isolée.
+
+
+## Définition de prospection legacy des fiches manuelles
+
+- **Priorité** : basse
+- **Statut** : ouvert — retrait du vestige à étudier, sans migration automatique
+- **Contexte** : recette M08/M09, modification de fiches Commandes liées à un modèle
+
+`MANUAL_FICHE_DEFINITION` (dans `src/domain/entities/fiche.ts`) représente
+l'ancien formulaire de prospection. Le cas d'utilisation de modification
+l'utilisait comme repli lorsque le snapshot de définition était absent,
+même si la fiche était liée à un modèle personnalisé. Les générateurs de
+recette M05/M07 omettaient le snapshot dans certaines insertions directes.
+
+La correction limite le repli legacy aux fiches manuelles non rattachées ;
+les fiches de modèle dépourvues de snapshot sont réparées à la modification
+uniquement si le modèle est en version 1, non composé, et que les données
+existantes correspondent exactement au schéma. Les cas historiques ambigus
+sont refusés explicitement et nécessitent une réparation dédiée. Aucun
+snapshot historique valide n'est régénéré automatiquement.
+
+À faire ultérieurement : inventorier les consommateurs légitimes du mode
+manuel et les enregistrements sans snapshot, décider de la migration des
+fiches de prospection historiques, puis éliminer le repli legacy lorsque
+son retrait est démontré sans perte de données. Ne pas supprimer les
+anciens modèles ni modifier les données des organisations réelles dans
+la recette de stabilisation.

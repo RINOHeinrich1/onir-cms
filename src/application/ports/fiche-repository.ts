@@ -35,6 +35,12 @@ export type BulkUpdateFichesInput = {
 };
 
 export type UpdateFicheInput = {
+  /** Réparation serveur d'un snapshot absent, atomique avec la mise à jour des données. */
+  recoverDefinition?: {
+    definition: TemplateDefinition;
+    expectedModelId: string;
+    expectedData: Record<string, unknown>;
+  };
   archivee?: boolean;
   data?: Record<string, unknown>;
   chatLinkIds?: string[];

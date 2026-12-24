@@ -18,6 +18,7 @@ import { diskMediaStorage } from "../src/infrastructure/storage/disk-media-stora
 import { signedSourceResourceUrl } from "../src/lib/conversation-source-token";
 import { hashSessionToken } from "../src/lib/session-token";
 import { sourceResourceDigest } from "../src/lib/source-resource-digest";
+import { fixtureFicheDefinition } from "./lib/fixture-fiche-definition";
 
 const A = "11111111-1111-1111-1111-111111111111",
   B = "22222222-2222-2222-2222-222222222222";
@@ -247,6 +248,7 @@ async function fixture(org: string): Promise<Fixture> {
     "INSERT INTO fiche_collecte_versions(fiche_collecte_id,version,key,label,fields) VALUES($1,1,$2,$2,$3::jsonb)",
     [model.id, key, JSON.stringify(fields)],
   );
+  const definition = await fixtureFicheDefinition(db, org, model.id);
   const records = [
     { categorie: "A", total: 100, actif: true },
     { categorie: "B", total: 200, actif: false },
@@ -259,6 +261,7 @@ async function fixture(org: string): Promise<Fixture> {
       createdBy: adminId,
       ficheCollecteId: model.id,
       ficheKey: key,
+      definition,
       scopeMode: "global",
       data,
     });
@@ -774,6 +777,7 @@ async function localResource() {
   let ficheId: string | undefined;
   try {
     await pgFicheResourceRepository(db).register(A, obj.key, obj.contentType, obj.sizeBytes);
+    const definition = await fixtureFicheDefinition(db, A, model.id);
     const fiche = await withFicheAccess(
       { kind: "registered", organizationId: A, linkId, appUserId: pa.id },
       () =>
@@ -783,6 +787,7 @@ async function localResource() {
           createdBy: null,
           ficheCollecteId: model.id,
           ficheKey: key,
+          definition,
           scopeMode: "global",
           data: { photo: obj.key },
         }),

@@ -52,6 +52,7 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Ne
     let fiche = await updateFiche(
       {
         fiches,
+        ficheCollectes: pgFicheCollecteRepository(pool, { bypassCache: true }),
         fieldDefaults: pgFieldDefaultRepository(pool),
         ...(actor.organizationId === null
           ? {}
