@@ -45,6 +45,7 @@ export function BusinessViewDetail({
     plan: unknown;
     testVariables: Record<string, unknown>;
     runtimeDefaults?: Record<string, unknown>;
+    parameterContractVersion?: number;
     explanation: Explanation | null;
     visualization: {
       kind?: string;
@@ -99,8 +100,7 @@ export function BusinessViewDetail({
       </div>
       {view.runtimeDefaults !== undefined || parameterDefinitions.length > 0 ? (
         <p className="hint" style={{ margin: 0 }}>
-          Contrat de paramètres : version{" "}
-          {(view as { parameterContractVersion?: number }).parameterContractVersion ?? 1}
+          Contrat de paramètres : version {view.parameterContractVersion ?? 1}
         </p>
       ) : null}
       {parameterDefinitions.length > 0 ? (
@@ -123,6 +123,12 @@ export function BusinessViewDetail({
           </button>
         </div>
       )}
+      <BusinessViewDefaultsPromotionPanel
+        viewId={view.id}
+        definitions={parameterDefinitions}
+        testVariables={view.testVariables}
+        runtimeDefaults={view.runtimeDefaults ?? {}}
+      />
       <BusinessViewAttachmentsPanel
         viewId={view.id}
         plan={view.plan}

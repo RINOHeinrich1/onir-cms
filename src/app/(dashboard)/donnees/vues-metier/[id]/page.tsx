@@ -26,6 +26,8 @@ export default async function BusinessViewPage({ params }: Params) {
           compiledSql: view.compiledSql,
           plan: view.plan,
           testVariables: view.testVariables,
+          runtimeDefaults: view.runtimeDefaults,
+          parameterContractVersion: view.parameterContractVersion,
           explanation: (view.explanation ?? null) as never,
           visualization: (view.visualization ?? null) as never,
         }}
