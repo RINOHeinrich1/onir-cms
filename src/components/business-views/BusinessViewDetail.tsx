@@ -44,8 +44,8 @@ export function BusinessViewDetail({
     compiledSql: string;
     plan: unknown;
     testVariables: Record<string, unknown>;
-    runtimeDefaults?: Record<string, unknown>;
-    parameterContractVersion?: number;
+    runtimeDefaults?: Record<string, unknown> | undefined;
+    parameterContractVersion?: number | undefined;
     explanation: Explanation | null;
     visualization: {
       kind?: string;
