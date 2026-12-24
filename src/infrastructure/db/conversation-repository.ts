@@ -55,7 +55,7 @@ type ConversationRow = {
 };
 
 const CONVERSATION_COLUMNS =
-  "id, organization_id, link_id, visitor_nom, visitor_email, visitor_contacts, app_user_id, statut, last_message_at, consentement_at, confidentialite_id, channel, intervention_mode, assigned_user_id, last_operator_user_id, human_takeover_at, last_visitor_message_at, last_operator_message_at, archivee, config_id, active_fiche_instance_id, outcome, access_mode, internal_user_id, created_at";
+  "id, organization_id, link_id, visitor_nom, visitor_email, visitor_contacts, app_user_id, statut, last_message_at, consentement_at, confidentialite_id, channel, intervention_mode, assigned_user_id, last_operator_user_id, human_takeover_at, last_visitor_message_at, last_operator_message_at, archivee, config_id, active_fiche_instance_id, outcome, access_mode, internal_user_id, identification_mode, created_at";
 
 type MessageRow = {
   id: string;
