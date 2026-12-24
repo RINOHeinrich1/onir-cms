@@ -187,6 +187,7 @@ ADR qui remplace la précédente.
 | [0193](./0193-exploitation-vues-metier-templates-assistants-ia.md) | Exploitation des vues métier dans les projets IA, templates et assistants IA | Proposé |
 | [0194](./0194-parametrage-runtime-vues-metier.md) | Paramétrage runtime complet des vues métier (prérequis templates et assistants IA) | Accepté — partiellement implémenté |
 | [0195](./0195-filtres-optionnels-parametres-nullables.md) | Filtres optionnels et paramètres nullables dans les vues métier | Accepté — implémenté |
+| [0197](./0197-espace-compte-utilisateur-inscrit.md) | Espace compte autonome des utilisateurs inscrits ; complète ADR-0177/0180/0181 | Accepté — implémentation en cours |
 
 ## Dettes techniques
 
