@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request): Promise<NextResponse> {
   try {
     await logoutAppUser(appUserAuthDependencies(), sessionTokenFromHeaders(request.headers));
-    const response = NextResponse.json({ ok: true });
+    const response = NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
     clearAppUserSessionCookie(response);
     return response;
   } catch (error) {

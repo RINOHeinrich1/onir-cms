@@ -19,6 +19,7 @@ import { ChatbotUnavailable } from "@/components/chat/ChatbotUnavailable";
 import { ChatPortal } from "@/components/chat/ChatPortal";
 import { ChatWindow } from "@/components/chat/ChatWindow";
 import { OtpChatPortal } from "@/components/chat/OtpChatPortal";
+import { RegisteredLogoutBoundary } from "@/components/chat/RegisteredLogoutBoundary";
 import { BrandLogo } from "@/components/layout/BrandLogo";
 import { AnonymousTemplatePortal } from "@/components/templates/AnonymousTemplatePortal";
 import { OtpTemplatePortal } from "@/components/templates/OtpTemplatePortal";
@@ -192,6 +193,7 @@ export default async function ChatPortalPage({ params }: PageProps) {
           ...baseAuthContext,
           state: {
             ...baseAuthContext.state,
+            account: { mode: "registered" as const, authenticated: false },
             auth: {
               step: "login" as const,
               email: null,
@@ -268,7 +270,13 @@ export default async function ChatPortalPage({ params }: PageProps) {
           <TemplateHost
             token={token}
             template={spec}
-            baseContext={context}
+            baseContext={{
+              ...context,
+              state: {
+                ...context.state,
+                account: { mode: "registered", authenticated: true },
+              },
+            }}
             conversationId={started.conversation.id}
             initialMessages={contract}
           />
@@ -278,14 +286,16 @@ export default async function ChatPortalPage({ params }: PageProps) {
     return (
       <main className="chat-page">
         <ChatHeader title={titre} />
-        <ChatWindow
-          conversationId={started.conversation.id}
-          initialMessages={messages.map((message) =>
-            toPublicChatMessage(message, started.conversation.organizationId),
-          )}
-          attachmentFields={attachmentFields}
-          canFinish={canFinish}
-        />
+        <RegisteredLogoutBoundary showControl>
+          <ChatWindow
+            conversationId={started.conversation.id}
+            initialMessages={messages.map((message) =>
+              toPublicChatMessage(message, started.conversation.organizationId),
+            )}
+            attachmentFields={attachmentFields}
+            canFinish={canFinish}
+          />
+        </RegisteredLogoutBoundary>
       </main>
     );
   }

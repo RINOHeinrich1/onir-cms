@@ -22,7 +22,8 @@ export type TemplateCapability =
   | "attachments"
   | "fallback"
   | "data"
-  | "history";
+  | "history"
+  | "account";
 
 /** Mode du Shadow DOM (option de `defineTemplate`). */
 export type ShadowDomMode = "open" | "closed" | "none";
@@ -475,6 +476,8 @@ export type TemplateState = {
   generatedFiches?: TemplateGeneratedFiche[];
   /** État public du mode `registered` (ADR-0177). */
   auth?: TemplateAuthState;
+  /** État de présentation du compte enregistré, absent hors mode registered. */
+  account?: { mode: "registered"; authenticated: boolean };
 };
 
 /** Identité soumise par le visiteur. */

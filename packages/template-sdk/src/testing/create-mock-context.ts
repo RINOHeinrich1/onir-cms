@@ -56,6 +56,7 @@ const MOCK_CAPABILITIES: TemplateCapability[] = [
   "attachments",
   "fallback",
   "history",
+  "account",
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {

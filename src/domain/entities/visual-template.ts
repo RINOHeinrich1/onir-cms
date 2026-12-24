@@ -59,6 +59,8 @@ export const TEMPLATE_CAPABILITIES = [
   "data",
   // Historique de conversations médié par l'hôte (ADR-0139).
   "history",
+  // Interface personnelle : le template fournit les contrôles du compte inscrit.
+  "account",
 ] as const;
 export type TemplateCapability = (typeof TEMPLATE_CAPABILITIES)[number];
 

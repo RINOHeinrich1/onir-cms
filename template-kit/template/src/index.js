@@ -1174,6 +1174,14 @@ class StarterTemplate extends HTMLElement {
           })
         : null;
     headerAction(header, finish);
+    if (ctx.state.account?.authenticated === true && ctx.state.account.mode === "registered") {
+      headerAction(header, el("button", {
+        type: "button",
+        class: "history-toggle",
+        text: "Se déconnecter",
+        onclick: () => void ctx.actions.logoutAppUser().catch(() => undefined),
+      }));
+    }
 
     const log = el("div", { class: "log", role: "log", "aria-live": "polite", "data-onir-region": "conversation" }, [
       intro,

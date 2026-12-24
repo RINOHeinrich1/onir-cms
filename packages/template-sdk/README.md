@@ -152,6 +152,25 @@ conversations créées en mode `registered` pour l’utilisateur connecté et le
 avec le même email restent exclues. Les modes contact simple, anonyme et lien
 spécifique seul sont exclus.
 
+## Compte inscrit (ADR-0197, candidat M01 non publié)
+
+Sur un lien page `registered`, `ctx.state.account?.authenticated === true`
+indique qu'un compte est connecté. Un template avec capacité `account` doit
+afficher une action de déconnexion accessible :
+
+```ts
+if (ctx.state.account?.authenticated === true) {
+  // Relier au bouton explicite « Se déconnecter ».
+  await ctx.actions.logoutAppUser();
+}
+```
+
+L'hôte masque/démonte les données privées, demande la révocation serveur puis
+recharge l'application ; les erreurs ne valent pas déconnexion. Sans la capacité,
+le contrôle de secours de l'hôte reste disponible. Les templates ne doivent
+jamais conserver de token, mot de passe ni code OTP. Profil et sécurité seront
+livrés dans les lots suivants ; ils ne font pas partie de cette API M01.
+
 ## Configuration Vite
 
 ```ts

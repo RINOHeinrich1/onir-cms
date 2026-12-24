@@ -41,6 +41,10 @@ const CAPABILITY_DESCRIPTIONS: Record<TemplateCapability, { text: string; field:
     text: "Liste et reprise des conversations autorisées (ADR-0139)",
     field: "actions.loadConversations() / openConversation()",
   },
+  account: {
+    text: "Interface du compte inscrit (le template rend les contrôles de compte)",
+    field: "ctx.state.account / actions.logoutAppUser()",
+  },
 };
 
 /** Description de chaque type de paramètre (généré depuis le domaine). */

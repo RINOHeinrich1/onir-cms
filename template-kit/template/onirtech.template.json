@@ -4,7 +4,7 @@
   "id": "starter",
   "name": "Starter",
   "description": "Template de référence (identité, chat, sources génériques) avec un widget de discussion soigné.",
-  "version": "1.10.2",
+  "version": "1.11.0",
   "publisher": {
     "id": "onirtech",
     "name": "ONIRTECH",
@@ -17,7 +17,7 @@
     "mode": "web-component",
     "entry": "./src/index.js",
     "element": "onirtech-template-starter",
-    "integrity": "sha256-iWIVj+v/EwjH9csBy+sh/6YyZTBjdXrZnSsUv6HS8Ws=",
+    "integrity": "sha256-awdiC81+l2+cGpoeTDp2scP/pd55yfGFSwHGo1MyoIQ=",
     "shadowDom": "open",
     "widget": {
       "entry": "./src/widget.js",
@@ -57,7 +57,8 @@
     "theme",
     "modelForm",
     "fallback",
-    "history"
+    "history",
+    "account"
   ],
   "network": [],
   "params": [

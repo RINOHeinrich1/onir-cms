@@ -121,6 +121,7 @@ function StandaloneRegisteredGate({ runtimeConfig }: { runtimeConfig: Standalone
         state: {
           ...runtimeConfig.context.state,
           phase: "chat",
+          account: { mode: "registered", authenticated: true },
           messages,
           activeConversationId: conversationId,
         },

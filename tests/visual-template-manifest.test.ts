@@ -59,6 +59,23 @@ describe("validateTemplateManifest — norme v1", () => {
     );
   });
 
+  it("accepte account pour le contrôle de compte web-component et iframe", () => {
+    const common = {
+      capabilities: ["messages", "account"],
+      identificationModes: ["registered"],
+    };
+    expect(validateTemplateManifest(manifest(common)).ok).toBe(true);
+    expect(
+      validateTemplateManifest(
+        manifest({
+          ...common,
+          publisher: { id: "dev", name: "Dev", trustLevel: "community" },
+          ui: { ...(manifest().ui as Record<string, unknown>), mode: "iframe" },
+        }),
+      ).ok,
+    ).toBe(true);
+  });
+
   it("refuse schemaVersion/kind/hostProtocol invalides", () => {
     expect(validateTemplateManifest(manifest({ schemaVersion: 2 })).ok).toBe(false);
     expect(validateTemplateManifest(manifest({ kind: "package" })).ok).toBe(false);

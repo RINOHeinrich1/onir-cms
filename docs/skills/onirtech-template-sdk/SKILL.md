@@ -120,6 +120,7 @@ type TemplateContext = {
     status: "en_cours" | "finalisee";
     messages: TemplateMessage[];
     typing: boolean;
+    account?: { mode: "registered"; authenticated: boolean };
   };
   resources: {
     data?: Record<string, unknown>;
@@ -144,6 +145,7 @@ Capacités et données :
 | `fallback` | `state.fallback`, `actions.selectFallback()` | absent |
 | `data` | `ctx.resources.data`, `ctx.data.load(key, options?)` | contrats `data` indisponibles |
 | `history` | `actions.loadConversations()`, `openConversation(id)`, `startConversation()` | historique navigable indisponible |
+| `account` | interface du compte inscrit, `state.account`, `actions.logoutAppUser()` | bouton de secours hôte |
 
 ## Identification (`identificationModes`)
 
@@ -162,6 +164,15 @@ rendre :
 - `registered` (utilisateur inscrit, ADR-0177) : compte `app_user`, email + mot de passe, vérification email et 2FA optionnelle ; uniquement sur lien standard + canal page ;
 - actions hôte `registerAppUser`, `loginAppUser`, `verifyAuthOtp`, `logoutAppUser` et état `ctx.state.auth` (`step`, `email`, `challengeId`, `message`, `error`) ;
 - le template ne stocke jamais mot de passe, cookie ou jeton de session ;
+- ADR-0197 M01 : déclarer `account` seulement si le template fournit une
+  déconnexion accessible. Afficher l'action lorsque `ctx.state.account?.authenticated === true`.
+  Cette indication ne donne aucun droit côté serveur ; l'état peut être absent
+  sur un ancien hôte. Appeler `ctx.actions.logoutAppUser()`, sans masquer soi-même
+  les messages ni créer une nouvelle session. L'hôte démonte le runtime pendant
+  l'opération et recharge après confirmation ; en cas d'erreur, il propose de
+  réessayer. Ne pas interpréter une erreur comme une déconnexion réussie.
+  Sans capacité `account`, le host rend le contrôle de secours. Les opérations
+  de profil et de sécurité ne sont pas encore disponibles dans M01 ;
 - sans rendu `registered` dans le template, l’hôte affiche son écran d’authentification de secours ;
 - le fallback host ne change jamais le mode effectif du lien ;
 - capacité `history` en mode `registered` : `loadConversations`, `openConversation` et `startConversation` retournent uniquement les conversations créées en mode `registered` pour l’`app_user` connecté sur ce lien (ADR-0178).

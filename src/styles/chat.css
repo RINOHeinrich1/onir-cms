@@ -898,6 +898,25 @@ body:has(.chat-page) {
   width: 100%;
 }
 
+/* Le runtime privé est démonté au logout ; display:contents conserve la
+   disposition flex originale du chat et des templates. */
+.registered-account-boundary {
+  display: contents;
+}
+
+.account-fallback-host {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.registered-account-controls {
+  display: flex;
+  justify-content: flex-end;
+  flex: none;
+  padding: 8px 12px;
+}
+
 .template-frame {
   display: block;
   width: 100%;

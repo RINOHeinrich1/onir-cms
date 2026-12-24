@@ -1,6 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  RegisteredLogoutBoundary,
+  RegisteredLogoutButton,
+  useRegisteredLogout,
+} from "@/components/chat/RegisteredLogoutBoundary";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
 import type { DataInputValue } from "@/domain/data-contracts";
 import { isUserState } from "@/domain/entities/user-state";
@@ -19,6 +24,12 @@ import {
 } from "@/domain/template-contract";
 import type { TemplateDataResult } from "@/domain/template-data";
 import { fetchChatWithIdempotentRetry } from "@/lib/idempotent-chat-fetch";
+import {
+  appAuthBaseUrl,
+  isRegisteredAccountPage,
+  publicAuthStep,
+  registeredAccountState,
+} from "@/lib/registered-account-logout";
 import { mergeTemplateMessages } from "./template-message-sync";
 
 type TemplateIdentity = {
@@ -260,7 +271,21 @@ type LiveContext = TemplateContextPayload & {
  * **contexte gelé** et **exécute les actions** (session, chat, média, fiche) côté
  * hôte. Le template n'accède jamais à l'API directement.
  */
-export function TemplateHost({
+export function TemplateHost(props: Parameters<typeof TemplateHostRuntime>[0]) {
+  if (props.preview || !isRegisteredAccountPage(props.baseContext)) {
+    return <TemplateHostRuntime {...props} />;
+  }
+  return (
+    <RegisteredLogoutBoundary
+      key={props.token}
+      endpoint={`${appAuthBaseUrl(props.platform ?? "/api/chat")}/logout`}
+    >
+      <TemplateHostRuntime {...props} />
+    </RegisteredLogoutBoundary>
+  );
+}
+
+function TemplateHostRuntime({
   token,
   template,
   baseContext,
@@ -331,6 +356,8 @@ export function TemplateHost({
   const [elementMounted, setElementMounted] = useState(0);
   const [hoveredRegion, setHoveredRegion] = useState<string | null>(null);
   const surface = baseContext.surface;
+  const account = useMemo(() => registeredAccountState(baseContext, phase), [baseContext, phase]);
+  const registeredLogout = useRegisteredLogout();
 
   const conversationRef = useRef<string | null>(initialConversationId);
   const sessionPromiseRef = useRef<Promise<string | null> | null>(null);
@@ -608,9 +635,7 @@ export function TemplateHost({
     ]);
   }, []);
 
-  const authBaseUrl = platform.endsWith("/chat")
-    ? `${platform.slice(0, -5)}/app-auth`
-    : "/api/app-auth";
+  const authBaseUrl = appAuthBaseUrl(platform);
 
   const startRegisteredConversation = useCallback(async (): Promise<void> => {
     const response = await fetch(`${platform}/session`, {
@@ -739,7 +764,7 @@ export function TemplateHost({
                 : "Votre compte existe déjà. Connectez-vous.",
             error: null,
           }));
-          return json as { step: string; message?: string };
+          return publicAuthStep(json);
         }
         const step = json.step === "verify_email" ? "verify_email" : "pending_approval";
         setAuthState((current) => ({
@@ -750,7 +775,7 @@ export function TemplateHost({
           message: typeof json.message === "string" ? json.message : null,
           error: null,
         }));
-        return json as { step: string; challengeId?: string; expiresAt?: string; message?: string };
+        return publicAuthStep(json);
       },
       loginAppUser: async (data) => {
         if (preview) {
@@ -770,7 +795,7 @@ export function TemplateHost({
                 : "Votre inscription est en attente de validation administrateur.",
             error: null,
           }));
-          return json as { step: string; message?: string };
+          return publicAuthStep(json);
         }
         if (json.step === "verify_email") {
           setAuthState((current) => ({
@@ -781,7 +806,7 @@ export function TemplateHost({
             message: "Un nouveau code de vérification a été envoyé.",
             error: null,
           }));
-          return json as { step: string; challengeId?: string; expiresAt?: string };
+          return publicAuthStep(json);
         }
         if (json.step === "pending_approval") {
           setAuthState((current) => ({
@@ -795,7 +820,7 @@ export function TemplateHost({
                 : "Votre inscription est en attente de validation par un administrateur.",
             error: null,
           }));
-          return json as { step: string };
+          return publicAuthStep(json);
         }
         if (json.step === "two_factor") {
           setAuthState((current) => ({
@@ -806,7 +831,7 @@ export function TemplateHost({
             message: "Un code de connexion a été envoyé par email.",
             error: null,
           }));
-          return json as { step: string; challengeId?: string; expiresAt?: string };
+          return publicAuthStep(json);
         }
         if (json.step === "authenticated") {
           setAuthState((current) => ({
@@ -817,7 +842,7 @@ export function TemplateHost({
           }));
           await startRegisteredConversation();
         }
-        return json as { step: string; challengeId?: string; expiresAt?: string };
+        return publicAuthStep(json);
       },
       verifyAuthOtp: async (data) => {
         if (preview) {
@@ -852,14 +877,36 @@ export function TemplateHost({
         }
       },
       logoutAppUser: async () => {
-        await fetch(`${authBaseUrl}/logout`, { method: "POST", credentials: "include" }).catch(
-          () => undefined,
-        );
+        if (!isRegisteredAccountPage(baseContext)) {
+          throw new Error("Compte utilisateur indisponible sur cette surface");
+        }
+        if (!preview) {
+          if (registeredLogout === null) throw new Error("Déconnexion indisponible");
+          await registeredLogout();
+          return;
+        }
+        // Aperçu : aucun appel d'authentification réel.
         conversationRef.current = null;
+        sessionPromiseRef.current = null;
+        lastAtRef.current = null;
+        optimisticUserMessagesRef.current = [];
         setConversationId(null);
         setMessages([]);
+        setPendingAttachments([]);
+        setGeneratedFiches([]);
+        setFallbackMenu(null);
+        setTyping(false);
+        setError(null);
+        setStatus("en_cours");
         setPhase("auth");
-        setAuthState({ step: "login", email: null, message: null, error: null });
+        setAuthState({
+          ...baseContext.state.auth,
+          step: "login",
+          email: null,
+          message: null,
+          error: null,
+          challengeId: null,
+        });
       },
       requestOtp: async (data) => {
         if (preview) {
@@ -1209,6 +1256,7 @@ export function TemplateHost({
         })();
       },
       request: async (capability) => {
+        if (capability === "account") return account ?? null;
         if (capability === "media") return { photos: [], liens: [] };
         if (capability === "modelForm") return baseContext.resources.modelForm;
         if (capability === "theme") return baseContext.theme;
@@ -1388,11 +1436,12 @@ export function TemplateHost({
       surface,
       allowAttachments,
       receiveMessages,
-      authBaseUrl,
       authState.step,
       postAuth,
       startRegisteredConversation,
       startRegisteredConversationPreview,
+      registeredLogout,
+      account,
     ],
   );
 
@@ -1494,6 +1543,7 @@ export function TemplateHost({
           : {}),
         ...(generatedFiches.length === 0 ? {} : { generatedFiches }),
         ...(phase === "auth" || baseContext.state.phase === "auth" ? { auth: authState } : {}),
+        ...(account === undefined ? {} : { account }),
         ...(baseContext.state.collectionForm === undefined
           ? {}
           : {
@@ -1526,6 +1576,7 @@ export function TemplateHost({
       collectionActiveFicheKey,
       generatedFiches,
       authState,
+      account,
       actions,
       loadData,
       template.capabilities,
@@ -1811,36 +1862,57 @@ export function TemplateHost({
     iframeRef.current?.contentWindow?.postMessage({ __onirtech: 1, type: "init", context }, "*");
   }, [template.mode, liveContext]);
 
+  const accountControl =
+    account?.authenticated === true && !template.capabilities.includes("account") ? (
+      <RegisteredLogoutButton logout={actions.logoutAppUser} />
+    ) : null;
+
   if (template.mode === "iframe") {
     return (
-      <div className="template-host">
-        {fallbackMenu !== null && !template.capabilities.includes("fallback") ? (
-          <FallbackPanel menu={fallbackMenu} onSelect={(id) => void selectFallbackQuestion(id)} />
-        ) : null}
-        {error !== null ? <p className="alert error">{error}</p> : null}
-        <iframe
-          ref={iframeRef}
-          className="template-frame"
-          title="Template de discussion"
-          sandbox="allow-scripts allow-forms"
-          src={template.frameUrl ?? template.entryUrl}
-          onLoad={() => iframeRef.current?.setAttribute("data-onirtech-ready", "1")}
-          style={{
-            width: "100%",
-            height: surface === "page" ? "100dvh" : `${height}px`,
-            border: 0,
-          }}
-        />
-      </div>
+      <>
+        {accountControl}
+        <div
+          className={
+            accountControl === null ? "template-host" : "template-host account-fallback-host"
+          }
+        >
+          {fallbackMenu !== null && !template.capabilities.includes("fallback") ? (
+            <FallbackPanel menu={fallbackMenu} onSelect={(id) => void selectFallbackQuestion(id)} />
+          ) : null}
+          {error !== null ? <p className="alert error">{error}</p> : null}
+          <iframe
+            ref={iframeRef}
+            className="template-frame"
+            title="Template de discussion"
+            sandbox="allow-scripts allow-forms"
+            src={template.frameUrl ?? template.entryUrl}
+            onLoad={() => iframeRef.current?.setAttribute("data-onirtech-ready", "1")}
+            style={{
+              width: "100%",
+              height:
+                surface === "page" ? (accountControl === null ? "100dvh" : "100%") : `${height}px`,
+              border: 0,
+            }}
+          />
+        </div>
+      </>
     );
   }
 
   return (
-    <div className="template-host" ref={mountRef}>
-      {fallbackMenu !== null && !template.capabilities.includes("fallback") ? (
-        <FallbackPanel menu={fallbackMenu} onSelect={(id) => void selectFallbackQuestion(id)} />
-      ) : null}
-      {error !== null ? <p className="alert error">{error}</p> : null}
-    </div>
+    <>
+      {accountControl}
+      <div
+        className={
+          accountControl === null ? "template-host" : "template-host account-fallback-host"
+        }
+        ref={mountRef}
+      >
+        {fallbackMenu !== null && !template.capabilities.includes("fallback") ? (
+          <FallbackPanel menu={fallbackMenu} onSelect={(id) => void selectFallbackQuestion(id)} />
+        ) : null}
+        {error !== null ? <p className="alert error">{error}</p> : null}
+      </div>
+    </>
   );
 }

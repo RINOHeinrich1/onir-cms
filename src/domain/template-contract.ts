@@ -217,6 +217,8 @@ export type TemplateContextPayload = {
     generatedFiches?: TemplateGeneratedFiche[];
     /** État public du mode `registered` (ADR-0177). */
     auth?: TemplateAuthState;
+    /** État de présentation du compte enregistré, absent hors mode registered. */
+    account?: { mode: "registered"; authenticated: boolean };
   };
   resources: {
     /** @deprecated Galerie historique non alimentée par l’hôte. Utiliser les contrats de données. */
