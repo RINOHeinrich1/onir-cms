@@ -106,6 +106,7 @@ export default async function DataPage({
     scope === null
       ? await loadDataChatbotGroups(pool, context.actor.organizationId, {
           includeConversationSources: true,
+          includeCollectionModels: true,
         })
       : [];
   const [allModels, allFiches] = await Promise.all([
