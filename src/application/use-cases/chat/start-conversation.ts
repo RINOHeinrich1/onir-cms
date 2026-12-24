@@ -151,6 +151,8 @@ export async function startConversation(
     verifiedEmail?: { email: string; verifiedAt: string };
     /** Jeton de session app_user (cookie ou Bearer), pour le mode `registered`. */
     appUserSessionToken?: string | null;
+    /** Démarre une conversation neuve sans reprendre une conversation ouverte. */
+    forceNew?: boolean;
   },
 ): Promise<StartedConversation> {
   if (typeof input.token !== "string" || input.token.trim() === "") {
@@ -228,13 +230,16 @@ export async function startConversation(
       { nom: nom === "" ? (email.split("@")[0] ?? email) : nom, email, contacts },
       link.id,
     );
-    const existing = await deps.conversations.findOpenByLinkAndAppUser(
-      organizationId,
-      link.id,
-      appUser.id,
-      channelKind,
-      "registered",
-    );
+    const existing =
+      input.forceNew === true
+        ? null
+        : await deps.conversations.findOpenByLinkAndAppUser(
+            organizationId,
+            link.id,
+            appUser.id,
+            channelKind,
+            "registered",
+          );
     if (existing !== null) {
       await deps.conversations.markEmailVerified?.(
         organizationId,
@@ -287,13 +292,16 @@ export async function startConversation(
       throw new ForbiddenError("Session utilisateur requise ou inscription inactive");
     }
     const appUser = session.appUser;
-    const existing = await deps.conversations.findOpenByLinkAndAppUser(
-      organizationId,
-      link.id,
-      appUser.id,
-      channelKind,
-      "registered",
-    );
+    const existing =
+      input.forceNew === true
+        ? null
+        : await deps.conversations.findOpenByLinkAndAppUser(
+            organizationId,
+            link.id,
+            appUser.id,
+            channelKind,
+            "registered",
+          );
     if (existing !== null) {
       await prepareChatbotConfig(deps, link, existing);
       return { conversation: existing, appUser, resumed: true };

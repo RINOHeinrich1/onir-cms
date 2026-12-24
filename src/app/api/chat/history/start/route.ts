@@ -58,6 +58,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         channel: "page",
         appUserSessionToken: sessionToken,
         consentement: true,
+        forceNew: true,
       });
       const conversations = startConversationDependencies().conversations;
       const messages = await conversations.listMessages(
@@ -86,6 +87,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       token,
       channel: "page",
       verifiedEmail: { email: session.email, verifiedAt: session.verifiedAt },
+      forceNew: true,
     });
     const conversations = startConversationDependencies().conversations;
     const messages = await conversations.listMessages(conversation.organizationId, conversation.id);
