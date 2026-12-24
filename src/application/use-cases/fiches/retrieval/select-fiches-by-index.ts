@@ -84,6 +84,7 @@ export async function selectFicheIdsByIndex(
         },
       ],
       maxTokens: 180,
+      structured: true,
     });
   } catch {
     input.onFailure?.("ai_failed");

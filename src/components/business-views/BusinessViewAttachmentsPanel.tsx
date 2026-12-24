@@ -20,10 +20,12 @@ export function BusinessViewAttachmentsPanel({
   viewId,
   plan,
   definitions,
+  parameterContractVersion,
 }: {
   viewId: string;
   plan: unknown;
   definitions: readonly BusinessViewParameterDefinition[];
+  parameterContractVersion?: number | undefined;
 }) {
   const [attachments, setAttachments] = useState<AttachmentDto[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
@@ -81,7 +83,7 @@ export function BusinessViewAttachmentsPanel({
   };
   useEffect(() => {
     void load();
-  }, [viewId]);
+  }, [viewId, parameterContractVersion]);
   async function revalidate(item: AttachmentDto): Promise<void> {
     const r = await fetch(`/api/business-views/${viewId}/attachments/${item.id}/revalidate`, {
       method: "POST",

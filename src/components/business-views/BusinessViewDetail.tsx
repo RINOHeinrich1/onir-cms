@@ -133,6 +133,7 @@ export function BusinessViewDetail({
         viewId={view.id}
         plan={view.plan}
         definitions={parameterDefinitions}
+        parameterContractVersion={view.parameterContractVersion}
       />
       <section className="card" style={{ display: "grid", gap: "0.5rem" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>

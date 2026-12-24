@@ -140,8 +140,9 @@ export function assistantViews(deps: Dependencies): AssistantViews {
           content: JSON.stringify({ catalogue, question: input.question.slice(0, 3000) }),
         },
       ],
-      maxTokens: 450,
+      maxTokens: 900,
       structured: true,
+      reasoning: "disabled",
       singleAttempt: true,
     });
     if (raw.length > 8000) return none;
