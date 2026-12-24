@@ -21,6 +21,27 @@ const CONVERSATION_SOURCE_MODELS = `SELECT m.id AS model_id, l.id AS link_id
   JOIN fiche_collectes m ON m.organization_id=l.organization_id AND m.key=source.model_key
   WHERE l.organization_id=$1 AND source.settings->'enabled' = 'true'::jsonb`;
 
+// Les définitions racines utilisées pour collecter sont dans la configuration
+// courante, indépendamment des sources d'alimentation et même sans fiche créée.
+const COLLECTION_MODELS = `SELECT m.id AS model_id, l.id AS link_id
+  FROM chat_links l
+  JOIN chatbot_configs c ON c.id=l.current_config_id
+    AND c.organization_id=l.organization_id AND c.chat_link_id=l.id
+  CROSS JOIN LATERAL jsonb_array_elements(
+    CASE
+      WHEN jsonb_typeof(c.fiche_definitions) = 'array'
+      THEN c.fiche_definitions
+      ELSE '[]'::jsonb
+    END
+  ) AS collected(definition)
+  JOIN fiche_collectes m ON m.organization_id=l.organization_id
+    AND CASE
+      WHEN NULLIF(btrim(collected.definition->>'sourceFicheId'), '') IS NOT NULL
+      THEN m.id::text=lower(btrim(collected.definition->>'sourceFicheId'))
+      ELSE m.key=collected.definition->>'key'
+    END
+  WHERE l.organization_id=$1 AND c.mission IS DISTINCT FROM 'inform'`;
+
 export type ChatLinkDataScope = {
   linkId: string;
   label: string;
@@ -71,7 +92,11 @@ export async function loadChatLinkDataScope(
       UNION
       SELECT model_id FROM (
         ${CONVERSATION_SOURCE_MODELS} AND l.id=$2
-      ) AS conversation_sources`,
+      ) AS conversation_sources
+      UNION
+      SELECT model_id FROM (
+        ${COLLECTION_MODELS} AND l.id=$2
+      ) AS collection_models`,
     [organizationId, linkId],
   );
   return {
@@ -104,7 +129,7 @@ export type DataChatbotGroup = {
 export async function loadDataChatbotGroups(
   pool: Pool,
   organizationId: string,
-  options: { includeConversationSources?: boolean } = {},
+  options: { includeConversationSources?: boolean; includeCollectionModels?: boolean } = {},
 ): Promise<DataChatbotGroup[]> {
   const [links, bindings, restricted] = await Promise.all([
     tenantQuery<{ id: string; label: string }>(
@@ -143,7 +168,8 @@ export async function loadDataChatbotGroups(
          JOIN chat_links l ON l.organization_id=m.organization_id
           AND l.id = ANY(m.chat_link_ids)
         WHERE m.organization_id=$1 AND m.chat_link_ids IS NOT NULL
-        ${options.includeConversationSources ? `UNION ${CONVERSATION_SOURCE_MODELS}` : ""}`,
+        ${options.includeConversationSources ? `UNION ${CONVERSATION_SOURCE_MODELS}` : ""}
+        ${options.includeCollectionModels ? `UNION ${COLLECTION_MODELS}` : ""}`,
       [organizationId],
     ),
   ]);

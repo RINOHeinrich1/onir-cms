@@ -54,6 +54,10 @@ function displaySettingsHrefFor(link: ChatLinkRow): string {
   return `/liens/${link.id}/apercu?surface=${previewSurface}`;
 }
 
+function dataHrefFor(link: ChatLinkRow): string {
+  return `/donnees?lien=${encodeURIComponent(link.id)}`;
+}
+
 function usersHrefFor(link: ChatLinkRow): string {
   const params = new URLSearchParams();
   params.set("grouper", "0");
@@ -998,7 +1002,7 @@ export function LinksTable({
                         <button
                           type="button"
                           className="action-menu-entry"
-                          onClick={() => router.push(`/liens/${link.id}/modifier?section=donnees`)}
+                          onClick={() => router.push(dataHrefFor(link))}
                         >
                           <span className="action-menu-entry-label">
                             <MenuEntryIcon name="data" />
@@ -1391,7 +1395,7 @@ export function LinksTable({
                 onConversations={() =>
                   router.push(chatbotContentHref("/conversations", detailsLink.label))
                 }
-                onLeads={() => router.push(usersHrefFor(detailsLink))}
+                onLeads={() => router.push(dataHrefFor(detailsLink))}
                 onEdit={() => router.push(`/liens/${detailsLink.id}/modifier?section=ia`)}
               />
             );
