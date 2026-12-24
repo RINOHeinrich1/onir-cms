@@ -5,6 +5,22 @@ import { tenantQuery } from "@/infrastructure/db/tenant-transaction";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// Associations conversationnelles de la configuration courante uniquement.
+// Ce SQL ne modifie ni les droits d'accès aux fiches, ni leur portée.
+const CONVERSATION_SOURCE_MODELS = `SELECT m.id AS model_id, l.id AS link_id
+  FROM chat_links l
+  JOIN chatbot_configs c ON c.id=l.current_config_id
+    AND c.organization_id=l.organization_id AND c.chat_link_id=l.id
+  CROSS JOIN LATERAL jsonb_each(
+    CASE
+      WHEN jsonb_typeof(c.information_sources #> '{dataSources,models}') = 'object'
+      THEN c.information_sources #> '{dataSources,models}'
+      ELSE '{}'::jsonb
+    END
+  ) AS source(model_key, settings)
+  JOIN fiche_collectes m ON m.organization_id=l.organization_id AND m.key=source.model_key
+  WHERE l.organization_id=$1 AND source.settings->'enabled' = 'true'::jsonb`;
+
 export type ChatLinkDataScope = {
   linkId: string;
   label: string;
@@ -51,7 +67,11 @@ export async function loadChatLinkDataScope(
         FROM fiche_collectes m
        WHERE m.organization_id=$1
          AND m.chat_link_ids IS NOT NULL
-         AND $2 = ANY(m.chat_link_ids)`,
+         AND $2 = ANY(m.chat_link_ids)
+      UNION
+      SELECT model_id FROM (
+        ${CONVERSATION_SOURCE_MODELS} AND l.id=$2
+      ) AS conversation_sources`,
     [organizationId, linkId],
   );
   return {
@@ -80,9 +100,11 @@ export type DataChatbotGroup = {
   modelIds: Set<string>;
 };
 
+// Le catalogue des vues métier conserve son périmètre historique.
 export async function loadDataChatbotGroups(
   pool: Pool,
   organizationId: string,
+  options: { includeConversationSources?: boolean } = {},
 ): Promise<DataChatbotGroup[]> {
   const [links, bindings, restricted] = await Promise.all([
     tenantQuery<{ id: string; label: string }>(
@@ -120,7 +142,8 @@ export async function loadDataChatbotGroups(
          FROM fiche_collectes m
          JOIN chat_links l ON l.organization_id=m.organization_id
           AND l.id = ANY(m.chat_link_ids)
-        WHERE m.organization_id=$1 AND m.chat_link_ids IS NOT NULL`,
+        WHERE m.organization_id=$1 AND m.chat_link_ids IS NOT NULL
+        ${options.includeConversationSources ? `UNION ${CONVERSATION_SOURCE_MODELS}` : ""}`,
       [organizationId],
     ),
   ]);

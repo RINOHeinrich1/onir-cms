@@ -103,7 +103,11 @@ export default async function DataPage({
       : await loadChatLinkDataScope(pool, context.actor.organizationId, rawLink);
   const grouped = scope === null && filters?.grouper !== "0";
   const chatbotGroups =
-    scope === null ? await loadDataChatbotGroups(pool, context.actor.organizationId) : [];
+    scope === null
+      ? await loadDataChatbotGroups(pool, context.actor.organizationId, {
+          includeConversationSources: true,
+        })
+      : [];
   const [allModels, allFiches] = await Promise.all([
     pgFicheCollecteRepository(pool).list(context.actor.organizationId),
     listFiches({ fiches: pgFicheRepository(pool) }, context.actor, "toutes"),
