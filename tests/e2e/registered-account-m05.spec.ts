@@ -21,7 +21,7 @@ test.use({
   trace: "off",
   video: "off",
   screenshot: "off",
-  launchOptions: { ignoreDefaultArgs: ["--disable-back-forward-cache"] },
+  launchOptions: { channel: "chromium", ignoreDefaultArgs: ["--disable-back-forward-cache"] },
 });
 const isIframe = variant === "iframe";
 const target = (page: Page) => (isIframe ? page.frameLocator("iframe.template-frame") : page);
