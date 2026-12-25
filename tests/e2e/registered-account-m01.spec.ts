@@ -75,19 +75,28 @@ test("M01 — logout réel, erreur réseau, autre acteur et révocation deux nœ
   // The local fixture runner pins exact versions and distinguishes SDK from fallback.
   const expectedVersion = process.env.ONIR_ACCOUNT_EXPECT_STARTER_VERSION;
   if (expectedVersion === "1.11.0") {
-    await expect(page.locator("onirtech-template-starter")
-      .getByRole("button", { name: "Se déconnecter", exact: true })).toBeVisible();
+    await expect(
+      page
+        .locator("onirtech-template-starter")
+        .getByRole("button", { name: "Se déconnecter", exact: true }),
+    ).toBeVisible();
     await expect(page.locator(".account-fallback-host")).toHaveCount(0);
   } else if (expectedVersion === "1.10.2") {
     await expect(page.locator(".account-fallback-host onirtech-template-starter")).toBeVisible();
-    await expect(page.locator(".registered-account-controls").getByRole("button", {
-      name: "Se déconnecter", exact: true,
-    })).toBeVisible();
+    await expect(
+      page.locator(".registered-account-controls").getByRole("button", {
+        name: "Se déconnecter",
+        exact: true,
+      }),
+    ).toBeVisible();
   } else if (expectedVersion === "native") {
     await expect(page.locator("onirtech-template-starter, iframe.template-frame")).toHaveCount(0);
-    await expect(page.locator(".registered-account-controls").getByRole("button", {
-      name: "Se déconnecter", exact: true,
-    })).toBeVisible();
+    await expect(
+      page.locator(".registered-account-controls").getByRole("button", {
+        name: "Se déconnecter",
+        exact: true,
+      }),
+    ).toBeVisible();
   }
   await expect(markerLocator().first()).toBeVisible();
   const oldCookie = (await page.context().cookies(base)).find((c) => c.name === "app_user_session");
@@ -120,7 +129,9 @@ test("M01 — logout réel, erreur réseau, autre acteur et révocation deux nœ
     }),
   );
   await logout.click();
-  await expect(page.getByRole("alert")).toContainText("n’a pas été confirmée");
+  await expect(page.getByRole("alert").filter({ hasText: "n’a pas été confirmée" })).toContainText(
+    "n’a pas été confirmée",
+  );
   await expect(page.getByText(marker, { exact: false })).toHaveCount(0);
   await expect(page.locator("onirtech-template-starter, iframe.template-frame")).toHaveCount(0);
   await expect(page.locator('input[type="password"]')).toHaveCount(0);
