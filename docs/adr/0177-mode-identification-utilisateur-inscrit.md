@@ -161,6 +161,13 @@ chat_links.registration_two_factor_required boolean not null default false
 
 #### 2FA obligatoire
 
+> **Évolution normative ADR-0197 M04 (§5)** : les règles historiques de
+> repli sans 2FA ci-dessous sont remplacées. Une 2FA exigée (projet OU préférence
+> personnelle) n'est jamais désactivée par l'indisponibilité SMTP ; pas de
+> nouvelle session sans preuve. Le passage du projet à obligatoire révoque
+> immédiatement toutes ses sessions inscrites. Voir [ADR-0197](0197-espace-compte-utilisateur-inscrit.md).
+> Le parcours historique de vérification email/pending reste distinct.
+
 - **Désactivée par défaut**, paramétrable par l’admin sur le lien.
 - La 2FA email n’est active que si une **configuration SMTP valide** est disponible pour l’organisation (ou le défaut plateforme selon ADR-0099).
 - Sans configuration SMTP valide :

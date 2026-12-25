@@ -23,8 +23,12 @@ if [[ -z "${ONIR_ACCOUNT_STARTER_OLD_ARCHIVE:-}" ]]; then
 fi
 if [[ -z "${ONIR_ACCOUNT_STARTER_NEW_ARCHIVE:-}" ]]; then
   mkdir -p "$tmp/new"
-  if [[ "${ONIR_ACCOUNT_RECIPE:-m01}" == m03 ]]; then
+  if [[ "${ONIR_ACCOUNT_RECIPE:-m01}" == m04 ]]; then
     cp -a template-kit/template "$tmp/new/template"
+    version=1.14.0
+  elif [[ "${ONIR_ACCOUNT_RECIPE:-m01}" == m03 ]]; then
+    git archive 5cf1ff053698d4f2e22965d8b7822d9e5141207e template-kit/template | tar -xf - -C "$tmp/new"
+    mv "$tmp/new/template-kit/template" "$tmp/new/template"
     version=1.13.0
   elif [[ "${ONIR_ACCOUNT_RECIPE:-m01}" == m02 ]]; then
     git archive 52b73f14213519f8e3b669f5699a89885941eda5 template-kit/template | tar -xf - -C "$tmp/new"

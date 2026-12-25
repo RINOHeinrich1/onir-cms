@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useId,useRef,useState} from "react";
 import {parseAccountPasswordChange,type AccountPasswordChange,type AccountPasswordResult} from "@/domain/account-password";
+import {RegisteredTwoFactor} from "./RegisteredTwoFactor";
 import {requestAccountPassword} from "@/lib/account-password-client";
 
 type PasswordRequest=(change:AccountPasswordChange)=>Promise<AccountPasswordResult>;
@@ -14,13 +15,15 @@ export function RegisteredSecurityControl({token,reauthenticate}:{token:string;r
   return <>
     <RegisteredSecurityButton open={()=>setOpen(true)}/>
     {open?<RegisteredSecurityDialog request={change=>requestAccountPassword("/api/app-auth/password",token,change)}
-      close={()=>setOpen(false)} reauthenticate={reauthenticate}/>:null}
+      close={()=>setOpen(false)} reauthenticate={reauthenticate}
+      twoFactorEndpoint="/api/app-auth/two-factor/preference" token={token}/>:null}
   </>;
 }
 /** Les valeurs restent dans le formulaire hôte ; même un iframe déclaré
  * accountSecurity ne reçoit qu'une action d'ouverture sans paramètres. */
-export function RegisteredSecurityDialog({request,close,reauthenticate}:{
+export function RegisteredSecurityDialog({request,close,reauthenticate,twoFactorEndpoint,token,preview=false}:{
   request:PasswordRequest; close:()=>void; reauthenticate:()=>Promise<void>;
+  twoFactorEndpoint:string; token:string; preview?:boolean;
 }){
   const dialog=useRef<HTMLDialogElement>(null);
   const title=useId();
@@ -28,13 +31,14 @@ export function RegisteredSecurityDialog({request,close,reauthenticate}:{
   const [next,setNext]=useState("");
   const [confirmation,setConfirmation]=useState("");
   const [pending,setPending]=useState(false);
+  const [twoFactorPending,setTwoFactorPending]=useState(false);
   const busy=useRef(false);
   const [error,setError]=useState("");
   useEffect(()=>{if(dialog.current&&!dialog.current.open)dialog.current.showModal();},[]);
   const clear=()=>{setCurrent("");setNext("");setConfirmation("");};
   async function submit(event:React.FormEvent){
     event.preventDefault();
-    if(busy.current)return;
+    if(busy.current||twoFactorPending)return;
     const change=parseAccountPasswordChange({currentPassword:current,newPassword:next});
     if(!change){setError("Choisissez un nouveau mot de passe différent de 8 à 200 caractères.");return;}
     if(next!==confirmation){setError("Les nouveaux mots de passe ne correspondent pas.");return;}
@@ -51,21 +55,23 @@ export function RegisteredSecurityDialog({request,close,reauthenticate}:{
     busy.current=false;setPending(false);setError(result.message);
   }
   return <dialog className="registered-profile-dialog" ref={dialog} aria-labelledby={title}
-    onCancel={event=>{event.preventDefault();if(!busy.current)close();}}>
+    onCancel={event=>{event.preventDefault();if(!busy.current&&!twoFactorPending)close();}}>
     <div className="registered-profile-heading">
       <h2 id={title}>Sécurité du compte</h2>
-      <button type="button" className="btn ghost small" disabled={pending} onClick={close}>Fermer</button>
+      <button type="button" className="btn ghost small" disabled={pending||twoFactorPending} onClick={close}>Fermer</button>
     </div>
     <p>Après le changement, toutes les sessions de ce compte dans cette application seront déconnectées.</p>
     {error?<p role="alert" className="alert error">{error}</p>:null}
     {pending?<p role="status">Changement en cours…</p>:null}
     <form onSubmit={event=>void submit(event)}>
-      <fieldset disabled={pending}>
+      <fieldset disabled={pending||twoFactorPending}>
         <label className="field">Mot de passe actuel<input type="password" autoComplete="current-password" required maxLength={200} value={current} onChange={e=>setCurrent(e.target.value)}/></label>
         <label className="field">Nouveau mot de passe<input type="password" autoComplete="new-password" required minLength={8} maxLength={200} value={next} onChange={e=>setNext(e.target.value)}/></label>
         <label className="field">Confirmer le nouveau mot de passe<input type="password" autoComplete="new-password" required minLength={8} maxLength={200} value={confirmation} onChange={e=>setConfirmation(e.target.value)}/></label>
         <button className="btn" type="submit">Changer mon mot de passe</button>
       </fieldset>
     </form>
+    <RegisteredTwoFactor endpoint={twoFactorEndpoint} token={token} preview={preview} disabled={pending}
+      onBusy={setTwoFactorPending} reauthenticate={reauthenticate}/>
   </dialog>;
 }

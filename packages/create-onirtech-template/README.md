@@ -92,3 +92,24 @@ La réussite implique une nouvelle authentification ; ne pas supposer qu'un
 simple clic a changé le mot de passe. Anciennes versions : fallback hôte.
 Harness `?phase=chat&registered=1` : simulation sans aucun secret.
 Le réglage personnel 2FA est M04. Aucune publication npm incluse en M03.
+
+
+### ADR-0197 M04 — Double authentification email personnelle (candidat non publié)
+
+La capacité `accountSecurity` et `actions.openAccountSecurity?.()` restent
+inchangées. Le formulaire de préférence, le mot de passe courant et le code
+de confirmation sont **dans l’hôte**, y compris pour un template iframe ;
+aucune action SDK ne reçoit ces secrets. Le réglage obligatoire du créateur
+prime, la préférence est conservée et tout changement personnel confirmé
+provoque une reconnexion. L'activation obligatoire du projet révoque les
+sessions déjà ouvertes de l'application ; ne pas conserver du contenu privé
+après le refus d'une session.
+
+Sur le parcours d'authentification historique (`state.auth.step` =
+`verify_email` ou `two_factor`), tester la présence de l'action additive
+`actions.resendAuthOtp?.({challengeId})`. Utiliser le **nouveau**
+`state.auth.challengeId` fourni par l'hôte ; le précédent est invalidé.
+Ne pas transmettre de mot de passe ou de code à cette action de renvoi.
+Les limites et l'autorité sont côté serveur ; les aperçus/harness simulent,
+sans envoi SMTP. Un ancien template reste utilisable ; le bouton de sécurité
+est fourni par l'hôte si nécessaire. Starter candidat 1.14.0 ; aucun npm publish.

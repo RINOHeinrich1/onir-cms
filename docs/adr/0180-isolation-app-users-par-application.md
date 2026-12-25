@@ -143,7 +143,7 @@ organization_id, link_id, app_user_id
 Les règles existantes restent applicables par application :
 
 - validation admin configurable (`registration_requires_approval`, désactivée par défaut) ;
-- 2FA configurable (`registration_two_factor_required`, désactivée par défaut et inopérante sans SMTP valide) ;
+- 2FA configurable (`registration_two_factor_required`, désactivée par défaut). Le repli historique sans SMTP est remplacé par [ADR-0197 §5](0197-espace-compte-utilisateur-inscrit.md) : fail closed et préférence personnelle strictement par application ; activation obligatoire révoque les sessions de ce lien ;
 - suspension/désactivation/expiration → sessions révoquées, messages bloqués, historique conservé ;
 - réactivation → connexion et historique de nouveau accessibles ;
 - historique `registered` limité aux conversations créées en mode `registered` (ADR-0178, option B).

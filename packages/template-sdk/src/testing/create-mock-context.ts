@@ -158,6 +158,7 @@ function defaultActions(): TemplateActions {
     registerAppUser: async () => ({ step: "pending_approval" }),
     loginAppUser: async () => ({ step: "authenticated" }),
     verifyAuthOtp: async () => undefined,
+    resendAuthOtp: async () => undefined,
     logoutAppUser: async () => undefined,
     openAccountSecurity: () => undefined,
     openAccountProfile: () => undefined,

@@ -550,7 +550,7 @@ export function pgChatLinkRepository(pool: Pool): ChatLinkRepository {
       try {
         await client.query("BEGIN");
         const { rows } = await client.query<ChatLinkRow>(
-          `UPDATE chat_links SET label = $1, surface = $2, identification_mode = $3, expires_at = $4, sources = $5, confidentialite_id = $6, user_state_enabled = $7, visual_template_id = $8, visual_template_version = $9, visual_template_config = $10, visual_template_params = $11, widget_config = $12, ai_provider_id = $13, ai_model = $14, max_fiches = $15, max_tokens = $16, token_reset_mode = $17, token_reset_days = $18, actif = $19, registration_requires_approval = $20, registration_two_factor_required = $21, profile_model_id = $22
+          `UPDATE chat_links SET label = $1, surface = $2, identification_mode = $3, expires_at = $4, sources = $5, confidentialite_id = $6, user_state_enabled = $7, visual_template_id = $8, visual_template_version = $9, visual_template_config = $10, visual_template_params = $11, widget_config = $12, ai_provider_id = $13, ai_model = $14, max_fiches = $15, max_tokens = $16, token_reset_mode = $17, token_reset_days = $18, actif = $19, registration_requires_approval = $20, registration_two_factor_required = COALESCE($21,registration_two_factor_required), profile_model_id = $22
             WHERE organization_id = $23 AND id = $24
             RETURNING ${COLUMNS}`,
           [
@@ -574,7 +574,7 @@ export function pgChatLinkRepository(pool: Pool): ChatLinkRepository {
             tokenResetDays,
             patch.actif ?? existingRow.actif,
             patch.registrationRequiresApproval ?? existingRow.registration_requires_approval,
-            patch.registrationTwoFactorRequired ?? existingRow.registration_two_factor_required,
+            patch.registrationTwoFactorRequired ?? null,
             patch.profileModelId === undefined
               ? existingRow.profile_model_id
               : patch.profileModelId,

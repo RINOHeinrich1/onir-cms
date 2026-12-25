@@ -33,6 +33,8 @@ export type UpdateAppUserRegistrationPatch = {
 };
 
 export type CreateAppUserSessionInput = {
+  /** Internal proof: true only after successful login challenge consumption. */
+  twoFactorVerified?: boolean;
   credentialVersion: number;
   organizationId: string;
   appUserId: string;
@@ -44,6 +46,9 @@ export type CreateAppUserSessionInput = {
 };
 
 export type CreateAppUserAuthChallengeInput = {
+  /** Real HTTP issuance: bound count, atomically supersede prior code. */
+  limitIssuance?: boolean;
+  replacementChallengeId?: string;
   credentialVersion: number;
   organizationId: string;
   appUserId: string | null;
@@ -76,7 +81,11 @@ export interface AppUserAuthRepository {
     lockedUntil: string | null,
     credentialVersion: number,
   ): Promise<void>;
-  recordLoginSuccess(organizationId: string, appUserId: string, credentialVersion: number): Promise<void>;
+  recordLoginSuccess(
+    organizationId: string,
+    appUserId: string,
+    credentialVersion: number,
+  ): Promise<void>;
   updatePassword(organizationId: string, appUserId: string, passwordHash: string): Promise<void>;
 
   createRegistration(input: CreateAppUserRegistrationInput): Promise<AppUserRegistration>;
@@ -116,7 +125,11 @@ export interface AppUserAuthRepository {
     challengeId: string,
   ): Promise<AppUserAuthChallenge | null>;
   incrementChallengeAttempts(challengeId: string): Promise<number>;
-  consumeChallenge(challenge: AppUserAuthChallenge, codeHash: string): Promise<AppUserAuthChallenge | null>;
+  confirmChallengeDelivery(challenge: AppUserAuthChallenge): Promise<void>;
+  consumeChallenge(
+    challenge: AppUserAuthChallenge,
+    codeHash: string,
+  ): Promise<AppUserAuthChallenge | null>;
   countRecentChallenges(
     organizationId: string,
     linkId: string,

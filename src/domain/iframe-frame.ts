@@ -71,6 +71,7 @@ export function renderIframeFrame(input: IframeFrameInput): string {
       });
     }
     const actions = {
+      async resendAuthOtp(data) { send("resendAuthOtp", { challengeId: data.challengeId }); },
       openAccountSecurity() { send("openAccountSecurity"); },
       openAccountProfile() { send("openAccountProfile"); },
       loadAccountProfile() { return accountCall("loadAccountProfile"); },

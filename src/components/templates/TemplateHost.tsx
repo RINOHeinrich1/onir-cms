@@ -65,6 +65,7 @@ type TemplateActions = {
     password: string;
   }): Promise<{ step: string; challengeId?: string; expiresAt?: string; message?: string }>;
   verifyAuthOtp(data: { challengeId: string; code: string }): Promise<void>;
+  resendAuthOtp(data: {challengeId:string}): Promise<void>;
   logoutAppUser(): Promise<void>;
   openAccountProfile(): void;
   openAccountSecurity(): void;
@@ -915,6 +916,22 @@ function TemplateHostRuntime({
           }));
         }
       },
+      resendAuthOtp: async (data) => {
+        if (preview) {
+          setAuthState(current=>({...current,challengeId:"preview-resent",message:"Code simulé (aucun email envoyé)",error:null}));
+          return;
+        }
+        if ((authState.step!=="two_factor"&&authState.step!=="verify_email") || data.challengeId!==authState.challengeId)
+          throw new Error("Demande de code invalide");
+        const json=await postAuth("/auth-otp/resend",{challengeId:data.challengeId});
+        if ((json.step==="verify_email"||json.step==="two_factor")&&typeof json.challengeId==="string"){
+          setAuthState(current=>({...current,step:json.step as "verify_email"|"two_factor",
+            challengeId:json.challengeId as string,message:"Un nouveau code a été envoyé.",error:null}));
+        }else if(json.step==="pending_approval"){
+          setAuthState(current=>({...current,step:"pending_approval",challengeId:null,
+            message:typeof json.message==="string"?json.message:"Inscription en attente",error:null}));
+        }else throw new Error("Renvoi non confirmé");
+      },
       openAccountSecurity: () => {
         if (account?.securityAvailable === true) setSecurityOpen(true);
       },
@@ -1489,6 +1506,7 @@ function TemplateHostRuntime({
       allowAttachments,
       receiveMessages,
       authState.step,
+      authState.challengeId,
       postAuth,
       startRegisteredConversation,
       startRegisteredConversationPreview,
@@ -1693,6 +1711,9 @@ function TemplateHostRuntime({
           break;
         case "loginAppUser":
           void actions.loginAppUser(action.payload).catch(() => undefined);
+          break;
+        case "resendAuthOtp":
+          void actions.resendAuthOtp(action.payload).catch(() => undefined);
           break;
         case "verifyAuthOtp":
           void actions.verifyAuthOtp(action.payload).catch(() => undefined);
@@ -1961,6 +1982,7 @@ function TemplateHostRuntime({
     <RegisteredSecurityDialog
       request={change => preview ? Promise.resolve({status:"ok" as const}) :
         requestAccountPassword(`${authBaseUrl}/password`, token, change)}
+      twoFactorEndpoint={`${authBaseUrl}/two-factor/preference`} token={token} preview={preview}
       close={() => setSecurityOpen(false)}
       reauthenticate={async () => { setSecurityOpen(false); await actions.logoutAppUser(); }}
     />

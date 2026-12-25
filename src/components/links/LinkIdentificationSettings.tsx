@@ -13,10 +13,11 @@ import type { ActiveLinkIdentificationMode } from "@/domain/entities/chat";
 
 export function LinkIdentificationSettings({
   link,
-  canWrite,
+  canWrite,smtpStatus,
 }: {
   link: ChatLinkRow;
   canWrite: boolean;
+  smtpStatus:"unavailable"|"last-failed"|"configured";
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -36,6 +37,7 @@ export function LinkIdentificationSettings({
   useToastOnMessage(error);
 
   async function save(): Promise<void> {
+    if(twoFactor&&!link.registrationTwoFactorRequired&&!window.confirm("Activer la 2FA obligatoire déconnectera tous les utilisateurs inscrits de cette application. Continuer ?"))return;
     setPending(true);
     setError(null);
     try {
@@ -56,9 +58,9 @@ export function LinkIdentificationSettings({
             page: channelApiPayload(page),
             widget: channelApiPayload(widget),
           },
-          registrationRequiresApproval: requiresApproval,
-          registrationTwoFactorRequired: twoFactor,
-          profileModelId: profileModelId === "" ? null : profileModelId,
+          ...(requiresApproval!==(link.registrationRequiresApproval===true)?{registrationRequiresApproval:requiresApproval}:{}),
+          ...(twoFactor!==(link.registrationTwoFactorRequired===true)?{registrationTwoFactorRequired:twoFactor}:{}),
+          ...(profileModelId!==(link.profileModelId??"")?{profileModelId:profileModelId===""?null:profileModelId}:{}),
         }),
       });
       const json = (await response.json()) as { error?: string };
@@ -156,6 +158,10 @@ export function LinkIdentificationSettings({
             />{" "}
             Double authentification obligatoire (code email)
           </label>
+          {twoFactor?<p role="status" className="hint">L’activation déconnecte immédiatement toutes les sessions des utilisateurs inscrits de cette application. Une connexion avec code email sera obligatoire.</p>:null}
+          {smtpStatus==="unavailable"?<p role="alert" className="alert error">Transport email indisponible. Les comptes protégés par la 2FA ne pourront pas se connecter avant sa restauration.</p>:null}
+          {smtpStatus==="last-failed"?<p role="alert" className="alert error">Le dernier test ou envoi d’authentification SMTP a échoué. Vérifiez et restaurez le transport email.</p>:null}
+          {smtpStatus==="configured"?<p className="hint">Transport email configuré ; vérifiez sa disponibilité avec un test SMTP.</p>:null}
         </div>
       ) : null}
 

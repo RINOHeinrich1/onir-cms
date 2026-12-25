@@ -31,7 +31,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       password: body.password,
       context: { ip: clientIp(request), userAgent: request.headers.get("user-agent") ?? "" },
     });
-    const response = NextResponse.json(result);
+    const response = NextResponse.json(result,{headers:{"Cache-Control":"no-store, private"}});
     if (result.step === "authenticated") {
       setAppUserSessionCookie(response, result.sessionToken, result.expiresAt);
     }

@@ -70,6 +70,7 @@ export function useTemplate(): UseTemplateResult {
     registerAppUser: (data) => store.value.actions.registerAppUser(data),
     loginAppUser: (data) => store.value.actions.loginAppUser(data),
     verifyAuthOtp: (data) => store.value.actions.verifyAuthOtp(data),
+    resendAuthOtp: (data) => store.value.actions.resendAuthOtp?.(data) ?? Promise.reject(new Error("Renvoi indisponible")),
     logoutAppUser: () => store.value.actions.logoutAppUser(),
     openAccountSecurity: () => store.value.actions.openAccountSecurity?.(),
     openAccountProfile: () => store.value.actions.openAccountProfile?.(),

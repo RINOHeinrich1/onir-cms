@@ -40,13 +40,20 @@ assert.notEqual(node1, node2, "Deux origines locales différentes requises");
 const base = node1;
 const profileRecipe = process.env.ONIR_ACCOUNT_RECIPE === "m02";
 const passwordRecipe = process.env.ONIR_ACCOUNT_RECIPE === "m03";
-const candidate = passwordRecipe ? "1.13.0" : profileRecipe ? "1.12.0" : "1.11.0";
+const twoFactorRecipe = process.env.ONIR_ACCOUNT_RECIPE === "m04";
+const smtpControl=twoFactorRecipe?localUrl("ONIR_ACCOUNT_M04_SMTP_HTTP","http:").origin:"";
+const smtpPort=twoFactorRecipe?Number(required("ONIR_ACCOUNT_M04_SMTP_PORT")):0;
+if(twoFactorRecipe)assert(Number.isInteger(smtpPort)&&smtpPort>=1024&&smtpPort<=65535);
+const candidate = twoFactorRecipe ? "1.14.0" : passwordRecipe ? "1.13.0" : profileRecipe ? "1.12.0" : "1.11.0";
 const pool = new Pool({ connectionString: dbUrl.toString() });
 const run = randomBytes(5).toString("hex");
 const org = randomUUID();
 const adminId = randomUUID();
 const email = `import-${run}@m01.example.test`;
 const adminPassword = secret();
+const recipeAdminId=randomUUID();
+const recipeAdminEmail=`m04-admin-${run}@m04.example.test`;
+const recipeAdminPassword=secret();
 const sharedM03Password = secret();
 function secret() {
   return "M01!" + randomBytes(24).toString("base64url");
@@ -73,6 +80,14 @@ async function preflight() {
   assert.equal(r.rows[0].name, dbName);
   assert.equal(r.rows[0].migrated, true, "Migrations jusqu'à 0177 requises");
   assert.notEqual(r.rows[0].role, "onir_app", "Connexion de fixture distincte du rôle runtime");
+  if(twoFactorRecipe){
+    assert.equal(dbName,"onir_account_m04_test","Base M04 jetable attendue");
+    assert.equal((await pool.query("SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE name='0178_app_user_personal_two_factor.sql') AS ok")).rows[0].ok,true);
+    const health=await fetch(smtpControl+"/health",{redirect:"error",signal:AbortSignal.timeout(5000)});
+    assert(health.ok&&(await health.json()).ok===true,"SMTP local non disponible");
+    // Prevent any external SMTP in M04: dedicated org settings are set below;
+    // no platform configuration or shared destination is touched.
+  }
   for (const node of [node1, node2]) {
     const response = await fetch(node + "/api/health", {
       redirect: "error",
@@ -106,6 +121,13 @@ async function createOrgAndImporter() {
       "INSERT INTO organization_members(organization_id,user_id,role) VALUES($1,$2,'admin')",
       [org, adminId],
     );
+    if(twoFactorRecipe){
+      await c.query(`INSERT INTO users(id,email,password_hash,role,must_change_password,is_super_admin,last_active_organization_id)
+       VALUES($1,$2,$3,'admin',false,false,$4)`,[recipeAdminId,recipeAdminEmail,hashPassword(recipeAdminPassword),org]);
+      await c.query("INSERT INTO organization_members(organization_id,user_id,role) VALUES($1,$2,'admin')",[org,recipeAdminId]);
+      await c.query(`INSERT INTO organization_email_settings(organization_id,host,port,secure,username,password_enc,from_email,from_name,reply_to,status)
+       VALUES($1,'127.0.0.1',$2,false,'','','m04@example.test','M04 local','','active')`,[org,smtpPort]);
+    }
   });
 }
 async function importTemplates() {
@@ -241,7 +263,7 @@ async function fixture(label: string, selected: { id: string; version: string } 
       await c.query("UPDATE chat_links SET profile_model_id=$1 WHERE id=$2 AND organization_id=$3", [profileModelId,link,org]);
     }
     async function person(name: string) {
-      const email = passwordRecipe ? `${name.toLowerCase()}-${run}@m03.example.test` : profileRecipe ? `${name.toLowerCase()}-${run}@m02.example.test` : `${name.toLowerCase()}-${run}-${label}@m01.example.test`;
+      const email = twoFactorRecipe ? `${name.toLowerCase()}-${run}-${label}@m04.example.test` : passwordRecipe ? `${name.toLowerCase()}-${run}@m03.example.test` : profileRecipe ? `${name.toLowerCase()}-${run}@m02.example.test` : `${name.toLowerCase()}-${run}-${label}@m01.example.test`;
       const password = passwordRecipe ? sharedM03Password : secret();
       const id = (
         await c.query(
@@ -282,7 +304,7 @@ async function fixture(label: string, selected: { id: string; version: string } 
       "INSERT INTO chat_messages(conversation_id,role,content) VALUES($1,'assistant',$2)",
       [conversation, marker],
     );
-    return { alice, bob, fieldName };
+    return { alice, bob, fieldName,linkId:link };
   });
   return { ...actors, token, marker };
 }
@@ -296,7 +318,7 @@ async function main() {
     await disableImporter();
   }
   const results: string[] = [];
-  const foreign = profileRecipe || passwordRecipe ? await fixture("other", null) : null;
+  const foreign = profileRecipe || passwordRecipe || twoFactorRecipe ? await fixture("other", null) : null;
   for (const [label, version] of [
     ["starter-new", candidate],
     ["starter-old", "1.10.2"],
@@ -313,7 +335,11 @@ async function main() {
       ...process.env,
       CI: "false",
       E2E_BASE_URL: base,
-      ONIR_ACCOUNT_M01: profileRecipe || passwordRecipe ? "0" : "1",
+      ONIR_ACCOUNT_M01: profileRecipe || passwordRecipe || twoFactorRecipe ? "0" : "1",
+      ONIR_ACCOUNT_M04:twoFactorRecipe?"1":"0",
+      ONIR_ACCOUNT_M04_ADMIN_EMAIL:twoFactorRecipe?recipeAdminEmail:"",
+      ONIR_ACCOUNT_M04_ADMIN_PASSWORD:twoFactorRecipe?recipeAdminPassword:"",
+      ONIR_ACCOUNT_M04_LINK_ID:f.linkId,
       ONIR_ACCOUNT_M03: passwordRecipe ? "1" : "0",
       ONIR_ACCOUNT_M02: profileRecipe ? "1" : "0",
       ONIR_ACCOUNT_PROFILE_FIELD: f.fieldName ?? "",
@@ -348,11 +374,11 @@ async function main() {
         "--no-install",
         "playwright",
         "test",
-        passwordRecipe ? "tests/e2e/registered-account-m03.spec.ts" : profileRecipe ? "tests/e2e/registered-account-m02.spec.ts" : "tests/e2e/registered-account-m01.spec.ts",
+        twoFactorRecipe ? "tests/e2e/registered-account-m04.spec.ts" : passwordRecipe ? "tests/e2e/registered-account-m03.spec.ts" : profileRecipe ? "tests/e2e/registered-account-m02.spec.ts" : "tests/e2e/registered-account-m01.spec.ts",
         "--workers=1",
         "--retries=0",
       ],
-      { env, stdio: "inherit", timeout: 240000 },
+      { env, stdio: "inherit", timeout: twoFactorRecipe?300000:240000 },
     );
     let ok = result.status === 0 && !result.error;
     if (profileRecipe && f.fieldName !== null) {
@@ -374,6 +400,13 @@ async function main() {
       console.log(`${label}: version avancée, anciennes sessions révoquées, compte autre application inchangé = ${proven}`);
       ok = ok && proven;
     }
+    if(twoFactorRecipe){
+      const row=(await pool.query("SELECT personal_two_factor,credential_version FROM app_user_credentials WHERE app_user_id=$1",[f.alice.id])).rows[0];
+      const other=(await pool.query("SELECT personal_two_factor,credential_version FROM app_user_credentials WHERE app_user_id=$1",[foreign?.alice.id])).rows[0];
+      const proven=row?.personal_two_factor===(version!=="1.14.0")&&row?.credential_version>=(version==="1.14.0"?4:3)&&other?.personal_two_factor===false&&other?.credential_version===1;
+      console.log(`${label}: préférence conservée et autre application intacte = ${proven}`);
+      ok=ok&&proven;
+    }
     results.push(`${label}: ${ok ? "PASS" : "FAIL"}`);
   }
   console.log("\n" + results.join("\n"));
@@ -386,4 +419,10 @@ main()
     console.error("M01 interrompu:", e instanceof Error ? e.message : "Erreur inconnue");
     process.exitCode = 1;
   })
-  .finally(() => pool.end());
+  .finally(async()=>{
+    if(twoFactorRecipe){
+      await pool.query("DELETE FROM sessions WHERE user_id=$1",[recipeAdminId]).catch(()=>undefined);
+      await pool.query("UPDATE users SET actif=false WHERE id=$1",[recipeAdminId]).catch(()=>undefined);
+    }
+    await pool.end();
+  });

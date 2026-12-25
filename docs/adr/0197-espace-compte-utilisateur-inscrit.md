@@ -143,12 +143,43 @@ l'application, sans accès backoffice.
   politique du lien : 2FA effective = 2FA imposée par le projet OU préférence
   personnelle. Lorsque le projet l'impose, le réglage utilisateur est verrouillé,
   et la préférence personnelle existante est conservée.
+- Décision produit validée : passage de la politique du projet de false à true =
+  **révocation immédiate de toutes les sessions des utilisateurs inscrits de
+  cette application**, sans toucher à une autre application. Avertissement et
+  confirmation explicite dans le backoffice. Désactiver l'obligation ne modifie
+  ni les préférences personnelles ni les sessions encore valides. Une édition
+  sans changement de la politique ne déclenche pas de déconnexion.
+  La politique de sécurité seule est éditable sur un lien historique sans
+  modèle de profil ; les règles d'activation registered et de modification du
+  modèle/approbation restent inchangées.
+- Migration 0178 : préférence false, challenge de modification lié à la session
+  authentifiée et à la version des credentials. Pour les liens déjà obligatoires,
+  les sessions pré-M04 ne portent pas de preuve MFA fiable (ancien repli SMTP) :
+  révocation ciblée unique et nouvelle connexion ; aucune modification des
+  identités, mots de passe, profils ou historiques. Les liens optionnels et les
+  vérifications email de comptes non vérifiés sont conservés.
+- L'écriture du lien et la révocation sont atomiques. Le trigger avance la
+  version des credentials vérifiés du lien ; le trigger 0177 invalide leurs
+  anciennes sessions/challenges. Les producteurs de sessions/challenges
+  verrouillent le lien avant les credentials et recontrôlent l'obligation
+  effective ; une preuve de mot de passe ancienne ne suffit jamais à créer
+  une session sous une nouvelle politique obligatoire.
 - Activation/désactivation volontaire : session active, mot de passe courant,
   email vérifié, confirmation par challenge email distinct des codes de login et
   de vérification email. Challenge attaché à l'organisation/lien/utilisateur,
   à l'opération et à l'état de credentials ; durée et tentatives bornées,
   renvoi limité et invalidation des anciens codes, consommation atomique sans
-  rejeu. Recontrôler la politique du projet à la confirmation ; aucune
+  rejeu. Code à six chiffres, TTL 10 min, 5 essais par code, au plus 5
+  émissions de changement personnel par fenêtre glissante de 15 min et
+  délai minimal de 30 secondes entre émissions ; mêmes bornes par type
+  d'authentification sur les renvois login/email (nouvelle connexion peut
+  émettre immédiatement dans la limite de 5). Réutiliser le compteur M03
+  pour la vérification du mot de passe actuel. Le renvoi remplace le challenge
+  et son code, garde la preuve de réauthentification seulement dans le scope
+  de la session/credential courant. La confirmation SMTP d'envoi est
+  persistée après l'envoi réussi, sans transaction ouverte pendant l'I/O.
+  Aucun code non délivré selon le serveur n'est consommable.
+  Recontrôler la politique du projet à la confirmation ; aucune
   désactivation si obligatoire. Révoquer les sessions et challenges de login
   après changement de politique personnelle, puis imposer une reconnexion.
 - **Évolution ciblée de l'ADR-0177 § 2FA obligatoire :** un transport SMTP
@@ -157,7 +188,8 @@ l'application, sans accès backoffice.
   Ne pas permettre l'activation d'une protection personnelle sans vérification
   email effective. Afficher l'indisponibilité et le besoin de restauration du
   transport côté administration ; aucun code de secours ou désactivation
-  automatique n'est introduit.
+  automatique n'est introduit. Le backoffice distingue configuration absente,
+  dernier test/envoi échoué et configuration présente (pas une garantie de disponibilité).
 - Compléter la route manquante de renvoi auth OTP et la médiation SDK ; aucun
   challenge consommé, hors scope ou lié à des credentials obsolètes ne doit
   permettre d'obtenir une nouvelle session. Les états pending/disabled/expired
@@ -193,7 +225,7 @@ disponibles, jamais une API non implémentée comme utilisable.
 | M01 | Login + reload, logout réseau refusé puis succès, cookie révoqué sur deux nœuds, Alice → Bob sans contenu ancien, historique conservé, fallback natif et templates anciens, standalone et iframe, aperçu sans API réelle. |
 | M02 | Modèles différents par application, édition fidèle et validation des champs requis, legacy sans modèle, session et scope étrangers refusés, sauvegarde concurrente/version obsolète refusée. |
 | M03 | Mauvais/ancien mot de passe refusé, nouveau accepté, toutes sessions/challenges anciens révoqués sur deux nœuds, concurrence login/changement, aucun effet sur un autre compte. |
-| M04 | Matrice projet/préférence, confirmation et renvoi sécurisés, refus replay/expiration/cross-org, panne SMTP sans bypass, login email 2FA réel. |
+| M04 | Matrice projet/préférence, confirmation et renvoi sécurisés, refus replay/expiration/cross-org, panne SMTP sans bypass, login email 2FA réel, activation projet et révocation collective atomiques, absence de fuite inter-applications. |
 | M05 | Contrat SDK/Host, web-component/iframe, fallback, harness 3 stacks, Starter pack/import, docs/skill/changelog, non-régression contact/OTP/anonyme et ADR-0196. |
 
 La recette se déroule d'abord avec PostgreSQL isolé et rôle runtime non owner
@@ -213,6 +245,10 @@ Le kit M02 réutilise cette infrastructure (voir
 Au HEAD `52b73f14`, le retour de recette locale M02 confirme les trois variantes,
 la concurrence, l’isolation, le modèle legacy et la non-régression M01.
 Recette M03 : [README dédié](../../README-ADR0197-M03-RECETTE.md).
+Au HEAD `5cf1ff05`, le retour de recette locale M03 confirme PostgreSQL,
+rotation/rollback, deux nœuds, les trois variantes réelles et le rejeu M01/M02 ;
+lint séparé non exécuté. M04 : [README dédié](../../README-ADR0197-M04-RECETTE.md),
+candidat Starter 1.14.0, qualification non acquise à la livraison du patch.
 Cette première passe ne remplace aucun des autres critères de recette
 ci-dessus ; les contrôles non exécutés restent ouverts jusqu'à M05.
 

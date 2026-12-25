@@ -142,6 +142,10 @@ function hostPage(manifest, opts = {}) {
   const mockProfileAvailable = () => ctx.state.account?.authenticated === true && ctx.state.account?.profileAvailable === true;
   const mockProfileError = () => ({status:"error",code:"ACCOUNT_UNAVAILABLE",message:"Profil mock indisponible"});
   const actions = {
+    resendAuthOtp: async () => {
+      if (ctx.state.auth) ctx.state.auth={...ctx.state.auth,challengeId:"mock-resent",message:"Code simulé (aucun email envoyé)"};
+      emit("state",ctx.state);
+    },
     openAccountSecurity: () => {
       if (ctx.state.account?.authenticated !== true || ctx.state.account?.securityAvailable !== true) return;
       const modal = document.createElement("dialog");
@@ -149,8 +153,10 @@ function hostPage(manifest, opts = {}) {
       const note = document.createElement("p"); note.textContent = "Simulation uniquement. Ne saisissez aucun mot de passe réel.";
       const change = document.createElement("button"); change.textContent = "Simuler un changement de mot de passe";
       change.onclick = () => { modal.close(); actions.logoutAppUser(); };
+      const twoFactor = document.createElement("button"); twoFactor.textContent = "Simuler une modification 2FA";
+      twoFactor.onclick = () => { modal.close(); actions.logoutAppUser(); };
       const close = document.createElement("button"); close.textContent = "Fermer"; close.onclick = () => modal.close();
-      modal.onclose = () => modal.remove(); modal.append(title,note,change,close); document.body.append(modal); modal.showModal();
+      modal.onclose = () => modal.remove(); modal.append(title,note,change,twoFactor,close); document.body.append(modal); modal.showModal();
     },
     loadAccountProfile: async () => mockProfileAvailable() ? {status:"ok",profile:clone(mockProfile)} : mockProfileError(),
     updateAccountProfile: async (patch) => {

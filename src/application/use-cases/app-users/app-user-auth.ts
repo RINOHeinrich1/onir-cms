@@ -92,7 +92,7 @@ export async function loadRegisteredLink(
   return { link, channel };
 }
 
-async function tryEmailTransport(deps: AppUserAuthDependencies, organizationId: string) {
+export async function tryEmailTransport(deps: AppUserAuthDependencies, organizationId: string) {
   try {
     return await resolveEmailTransport(deps.emailSettings, organizationId);
   } catch {
@@ -100,26 +100,25 @@ async function tryEmailTransport(deps: AppUserAuthDependencies, organizationId: 
   }
 }
 
-async function sendAuthCode(
+export async function sendAuthCode(
   deps: AppUserAuthDependencies,
   input: {
     organizationId: string;
     link: ChatLink;
     to: string;
     code: string;
-    purpose: AppUserAuthChallengePurpose;
+    purpose: AppUserAuthChallengePurpose | "account_two_factor_enable" | "account_two_factor_disable";
   },
 ): Promise<void> {
   const transport = await tryEmailTransport(deps, input.organizationId);
   if (transport === null) throw new BadGatewayError("Service email indisponible");
   const label = input.link.label.trim() === "" ? "votre application" : input.link.label.trim();
   const isLogin = input.purpose === "login_two_factor";
-  const subject = isLogin
-    ? `Code de connexion — ${label}`
-    : `Vérification de votre email — ${label}`;
-  const text = isLogin
-    ? `Votre code de connexion est : ${input.code}\n\nIl expire dans 10 minutes et ne peut être utilisé qu'une fois.`
-    : `Votre code de vérification est : ${input.code}\n\nIl expire dans 10 minutes et ne peut être utilisé qu'une fois.`;
+  const isAccount = input.purpose.startsWith("account_two_factor_");
+  const operation = input.purpose === "account_two_factor_enable" ? "activation" : "désactivation";
+  const subject = isAccount ? `Confirmation sécurité (${operation}) — ${label}` :
+    isLogin ? `Code de connexion — ${label}` : `Vérification de votre email — ${label}`;
+  const text = `Votre code de ${isAccount ? "confirmation de "+operation : isLogin ? "connexion" : "vérification"} est : ${input.code}\n\nIl expire dans 10 minutes et ne peut être utilisé qu'une fois.`;
   try {
     await smtpEmailSender(transport).send({
       to: input.to,
@@ -128,8 +127,13 @@ async function sendAuthCode(
       html: `<p>${text.replace(/\n/g, "<br>")}</p>`,
     });
   } catch {
+    // Sanitized last-delivery status for administration; never record a code or recipient.
+    await deps.emailSettings.recordTest(transport.source === "organization" ? input.organizationId : null,
+      false,"Échec d’un envoi d’authentification").catch(()=>undefined);
     throw new BadGatewayError("L'envoi du code a échoué, réessayez dans un instant");
   }
+  await deps.emailSettings.recordTest(transport.source === "organization" ? input.organizationId : null,
+    true,null).catch(()=>undefined);
 }
 
 function registrationError(registration: AppUserRegistration | null): never {
@@ -153,6 +157,7 @@ async function createSession(
   appUserId: string,
   credentialVersion: number,
   context: AppUserAuthRequestContext,
+  twoFactorVerified = false,
 ): Promise<{ session: AppUserSession; token: string }> {
   const token = newSessionToken();
   const session = await deps.auth.createSession({
@@ -161,6 +166,7 @@ async function createSession(
     linkId: link.id,
     tokenHash: hashSessionToken(token),
     credentialVersion,
+    twoFactorVerified,
     expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString(),
     ip: context.ip,
     userAgent: context.userAgent,
@@ -195,7 +201,7 @@ async function authView(
 
 async function sendEmailVerification(
   deps: AppUserAuthDependencies,
-  input: { link: ChatLink; appUserId: string; credentialVersion: number; email: string; context: AppUserAuthRequestContext },
+  input: { link: ChatLink; appUserId: string; credentialVersion: number; email: string; context: AppUserAuthRequestContext; replacementChallengeId?: string; previousCodeHash?: string },
 ): Promise<
   | { step: "verify_email"; challengeId: string; expiresAt: string }
   | { step: "pending_approval"; message: string }
@@ -208,9 +214,11 @@ async function sendEmailVerification(
         "Votre compte est créé. Aucun transport email valide n’est configuré : un administrateur doit activer votre inscription.",
     };
   }
-  const code = emailCode();
+  let code = emailCode();
+  while (codeHash(code)===input.previousCodeHash) code=emailCode();
   const expiresAt = new Date(Date.now() + CODE_TTL_MS).toISOString();
   const challenge = await deps.auth.createChallenge({
+    limitIssuance:true, ...(input.replacementChallengeId===undefined?{}:{replacementChallengeId:input.replacementChallengeId}),
     organizationId: input.link.organizationId,
     appUserId: input.appUserId,
     linkId: input.link.id,
@@ -230,6 +238,7 @@ async function sendEmailVerification(
     code,
     purpose: "email_verification",
   });
+  await deps.auth.confirmChallengeDelivery(challenge);
   return { step: "verify_email", challengeId: challenge.id, expiresAt };
 }
 
@@ -448,13 +457,13 @@ async function consumeAuthChallenge(
   if (challenge === null || challenge.linkId !== link.id || challenge.purpose !== input.purpose) {
     throw new ValidationError("Code invalide ou expiré");
   }
+  if (!challenge.deliveryConfirmed) throw new ValidationError("Code invalide ou expiré");
   if (challenge.consumedAt !== null) throw new ValidationError("Code déjà utilisé");
   if (new Date(challenge.expiresAt).getTime() <= Date.now())
     throw new ValidationError("Code expiré");
   if (challenge.attempts >= challenge.maxAttempts) throw new ValidationError("Trop de tentatives");
   const consumed = await deps.auth.consumeChallenge(challenge, codeHash(input.code.trim()));
   if (consumed === null) {
-    await deps.auth.incrementChallengeAttempts(challenge.id);
     throw new ValidationError("Code invalide ou expiré");
   }
   return { link, challenge: consumed };
@@ -507,7 +516,7 @@ export async function resendAppUserVerification(
     challenge === null ||
     challenge.linkId !== link.id ||
     challenge.purpose !== "email_verification" ||
-    challenge.appUserId === null
+    challenge.appUserId === null || challenge.consumedAt !== null || !challenge.deliveryConfirmed
   ) {
     throw new ValidationError("Demande de code invalide");
   }
@@ -517,13 +526,18 @@ export async function resendAppUserVerification(
   );
   if (credentials === null || credentials.credentialVersion !== challenge.credentialVersion)
     throw new ValidationError("Demande de code invalide");
+  if (credentials.linkId!==link.id || credentials.email!==challenge.email) throw new ValidationError("Demande de code invalide");
   if (credentials.emailVerifiedAt !== null) throw new ValidationError("Email déjà vérifié");
+  const registration=await deps.auth.findRegistration(link.organizationId,link.id,challenge.appUserId);
+  if(registration===null || ["disabled","expired"].includes(appUserRegistrationStatus(registration)))
+    registrationError(registration);
   return sendEmailVerification(deps, {
     link,
     appUserId: challenge.appUserId,
     credentialVersion: credentials.credentialVersion,
     email: challenge.email,
     context: input.context,
+    replacementChallengeId:challenge.id, previousCodeHash:challenge.codeHash,
   });
 }
 
@@ -543,7 +557,7 @@ export async function resendAppUserAuthOtp(
   if (challenge.purpose === "email_verification") {
     return resendAppUserVerification(deps, input);
   }
-  if (challenge.credentialVersion === null || challenge.consumedAt !== null ||
+  if (challenge.credentialVersion === null || challenge.consumedAt !== null || !challenge.deliveryConfirmed ||
       Date.parse(challenge.expiresAt) <= Date.now() || challenge.attempts >= challenge.maxAttempts)
     throw new ValidationError("Demande de code invalide ou expirée");
   const registration = await deps.auth.findRegistration(
@@ -554,9 +568,11 @@ export async function resendAppUserAuthOtp(
   requireUsableRegistration(registration);
   const transport = await tryEmailTransport(deps, link.organizationId);
   if (transport === null) throw new BadGatewayError("Configuration email indisponible");
-  const code = emailCode();
+  let code = emailCode();
+  while (codeHash(code)===challenge.codeHash) code=emailCode();
   const expiresAt = new Date(Date.now() + CODE_TTL_MS).toISOString();
   const newChallenge = await deps.auth.createChallenge({
+    limitIssuance:true, replacementChallengeId:challenge.id,
     organizationId: link.organizationId,
     appUserId: challenge.appUserId,
     linkId: link.id,
@@ -576,6 +592,7 @@ export async function resendAppUserAuthOtp(
     code,
     purpose: "login_two_factor",
   });
+  await deps.auth.confirmChallengeDelivery(newChallenge);
   return { step: "two_factor", challengeId: newChallenge.id, expiresAt };
 }
 
@@ -672,19 +689,21 @@ export async function loginAppUser(
   if (registrationStatus === "expired") {
     throw new ForbiddenError("Votre inscription à cette application a expiré");
   }
-  const transport = await tryEmailTransport(deps, link.organizationId);
   if (
     effectiveTwoFactorRequired(
       {
         registrationTwoFactorRequired: link.registrationTwoFactorRequired === true,
         registrationRequiresApproval: link.registrationRequiresApproval === true,
       },
-      transport !== null,
+      credentials.personalTwoFactor,
     )
   ) {
+    if (await tryEmailTransport(deps,link.organizationId)===null)
+      throw new BadGatewayError("Double authentification requise, service email indisponible");
     const code = emailCode();
     const expiresAt = new Date(Date.now() + CODE_TTL_MS).toISOString();
     const challenge = await deps.auth.createChallenge({
+      limitIssuance:true,
       organizationId: link.organizationId,
       appUserId: credentials.appUserId,
       linkId: link.id,
@@ -704,6 +723,7 @@ export async function loginAppUser(
       code,
       purpose: "login_two_factor",
     });
+    await deps.auth.confirmChallengeDelivery(challenge);
     return { step: "two_factor", challengeId: challenge.id, expiresAt };
   }
   const { session, token: sessionToken } = await createSession(
@@ -735,6 +755,9 @@ export async function verifyAppUserTwoFactor(
   expiresAt: string;
   user: AppUserAuthView;
 }> {
+  const currentLink=await loadRegisteredLink(deps,input.token);
+  if (await tryEmailTransport(deps,currentLink.link.organizationId)===null)
+    throw new BadGatewayError("Double authentification requise, service email indisponible");
   const { link, challenge } = await consumeAuthChallenge(deps, {
     token: input.token,
     challengeId: input.challengeId,
@@ -755,6 +778,7 @@ export async function verifyAppUserTwoFactor(
     challenge.appUserId,
     challenge.credentialVersion,
     input.context,
+    true,
   );
   return {
     step: "authenticated",

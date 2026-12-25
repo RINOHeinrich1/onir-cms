@@ -200,6 +200,8 @@ export async function updateChatLinkForOrganization(
     await assertAssignableProvider(deps, organizationId, aiAssignment);
   }
 
+  if ("registrationTwoFactorRequired" in source && typeof source.registrationTwoFactorRequired!=="boolean")
+    throw new ValidationError("Politique 2FA invalide");
   const registrationSettings = parseRegistrationSettings({
     registrationRequiresApproval:
       "registrationRequiresApproval" in source
@@ -232,8 +234,9 @@ export async function updateChatLinkForOrganization(
     : existingChannels;
 
   const profileEdited = "profileModelId" in source;
-  const registrationEdited =
-    "registrationRequiresApproval" in source || "registrationTwoFactorRequired" in source;
+  // Security-only changes must also protect a historical registered link without a profile model.
+  // Activation of registered mode, approval changes and profile edits retain the existing checks.
+  const registrationEdited = "registrationRequiresApproval" in source;
   const registeredActivation =
     channels.page.identificationMode === "registered" &&
     (existingChannels.page.identificationMode !== "registered" ||

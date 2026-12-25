@@ -11,6 +11,7 @@ export type AppUserCredential = {
   email: string;
   passwordHash: string;
   credentialVersion: number;
+  personalTwoFactor: boolean;
   emailVerifiedAt: string | null;
   failedAttempts: number;
   lockedUntil: string | null;
@@ -96,6 +97,7 @@ export type AppUserAuthChallenge = {
   attempts: number;
   maxAttempts: number;
   consumedAt: string | null;
+  deliveryConfirmed: boolean;
   ip: string;
   userAgent: string;
   createdAt: string;
@@ -135,7 +137,7 @@ export function parseRegistrationSettings(
 
 export function effectiveTwoFactorRequired(
   setting: AppUserRegistrationSetting,
-  smtpValid: boolean,
+  personalTwoFactor: boolean,
 ): boolean {
-  return setting.registrationTwoFactorRequired && smtpValid;
+  return setting.registrationTwoFactorRequired || personalTwoFactor;
 }

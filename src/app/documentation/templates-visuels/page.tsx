@@ -46,7 +46,7 @@ const CAPABILITY_DESCRIPTIONS: Record<TemplateCapability, { text: string; field:
     field: "ctx.state.account / actions.logoutAppUser()",
   },
   accountSecurity: {
-    text: "Sécurité du compte inscrit (formulaire hôte)",
+    text: "Sécurité du compte inscrit : mot de passe et préférence 2FA email (formulaire hôte)",
     field: "ctx.state.account / actions.openAccountSecurity()",
   },
   accountProfile: {

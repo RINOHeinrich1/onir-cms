@@ -625,6 +625,24 @@ class StarterTemplate extends HTMLElement {
           submit,
         ]),
       );
+      if (typeof ctx.actions.resendAuthOtp === "function") {
+        const resend = el("button", {
+          type: "button", class: "link-button", text: "Renvoyer le code",
+          onclick: async () => {
+            resend.disabled = true;
+            submit.disabled = true;
+            code.value = "";
+            try { await ctx.actions.resendAuthOtp({ challengeId }); }
+            catch (cause) { error.textContent = cause instanceof Error ? cause.message : "Renvoi impossible"; }
+            finally { resend.disabled = false; submit.disabled = false; }
+          },
+        });
+        root.append(resend);
+      }
+      root.append(el("button", {
+        type:"button",class:"link-button",text:"Retour à la connexion",
+        onclick:()=>ctx.actions.logoutAppUser().catch(()=>undefined),
+      }));
       return root;
     }
 

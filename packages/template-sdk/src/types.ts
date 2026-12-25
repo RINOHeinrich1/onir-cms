@@ -552,6 +552,7 @@ export type TemplateAction =
     }
   | { action: "loginAppUser"; payload: { email: string; password: string } }
   | { action: "verifyAuthOtp"; payload: { challengeId: string; code: string } }
+  | { action: "resendAuthOtp"; payload: {challengeId:string} }
   | { action: "logoutAppUser" }
   | { action: "openAccountProfile" }
   | { action: "openAccountSecurity" }
@@ -638,6 +639,8 @@ export type TemplateActions = {
     password: string;
   }): Promise<{ step: string; challengeId?: string; expiresAt?: string }>;
   verifyAuthOtp(data: { challengeId: string; code: string }): Promise<void>;
+  /** Optional on older hosts; replacement challenge is delivered via state.auth. */
+  resendAuthOtp?(data:{challengeId:string}):Promise<void>;
   logoutAppUser(): Promise<void>;
   /** Présents sur un hôte ADR-0197 M02. Vérifier state.account.profileAvailable. */
   openAccountProfile?(): void;

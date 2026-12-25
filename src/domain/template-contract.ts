@@ -282,6 +282,7 @@ export type TemplateAction =
     }
   | { action: "loginAppUser"; payload: { email: string; password: string } }
   | { action: "verifyAuthOtp"; payload: { challengeId: string; code: string } }
+  | { action: "resendAuthOtp"; payload: {challengeId:string} }
   | { action: "logoutAppUser" }
   | { action: "openAccountProfile" }
   | { action: "openAccountSecurity" }
@@ -467,6 +468,11 @@ export function parseTemplateAction(
           },
         },
       };
+    }
+    case "resendAuthOtp": {
+      const challengeId = typeof payload.challengeId === "string" ? payload.challengeId.trim() : "";
+      if (!challengeId || challengeId.length>128 || Object.keys(payload).length!==1) return {ok:false,error:"challengeId invalide"};
+      return {ok:true,value:{action,payload:{challengeId}}};
     }
     case "verifyAuthOtp": {
       const challengeId = typeof payload.challengeId === "string" ? payload.challengeId.trim() : "";

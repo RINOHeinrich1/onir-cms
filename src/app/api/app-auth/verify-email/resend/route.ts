@@ -29,7 +29,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       challengeId,
       context: { ip: clientIp(request), userAgent: request.headers.get("user-agent") ?? "" },
     });
-    return NextResponse.json(result);
+    return NextResponse.json(result,{headers:{"Cache-Control":"no-store, private"}});
   } catch (error) {
     return errorResponse(error);
   }

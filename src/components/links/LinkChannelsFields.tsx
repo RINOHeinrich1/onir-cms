@@ -240,7 +240,7 @@ export function LinkChannelsFields({
                 <span>
                   2FA obligatoire par email
                   <small style={{ display: "block", opacity: 0.8 }}>
-                    Inactive si aucune configuration SMTP valide n’est disponible.
+                    Les connexions protégées sont refusées si le service email est indisponible.
                   </small>
                 </span>
               </label>
