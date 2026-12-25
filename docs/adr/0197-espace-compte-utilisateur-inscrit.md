@@ -163,6 +163,13 @@ sans BYPASSRLS, puis sur deux nœuds de préproduction autorisée avec des
 fixtures dédiées et jetables. Aucun déploiement production ni publication npm
 automatique. Indiquer explicitement les validations non exécutées.
 
+Pour la première passe M01, `scripts/run-account-m01-local.sh` prépare et
+exécute les trois variantes Starter 1.11.0, Starter historique 1.10.2 et
+natif sur une base jetable (voir
+[recette locale M01](../../README-ADR0197-M01-RECETTE.md)).
+Cette première passe ne remplace aucun des autres critères de recette
+ci-dessus ; les contrôles non exécutés restent ouverts jusqu'à M05.
+
 ## Hors périmètre
 
 Changement d'email de connexion, récupération de mot de passe, authentificateur

@@ -1,0 +1,282 @@
+/**
+ * ADR-0197 M01 — fixtures for a disposable local DB only.
+ * Real public logins, real imports, actual Playwright assertions. No AI or SMTP.
+ */
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { basename } from "node:path";
+import { Pool, type PoolClient } from "pg";
+import { generateLinkToken, hashLinkToken } from "../src/domain/link-token";
+import { hashPassword } from "../src/domain/password";
+import { hashAppUserPassword } from "../src/infrastructure/auth/app-user-password";
+
+function required(name: string) {
+  const value = process.env[name];
+  assert(value, `Variable requise: ${name}`);
+  return value;
+}
+function localUrl(name: string, protocol: "http:" | "postgresql:") {
+  const url = new URL(required(name));
+  assert(
+    url.protocol === protocol || (protocol === "postgresql:" && url.protocol === "postgres:"),
+    `Protocole interdit: ${name}`,
+  );
+  assert(["localhost", "127.0.0.1", "[::1]"].includes(url.hostname), `Hôte non local: ${name}`);
+  return url;
+}
+const dbUrl = localUrl("ONIR_ACCOUNT_M01_DB_URL", "postgresql:");
+const dbName = decodeURIComponent(dbUrl.pathname.slice(1));
+assert(/^onir_[a-z0-9_]+_test$/.test(dbName), "Base jetable onir_*_test obligatoire");
+assert.equal(required("ONIR_ACCOUNT_M01_CONFIRM_DB"), dbName, "Confirmation base jetable incorrecte");
+const node1 = localUrl("ONIR_ACCOUNT_NODE1", "http:").origin;
+const node2 = localUrl("ONIR_ACCOUNT_NODE2", "http:").origin;
+assert.notEqual(node1, node2, "Deux origines locales différentes requises");
+const base = node1;
+const pool = new Pool({ connectionString: dbUrl.toString() });
+const run = randomBytes(5).toString("hex");
+const org = randomUUID();
+const adminId = randomUUID();
+const email = `import-${run}@m01.example.test`;
+const adminPassword = secret();
+function secret() {
+  return "M01!" + randomBytes(24).toString("base64url");
+}
+async function tx<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    const result = await fn(c);
+    await c.query("COMMIT");
+    return result;
+  } catch (e) {
+    await c.query("ROLLBACK");
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+async function preflight() {
+  const r = await pool.query(
+    `SELECT current_database() AS name, current_user AS role,
+     EXISTS(SELECT 1 FROM schema_migrations WHERE name='0176_bundle_import_session_lock.sql') AS migrated`,
+  );
+  assert.equal(r.rows[0].name, dbName);
+  assert.equal(r.rows[0].migrated, true, "Migrations jusqu'à 0176 requises");
+  assert.notEqual(r.rows[0].role, "onir_app", "Connexion de fixture distincte du rôle runtime");
+  for (const node of [node1, node2]) {
+    const response = await fetch(node + "/api/health", { redirect: "error", signal: AbortSignal.timeout(10000) });
+    assert(response.ok && (await response.json()).ok === true, `Health KO: ${node}`);
+  }
+}
+async function template(version: string) {
+  const r = await pool.query<{ id: string; version: string }>(
+    `SELECT t.id,v.version FROM visual_templates t
+     JOIN visual_template_versions v ON v.template_id=t.id
+     WHERE t.owner_organization_id IS NULL AND t.key='starter'
+       AND v.disabled_at IS NULL AND v.version=$1 AND v.mode='web-component'`,
+    [version],
+  );
+  return r.rows[0] ?? null;
+}
+async function createOrgAndImporter() {
+  await tx(async (c) => {
+    await c.query("INSERT INTO organizations(id,name) VALUES($1,$2)", [org, `RECETTE-COMPTE-M01-${run}`]);
+    await c.query(
+      `INSERT INTO users(id,email,password_hash,role,must_change_password,is_super_admin,last_active_organization_id)
+       VALUES($1,$2,$3,'admin',false,true,$4)`,
+      [adminId, email, hashPassword(adminPassword), org],
+    );
+    await c.query("INSERT INTO organization_members(organization_id,user_id,role) VALUES($1,$2,'admin')", [
+      org, adminId,
+    ]);
+  });
+}
+async function importTemplates() {
+  // Real login proves that node 1 uses the same local database BEFORE any import.
+  const login = await fetch(base + "/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password: adminPassword }),
+    redirect: "error",
+    signal: AbortSignal.timeout(20000),
+  });
+  assert.equal(login.status, 200, "Login de l'importateur local refusé");
+  assert.equal((await login.json()).organization?.id, org, "Organisation du serveur différente de la fixture");
+  const cookie = login.headers.getSetCookie()
+    .map((value) => value.split(";")[0])
+    .find((value) => value?.startsWith("onirtech_session="));
+  assert(cookie, "Cookie importateur absent");
+  const errors: string[] = [];
+  for (const [version, env] of [
+    ["1.10.2", "ONIR_ACCOUNT_STARTER_OLD_ARCHIVE"],
+    ["1.11.0", "ONIR_ACCOUNT_STARTER_NEW_ARCHIVE"],
+  ] as const) {
+    try {
+      if (!(await template(version))) {
+        const archive = required(env);
+        const form = new FormData();
+        form.set(
+          "fichier",
+          new Blob([new Uint8Array(readFileSync(archive))], { type: "application/zip" }),
+          basename(archive),
+        );
+        const response = await fetch(base + "/api/visual-templates/import", {
+          method: "POST",
+          headers: { Cookie: cookie },
+          body: form,
+          redirect: "error",
+          signal: AbortSignal.timeout(120000),
+        });
+        assert.equal(response.status, 201, `Import réel Starter ${version} refusé`);
+        console.log(`PASS import HTTP Starter ${version} (201)`);
+      } else {
+        console.log(`Starter ${version} déjà installé dans la base locale`);
+      }
+      assert(await template(version), `Version importée absente: ${version}`);
+    } catch (e) {
+      errors.push(version);
+      console.error(`FAIL import Starter ${version}:`, e instanceof Error ? e.message : "Erreur inconnue");
+    }
+  }
+  return errors;
+}
+async function disableImporter() {
+  // Do not leave a privileged test session/account active even if the import fails.
+  await tx(async (c) => {
+    await c.query("DELETE FROM sessions WHERE user_id=$1", [adminId]);
+    await c.query("UPDATE users SET is_super_admin=false,actif=false WHERE id=$1 AND email=$2", [
+      adminId, email,
+    ]);
+  });
+}
+async function fixture(label: string, selected: { id: string; version: string } | null) {
+  const token = generateLinkToken();
+  const marker = `RECETTE-COMPTE-M01-ALICE-${run}-${label}`;
+  const actors = await tx(async (c) => {
+    const link = (await c.query(
+      `INSERT INTO chat_links(organization_id,token_hash,type,label,created_by,surface,identification_mode,
+        registration_requires_approval,registration_two_factor_required)
+       VALUES($1,$2,'standard',$3,$4,'page','registered',false,false) RETURNING id`,
+      [org, hashLinkToken(token), `RECETTE-COMPTE-M01-${run}-${label}`, adminId],
+    )).rows[0].id;
+    await c.query(
+      `INSERT INTO chat_link_channels(link_id,channel,enabled,identification_mode)
+       VALUES($1,'page',true,'registered'),($1,'widget',false,'anonymous')
+       ON CONFLICT(link_id,channel) DO UPDATE SET enabled=EXCLUDED.enabled,identification_mode=EXCLUDED.identification_mode`,
+      [link],
+    );
+    if (selected) {
+      await c.query(
+        "INSERT INTO organization_visual_templates(organization_id,template_id) VALUES($1,$2) ON CONFLICT DO NOTHING",
+        [org, selected.id],
+      );
+    }
+    await c.query(
+      "UPDATE chat_link_channels SET visual_template_id=$1,visual_template_version=$2 WHERE link_id=$3 AND channel='page'",
+      [selected?.id ?? null, selected?.version ?? null, link],
+    );
+    const config = (await c.query(
+      `INSERT INTO chatbot_configs(organization_id,chat_link_id,version,mission,system_prompt,reply_max_tokens,information_sources)
+       VALUES($1,$2,1,'inform',$3,700,$4::jsonb) RETURNING id`,
+      [org, link, "APPLICATION DE RECETTE, aucune utilisation IA.", JSON.stringify({ dataSources: { models: {} } })],
+    )).rows[0].id;
+    await c.query("UPDATE chat_links SET current_config_id=$1 WHERE id=$2 AND organization_id=$3", [
+      config, link, org,
+    ]);
+    async function person(name: string) {
+      const email = `${name.toLowerCase()}-${run}-${label}@m01.example.test`;
+      const password = secret();
+      const id = (await c.query(
+        "INSERT INTO app_users(nom,nature,email,organization_id,link_id) VALUES($1,'physique',$2,$3,$4) RETURNING id",
+        [name, email, org, link],
+      )).rows[0].id;
+      await c.query(
+        "INSERT INTO app_user_registrations(organization_id,app_user_id,link_id,active) VALUES($1,$2,$3,true)",
+        [org, id, link],
+      );
+      await c.query(
+        "INSERT INTO app_user_credentials(app_user_id,organization_id,link_id,email_normalized,password_hash,email_verified_at) VALUES($1,$2,$3,$4,$5,now())",
+        [id, org, link, email, hashAppUserPassword(password)],
+      );
+      return { id, email, password };
+    }
+    const alice = await person("Alice");
+    const bob = await person("Bob");
+    const conversation = (await c.query(
+      `INSERT INTO conversations(organization_id,link_id,channel,config_id,app_user_id,visitor_nom,visitor_email,
+          identification_mode,access_mode,statut,last_message_at)
+       VALUES($1,$2,'page',$3,$4,'Alice',$5,'registered','public','en_cours',now()) RETURNING id`,
+      [org, link, config, alice.id, alice.email],
+    )).rows[0].id;
+    await c.query("INSERT INTO chat_messages(conversation_id,role,content) VALUES($1,'user',$2)", [
+      conversation, "Message de recette synthétique.",
+    ]);
+    await c.query("INSERT INTO chat_messages(conversation_id,role,content) VALUES($1,'assistant',$2)", [
+      conversation, marker,
+    ]);
+    return { alice, bob };
+  });
+  return { ...actors, token, marker };
+}
+async function main() {
+  await preflight();
+  await createOrgAndImporter();
+  let importErrors: string[] = [];
+  try {
+    importErrors = await importTemplates();
+  } finally {
+    await disableImporter();
+  }
+  const results: string[] = [];
+  for (const [label, version] of [
+    ["starter-new", "1.11.0"],
+    ["starter-old", "1.10.2"],
+    ["native", null],
+  ] as const) {
+    if (version && importErrors.includes(version)) {
+      results.push(`${label}: FAIL (import)`);
+      continue;
+    }
+    const selected = version ? await template(version) : null;
+    if (version) assert(selected, `Starter ${version} absent`);
+    const f = await fixture(label, selected);
+    const env = {
+      ...process.env,
+      CI: "false",
+      E2E_BASE_URL: base,
+      ONIR_ACCOUNT_M01: "1",
+      ONIR_ACCOUNT_VARIANT: version ? "starter" : "native",
+      ONIR_ACCOUNT_EXPECT_STARTER_VERSION: version ?? "native",
+      ONIR_ACCOUNT_NODE1: node1,
+      ONIR_ACCOUNT_NODE2: node2,
+      ONIR_ACCOUNT_TOKEN: f.token,
+      ONIR_ACCOUNT_ALICE_EMAIL: f.alice.email,
+      ONIR_ACCOUNT_ALICE_PASSWORD: f.alice.password,
+      ONIR_ACCOUNT_BOB_EMAIL: f.bob.email,
+      ONIR_ACCOUNT_BOB_PASSWORD: f.bob.password,
+      ONIR_ACCOUNT_ALICE_MARKER: f.marker,
+    };
+    // Prevent accidental standalone or remote Basic Auth settings from prior runs.
+    for (const key of [
+      "ONIR_ACCOUNT_PUBLIC_URL", "ONIR_ACCOUNT_BASIC_USER", "ONIR_ACCOUNT_BASIC_PASSWORD",
+      "ONIR_ACCOUNT_M01_DB_URL", "DATABASE_MIGRATION_URL",
+    ]) delete (env as Record<string, string | undefined>)[key];
+    console.log(`\n--- ${label}: Playwright réel ---`);
+    const result = spawnSync(
+      "npx", ["--no-install", "playwright", "test", "tests/e2e/registered-account-m01.spec.ts", "--workers=1", "--retries=0"],
+      { env, stdio: "inherit", timeout: 240000 },
+    );
+    const ok = result.status === 0 && !result.error;
+    results.push(`${label}: ${ok ? "PASS" : "FAIL"}`);
+  }
+  console.log("\n" + results.join("\n"));
+  console.log(`Organisation locale de recette conservée: ${org}; importateur désactivé.`);
+  if (results.some((r) => r.includes("FAIL"))) process.exitCode = 1;
+}
+main().catch((e: unknown) => {
+  // No URL, token, password or DB error detail in the terminal.
+  console.error("M01 interrompu:", e instanceof Error ? e.message : "Erreur inconnue");
+  process.exitCode = 1;
+}).finally(() => pool.end());
