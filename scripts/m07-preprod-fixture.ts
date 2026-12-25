@@ -1,5 +1,5 @@
 /**
- * M07 preproduction-only fixture builder. No restore/reset, no password or
+ * M07 fixture builder (historical preprod or explicitly isolated local). No restore/reset, no password or
  * provider-secret copying. Only new run-labelled organizations and entities.
  */
 import assert from "node:assert/strict";
@@ -14,36 +14,54 @@ import {
   planParameterContractPublication,
 } from "../src/domain/business-views/parameter-contract";
 import { hashLinkToken } from "../src/domain/link-token";
+import { hashAppUserPassword } from "../src/infrastructure/auth/app-user-password";
 import { pgBusinessViewRepository } from "../src/infrastructure/db/business-views/business-view-repository";
 import { compileBusinessViewPlan } from "../src/infrastructure/db/business-views/compile-business-view";
 import { pgFicheRepository } from "../src/infrastructure/db/fiche-repository";
 import { mediaStorage } from "../src/infrastructure/storage";
 import { hashSessionToken } from "../src/lib/session-token";
 import { fixtureFicheDefinition } from "./lib/fixture-fiche-definition";
+import {
+  localDatabaseName,
+  localOrigins,
+  localQualification,
+  localTarget,
+} from "./lib/m07-local-target";
 
-const BASE = "https://preprod-cms.onirtech.com";
+const BASE = localQualification ? localOrigins[0] : "https://preprod-cms.onirtech.com";
 const file = process.env.M07_FIXTURE_FILE ?? "/tmp/onir-m07-fixture.json";
 const command = process.argv[2] ?? "seed";
-assert(
-  process.env.M07_PREPROD_CONFIRM === "onir-preprod-5436-only",
-  "Explicit preprod permission required",
-);
-assert(
-  file.startsWith("/tmp/onir-m07-") && file.endsWith(".json"),
-  "Use a private /tmp/onir-m07-*.json manifest",
-);
-const dbUrl = new URL(process.env.M07_PREPROD_DATABASE_URL ?? "postgres://invalid");
-assert(
-  ["127.0.0.1", "localhost"].includes(dbUrl.hostname) &&
-    dbUrl.port === "5436" &&
-    dbUrl.pathname === "/onir_cms",
-  "Refusing non-preprod database endpoint",
-);
-assert(process.env.M07_BASE_URL === BASE, "Refusing non-preprod HTTP origin");
-const basicUser = process.env.M07_BASIC_USER;
-const basicPassword = process.env.M07_BASIC_PASSWORD;
-assert(basicUser && basicPassword, "Provide authorized Basic Auth only through environment");
-const auth = "Basic " + Buffer.from(basicUser + ":" + basicPassword).toString("base64");
+const local = localQualification ? localTarget() : null;
+let dbUrl: URL;
+let auth: string | undefined;
+if (local) {
+  assert(
+    ["seed", "providers", "preflight"].includes(command),
+    "Local cleanup is external: never run preprod cleanup",
+  );
+  dbUrl = local.owner;
+} else {
+  assert(
+    process.env.M07_PREPROD_CONFIRM === "onir-preprod-5436-only",
+    "Explicit preprod permission required",
+  );
+  assert(
+    file.startsWith("/tmp/onir-m07-") && file.endsWith(".json"),
+    "Use a private /tmp/onir-m07-*.json manifest",
+  );
+  dbUrl = new URL(process.env.M07_PREPROD_DATABASE_URL ?? "postgres://invalid");
+  assert(
+    ["127.0.0.1", "localhost"].includes(dbUrl.hostname) &&
+      dbUrl.port === "5436" &&
+      dbUrl.pathname === "/onir_cms",
+    "Refusing non-preprod database endpoint",
+  );
+  assert(process.env.M07_BASE_URL === BASE, "Refusing non-preprod HTTP origin");
+  const basicUser = process.env.M07_BASIC_USER;
+  const basicPassword = process.env.M07_BASIC_PASSWORD;
+  assert(basicUser && basicPassword, "Provide authorized Basic Auth only through environment");
+  auth = "Basic " + Buffer.from(basicUser + ":" + basicPassword).toString("base64");
+}
 process.env.RUNTIME_CACHE_ENABLED = "false"; // fixture process only; never changes server flags
 delete process.env.RUNTIME_CACHE_URL;
 delete process.env.VALKEY_URL;
@@ -89,7 +107,7 @@ async function http(
     redirect: "manual",
     signal: AbortSignal.timeout(60000),
     headers: {
-      authorization: auth,
+      ...(auth ? { authorization: auth } : {}),
       ...(cookie ? { cookie } : {}),
       ...(body === undefined || body instanceof FormData
         ? {}
@@ -101,18 +119,47 @@ async function http(
   return res.json();
 }
 async function preflight() {
-  assert.equal((await http("/api/health", "")).ok, true);
+  if (!local || command !== "preflight") assert.equal((await http("/api/health", "")).ok, true);
   const r = await one(
     "SELECT current_database() AS name, current_user AS role, EXISTS(SELECT 1 FROM schema_migrations WHERE name='0176_bundle_import_session_lock.sql') AS migrated",
     [],
   );
-  assert.equal(r.name, "onir_cms");
+  assert.equal(r.name, local ? localDatabaseName : "onir_cms");
   assert.equal(r.migrated, true);
   assert.notEqual(
     r.role,
     "onir_app",
     "Use authorized fixture/migration connection; no role changes",
   );
+  if (local) {
+    const migrated = await one(
+      "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE name='0178_app_user_personal_two_factor.sql') AS ok",
+      [],
+    );
+    assert.equal(migrated.ok, true, "Migration 0178 required");
+    const rls = await one(
+      `SELECT count(*)::int AS n FROM pg_class WHERE relnamespace='public'::regnamespace
+      AND relname=ANY($1::text[]) AND relrowsecurity`,
+      [["fiches", "fiche_collectes", "business_views", "business_view_attachments"]],
+    );
+    assert.equal(rls.n, 4, "Expected RLS enabled on all four tested protected tables");
+    const runtime = new Pool({ connectionString: local.runtime.toString(), max: 1 });
+    try {
+      const row = (
+        await runtime.query(`SELECT current_database() AS name, current_user AS role,
+        NOT rolsuper AND NOT rolbypassrls AND NOT EXISTS (
+          SELECT 1 FROM pg_class WHERE relnamespace='public'::regnamespace
+          AND pg_has_role(current_user, relowner, 'MEMBER')
+        ) AS safe FROM pg_roles WHERE rolname=current_user`)
+      ).rows[0];
+      assert.equal(row?.name, localDatabaseName);
+      assert.equal(row?.role, "onir_app");
+      assert.equal(row?.safe, true, "Runtime non-owner / NOBYPASSRLS required");
+    } finally {
+      await runtime.end();
+    }
+    console.log("PASS preflight: local database / migration 0178 / onir_app non-owner NOBYPASSRLS");
+  }
 }
 async function createActors() {
   const c = await db.connect();
@@ -166,10 +213,25 @@ async function createActors() {
   }
   // Real API proves DB corresponds to HTTP application; do not use a super-admin session.
   await http("/api/links", state.actors.admin.cookie);
+  if (local) {
+    const r = await fetch(localOrigins[1] + "/api/links", {
+      headers: { cookie: state.actors.admin.cookie },
+      redirect: "manual",
+      signal: AbortSignal.timeout(30000),
+    });
+    assert.equal(r.status, 200, "Node 2 must see same fixture database");
+  }
 }
 async function selectProvider() {
   const id = process.env.M07_PROVIDER_ID,
     model = process.env.M07_PROVIDER_MODEL;
+  if (local) {
+    assert(
+      process.env.M07_LOCAL_ALLOW_REAL_AI === "yes",
+      "Real provider not authorized for this local run",
+    );
+    assert(id && model, "Explicit local provider and model required");
+  }
   assert(!!id === !!model, "Set both M07_PROVIDER_ID and M07_PROVIDER_MODEL or neither");
   const r = await db.query(
     `SELECT p.id, p.label, p.preset, m.model_id FROM ai_providers p JOIN ai_provider_models m ON m.provider_id=p.id
@@ -252,10 +314,40 @@ async function person(l: Link, name: string) {
     "INSERT INTO app_user_registrations(organization_id,app_user_id,link_id,active) VALUES($1,$2,$3,true)",
     [org(), u.id, l.id],
   );
+  const password = local ? secret() + "Aa1!" : null;
   await db.query(
     "INSERT INTO app_user_credentials(app_user_id,organization_id,link_id,email_normalized,password_hash,email_verified_at) VALUES($1,$2,$3,$4,$5,now())",
-    [u.id, org(), l.id, email, "fixture-disabled-password-" + secret()],
+    [
+      u.id,
+      org(),
+      l.id,
+      email,
+      password ? hashAppUserPassword(password) : "fixture-disabled-password-" + secret(),
+    ],
   );
+  if (local && password) {
+    const response = await fetch(BASE + "/api/app-auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token: l.token, email, password }),
+      redirect: "manual",
+      signal: AbortSignal.timeout(30000),
+    });
+    assert.equal(response.status, 200, "Real fixture login failed");
+    assert.equal((await response.json()).step, "authenticated", "Fixture login must authenticate");
+    const c = response.headers
+      .getSetCookie()
+      .map((v) => v.split(";")[0])
+      .find((v) => v?.startsWith("app_user_session="));
+    assert(c, "Real fixture session cookie missing");
+    return {
+      id: u.id as string,
+      cookie: c,
+      email,
+      password,
+      marker: "m07" + run + name.toLowerCase() + l.id.slice(0, 5),
+    };
+  }
   const t = secret();
   await db.query(
     "INSERT INTO app_user_sessions(organization_id,app_user_id,link_id,token_hash,expires_at) VALUES($1,$2,$3,$4,now()+interval '6 hours')",
@@ -430,8 +522,8 @@ async function attach(
 async function platform(l: Link, key: string) {
   // Never modify the released package. Pin the actual installed platform version.
   const r = await db.query(
-    "SELECT t.id,v.version FROM visual_templates t JOIN visual_template_versions v ON v.template_id=t.id WHERE t.owner_organization_id IS NULL AND t.key=$1 AND v.disabled_at IS NULL ORDER BY v.created_at DESC LIMIT 1",
-    [key],
+    "SELECT t.id,v.version FROM visual_templates t JOIN visual_template_versions v ON v.template_id=t.id WHERE t.owner_organization_id IS NULL AND t.key=$1 AND v.disabled_at IS NULL AND ($2::text IS NULL OR v.version=$2) ORDER BY v.created_at DESC LIMIT 1",
+    [key, local ? (key === "starter" ? "1.14.0" : "4.48.0") : null],
   );
   const v = r.rows[0];
   if (!v) return null;
@@ -527,12 +619,12 @@ async function search(kind: "legacy" | "v2" | "revocation") {
   });
   return { link: l, alice: a, bob: b, model: m };
 }
-async function assistant(key: "starter" | "immersive") {
-  const l = await link("assistant-" + key, true, true),
+async function assistant(key: "starter" | "immersive", suffix = "") {
+  const l = await link("assistant-" + key + suffix, true, true),
     a = await person(l, "Alice"),
     b = await person(l, "Bob");
   const m = await model(
-    "assistant_" + key,
+    "assistant_" + key + suffix,
     [field("categorie", "text"), field("nom", "text"), field("total", "number")],
     true,
   );
@@ -589,7 +681,7 @@ async function host() {
     set onirtechContext(v){this.ctx=v;if(!v)return;const r=this.shadowRoot;
     r.getElementById("eager").textContent=JSON.stringify(v.resources?.data?.public_eager?.rows??[]);
     const out=r.getElementById("resources");out.replaceChildren();
-    const walk=(x)=>{if(!x||typeof x!=="object")return;for(const y of Object.values(x)){if(typeof y==="string"&&y.startsWith("/api/chat/source-resource?")){const a=document.createElement("button");a.textContent="Ressource privée";a.onclick=()=>this.ctx.actions.openMedia(new URL(y,"https://preprod-cms.onirtech.com").href);out.append(a);}else if(y&&typeof y==="object")walk(y);}};
+    const walk=(x)=>{if(!x||typeof x!=="object")return;for(const y of Object.values(x)){if(typeof y==="string"&&y.startsWith("/api/chat/source-resource?")){const a=document.createElement("button");a.textContent="Ressource privée";a.onclick=()=>this.ctx.actions.openMedia(new URL(y,${JSON.stringify(BASE)}).href);out.append(a);}else if(y&&typeof y==="object")walk(y);}};
     walk(v.state?.messages??[]);}
     get onirtechContext(){return this.ctx;}
   });`;
@@ -613,7 +705,7 @@ async function host() {
     id: "m07-host-" + run,
     name: prefix + " Host",
     version: "1.0.0",
-    description: "Recette locale à la préproduction",
+    description: local ? "Recette de qualification locale" : "Recette locale à la préproduction",
     publisher: { id: "recette", name: "Recette", trustLevel: "community" },
     compatibility: { hostProtocol: "onirtech.template-host.v1" },
     ui: { mode: "iframe", element: tag, entry: "./index.js", shadowDom: "open", integrity },
@@ -862,6 +954,7 @@ async function cleanup() {
 }
 async function main() {
   await preflight();
+  if (command === "preflight" && local) return;
   if (command === "cleanup") {
     await cleanup();
     return;
@@ -881,17 +974,23 @@ async function main() {
   persist();
   await createActors();
   await group("ui", ui);
-  await group("incompatible", incompatible);
+  if (!local) await group("incompatible", incompatible);
   await group("provider", selectProvider);
   if (state.provider) {
-    await group("legacy", () => search("legacy"));
+    if (!local) await group("legacy", () => search("legacy"));
     await group("v2", () => search("v2"));
-    await group("revocation", () => search("revocation"));
+    if (!local) await group("revocation", () => search("revocation"));
     await group("starter", () => assistant("starter"));
     await group("immersive", () => assistant("immersive"));
+    if (local) {
+      await group("starter_off", () => assistant("starter", "-off"));
+      await group("immersive_off", () => assistant("immersive", "-off"));
+    }
     await group("host", host);
   } else
-    for (const k of ["legacy", "v2", "revocation", "starter", "immersive", "host"])
+    for (const k of local
+      ? ["v2", "starter", "immersive", "starter_off", "immersive_off", "host"]
+      : ["legacy", "v2", "revocation", "starter", "immersive", "host"])
       state.errors[k] = "No real provider grant (provider setup failed)";
   state.status = "ready";
   persist();
