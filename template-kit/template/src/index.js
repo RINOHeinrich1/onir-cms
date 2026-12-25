@@ -1183,6 +1183,14 @@ class StarterTemplate extends HTMLElement {
           onclick: () => ctx.actions.openAccountProfile(),
         }));
       }
+      if (ctx.state.account.securityAvailable === true && typeof ctx.actions.openAccountSecurity === "function") {
+        headerAction(header, el("button", {
+          type: "button",
+          class: "history-toggle",
+          text: "Sécurité du compte",
+          onclick: () => ctx.actions.openAccountSecurity(),
+        }));
+      }
       headerAction(header, el("button", {
         type: "button",
         class: "history-toggle",

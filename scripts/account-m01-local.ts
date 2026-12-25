@@ -39,13 +39,15 @@ const node2 = localUrl("ONIR_ACCOUNT_NODE2", "http:").origin;
 assert.notEqual(node1, node2, "Deux origines locales différentes requises");
 const base = node1;
 const profileRecipe = process.env.ONIR_ACCOUNT_RECIPE === "m02";
-const candidate = profileRecipe ? "1.12.0" : "1.11.0";
+const passwordRecipe = process.env.ONIR_ACCOUNT_RECIPE === "m03";
+const candidate = passwordRecipe ? "1.13.0" : profileRecipe ? "1.12.0" : "1.11.0";
 const pool = new Pool({ connectionString: dbUrl.toString() });
 const run = randomBytes(5).toString("hex");
 const org = randomUUID();
 const adminId = randomUUID();
 const email = `import-${run}@m01.example.test`;
 const adminPassword = secret();
+const sharedM03Password = secret();
 function secret() {
   return "M01!" + randomBytes(24).toString("base64url");
 }
@@ -66,10 +68,10 @@ async function tx<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
 async function preflight() {
   const r = await pool.query(
     `SELECT current_database() AS name, current_user AS role,
-     EXISTS(SELECT 1 FROM schema_migrations WHERE name='0176_bundle_import_session_lock.sql') AS migrated`,
+     EXISTS(SELECT 1 FROM schema_migrations WHERE name='0177_app_user_credential_version.sql') AS migrated`,
   );
   assert.equal(r.rows[0].name, dbName);
-  assert.equal(r.rows[0].migrated, true, "Migrations jusqu'à 0176 requises");
+  assert.equal(r.rows[0].migrated, true, "Migrations jusqu'à 0177 requises");
   assert.notEqual(r.rows[0].role, "onir_app", "Connexion de fixture distincte du rôle runtime");
   for (const node of [node1, node2]) {
     const response = await fetch(node + "/api/health", {
@@ -239,8 +241,8 @@ async function fixture(label: string, selected: { id: string; version: string } 
       await c.query("UPDATE chat_links SET profile_model_id=$1 WHERE id=$2 AND organization_id=$3", [profileModelId,link,org]);
     }
     async function person(name: string) {
-      const email = profileRecipe ? `${name.toLowerCase()}-${run}@m02.example.test` : `${name.toLowerCase()}-${run}-${label}@m01.example.test`;
-      const password = secret();
+      const email = passwordRecipe ? `${name.toLowerCase()}-${run}@m03.example.test` : profileRecipe ? `${name.toLowerCase()}-${run}@m02.example.test` : `${name.toLowerCase()}-${run}-${label}@m01.example.test`;
+      const password = passwordRecipe ? sharedM03Password : secret();
       const id = (
         await c.query(
           "INSERT INTO app_users(nom,nature,email,organization_id,link_id) VALUES($1,'physique',$2,$3,$4) RETURNING id",
@@ -294,7 +296,7 @@ async function main() {
     await disableImporter();
   }
   const results: string[] = [];
-  const foreign = profileRecipe ? await fixture("other", null) : null;
+  const foreign = profileRecipe || passwordRecipe ? await fixture("other", null) : null;
   for (const [label, version] of [
     ["starter-new", candidate],
     ["starter-old", "1.10.2"],
@@ -311,10 +313,14 @@ async function main() {
       ...process.env,
       CI: "false",
       E2E_BASE_URL: base,
-      ONIR_ACCOUNT_M01: profileRecipe ? "0" : "1",
+      ONIR_ACCOUNT_M01: profileRecipe || passwordRecipe ? "0" : "1",
+      ONIR_ACCOUNT_M03: passwordRecipe ? "1" : "0",
       ONIR_ACCOUNT_M02: profileRecipe ? "1" : "0",
       ONIR_ACCOUNT_PROFILE_FIELD: f.fieldName ?? "",
       ONIR_ACCOUNT_OTHER_TOKEN: foreign?.token ?? "",
+      ONIR_ACCOUNT_OTHER_EMAIL: foreign?.alice.email ?? "",
+      ONIR_ACCOUNT_OTHER_PASSWORD: foreign?.alice.password ?? "",
+      ONIR_ACCOUNT_NEW_PASSWORD: passwordRecipe ? secret() : "",
       ONIR_ACCOUNT_VARIANT: version ? "starter" : "native",
       ONIR_ACCOUNT_EXPECT_STARTER_VERSION: version ?? "native",
       ONIR_ACCOUNT_NODE1: node1,
@@ -342,7 +348,7 @@ async function main() {
         "--no-install",
         "playwright",
         "test",
-        profileRecipe ? "tests/e2e/registered-account-m02.spec.ts" : "tests/e2e/registered-account-m01.spec.ts",
+        passwordRecipe ? "tests/e2e/registered-account-m03.spec.ts" : profileRecipe ? "tests/e2e/registered-account-m02.spec.ts" : "tests/e2e/registered-account-m01.spec.ts",
         "--workers=1",
         "--retries=0",
       ],
@@ -356,6 +362,17 @@ async function main() {
       const preserved = persisted?.historical === false && persisted?.document === "private-storage-reference-m02";
       console.log(`${label}: historical false + document readonly conservés = ${preserved}`);
       ok = ok && preserved;
+    }
+    if (passwordRecipe) {
+      const row = (await pool.query(
+        `SELECT c.credential_version,(SELECT count(*)::int FROM app_user_sessions s
+            WHERE s.app_user_id=c.app_user_id AND s.credential_version=1 AND s.revoked_at IS NULL) AS old_sessions
+            FROM app_user_credentials c WHERE c.app_user_id=$1`, [f.alice.id],
+      )).rows[0];
+      const other = (await pool.query("SELECT credential_version FROM app_user_credentials WHERE app_user_id=$1",[foreign?.alice.id])).rows[0];
+      const proven = row?.credential_version === 2 && row?.old_sessions === 0 && other?.credential_version === 1;
+      console.log(`${label}: version avancée, anciennes sessions révoquées, compte autre application inchangé = ${proven}`);
+      ok = ok && proven;
     }
     results.push(`${label}: ${ok ? "PASS" : "FAIL"}`);
   }

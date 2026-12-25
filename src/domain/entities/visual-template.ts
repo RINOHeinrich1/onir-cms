@@ -63,6 +63,7 @@ export const TEMPLATE_CAPABILITIES = [
   "account",
   // Lecture/édition du profil personnel à la demande (ADR-0197 M02).
   "accountProfile",
+  "accountSecurity",
 ] as const;
 export type TemplateCapability = (typeof TEMPLATE_CAPABILITIES)[number];
 

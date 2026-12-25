@@ -219,7 +219,7 @@ export type TemplateContextPayload = {
     /** État public du mode `registered` (ADR-0177). */
     auth?: TemplateAuthState;
     /** État de présentation du compte enregistré, absent hors mode registered. */
-    account?: { mode: "registered"; authenticated: boolean; profileAvailable?: boolean };
+    account?: { mode: "registered"; authenticated: boolean; profileAvailable?: boolean; securityAvailable?: boolean };
   };
   resources: {
     /** @deprecated Galerie historique non alimentée par l’hôte. Utiliser les contrats de données. */
@@ -284,6 +284,7 @@ export type TemplateAction =
   | { action: "verifyAuthOtp"; payload: { challengeId: string; code: string } }
   | { action: "logoutAppUser" }
   | { action: "openAccountProfile" }
+  | { action: "openAccountSecurity" }
   | { action: "loadAccountProfile"; payload: { requestId: string } }
   | { action: "updateAccountProfile"; payload: { requestId: string; patch: AccountProfilePatch } }
   | { action: "finish" }
@@ -476,6 +477,9 @@ export function parseTemplateAction(
     }
     case "logoutAppUser":
     case "openAccountProfile":
+      return { ok: true, value: { action } };
+    case "openAccountSecurity":
+      if (Object.keys(payload).length > 0) return { ok: false, error: "Action sans paramètres" };
       return { ok: true, value: { action } };
     case "loadAccountProfile":
     case "updateAccountProfile": {

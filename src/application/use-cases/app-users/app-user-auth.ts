@@ -151,6 +151,7 @@ async function createSession(
   deps: AppUserAuthDependencies,
   link: ChatLink,
   appUserId: string,
+  credentialVersion: number,
   context: AppUserAuthRequestContext,
 ): Promise<{ session: AppUserSession; token: string }> {
   const token = newSessionToken();
@@ -159,6 +160,7 @@ async function createSession(
     appUserId,
     linkId: link.id,
     tokenHash: hashSessionToken(token),
+    credentialVersion,
     expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString(),
     ip: context.ip,
     userAgent: context.userAgent,
@@ -193,7 +195,7 @@ async function authView(
 
 async function sendEmailVerification(
   deps: AppUserAuthDependencies,
-  input: { link: ChatLink; appUserId: string; email: string; context: AppUserAuthRequestContext },
+  input: { link: ChatLink; appUserId: string; credentialVersion: number; email: string; context: AppUserAuthRequestContext },
 ): Promise<
   | { step: "verify_email"; challengeId: string; expiresAt: string }
   | { step: "pending_approval"; message: string }
@@ -213,6 +215,7 @@ async function sendEmailVerification(
     appUserId: input.appUserId,
     linkId: input.link.id,
     purpose: "email_verification",
+    credentialVersion: input.credentialVersion,
     email: input.email,
     codeHash: codeHash(code),
     expiresAt,
@@ -315,6 +318,7 @@ export async function registerAppUser(
     return sendEmailVerification(deps, {
       link,
       appUserId: existing.appUserId,
+      credentialVersion: existing.credentialVersion,
       email,
       context: input.context,
     });
@@ -334,7 +338,7 @@ export async function registerAppUser(
         profileData: validatedProfile,
       })) ?? appUser;
   }
-  await deps.auth.createCredentials({
+  const createdCredential = await deps.auth.createCredentials({
     appUserId: appUser.id,
     organizationId: link.organizationId,
     linkId: link.id,
@@ -361,6 +365,7 @@ export async function registerAppUser(
   return sendEmailVerification(deps, {
     link,
     appUserId: appUser.id,
+    credentialVersion: createdCredential.credentialVersion,
     email,
     context: input.context,
   });
@@ -447,7 +452,7 @@ async function consumeAuthChallenge(
   if (new Date(challenge.expiresAt).getTime() <= Date.now())
     throw new ValidationError("Code expiré");
   if (challenge.attempts >= challenge.maxAttempts) throw new ValidationError("Trop de tentatives");
-  const consumed = await deps.auth.consumeChallenge(challenge.id, codeHash(input.code.trim()));
+  const consumed = await deps.auth.consumeChallenge(challenge, codeHash(input.code.trim()));
   if (consumed === null) {
     await deps.auth.incrementChallengeAttempts(challenge.id);
     throw new ValidationError("Code invalide ou expiré");
@@ -510,11 +515,13 @@ export async function resendAppUserVerification(
     link.organizationId,
     challenge.appUserId,
   );
-  if (credentials === null) throw new ValidationError("Demande de code invalide");
+  if (credentials === null || credentials.credentialVersion !== challenge.credentialVersion)
+    throw new ValidationError("Demande de code invalide");
   if (credentials.emailVerifiedAt !== null) throw new ValidationError("Email déjà vérifié");
   return sendEmailVerification(deps, {
     link,
     appUserId: challenge.appUserId,
+    credentialVersion: credentials.credentialVersion,
     email: challenge.email,
     context: input.context,
   });
@@ -536,6 +543,9 @@ export async function resendAppUserAuthOtp(
   if (challenge.purpose === "email_verification") {
     return resendAppUserVerification(deps, input);
   }
+  if (challenge.credentialVersion === null || challenge.consumedAt !== null ||
+      Date.parse(challenge.expiresAt) <= Date.now() || challenge.attempts >= challenge.maxAttempts)
+    throw new ValidationError("Demande de code invalide ou expirée");
   const registration = await deps.auth.findRegistration(
     link.organizationId,
     link.id,
@@ -551,6 +561,7 @@ export async function resendAppUserAuthOtp(
     appUserId: challenge.appUserId,
     linkId: link.id,
     purpose: "login_two_factor",
+    credentialVersion: challenge.credentialVersion,
     email: challenge.email,
     codeHash: codeHash(code),
     expiresAt,
@@ -610,10 +621,11 @@ export async function loginAppUser(
       credentials.appUserId,
       failures,
       lockedUntil,
+      credentials.credentialVersion,
     );
     throw new ValidationError("Email ou mot de passe incorrect");
   }
-  await deps.auth.recordLoginSuccess(link.organizationId, credentials.appUserId);
+  await deps.auth.recordLoginSuccess(link.organizationId, credentials.appUserId, credentials.credentialVersion);
   const registration = await deps.auth.findRegistration(
     link.organizationId,
     link.id,
@@ -633,6 +645,7 @@ export async function loginAppUser(
     const verification = await sendEmailVerification(deps, {
       link,
       appUserId: credentials.appUserId,
+      credentialVersion: credentials.credentialVersion,
       email,
       context: input.context,
     });
@@ -676,6 +689,7 @@ export async function loginAppUser(
       appUserId: credentials.appUserId,
       linkId: link.id,
       purpose: "login_two_factor",
+      credentialVersion: credentials.credentialVersion,
       email,
       codeHash: codeHash(code),
       expiresAt,
@@ -696,6 +710,7 @@ export async function loginAppUser(
     deps,
     link,
     credentials.appUserId,
+    credentials.credentialVersion,
     input.context,
   );
   return {
@@ -726,7 +741,8 @@ export async function verifyAppUserTwoFactor(
     code: input.code,
     purpose: "login_two_factor",
   });
-  if (challenge.appUserId === null) throw new ValidationError("Code invalide ou expiré");
+  if (challenge.appUserId === null || challenge.credentialVersion === null)
+    throw new ValidationError("Code invalide ou expiré");
   const registration = await deps.auth.findRegistration(
     link.organizationId,
     link.id,
@@ -737,6 +753,7 @@ export async function verifyAppUserTwoFactor(
     deps,
     link,
     challenge.appUserId,
+    challenge.credentialVersion,
     input.context,
   );
   return {
@@ -786,7 +803,9 @@ export async function getAppUserSessionState(
     deps.auth.findRegistration(session.organizationId, session.linkId, session.appUserId),
     deps.appUsers.findById(session.organizationId, session.appUserId),
   ]);
-  if (credentials === null || registration === null || appUser === null) return null;
+  if (credentials === null || registration === null || appUser === null ||
+      credentials.linkId !== session.linkId || credentials.emailVerifiedAt === null ||
+      credentials.credentialVersion !== session.credentialVersion) return null;
   if (!isAppUserRegistrationUsable(registration)) return null;
   await deps.auth.touchSession(session.id);
   return { session, credentials, registration, appUser };

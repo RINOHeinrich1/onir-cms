@@ -53,6 +53,7 @@ describe("createMockContext", () => {
         "history",
         "account",
         "accountProfile",
+        "accountSecurity",
       ]),
     );
     expect(ctx.params).toEqual({});
@@ -143,7 +144,7 @@ describe("createMockContext", () => {
 
     const second = createMockContext();
     expect(second.params).toEqual({});
-    expect(second.capabilities).toHaveLength(11);
+    expect(second.capabilities).toHaveLength(12);
   });
 });
 

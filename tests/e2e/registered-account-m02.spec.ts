@@ -24,6 +24,7 @@ test("M02 — profil réel, valeurs typées, conflit, compte différent et révo
   await page.goto(`${base}/l/${encodeURIComponent(token)}`);
   expect((await page.request.get(base + path)).status()).toBe(401);
   await login(page, "ALICE");
+  await expect(page.locator(".registered-account-controls").getByRole("button", { name: "Sécurité du compte", exact: true })).toBeVisible();
   const button = page.getByRole("button", { name: "Mon profil", exact: true });
   if (version === "1.12.0") {
     await expect(page.locator("onirtech-template-starter").getByRole("button", { name: "Mon profil" })).toBeVisible();

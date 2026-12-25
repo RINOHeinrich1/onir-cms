@@ -58,6 +58,7 @@ const MOCK_CAPABILITIES: TemplateCapability[] = [
   "history",
   "account",
   "accountProfile",
+  "accountSecurity",
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -158,6 +159,7 @@ function defaultActions(): TemplateActions {
     loginAppUser: async () => ({ step: "authenticated" }),
     verifyAuthOtp: async () => undefined,
     logoutAppUser: async () => undefined,
+    openAccountSecurity: () => undefined,
     openAccountProfile: () => undefined,
     loadAccountProfile: async () => ({
       status: "ok", profile: { nom: "Exemple", prenom: "Profil", email: "profil@example.test",

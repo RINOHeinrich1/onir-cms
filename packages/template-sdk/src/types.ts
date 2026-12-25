@@ -61,7 +61,8 @@ export type TemplateCapability =
   | "data"
   | "history"
   | "account"
-  | "accountProfile";
+  | "accountProfile"
+  | "accountSecurity";
 
 /** Mode du Shadow DOM (option de `defineTemplate`). */
 export type ShadowDomMode = "open" | "closed" | "none";
@@ -515,7 +516,7 @@ export type TemplateState = {
   /** État public du mode `registered` (ADR-0177). */
   auth?: TemplateAuthState;
   /** État de présentation du compte enregistré, absent hors mode registered. */
-  account?: { mode: "registered"; authenticated: boolean; profileAvailable?: boolean };
+  account?: { mode: "registered"; authenticated: boolean; profileAvailable?: boolean; securityAvailable?: boolean };
 };
 
 /** Identité soumise par le visiteur. */
@@ -553,6 +554,7 @@ export type TemplateAction =
   | { action: "verifyAuthOtp"; payload: { challengeId: string; code: string } }
   | { action: "logoutAppUser" }
   | { action: "openAccountProfile" }
+  | { action: "openAccountSecurity" }
   | { action: "loadAccountProfile"; payload: { requestId: string } }
   | { action: "updateAccountProfile"; payload: { requestId: string; patch: AccountProfilePatch } }
   | { action: "finish" }
@@ -639,6 +641,8 @@ export type TemplateActions = {
   logoutAppUser(): Promise<void>;
   /** Présents sur un hôte ADR-0197 M02. Vérifier state.account.profileAvailable. */
   openAccountProfile?(): void;
+  /** Ouverture de la sécurité dans l’hôte ; aucun secret dans le contrat. */
+  openAccountSecurity?(): void;
   loadAccountProfile?(): Promise<AccountProfileResult>;
   updateAccountProfile?(patch: AccountProfilePatch): Promise<AccountProfileResult>;
   requestOtp(data: { email: string; consentement?: boolean }): Promise<TemplateOtpChallenge>;

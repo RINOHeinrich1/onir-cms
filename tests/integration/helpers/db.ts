@@ -28,7 +28,7 @@ export function testDatabaseUrl(): string {
 }
 
 /** Recrée le schéma public puis applique toutes les migrations dans l'ordre. */
-export async function setupDb(): Promise<Pool> {
+export async function setupDb(through?: string): Promise<Pool> {
   const pool = new Pool({ connectionString: testDatabaseUrl(), max: 5 });
   await pool.query("DROP SCHEMA IF EXISTS public CASCADE");
   await pool.query("CREATE SCHEMA public");
@@ -40,7 +40,9 @@ export async function setupDb(): Promise<Pool> {
   );
 
   const files = (await readdir(MIGRATIONS_DIR)).filter((name) => name.endsWith(".sql")).sort();
+  if (through !== undefined && !files.includes(through)) throw new Error("Migration de test inconnue");
   for (const name of files) {
+    if (through !== undefined && name > through) break;
     const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
     await pool.query(sql);
     await pool.query("INSERT INTO schema_migrations (name) VALUES ($1)", [name]);

@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { RegisteredSecurityControl } from "./RegisteredSecurity";
 import { RegisteredProfileControl } from "./RegisteredProfile";
 import { requestRegisteredLogout } from "@/lib/registered-account-logout";
 
@@ -96,6 +97,7 @@ export function RegisteredLogoutBoundary({
         <LogoutContext.Provider value={logout}>
           {showControl ? <RegisteredLogoutButton logout={logout} /> : null}
           {showControl && profileToken !== undefined ? <RegisteredProfileControl token={profileToken} /> : null}
+          {showControl && profileToken !== undefined ? <RegisteredSecurityControl token={profileToken} reauthenticate={logout} /> : null}
           {children}
         </LogoutContext.Provider>
       ) : (

@@ -42,6 +42,16 @@ export async function accessAccountProfile(
        FOR SHARE OF l,o,ch`, [linkId, organizationId, linkHash],
     )).rows[0];
     if (!link) throw new UnauthorizedError();
+    // Credential before session locks, same order as password rotation (M03).
+    const credential = await client.query(
+      `SELECT 1 FROM app_user_credentials c JOIN app_user_sessions s
+        ON s.organization_id=c.organization_id AND s.link_id=c.link_id AND s.app_user_id=c.app_user_id
+        WHERE c.organization_id=$1 AND c.link_id=$2 AND s.token_hash=$3
+          AND s.credential_version=c.credential_version AND s.revoked_at IS NULL
+          AND s.expires_at>clock_timestamp() AND c.email_verified_at IS NOT NULL
+        FOR SHARE OF c`, [organizationId,linkId,sessionHash],
+    );
+    if (credential.rowCount!==1) throw new UnauthorizedError();
     // Same transaction: current session, registration and credentials are locked
     // against revocation/disable, and profile row against concurrent account edits.
     const row = (await client.query<ProfileRow>(
@@ -55,8 +65,8 @@ export async function accessAccountProfile(
        WHERE s.organization_id=$1 AND s.link_id=$2 AND s.token_hash=$3
         AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp()
         AND r.active AND (r.expires_at IS NULL OR r.expires_at>clock_timestamp())
-        AND c.email_verified_at IS NOT NULL
-       FOR SHARE OF s,c,r ${patch === undefined ? "FOR SHARE OF p" : "FOR UPDATE OF p"}`,
+        AND c.email_verified_at IS NOT NULL AND s.credential_version=c.credential_version
+       FOR SHARE OF s,r ${patch === undefined ? "FOR SHARE OF p" : "FOR UPDATE OF p"}`,
       [organizationId, linkId, sessionHash],
     )).rows[0];
     if (!row) throw new UnauthorizedError();

@@ -10,6 +10,7 @@ export type AppUserCredential = {
   linkId: string;
   email: string;
   passwordHash: string;
+  credentialVersion: number;
   emailVerifiedAt: string | null;
   failedAttempts: number;
   lockedUntil: string | null;
@@ -66,6 +67,7 @@ export function isAppUserRegistrationUsable(
 }
 
 export type AppUserSession = {
+  credentialVersion: number;
   id: string;
   organizationId: string;
   appUserId: string;
@@ -81,6 +83,8 @@ export type AppUserSession = {
 export type AppUserAuthChallengePurpose = "email_verification" | "login_two_factor";
 
 export type AppUserAuthChallenge = {
+  /** Null uniquement pour les anciens challenges sans preuve de version, refusés. */
+  credentialVersion: number | null;
   id: string;
   organizationId: string;
   appUserId: string | null;

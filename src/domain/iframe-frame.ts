@@ -71,6 +71,7 @@ export function renderIframeFrame(input: IframeFrameInput): string {
       });
     }
     const actions = {
+      openAccountSecurity() { send("openAccountSecurity"); },
       openAccountProfile() { send("openAccountProfile"); },
       loadAccountProfile() { return accountCall("loadAccountProfile"); },
       updateAccountProfile(patch) { return accountCall("updateAccountProfile", patch); },

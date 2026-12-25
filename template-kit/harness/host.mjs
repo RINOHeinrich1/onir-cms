@@ -84,7 +84,7 @@ function hostPage(manifest, opts = {}) {
     params: buildParams(manifest, opts.params),
     state: {
       phase: startChat ? "chat" : "identity",
-      ...(startChat && opts.registered ? { account: { mode: "registered", authenticated: true, profileAvailable: (manifest.capabilities ?? []).includes("accountProfile") } } : {}),
+      ...(startChat && opts.registered ? { account: { mode: "registered", authenticated: true, profileAvailable: (manifest.capabilities ?? []).includes("accountProfile"), securityAvailable: (manifest.capabilities ?? []).includes("accountSecurity") } } : {}),
       status: "en_cours",
       messages: startChat
         ? [{ id: "m0", role: "assistant", content: "Bonjour ! (phase « chat » au chargement — sas sauté)", medias: [], at: new Date().toISOString() }]
@@ -140,6 +140,16 @@ function hostPage(manifest, opts = {}) {
   const mockProfileAvailable = () => ctx.state.account?.authenticated === true && ctx.state.account?.profileAvailable === true;
   const mockProfileError = () => ({status:"error",code:"ACCOUNT_UNAVAILABLE",message:"Profil mock indisponible"});
   const actions = {
+    openAccountSecurity: () => {
+      if (ctx.state.account?.authenticated !== true || ctx.state.account?.securityAvailable !== true) return;
+      const modal = document.createElement("dialog");
+      const title = document.createElement("h2"); title.textContent = "Sécurité du compte (mock)";
+      const note = document.createElement("p"); note.textContent = "Simulation uniquement. Ne saisissez aucun mot de passe réel.";
+      const change = document.createElement("button"); change.textContent = "Simuler un changement de mot de passe";
+      change.onclick = () => { modal.close(); actions.logoutAppUser(); };
+      const close = document.createElement("button"); close.textContent = "Fermer"; close.onclick = () => modal.close();
+      modal.onclose = () => modal.remove(); modal.append(title,note,change,close); document.body.append(modal); modal.showModal();
+    },
     loadAccountProfile: async () => mockProfileAvailable() ? {status:"ok",profile:clone(mockProfile)} : mockProfileError(),
     updateAccountProfile: async (patch) => {
       if (!mockProfileAvailable() || patch?.revision !== mockProfile.revision) return mockProfileError();
@@ -169,7 +179,7 @@ function hostPage(manifest, opts = {}) {
     },
     logoutAppUser: () => {
       if (ctx.state.account?.authenticated !== true) return;
-      ctx.state.account = {mode:"registered",authenticated:false,profileAvailable:false};
+      ctx.state.account = {mode:"registered",authenticated:false,profileAvailable:false,securityAvailable:false};
       ctx.state.messages = []; ctx.state.phase = "identity"; render();
     },
     submitIdentity: (data) => {

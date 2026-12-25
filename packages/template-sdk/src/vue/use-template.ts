@@ -71,6 +71,7 @@ export function useTemplate(): UseTemplateResult {
     loginAppUser: (data) => store.value.actions.loginAppUser(data),
     verifyAuthOtp: (data) => store.value.actions.verifyAuthOtp(data),
     logoutAppUser: () => store.value.actions.logoutAppUser(),
+    openAccountSecurity: () => store.value.actions.openAccountSecurity?.(),
     openAccountProfile: () => store.value.actions.openAccountProfile?.(),
     loadAccountProfile: () => store.value.actions.loadAccountProfile?.() ??
       Promise.resolve({ status: "error", code: "ACCOUNT_UNAVAILABLE", message: "Profil indisponible" }),

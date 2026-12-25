@@ -107,6 +107,31 @@ l'application, sans accès backoffice.
   verrouillage/version de credentials vérifiée au point de création de session
   et lors de la consommation de challenge. Pas de révocation des autres
   applications, même si les emails sont identiques.
+- M03 : migration additive `0177_app_user_credential_version.sql`.
+  La version entière, initialement 1, reste serveur uniquement. Toute rotation
+  de hash avance la version et révoque les sessions/challenges du triplet dans
+  la même transaction, y compris via le repository historique. Le verrou du
+  credential précède le verrou de session et les créations/consommations
+  vérifient la version réellement validée. Les sessions existantes sont
+  conservées à l'installation ; les challenges pré-migration de login 2FA
+  sans preuve de version sont invalidés (reconnexion requise). Les
+  vérifications email anciennes sont rattachées seulement au credential
+  correspondant encore non vérifié. Déployer tous les nœuds de manière
+  coordonnée : ne pas autoriser les écritures d'authentification par un
+  ancien processus après introduction de la rotation.
+- Le changement personnel impose l'ancien mot de passe et la politique
+  existante. Cinq erreurs verrouillent le changement pour 15 minutes en DB
+  sur le compte de l'application (compteur distinct du login, partagé entre
+  nœuds). La validation et le rollback ne laissent pas de demi-rotation.
+- Capacité additive `accountSecurity`, `state.account.securityAvailable` et
+  `actions.openAccountSecurity()` sans paramètre. Le formulaire de sécurité
+  est toujours rendu par l’hôte, y compris lorsque le template est
+  web-component : pas de nouvelle action transmettant un mot de passe.
+  Les versions précédentes bénéficient d'un bouton hôte, le candidat Starter
+  1.13.0 n'est pas publié. En cas de réponse ambiguë, le runtime privé est
+  démonté et une reconnexion est exigée, sans annoncer un changement réussi.
+  Le réglage personnel et le repli SMTP de M04 ne sont pas modifiés ici.
+
 - Déconnexion de l'interface et nouvelle authentification ; réutiliser M01
   pour ne conserver aucune ancienne donnée. Aucune réinitialisation de mot de
   passe sans session (récupération du compte hors périmètre).
@@ -185,6 +210,9 @@ Au HEAD `f121e0c3`, le retour de recette locale M01 confirme les trois variantes
 Alice/Bob et la conservation de l’historique.
 Le kit M02 réutilise cette infrastructure (voir
 [recette locale M02](../../README-ADR0197-M02-RECETTE.md)).
+Au HEAD `52b73f14`, le retour de recette locale M02 confirme les trois variantes,
+la concurrence, l’isolation, le modèle legacy et la non-régression M01.
+Recette M03 : [README dédié](../../README-ADR0197-M03-RECETTE.md).
 Cette première passe ne remplace aucun des autres critères de recette
 ci-dessus ; les contrôles non exécutés restent ouverts jusqu'à M05.
 

@@ -135,3 +135,17 @@ Ces actions sont à la demande, pas des ressources eager. Sur un ancien hôte
 elles peuvent être absentes ; sur un ancien template l'hôte fournit un bouton.
 Harness local : `?phase=chat&registered=1` (données fictives uniquement).
 Aucune publication npm incluse dans M02.
+
+
+### Sécurité personnelle — ADR-0197 M03 (candidat non publié)
+
+Déclarer `accountSecurity` si le template fournit le bouton « Sécurité du
+compte ». Vérifier `ctx.state.account?.securityAvailable === true`, puis
+appeler `ctx.actions.openAccountSecurity?.()` sans paramètre. L'hôte affiche
+son propre formulaire (mot de passe actuel, nouveau, confirmation) et
+déconnecte le compte après la rotation. Ne jamais collecter, relayer, mettre
+en cache ni afficher le mot de passe à travers une action template.
+La réussite implique une nouvelle authentification ; ne pas supposer qu'un
+simple clic a changé le mot de passe. Anciennes versions : fallback hôte.
+Harness `?phase=chat&registered=1` : simulation sans aucun secret.
+Le réglage personnel 2FA est M04. Aucune publication npm incluse en M03.

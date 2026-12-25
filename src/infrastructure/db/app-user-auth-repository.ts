@@ -1,4 +1,6 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
+import { ForbiddenError, ValidationError } from "@/application/errors";
+import { withTenantTransaction } from "./tenant-transaction";
 import type {
   AppUserAuthRepository,
   CreateAppUserAuthChallengeInput,
@@ -22,6 +24,7 @@ type CredentialRow = {
   link_id: string;
   email_normalized: string;
   password_hash: string;
+  credential_version: number;
   email_verified_at: Date | null;
   failed_attempts: number;
   locked_until: Date | null;
@@ -44,6 +47,7 @@ type RegistrationRow = {
 };
 
 type SessionRow = {
+  credential_version: number;
   id: string;
   organization_id: string;
   app_user_id: string;
@@ -58,6 +62,7 @@ type SessionRow = {
 };
 
 type ChallengeRow = {
+  credential_version: number | null;
   id: string;
   organization_id: string;
   app_user_id: string | null;
@@ -75,13 +80,13 @@ type ChallengeRow = {
 };
 
 const CREDENTIAL_COLUMNS =
-  "app_user_id, organization_id, link_id, email_normalized, password_hash, email_verified_at, failed_attempts, locked_until, created_at, updated_at";
+  "app_user_id, organization_id, link_id, email_normalized, password_hash, credential_version, email_verified_at, failed_attempts, locked_until, created_at, updated_at";
 const REGISTRATION_COLUMNS =
   "id, organization_id, app_user_id, link_id, active, expires_at, registered_at, activated_at, deactivated_at, created_by, source";
 const SESSION_COLUMNS =
-  "id, organization_id, app_user_id, link_id, token_hash, created_at, expires_at, revoked_at, last_seen_at, ip, user_agent";
+  "id, organization_id, app_user_id, link_id, token_hash, credential_version, created_at, expires_at, revoked_at, last_seen_at, ip, user_agent";
 const CHALLENGE_COLUMNS =
-  "id, organization_id, app_user_id, link_id, purpose, email_normalized, code_hash, expires_at, attempts, max_attempts, consumed_at, ip, user_agent, created_at";
+  "id, organization_id, app_user_id, link_id, purpose, email_normalized, code_hash, credential_version, expires_at, attempts, max_attempts, consumed_at, ip, user_agent, created_at";
 
 function toCredential(row: CredentialRow): AppUserCredential {
   return {
@@ -90,6 +95,7 @@ function toCredential(row: CredentialRow): AppUserCredential {
     linkId: row.link_id,
     email: row.email_normalized,
     passwordHash: row.password_hash,
+    credentialVersion: row.credential_version,
     emailVerifiedAt: row.email_verified_at?.toISOString() ?? null,
     failedAttempts: row.failed_attempts,
     lockedUntil: row.locked_until?.toISOString() ?? null,
@@ -116,6 +122,7 @@ function toRegistration(row: RegistrationRow): AppUserRegistration {
 
 function toSession(row: SessionRow): AppUserSession {
   return {
+    credentialVersion: row.credential_version,
     id: row.id,
     organizationId: row.organization_id,
     appUserId: row.app_user_id,
@@ -131,6 +138,7 @@ function toSession(row: SessionRow): AppUserSession {
 
 function toChallenge(row: ChallengeRow): AppUserAuthChallenge {
   return {
+    credentialVersion: row.credential_version,
     id: row.id,
     organizationId: row.organization_id,
     appUserId: row.app_user_id,
@@ -146,6 +154,30 @@ function toChallenge(row: ChallengeRow): AppUserAuthChallenge {
     userAgent: row.user_agent,
     createdAt: row.created_at.toISOString(),
   };
+}
+
+/** Le verrou credential est pris avant session/challenge, dans le même ordre
+ * que la rotation du mot de passe. Une version lue avant rotation ne suffit pas. */
+async function lockCredentialVersion(
+  client: PoolClient,
+  scope: {organizationId: string; linkId: string; appUserId: string; credentialVersion: number},
+  verified: boolean,
+): Promise<void> {
+  const values = [scope.organizationId, scope.linkId, scope.appUserId, scope.credentialVersion];
+  const credential = await client.query(
+    `SELECT 1 FROM app_user_credentials WHERE organization_id=$1 AND link_id=$2
+      AND app_user_id=$3 AND credential_version=$4
+      AND (email_verified_at IS NOT NULL)=$5 FOR SHARE`,
+    [...values,verified],
+  );
+  if (credential.rowCount !== 1) throw new ForbiddenError("Authentification devenue obsolète. Reconnectez-vous.");
+  if (!verified) return;
+  const registration = await client.query(
+    `SELECT 1 FROM app_user_registrations WHERE organization_id=$1 AND link_id=$2 AND app_user_id=$3
+      AND active AND (expires_at IS NULL OR expires_at>clock_timestamp()) FOR SHARE`,
+    values.slice(0,3),
+  );
+  if (registration.rowCount !== 1) throw new ForbiddenError("Inscription inactive ou expirée");
 }
 
 export function pgAppUserAuthRepository(pool: Pool): AppUserAuthRepository {
@@ -181,20 +213,20 @@ export function pgAppUserAuthRepository(pool: Pool): AppUserAuthRepository {
         [organizationId, appUserId, verifiedAt],
       );
     },
-    async recordLoginFailure(organizationId, appUserId, failedAttempts, lockedUntil) {
+    async recordLoginFailure(organizationId, appUserId, failedAttempts, lockedUntil, credentialVersion) {
       await pool.query(
         `UPDATE app_user_credentials
             SET failed_attempts = $3, locked_until = $4, updated_at = now()
-          WHERE organization_id = $1 AND app_user_id = $2`,
-        [organizationId, appUserId, failedAttempts, lockedUntil],
+          WHERE organization_id = $1 AND app_user_id = $2 AND credential_version = $5`,
+        [organizationId, appUserId, failedAttempts, lockedUntil, credentialVersion],
       );
     },
-    async recordLoginSuccess(organizationId, appUserId) {
+    async recordLoginSuccess(organizationId, appUserId, credentialVersion) {
       await pool.query(
         `UPDATE app_user_credentials
             SET failed_attempts = 0, locked_until = NULL, updated_at = now()
-          WHERE organization_id = $1 AND app_user_id = $2`,
-        [organizationId, appUserId],
+          WHERE organization_id = $1 AND app_user_id = $2 AND credential_version = $3`,
+        [organizationId, appUserId, credentialVersion],
       );
     },
     async updatePassword(organizationId, appUserId, passwordHash) {
@@ -297,21 +329,17 @@ export function pgAppUserAuthRepository(pool: Pool): AppUserAuthRepository {
     },
 
     async createSession(input: CreateAppUserSessionInput) {
-      const { rows } = await pool.query<SessionRow>(
-        `INSERT INTO app_user_sessions
-           (organization_id, app_user_id, link_id, token_hash, expires_at, ip, user_agent)
-         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING ${SESSION_COLUMNS}`,
-        [
-          input.organizationId,
-          input.appUserId,
-          input.linkId,
-          input.tokenHash,
-          input.expiresAt,
-          input.ip,
-          input.userAgent,
-        ],
-      );
-      return toSession(rows[0] as SessionRow);
+      return withTenantTransaction(pool, input.organizationId, async (client) => {
+        await lockCredentialVersion(client, input, true);
+        const { rows } = await client.query<SessionRow>(
+          `INSERT INTO app_user_sessions
+            (organization_id, app_user_id, link_id, token_hash, expires_at, ip, user_agent, credential_version)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING ${SESSION_COLUMNS}`,
+          [input.organizationId,input.appUserId,input.linkId,input.tokenHash,input.expiresAt,input.ip,
+           input.userAgent,input.credentialVersion],
+        );
+        return toSession(rows[0] as SessionRow);
+      });
     },
     async findSessionByTokenHash(tokenHash) {
       const { rows } = await pool.query<SessionRow>(
@@ -342,24 +370,20 @@ export function pgAppUserAuthRepository(pool: Pool): AppUserAuthRepository {
     },
 
     async createChallenge(input: CreateAppUserAuthChallengeInput) {
-      const { rows } = await pool.query<ChallengeRow>(
-        `INSERT INTO app_user_auth_challenges
-           (organization_id, app_user_id, link_id, purpose, email_normalized, code_hash, expires_at, max_attempts, ip, user_agent)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING ${CHALLENGE_COLUMNS}`,
-        [
-          input.organizationId,
-          input.appUserId,
-          input.linkId,
-          input.purpose,
-          input.email,
-          input.codeHash,
-          input.expiresAt,
-          input.maxAttempts,
-          input.ip,
-          input.userAgent,
-        ],
-      );
-      return toChallenge(rows[0] as ChallengeRow);
+      return withTenantTransaction(pool, input.organizationId, async (client) => {
+        if (input.appUserId === null)
+          throw new ValidationError("Challenge de connexion invalide");
+        await lockCredentialVersion(client, {...input,appUserId:input.appUserId}, input.purpose === "login_two_factor");
+        const { rows } = await client.query<ChallengeRow>(
+          `INSERT INTO app_user_auth_challenges
+             (organization_id, app_user_id, link_id, purpose, email_normalized, code_hash, expires_at,
+              max_attempts, ip, user_agent, credential_version)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING ${CHALLENGE_COLUMNS}`,
+          [input.organizationId,input.appUserId,input.linkId,input.purpose,input.email,input.codeHash,
+           input.expiresAt,input.maxAttempts,input.ip,input.userAgent,input.credentialVersion],
+        );
+        return toChallenge(rows[0] as ChallengeRow);
+      });
     },
     async findChallengeById(organizationId, challengeId) {
       const { rows } = await pool.query<ChallengeRow>(
@@ -377,15 +401,22 @@ export function pgAppUserAuthRepository(pool: Pool): AppUserAuthRepository {
       );
       return rows[0]?.attempts ?? 0;
     },
-    async consumeChallenge(challengeId, codeHash) {
-      const { rows } = await pool.query<ChallengeRow>(
-        `UPDATE app_user_auth_challenges SET consumed_at = now()
-          WHERE id = $1 AND code_hash = $2 AND consumed_at IS NULL
-            AND expires_at > now() AND attempts < max_attempts
-          RETURNING ${CHALLENGE_COLUMNS}`,
-        [challengeId, codeHash],
-      );
-      return rows[0] ? toChallenge(rows[0]) : null;
+    async consumeChallenge(challenge, codeHash) {
+      return withTenantTransaction(pool, challenge.organizationId, async (client) => {
+        if (challenge.appUserId === null || challenge.credentialVersion === null) return null;
+        await lockCredentialVersion(client, {...challenge,appUserId:challenge.appUserId,credentialVersion:challenge.credentialVersion}, challenge.purpose === "login_two_factor");
+        const { rows } = await client.query<ChallengeRow>(
+          `UPDATE app_user_auth_challenges SET consumed_at=clock_timestamp()
+            WHERE id=$1 AND code_hash=$2 AND organization_id=$3 AND link_id=$4
+              AND app_user_id IS NOT DISTINCT FROM $5::uuid AND purpose=$6
+              AND credential_version IS NOT DISTINCT FROM $7::integer
+              AND consumed_at IS NULL AND expires_at>clock_timestamp() AND attempts<max_attempts
+            RETURNING ${CHALLENGE_COLUMNS}`,
+          [challenge.id,codeHash,challenge.organizationId,challenge.linkId,challenge.appUserId,
+           challenge.purpose,challenge.credentialVersion],
+        );
+        return rows[0] ? toChallenge(rows[0]) : null;
+      });
     },
     async countRecentChallenges(organizationId, linkId, email, since) {
       const { rows } = await pool.query<{ count: string }>(

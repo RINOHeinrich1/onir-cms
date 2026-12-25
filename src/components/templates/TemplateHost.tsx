@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { RegisteredSecurityButton, RegisteredSecurityDialog } from "@/components/chat/RegisteredSecurity";
+import { requestAccountPassword } from "@/lib/account-password-client";
 import { RegisteredProfileButton, RegisteredProfileDialog } from "@/components/chat/RegisteredProfile";
 import { type AccountProfilePatch, type AccountProfileResult, parseAccountProfilePatch } from "@/domain/account-profile";
 import { accountProfileError, previewAccountProfile, requestAccountProfile } from "@/lib/account-profile-client";
@@ -65,6 +67,7 @@ type TemplateActions = {
   verifyAuthOtp(data: { challengeId: string; code: string }): Promise<void>;
   logoutAppUser(): Promise<void>;
   openAccountProfile(): void;
+  openAccountSecurity(): void;
   loadAccountProfile(): Promise<AccountProfileResult>;
   updateAccountProfile(patch: AccountProfilePatch): Promise<AccountProfileResult>;
   requestOtp(data: { email: string; consentement?: boolean }): Promise<TemplateOtpChallenge>;
@@ -363,14 +366,17 @@ function TemplateHostRuntime({
   const [hoveredRegion, setHoveredRegion] = useState<string | null>(null);
   const surface = baseContext.surface;
   const supportsProfile = template.capabilities.includes("accountProfile");
+  const supportsSecurity = template.capabilities.includes("accountSecurity");
   const account = useMemo(() => {
     const state = registeredAccountState(baseContext, phase);
     return state === undefined ? undefined : {
       ...state,
       profileAvailable: state.authenticated && supportsProfile && !editorActive,
+      securityAvailable: state.authenticated && supportsSecurity && !editorActive,
     };
-  }, [baseContext, phase, supportsProfile, editorActive]);
+  }, [baseContext, phase, supportsProfile, supportsSecurity, editorActive]);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [securityOpen, setSecurityOpen] = useState(false);
   const profileEndpoint = `${appAuthBaseUrl(platform)}/profile`;
   const profileRequests = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -908,6 +914,9 @@ function TemplateHostRuntime({
             challengeId: null,
           }));
         }
+      },
+      openAccountSecurity: () => {
+        if (account?.securityAvailable === true) setSecurityOpen(true);
       },
       openAccountProfile: () => {
         if (account?.profileAvailable === true) setProfileOpen(true);
@@ -1691,6 +1700,9 @@ function TemplateHostRuntime({
         case "logoutAppUser":
           void actions.logoutAppUser().catch(() => undefined);
           break;
+        case "openAccountSecurity":
+          actions.openAccountSecurity();
+          break;
         case "openAccountProfile":
           actions.openAccountProfile();
           break;
@@ -1933,21 +1945,32 @@ function TemplateHostRuntime({
 
   const fallbackLogout = account?.authenticated === true && !template.capabilities.includes("account");
   const fallbackProfile = account?.authenticated === true && !supportsProfile && !editorActive;
-  const accountControl = fallbackLogout || fallbackProfile ? (
+  const fallbackSecurity = account?.authenticated === true && !supportsSecurity && !editorActive;
+  const accountControl = fallbackLogout || fallbackProfile || fallbackSecurity ? (
     <>
       {fallbackLogout ? <RegisteredLogoutButton logout={actions.logoutAppUser} /> : null}
       {fallbackProfile ? <RegisteredProfileButton open={() => setProfileOpen(true)} /> : null}
+      {fallbackSecurity ? <RegisteredSecurityButton open={() => setSecurityOpen(true)} /> : null}
     </>
   ) : null;
   const profileDialog = profileOpen && account?.authenticated === true && !editorActive ? (
     <RegisteredProfileDialog request={profileRequest} close={() => setProfileOpen(false)} />
   ) : null;
 
+  const securityDialog = securityOpen && account?.authenticated === true && !editorActive ? (
+    <RegisteredSecurityDialog
+      request={change => preview ? Promise.resolve({status:"ok" as const}) :
+        requestAccountPassword(`${authBaseUrl}/password`, token, change)}
+      close={() => setSecurityOpen(false)}
+      reauthenticate={async () => { setSecurityOpen(false); await actions.logoutAppUser(); }}
+    />
+  ) : null;
   if (template.mode === "iframe") {
     return (
       <>
         {accountControl}
         {profileDialog}
+        {securityDialog}
         <div
           className={
             accountControl === null ? "template-host" : "template-host account-fallback-host"
@@ -1980,6 +2003,7 @@ function TemplateHostRuntime({
     <>
       {accountControl}
       {profileDialog}
+      {securityDialog}
       <div
         className={
           accountControl === null ? "template-host" : "template-host account-fallback-host"

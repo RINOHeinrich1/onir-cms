@@ -33,6 +33,7 @@ export type UpdateAppUserRegistrationPatch = {
 };
 
 export type CreateAppUserSessionInput = {
+  credentialVersion: number;
   organizationId: string;
   appUserId: string;
   linkId: string;
@@ -43,6 +44,7 @@ export type CreateAppUserSessionInput = {
 };
 
 export type CreateAppUserAuthChallengeInput = {
+  credentialVersion: number;
   organizationId: string;
   appUserId: string | null;
   linkId: string;
@@ -72,8 +74,9 @@ export interface AppUserAuthRepository {
     appUserId: string,
     failedAttempts: number,
     lockedUntil: string | null,
+    credentialVersion: number,
   ): Promise<void>;
-  recordLoginSuccess(organizationId: string, appUserId: string): Promise<void>;
+  recordLoginSuccess(organizationId: string, appUserId: string, credentialVersion: number): Promise<void>;
   updatePassword(organizationId: string, appUserId: string, passwordHash: string): Promise<void>;
 
   createRegistration(input: CreateAppUserRegistrationInput): Promise<AppUserRegistration>;
@@ -113,7 +116,7 @@ export interface AppUserAuthRepository {
     challengeId: string,
   ): Promise<AppUserAuthChallenge | null>;
   incrementChallengeAttempts(challengeId: string): Promise<number>;
-  consumeChallenge(challengeId: string, codeHash: string): Promise<AppUserAuthChallenge | null>;
+  consumeChallenge(challenge: AppUserAuthChallenge, codeHash: string): Promise<AppUserAuthChallenge | null>;
   countRecentChallenges(
     organizationId: string,
     linkId: string,
