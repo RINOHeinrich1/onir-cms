@@ -38,6 +38,8 @@ const node1 = localUrl("ONIR_ACCOUNT_NODE1", "http:").origin;
 const node2 = localUrl("ONIR_ACCOUNT_NODE2", "http:").origin;
 assert.notEqual(node1, node2, "Deux origines locales différentes requises");
 const base = node1;
+const profileRecipe = process.env.ONIR_ACCOUNT_RECIPE === "m02";
+const candidate = profileRecipe ? "1.12.0" : "1.11.0";
 const pool = new Pool({ connectionString: dbUrl.toString() });
 const run = randomBytes(5).toString("hex");
 const org = randomUUID();
@@ -127,7 +129,7 @@ async function importTemplates() {
   const errors: string[] = [];
   for (const [version, env] of [
     ["1.10.2", "ONIR_ACCOUNT_STARTER_OLD_ARCHIVE"],
-    ["1.11.0", "ONIR_ACCOUNT_STARTER_NEW_ARCHIVE"],
+    [candidate, "ONIR_ACCOUNT_STARTER_NEW_ARCHIVE"],
   ] as const) {
     try {
       if (!(await template(version))) {
@@ -216,8 +218,28 @@ async function fixture(label: string, selected: { id: string; version: string } 
       link,
       org,
     ]);
+    const fieldName = profileRecipe && selected ? (label === "starter-new" ? "alias" : "entreprise") : null;
+    let profileModelId: string | null = null;
+    if (fieldName !== null) {
+      const key = `m02-${run}-${label}`;
+      const fields = [
+        { name: "nom", label: "Nom", type: "text", required: true },
+        { name: "prenom", label: "Prénom", type: "text", required: false },
+        { name: fieldName, label: fieldName === "alias" ? "Alias" : "Entreprise", type: "text", required: true },
+        { name: "quantite", label: "Quantité", type: "integer", required: true },
+        { name: "choix", label: "Choix", type: "multi", options: ["A", "B"], required: false },
+        { name: "document", label: "Document", type: "file", required: false },
+      ];
+      profileModelId = (await c.query<{ id: string }>(
+        "INSERT INTO fiche_collectes(organization_id,key,label,fields) VALUES($1,$2,$3,$4::jsonb) RETURNING id",
+        [org, key, "Profil M02", JSON.stringify(fields)],
+      )).rows[0]!.id;
+      await c.query("INSERT INTO fiche_collecte_versions(fiche_collecte_id,version,key,label,fields) VALUES($1,1,$2,$3,$4::jsonb)",
+        [profileModelId,key,"Profil M02",JSON.stringify(fields)]);
+      await c.query("UPDATE chat_links SET profile_model_id=$1 WHERE id=$2 AND organization_id=$3", [profileModelId,link,org]);
+    }
     async function person(name: string) {
-      const email = `${name.toLowerCase()}-${run}-${label}@m01.example.test`;
+      const email = profileRecipe ? `${name.toLowerCase()}-${run}@m02.example.test` : `${name.toLowerCase()}-${run}-${label}@m01.example.test`;
       const password = secret();
       const id = (
         await c.query(
@@ -225,6 +247,11 @@ async function fixture(label: string, selected: { id: string; version: string } 
           [name, email, org, link],
         )
       ).rows[0].id;
+      if (fieldName !== null && profileModelId !== null) {
+        await c.query("UPDATE app_users SET profile_model_id=$1,profile_model_version=1,profile_data=$2::jsonb WHERE id=$3",
+          [profileModelId, JSON.stringify({ [fieldName]: name + "-" + label, quantite: 0, choix: ["A"],
+            document: "private-storage-reference-m02", historical: false }), id]);
+      }
       await c.query(
         "INSERT INTO app_user_registrations(organization_id,app_user_id,link_id,active) VALUES($1,$2,$3,true)",
         [org, id, link],
@@ -253,7 +280,7 @@ async function fixture(label: string, selected: { id: string; version: string } 
       "INSERT INTO chat_messages(conversation_id,role,content) VALUES($1,'assistant',$2)",
       [conversation, marker],
     );
-    return { alice, bob };
+    return { alice, bob, fieldName };
   });
   return { ...actors, token, marker };
 }
@@ -267,8 +294,9 @@ async function main() {
     await disableImporter();
   }
   const results: string[] = [];
+  const foreign = profileRecipe ? await fixture("other", null) : null;
   for (const [label, version] of [
-    ["starter-new", "1.11.0"],
+    ["starter-new", candidate],
     ["starter-old", "1.10.2"],
     ["native", null],
   ] as const) {
@@ -283,7 +311,10 @@ async function main() {
       ...process.env,
       CI: "false",
       E2E_BASE_URL: base,
-      ONIR_ACCOUNT_M01: "1",
+      ONIR_ACCOUNT_M01: profileRecipe ? "0" : "1",
+      ONIR_ACCOUNT_M02: profileRecipe ? "1" : "0",
+      ONIR_ACCOUNT_PROFILE_FIELD: f.fieldName ?? "",
+      ONIR_ACCOUNT_OTHER_TOKEN: foreign?.token ?? "",
       ONIR_ACCOUNT_VARIANT: version ? "starter" : "native",
       ONIR_ACCOUNT_EXPECT_STARTER_VERSION: version ?? "native",
       ONIR_ACCOUNT_NODE1: node1,
@@ -311,13 +342,21 @@ async function main() {
         "--no-install",
         "playwright",
         "test",
-        "tests/e2e/registered-account-m01.spec.ts",
+        profileRecipe ? "tests/e2e/registered-account-m02.spec.ts" : "tests/e2e/registered-account-m01.spec.ts",
         "--workers=1",
         "--retries=0",
       ],
       { env, stdio: "inherit", timeout: 240000 },
     );
-    const ok = result.status === 0 && !result.error;
+    let ok = result.status === 0 && !result.error;
+    if (profileRecipe && f.fieldName !== null) {
+      const persisted = (await pool.query(
+        "SELECT profile_data FROM app_users WHERE organization_id=$1 AND id=$2", [org, f.alice.id],
+      )).rows[0]?.profile_data;
+      const preserved = persisted?.historical === false && persisted?.document === "private-storage-reference-m02";
+      console.log(`${label}: historical false + document readonly conservés = ${preserved}`);
+      ok = ok && preserved;
+    }
     results.push(`${label}: ${ok ? "PASS" : "FAIL"}`);
   }
   console.log("\n" + results.join("\n"));

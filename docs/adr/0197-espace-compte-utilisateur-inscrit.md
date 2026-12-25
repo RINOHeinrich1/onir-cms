@@ -66,6 +66,10 @@ l'application, sans accès backoffice.
   mutation d'identité technique, d'organisation, de rattachement, de rôle, de
   statut d'inscription, de credentials ou de politique de sécurité via le
   profil.
+- Les champs canoniques `nom`, `prenom`, `email` du modèle sont représentés
+  une seule fois. Lors de l’écriture, leurs valeurs sont synchronisées avec
+  le compte si le modèle les déclare avec des types texte compatibles ;
+  l’email vérifié reste l’autorité. Les définitions incompatibles sont refusées.
 - Validation des données effectives fusionnées, types et contraintes du modèle,
   y compris chaîne vide, zéro, booléen et absence. Un objet vide ne court-circuite
   pas les champs obligatoires. Respect du versionnement ADR-0180 : version du
@@ -81,6 +85,15 @@ l'application, sans accès backoffice.
   le manifeste, le contexte et les types. Aucun profil chargé globalement ou
   transmis à un template non déclaré. Les templates disposent d'un rendu libre,
   avec un écran natif de secours pour les anciennes versions.
+- Capacité additive `accountProfile` distincte de `account` (déconnexion),
+  pour garantir le fallback profil également avec Starter 1.11.0.
+  `state.account.profileAvailable`, `openAccountProfile()`,
+  `loadAccountProfile()`, `updateAccountProfile(patch)` sont les nouveaux
+  éléments de contrat. L’API fournit une révision opaque exigée à l’écriture.
+  Les sous-fiches non éditables sont préservées : vérification de présence
+  et de structure, pas de réécriture récursive. Sans modèle, seules les
+  informations de base sont modifiables. Starter 1.12.0 est un candidat non
+  publié ; les versions précédentes restent immuables.
 
 ### 4. Mot de passe (M03)
 
@@ -167,6 +180,11 @@ Pour la première passe M01, `scripts/run-account-m01-local.sh` prépare et
 exécute les trois variantes Starter 1.11.0, Starter historique 1.10.2 et
 natif sur une base jetable (voir
 [recette locale M01](../../README-ADR0197-M01-RECETTE.md)).
+Au HEAD `f121e0c3`, le retour de recette locale M01 confirme les trois variantes
+(ci-dessus), le refus du cookie révoqué sur les deux nœuds, le changement
+Alice/Bob et la conservation de l’historique.
+Le kit M02 réutilise cette infrastructure (voir
+[recette locale M02](../../README-ADR0197-M02-RECETTE.md)).
 Cette première passe ne remplace aucun des autres critères de recette
 ci-dessus ; les contrôles non exécutés restent ouverts jusqu'à M05.
 

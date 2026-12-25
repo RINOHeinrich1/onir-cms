@@ -57,6 +57,7 @@ const MOCK_CAPABILITIES: TemplateCapability[] = [
   "fallback",
   "history",
   "account",
+  "accountProfile",
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -157,6 +158,15 @@ function defaultActions(): TemplateActions {
     loginAppUser: async () => ({ step: "authenticated" }),
     verifyAuthOtp: async () => undefined,
     logoutAppUser: async () => undefined,
+    openAccountProfile: () => undefined,
+    loadAccountProfile: async () => ({
+      status: "ok", profile: { nom: "Exemple", prenom: "Profil", email: "profil@example.test",
+        revision: "0".repeat(64), modelVersion: null, fields: [] },
+    }),
+    updateAccountProfile: async (patch) => ({
+      status: "ok", profile: { nom: patch.nom ?? "Exemple", prenom: patch.prenom ?? "Profil",
+        email: "profil@example.test", revision: "0".repeat(64), modelVersion: null, fields: [] },
+    }),
     sendMessage: () => undefined,
     attachFile: () => Promise.resolve(),
     removeAttachment: () => Promise.resolve(),

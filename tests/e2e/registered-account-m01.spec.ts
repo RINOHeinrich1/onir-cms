@@ -80,7 +80,7 @@ test("M01 — logout réel, erreur réseau, autre acteur et révocation deux nœ
         .locator("onirtech-template-starter")
         .getByRole("button", { name: "Se déconnecter", exact: true }),
     ).toBeVisible();
-    await expect(page.locator(".account-fallback-host")).toHaveCount(0);
+    await expect(page.locator(".registered-account-controls").getByRole("button", { name: "Se déconnecter", exact: true })).toHaveCount(0);
   } else if (expectedVersion === "1.10.2") {
     await expect(page.locator(".account-fallback-host onirtech-template-starter")).toBeVisible();
     await expect(

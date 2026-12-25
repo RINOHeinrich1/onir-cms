@@ -58,7 +58,22 @@ export function renderIframeFrame(input: IframeFrameInput): string {
       parent.postMessage({ __onirtech: 1, action, payload }, "*");
     }
 
+    // Correlated profile calls: no credential, token or profile in initial context.
+    function accountCall(action, patch) {
+      const requestId = "profile-" + ++nextRequestId;
+      return new Promise((resolve) => {
+        const timeout = setTimeout(() => {
+          if (!pending.delete(requestId)) return;
+          resolve({ status: "error", code: "PROFILE_TIMEOUT", message: "Délai dépassé" });
+        }, 30000);
+        pending.set(requestId, (result) => { clearTimeout(timeout); resolve(result); });
+        send(action, { requestId, ...(patch === undefined ? {} : { patch }) });
+      });
+    }
     const actions = {
+      openAccountProfile() { send("openAccountProfile"); },
+      loadAccountProfile() { return accountCall("loadAccountProfile"); },
+      updateAccountProfile(patch) { return accountCall("updateAccountProfile", patch); },
       submitIdentity(data) { send("submitIdentity", data); },
       sendMessage(content, attachmentIds) {
         send("sendMessage", {
@@ -293,8 +308,10 @@ export function renderIframeFrame(input: IframeFrameInput): string {
         }
         return;
       }
-      if (message.type === "dataResult") {
-        const resolve = pending.get(message.payload?.requestId);
+      if (message.type === "dataResult" || message.type === "profileResult") {
+        const id = message.payload?.requestId;
+        if (typeof id !== "string" || !id.startsWith(message.type === "dataResult" ? "data-" : "profile-")) return;
+        const resolve = pending.get(id);
         if (resolve !== undefined) {
           pending.delete(message.payload.requestId);
           resolve(message.payload.result);

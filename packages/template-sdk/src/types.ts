@@ -1,3 +1,40 @@
+/** ADR-0197 M02 — transport minimal, sans identifiants de principal ni credentials. */
+export type AccountProfileValue = string | number | boolean | null | string[];
+
+export type AccountProfileField = {
+  name: string;
+  label: string;
+  type: string;
+  required: boolean;
+  editable: boolean;
+  options?: string[];
+  requiredIf?: { field: string; equals: string };
+  /** Absent != null != chaîne vide. Les ressources privées ne sont jamais retournées. */
+  value?: AccountProfileValue;
+  present: boolean;
+};
+
+export type AccountProfile = {
+  nom: string;
+  prenom: string;
+  email: string;
+  revision: string;
+  modelVersion: number | null;
+  fields: AccountProfileField[];
+};
+
+export type AccountProfilePatch = {
+  revision: string;
+  nom?: string;
+  prenom?: string;
+  profileData?: Record<string, AccountProfileValue>;
+};
+
+export type AccountProfileResult =
+  | { status: "ok"; profile: AccountProfile }
+  | { status: "error"; code: string; message: string };
+
+
 /**
  * Types du contrat hôte des templates visuels (miroir distribué).
  *
@@ -23,7 +60,8 @@ export type TemplateCapability =
   | "fallback"
   | "data"
   | "history"
-  | "account";
+  | "account"
+  | "accountProfile";
 
 /** Mode du Shadow DOM (option de `defineTemplate`). */
 export type ShadowDomMode = "open" | "closed" | "none";
@@ -477,7 +515,7 @@ export type TemplateState = {
   /** État public du mode `registered` (ADR-0177). */
   auth?: TemplateAuthState;
   /** État de présentation du compte enregistré, absent hors mode registered. */
-  account?: { mode: "registered"; authenticated: boolean };
+  account?: { mode: "registered"; authenticated: boolean; profileAvailable?: boolean };
 };
 
 /** Identité soumise par le visiteur. */
@@ -514,6 +552,9 @@ export type TemplateAction =
   | { action: "loginAppUser"; payload: { email: string; password: string } }
   | { action: "verifyAuthOtp"; payload: { challengeId: string; code: string } }
   | { action: "logoutAppUser" }
+  | { action: "openAccountProfile" }
+  | { action: "loadAccountProfile"; payload: { requestId: string } }
+  | { action: "updateAccountProfile"; payload: { requestId: string; patch: AccountProfilePatch } }
   | { action: "finish" }
   | { action: "selectFallback"; payload: { questionId: string } }
   | { action: "openCollectionForm"; payload?: { ficheKey?: string } }
@@ -596,6 +637,10 @@ export type TemplateActions = {
   }): Promise<{ step: string; challengeId?: string; expiresAt?: string }>;
   verifyAuthOtp(data: { challengeId: string; code: string }): Promise<void>;
   logoutAppUser(): Promise<void>;
+  /** Présents sur un hôte ADR-0197 M02. Vérifier state.account.profileAvailable. */
+  openAccountProfile?(): void;
+  loadAccountProfile?(): Promise<AccountProfileResult>;
+  updateAccountProfile?(patch: AccountProfilePatch): Promise<AccountProfileResult>;
   requestOtp(data: { email: string; consentement?: boolean }): Promise<TemplateOtpChallenge>;
   verifyOtp(data: { challengeId: string; code: string }): Promise<void>;
   sendMessage(content: string, attachmentIds?: string[]): void;

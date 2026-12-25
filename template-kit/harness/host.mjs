@@ -84,6 +84,7 @@ function hostPage(manifest, opts = {}) {
     params: buildParams(manifest, opts.params),
     state: {
       phase: startChat ? "chat" : "identity",
+      ...(startChat && opts.registered ? { account: { mode: "registered", authenticated: true, profileAvailable: (manifest.capabilities ?? []).includes("accountProfile") } } : {}),
       status: "en_cours",
       messages: startChat
         ? [{ id: "m0", role: "assistant", content: "Bonjour ! (phase « chat » au chargement — sas sauté)", medias: [], at: new Date().toISOString() }]
@@ -134,7 +135,43 @@ function hostPage(manifest, opts = {}) {
   const listeners = new Map();
   const emit = (e, p) => (listeners.get(e) || new Set()).forEach((cb) => cb(p));
 
+  // Compte de démonstration en mémoire uniquement, sans réseau.
+  let mockProfile = { nom:"Exemple", prenom:"Profil", email:"profil@example.test", revision:"0".repeat(64), modelVersion:null, fields:[] };
+  const mockProfileAvailable = () => ctx.state.account?.authenticated === true && ctx.state.account?.profileAvailable === true;
+  const mockProfileError = () => ({status:"error",code:"ACCOUNT_UNAVAILABLE",message:"Profil mock indisponible"});
   const actions = {
+    loadAccountProfile: async () => mockProfileAvailable() ? {status:"ok",profile:clone(mockProfile)} : mockProfileError(),
+    updateAccountProfile: async (patch) => {
+      if (!mockProfileAvailable() || patch?.revision !== mockProfile.revision) return mockProfileError();
+      mockProfile = {...mockProfile, ...(typeof patch.nom === "string" && patch.nom.trim() ? {nom:patch.nom} : {}),
+        ...(typeof patch.prenom === "string" ? {prenom:patch.prenom} : {})};
+      return {status:"ok",profile:clone(mockProfile)};
+    },
+    openAccountProfile: () => {
+      if (!mockProfileAvailable()) return;
+      const modal = document.createElement("dialog");
+      const form = document.createElement("form");
+      const title = document.createElement("h2"); title.textContent = "Mon profil (mock)";
+      form.append(title);
+      const names = [["Nom","nom"],["Prénom","prenom"],["Email de connexion","email"]];
+      const inputs = {};
+      for (const [label,key] of names) {
+        const line = document.createElement("label");
+        line.style.display = "block"; line.textContent = label + " ";
+        const input = document.createElement("input"); input.value = mockProfile[key];
+        input.readOnly = key === "email"; inputs[key] = input; line.append(input); form.append(line);
+      }
+      const save = document.createElement("button"); save.textContent = "Enregistrer";
+      const close = document.createElement("button"); close.type = "button"; close.textContent = "Fermer";
+      close.onclick = () => modal.close();
+      form.onsubmit = async (event) => { event.preventDefault(); await actions.updateAccountProfile({revision:mockProfile.revision,nom:inputs.nom.value,prenom:inputs.prenom.value}); modal.close(); };
+      modal.onclose = () => modal.remove(); form.append(save,close); modal.append(form); document.body.append(modal); modal.showModal();
+    },
+    logoutAppUser: () => {
+      if (ctx.state.account?.authenticated !== true) return;
+      ctx.state.account = {mode:"registered",authenticated:false,profileAvailable:false};
+      ctx.state.messages = []; ctx.state.phase = "identity"; render();
+    },
     submitIdentity: (data) => {
       ctx.state.phase = "chat";
       ctx.state.messages = [
@@ -212,6 +249,7 @@ const server = createServer(async (req, res) => {
       }
       const opts = {
         phase: url.searchParams.get("phase") || "identity",
+        registered: url.searchParams.get("registered") === "1",
         consent: url.searchParams.get("consent") !== "0",
         modelFile: url.searchParams.get("modelFile") === "1",
         params,

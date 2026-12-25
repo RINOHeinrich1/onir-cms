@@ -23,9 +23,16 @@ if [[ -z "${ONIR_ACCOUNT_STARTER_OLD_ARCHIVE:-}" ]]; then
 fi
 if [[ -z "${ONIR_ACCOUNT_STARTER_NEW_ARCHIVE:-}" ]]; then
   mkdir -p "$tmp/new"
-  cp -a template-kit/template "$tmp/new/template"
+  if [[ "${ONIR_ACCOUNT_RECIPE:-m01}" == m02 ]]; then
+    cp -a template-kit/template "$tmp/new/template"
+    version=1.12.0
+  else
+    git archive e4f1917ec50a0a9aa7020bba0182d5ff43e5a884 template-kit/template | tar -xf - -C "$tmp/new"
+    mv "$tmp/new/template-kit/template" "$tmp/new/template"
+    version=1.11.0
+  fi
   node template-kit/bin/onirtech-template.mjs pack "$tmp/new/template"
-  export ONIR_ACCOUNT_STARTER_NEW_ARCHIVE="$tmp/new/template/release/starter-1.11.0.onirtech-template"
+  export ONIR_ACCOUNT_STARTER_NEW_ARCHIVE="$tmp/new/template/release/starter-${version}.onirtech-template"
 fi
 test -f "$ONIR_ACCOUNT_STARTER_OLD_ARCHIVE"
 test -f "$ONIR_ACCOUNT_STARTER_NEW_ARCHIVE"

@@ -1,3 +1,4 @@
+import { type AccountProfilePatch, parseAccountProfilePatch } from "@/domain/account-profile";
 import type { ConversationSource } from "@/domain/conversation-sources";
 import type { DataInputValue, TemplateDataContract } from "@/domain/data-contracts";
 import type { ConnaissanceRef } from "@/domain/entities/connaissance";
@@ -218,7 +219,7 @@ export type TemplateContextPayload = {
     /** État public du mode `registered` (ADR-0177). */
     auth?: TemplateAuthState;
     /** État de présentation du compte enregistré, absent hors mode registered. */
-    account?: { mode: "registered"; authenticated: boolean };
+    account?: { mode: "registered"; authenticated: boolean; profileAvailable?: boolean };
   };
   resources: {
     /** @deprecated Galerie historique non alimentée par l’hôte. Utiliser les contrats de données. */
@@ -282,6 +283,9 @@ export type TemplateAction =
   | { action: "loginAppUser"; payload: { email: string; password: string } }
   | { action: "verifyAuthOtp"; payload: { challengeId: string; code: string } }
   | { action: "logoutAppUser" }
+  | { action: "openAccountProfile" }
+  | { action: "loadAccountProfile"; payload: { requestId: string } }
+  | { action: "updateAccountProfile"; payload: { requestId: string; patch: AccountProfilePatch } }
   | { action: "finish" }
   | { action: "selectFallback"; payload: { questionId: string } }
   | { action: "openCollectionForm"; payload?: { ficheKey?: string } }
@@ -471,7 +475,17 @@ export function parseTemplateAction(
       return { ok: true, value: { action, payload: { challengeId, code } } };
     }
     case "logoutAppUser":
+    case "openAccountProfile":
       return { ok: true, value: { action } };
+    case "loadAccountProfile":
+    case "updateAccountProfile": {
+      const requestId = typeof payload.requestId === "string" ? payload.requestId.trim() : "";
+      if (!requestId || requestId.length > 120) return { ok: false, error: "requestId invalide" };
+      if (action === "loadAccountProfile") return { ok: true, value: { action, payload: { requestId } } };
+      const patch = parseAccountProfilePatch(payload.patch);
+      if (!patch) return { ok: false, error: "Profil invalide" };
+      return { ok: true, value: { action, payload: { requestId, patch } } };
+    }
     case "submitIdentity": {
       const nom = typeof payload.nom === "string" ? payload.nom.trim() : "";
       const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";

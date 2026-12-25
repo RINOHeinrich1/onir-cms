@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { RegisteredProfileButton, RegisteredProfileDialog } from "@/components/chat/RegisteredProfile";
+import { type AccountProfilePatch, type AccountProfileResult, parseAccountProfilePatch } from "@/domain/account-profile";
+import { accountProfileError, previewAccountProfile, requestAccountProfile } from "@/lib/account-profile-client";
 import {
   RegisteredLogoutBoundary,
   RegisteredLogoutButton,
@@ -61,6 +64,9 @@ type TemplateActions = {
   }): Promise<{ step: string; challengeId?: string; expiresAt?: string; message?: string }>;
   verifyAuthOtp(data: { challengeId: string; code: string }): Promise<void>;
   logoutAppUser(): Promise<void>;
+  openAccountProfile(): void;
+  loadAccountProfile(): Promise<AccountProfileResult>;
+  updateAccountProfile(patch: AccountProfilePatch): Promise<AccountProfileResult>;
   requestOtp(data: { email: string; consentement?: boolean }): Promise<TemplateOtpChallenge>;
   verifyOtp(data: { challengeId: string; code: string }): Promise<void>;
   sendMessage(content: string, attachmentIds?: string[]): void;
@@ -356,7 +362,34 @@ function TemplateHostRuntime({
   const [elementMounted, setElementMounted] = useState(0);
   const [hoveredRegion, setHoveredRegion] = useState<string | null>(null);
   const surface = baseContext.surface;
-  const account = useMemo(() => registeredAccountState(baseContext, phase), [baseContext, phase]);
+  const supportsProfile = template.capabilities.includes("accountProfile");
+  const account = useMemo(() => {
+    const state = registeredAccountState(baseContext, phase);
+    return state === undefined ? undefined : {
+      ...state,
+      profileAvailable: state.authenticated && supportsProfile && !editorActive,
+    };
+  }, [baseContext, phase, supportsProfile, editorActive]);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const profileEndpoint = `${appAuthBaseUrl(platform)}/profile`;
+  const profileRequests = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    profileRequests.current = controller;
+    return () => {
+      controller.abort();
+      profileRequests.current = null;
+    };
+  }, []);
+  const profileRequest = useCallback(async (patch?: AccountProfilePatch, signal?: AbortSignal): Promise<AccountProfileResult> => {
+    if (account?.authenticated !== true || editorActive) return accountProfileError();
+    if (preview) return previewAccountProfile(patch);
+    const lifetime = profileRequests.current?.signal;
+    if (lifetime === undefined || lifetime.aborted) return accountProfileError();
+    const result = await requestAccountProfile(profileEndpoint, token, patch,
+      signal === undefined ? lifetime : AbortSignal.any([signal, lifetime]));
+    return lifetime.aborted ? accountProfileError() : result;
+  }, [account?.authenticated, editorActive, preview, profileEndpoint, token]);
   const registeredLogout = useRegisteredLogout();
 
   const conversationRef = useRef<string | null>(initialConversationId);
@@ -875,6 +908,16 @@ function TemplateHostRuntime({
             challengeId: null,
           }));
         }
+      },
+      openAccountProfile: () => {
+        if (account?.profileAvailable === true) setProfileOpen(true);
+      },
+      loadAccountProfile: async () =>
+        account?.profileAvailable === true ? profileRequest() : accountProfileError(),
+      updateAccountProfile: async (input) => {
+        if (account?.profileAvailable !== true) return accountProfileError();
+        const patch = parseAccountProfilePatch(input);
+        return patch === null ? accountProfileError("PROFILE_INVALID", "Profil invalide") : profileRequest(patch);
       },
       logoutAppUser: async () => {
         if (!isRegisteredAccountPage(baseContext)) {
@@ -1442,6 +1485,7 @@ function TemplateHostRuntime({
       startRegisteredConversationPreview,
       registeredLogout,
       account,
+      profileRequest,
     ],
   );
 
@@ -1647,6 +1691,22 @@ function TemplateHostRuntime({
         case "logoutAppUser":
           void actions.logoutAppUser().catch(() => undefined);
           break;
+        case "openAccountProfile":
+          actions.openAccountProfile();
+          break;
+        case "loadAccountProfile":
+        case "updateAccountProfile": {
+          const target = iframeRef.current?.contentWindow;
+          const requestId = action.payload.requestId;
+          const pending = action.action === "loadAccountProfile"
+            ? actions.loadAccountProfile() : actions.updateAccountProfile(action.payload.patch);
+          void pending.then((result) => {
+            if (target && iframeRef.current?.contentWindow === target) {
+              target.postMessage({ __onirtech: 1, type: "profileResult", payload: { requestId, result } }, "*");
+            }
+          });
+          break;
+        }
         case "requestOtp":
           void actions.requestOtp(action.payload).then(
             (challenge) => {
@@ -1851,6 +1911,15 @@ function TemplateHostRuntime({
       }
       const parsed = parseTemplateAction(data);
       if (parsed.ok) dispatchAction(parsed.value);
+      else if (data.action === "loadAccountProfile" || data.action === "updateAccountProfile") {
+        const payload = data.payload as { requestId?: unknown } | undefined;
+        if (typeof payload?.requestId === "string" && payload.requestId.length <= 120) {
+          iframeRef.current?.contentWindow?.postMessage({
+            __onirtech: 1, type: "profileResult",
+            payload: { requestId: payload.requestId, result: accountProfileError("PROFILE_INVALID", "Profil invalide") },
+          }, "*");
+        }
+      }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
@@ -1862,15 +1931,23 @@ function TemplateHostRuntime({
     iframeRef.current?.contentWindow?.postMessage({ __onirtech: 1, type: "init", context }, "*");
   }, [template.mode, liveContext]);
 
-  const accountControl =
-    account?.authenticated === true && !template.capabilities.includes("account") ? (
-      <RegisteredLogoutButton logout={actions.logoutAppUser} />
-    ) : null;
+  const fallbackLogout = account?.authenticated === true && !template.capabilities.includes("account");
+  const fallbackProfile = account?.authenticated === true && !supportsProfile && !editorActive;
+  const accountControl = fallbackLogout || fallbackProfile ? (
+    <>
+      {fallbackLogout ? <RegisteredLogoutButton logout={actions.logoutAppUser} /> : null}
+      {fallbackProfile ? <RegisteredProfileButton open={() => setProfileOpen(true)} /> : null}
+    </>
+  ) : null;
+  const profileDialog = profileOpen && account?.authenticated === true && !editorActive ? (
+    <RegisteredProfileDialog request={profileRequest} close={() => setProfileOpen(false)} />
+  ) : null;
 
   if (template.mode === "iframe") {
     return (
       <>
         {accountControl}
+        {profileDialog}
         <div
           className={
             accountControl === null ? "template-host" : "template-host account-fallback-host"
@@ -1902,6 +1979,7 @@ function TemplateHostRuntime({
   return (
     <>
       {accountControl}
+      {profileDialog}
       <div
         className={
           accountControl === null ? "template-host" : "template-host account-fallback-host"

@@ -61,6 +61,8 @@ export const TEMPLATE_CAPABILITIES = [
   "history",
   // Interface personnelle : le template fournit les contrôles du compte inscrit.
   "account",
+  // Lecture/édition du profil personnel à la demande (ADR-0197 M02).
+  "accountProfile",
 ] as const;
 export type TemplateCapability = (typeof TEMPLATE_CAPABILITIES)[number];
 

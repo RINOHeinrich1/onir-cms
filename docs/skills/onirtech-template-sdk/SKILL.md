@@ -813,3 +813,23 @@ définies dans le CMS. Une vue individuelle exige une session `registered`
 vérifiée ; ne jamais contourner l’hôte ni appeler une API métier directe. Pour
 toute nouvelle version de template, incrémenter sa version et repacker sans
 écraser une version publiée.
+
+
+### Profil personnel — ADR-0197 M02 (candidat non publié)
+
+Capacité additive `accountProfile`, indépendante de `account` (déconnexion).
+Sur une page registered authentifiée, vérifier
+`ctx.state.account?.profileAvailable === true`. Le bouton « Mon profil » peut
+appeler `ctx.actions.openAccountProfile?.()` (formulaire hôte, recommandé).
+Pour un rendu personnalisé, `loadAccountProfile?.()` retourne
+`{status:"ok", profile}` ou `{status:"error", code, message}` ;
+`updateAccountProfile?.({ revision: profile.revision, prenom: "Alice" })`
+retourne le profil actualisé. Envoyer seulement les modifications souhaitées
+dans `profileData` ; ne jamais inventer un identifiant de compte ou modifier
+l'email de connexion. Sur `PROFILE_CONFLICT`, recharger avant toute nouvelle
+sauvegarde. Respecter `editable`, et ne pas chercher à télécharger les
+ressources privées du profil. Ne pas persister le profil dans un cache partagé.
+Ces actions sont à la demande, pas des ressources eager. Sur un ancien hôte
+elles peuvent être absentes ; sur un ancien template l'hôte fournit un bouton.
+Harness local : `?phase=chat&registered=1` (données fictives uniquement).
+Aucune publication npm incluse dans M02.

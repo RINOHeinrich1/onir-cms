@@ -286,7 +286,7 @@ export default async function ChatPortalPage({ params }: PageProps) {
     return (
       <main className="chat-page">
         <ChatHeader title={titre} />
-        <RegisteredLogoutBoundary showControl>
+        <RegisteredLogoutBoundary showControl profileToken={token}>
           <ChatWindow
             conversationId={started.conversation.id}
             initialMessages={messages.map((message) =>

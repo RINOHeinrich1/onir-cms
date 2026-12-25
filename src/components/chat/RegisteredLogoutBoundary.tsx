@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { RegisteredProfileControl } from "./RegisteredProfile";
 import { requestRegisteredLogout } from "@/lib/registered-account-logout";
 
 const LOGOUT_SIGNAL = "onir:app-user-logout";
@@ -29,10 +30,12 @@ export function RegisteredLogoutBoundary({
   children,
   endpoint = "/api/app-auth/logout",
   showControl = false,
+  profileToken,
 }: {
   children: ReactNode;
   endpoint?: string;
   showControl?: boolean;
+  profileToken?: string;
 }) {
   const [status, setStatus] = useState<"idle" | "pending" | "error">("idle");
   const inFlight = useRef<Promise<void> | null>(null);
@@ -92,6 +95,7 @@ export function RegisteredLogoutBoundary({
       {status === "idle" ? (
         <LogoutContext.Provider value={logout}>
           {showControl ? <RegisteredLogoutButton logout={logout} /> : null}
+          {showControl && profileToken !== undefined ? <RegisteredProfileControl token={profileToken} /> : null}
           {children}
         </LogoutContext.Provider>
       ) : (

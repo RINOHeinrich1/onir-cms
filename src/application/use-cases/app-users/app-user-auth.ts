@@ -55,7 +55,7 @@ function codeHash(code: string): string {
   return createHmac("sha256", sessionSecret()).update(code).digest("hex");
 }
 
-function hashSessionToken(token: string): string {
+export function hashSessionToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 

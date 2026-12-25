@@ -45,6 +45,10 @@ const CAPABILITY_DESCRIPTIONS: Record<TemplateCapability, { text: string; field:
     text: "Interface du compte inscrit (le template rend les contrôles de compte)",
     field: "ctx.state.account / actions.logoutAppUser()",
   },
+  accountProfile: {
+    text: "Profil personnel de l’utilisateur inscrit, uniquement à la demande",
+    field: "actions.openAccountProfile() / loadAccountProfile() / updateAccountProfile()",
+  },
 };
 
 /** Description de chaque type de paramètre (généré depuis le domaine). */

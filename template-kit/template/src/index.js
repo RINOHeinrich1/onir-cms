@@ -1175,6 +1175,14 @@ class StarterTemplate extends HTMLElement {
         : null;
     headerAction(header, finish);
     if (ctx.state.account?.authenticated === true && ctx.state.account.mode === "registered") {
+      if (ctx.state.account.profileAvailable === true && typeof ctx.actions.openAccountProfile === "function") {
+        headerAction(header, el("button", {
+          type: "button",
+          class: "history-toggle",
+          text: "Mon profil",
+          onclick: () => ctx.actions.openAccountProfile(),
+        }));
+      }
       headerAction(header, el("button", {
         type: "button",
         class: "history-toggle",

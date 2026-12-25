@@ -71,6 +71,11 @@ export function useTemplate(): UseTemplateResult {
     loginAppUser: (data) => store.value.actions.loginAppUser(data),
     verifyAuthOtp: (data) => store.value.actions.verifyAuthOtp(data),
     logoutAppUser: () => store.value.actions.logoutAppUser(),
+    openAccountProfile: () => store.value.actions.openAccountProfile?.(),
+    loadAccountProfile: () => store.value.actions.loadAccountProfile?.() ??
+      Promise.resolve({ status: "error", code: "ACCOUNT_UNAVAILABLE", message: "Profil indisponible" }),
+    updateAccountProfile: (patch) => store.value.actions.updateAccountProfile?.(patch) ??
+      Promise.resolve({ status: "error", code: "ACCOUNT_UNAVAILABLE", message: "Profil indisponible" }),
     sendMessage: (content, attachmentIds) =>
       attachmentIds === undefined
         ? store.value.actions.sendMessage(content)
