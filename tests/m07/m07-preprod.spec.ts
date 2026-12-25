@@ -545,7 +545,7 @@ for (const key of ["starter", "immersive"]) {
         await expect(page.locator(tag)).toBeAttached({ timeout: 35000 });
         if (key === "immersive") {
           const button = page.getByText("Discuter", { exact: true }).first();
-          if (await button.isVisible()) await button.click();
+          await button.waitFor({ state: "visible", timeout: 10000 }).then(() => button.click()).catch(() => undefined);
         }
         const card = page
           .locator(tag)

@@ -62,6 +62,10 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 start_nodes() {
   local flag="$1" suffix="$2" i port cache
+  local v2org=""
+  if [[ -f "$work/fixture.json" ]]; then
+    v2org=$(node -e 'try{const f=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(f.actors?.admin?.tenant??"")}catch{}' "$work/fixture.json")
+  fi
   node --input-type=module - <<'JS'
 import net from "node:net";
 for (const port of [3310,3311]) await new Promise((ok,fail) => {
@@ -76,6 +80,7 @@ JS
     # Owner URL is deliberately removed from the server environment.
     env -u M07_LOCAL_DATABASE_URL -u M07_PROVIDER_ID -u M07_PROVIDER_MODEL \
       ONIR_BUSINESS_VIEW_CHAT="$flag" RUNTIME_CACHE_URL="$cache" \
+      ONIR_SEARCH_V2_ENABLED=1 ONIR_SEARCH_V2_ORGANIZATIONS="$v2org" \
       node node_modules/next/dist/bin/next start -H 127.0.0.1 -p "$port" \
       >"$work/node-${i}-${suffix}.log" 2>&1 &
     pids+=("$!")
@@ -117,6 +122,8 @@ else
   echo "Fixture setup nonzero; independent tests continue if manifest available"
 fi
 if [[ -f "$work/fixture.json" ]]; then
+  stop_nodes
+  start_nodes false off
   phase ui 'UI — revalidation après promotion'
   phase off 'Chat réel v2 —|Assistant (starter|immersive) — flag OFF'
 fi
