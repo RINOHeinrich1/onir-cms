@@ -14,7 +14,11 @@ export async function POST(request: Request): Promise<NextResponse> {
     if (body === null) return NextResponse.json({ error: "Requête invalide" }, { status: 400 });
     const token = stringField(body, "token");
     const challengeId = stringField(body, "challengeId");
-    if (token === undefined || challengeId === undefined || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(challengeId)) {
+    if (
+      token === undefined ||
+      challengeId === undefined ||
+      !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(challengeId)
+    ) {
       return NextResponse.json({ error: "Demande de code invalide" }, { status: 400 });
     }
     const limit = chatOtpLimiter(`${clientIp(request)}:app-auth-otp-resend:${token}`);
@@ -29,7 +33,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       challengeId,
       context: { ip: clientIp(request), userAgent: request.headers.get("user-agent") ?? "" },
     });
-    return NextResponse.json(result,{headers:{"Cache-Control":"no-store, private"}});
+    return NextResponse.json(result, { headers: { "Cache-Control": "no-store, private" } });
   } catch (error) {
     return errorResponse(error);
   }

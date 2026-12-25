@@ -219,7 +219,12 @@ export type TemplateContextPayload = {
     /** État public du mode `registered` (ADR-0177). */
     auth?: TemplateAuthState;
     /** État de présentation du compte enregistré, absent hors mode registered. */
-    account?: { mode: "registered"; authenticated: boolean; profileAvailable?: boolean; securityAvailable?: boolean };
+    account?: {
+      mode: "registered";
+      authenticated: boolean;
+      profileAvailable?: boolean;
+      securityAvailable?: boolean;
+    };
   };
   resources: {
     /** @deprecated Galerie historique non alimentée par l’hôte. Utiliser les contrats de données. */
@@ -282,7 +287,7 @@ export type TemplateAction =
     }
   | { action: "loginAppUser"; payload: { email: string; password: string } }
   | { action: "verifyAuthOtp"; payload: { challengeId: string; code: string } }
-  | { action: "resendAuthOtp"; payload: {challengeId:string} }
+  | { action: "resendAuthOtp"; payload: { challengeId: string } }
   | { action: "logoutAppUser" }
   | { action: "openAccountProfile" }
   | { action: "openAccountSecurity" }
@@ -471,8 +476,9 @@ export function parseTemplateAction(
     }
     case "resendAuthOtp": {
       const challengeId = typeof payload.challengeId === "string" ? payload.challengeId.trim() : "";
-      if (!challengeId || challengeId.length>128 || Object.keys(payload).length!==1) return {ok:false,error:"challengeId invalide"};
-      return {ok:true,value:{action,payload:{challengeId}}};
+      if (!challengeId || challengeId.length > 128 || Object.keys(payload).length !== 1)
+        return { ok: false, error: "challengeId invalide" };
+      return { ok: true, value: { action, payload: { challengeId } } };
     }
     case "verifyAuthOtp": {
       const challengeId = typeof payload.challengeId === "string" ? payload.challengeId.trim() : "";
@@ -491,7 +497,8 @@ export function parseTemplateAction(
     case "updateAccountProfile": {
       const requestId = typeof payload.requestId === "string" ? payload.requestId.trim() : "";
       if (!requestId || requestId.length > 120) return { ok: false, error: "requestId invalide" };
-      if (action === "loadAccountProfile") return { ok: true, value: { action, payload: { requestId } } };
+      if (action === "loadAccountProfile")
+        return { ok: true, value: { action, payload: { requestId } } };
       const patch = parseAccountProfilePatch(payload.patch);
       if (!patch) return { ok: false, error: "Profil invalide" };
       return { ok: true, value: { action, payload: { requestId, patch } } };

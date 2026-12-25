@@ -24,7 +24,9 @@ export async function POST(request: Request): Promise<NextResponse> {
       code,
       context: { ip: clientIp(request), userAgent: request.headers.get("user-agent") ?? "" },
     });
-    const response = NextResponse.json(result,{headers:{"Cache-Control":"no-store, private"}});
+    const response = NextResponse.json(result, {
+      headers: { "Cache-Control": "no-store, private" },
+    });
     setAppUserSessionCookie(response, result.sessionToken, result.expiresAt);
     return response;
   } catch (error) {

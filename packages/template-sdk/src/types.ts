@@ -34,7 +34,6 @@ export type AccountProfileResult =
   | { status: "ok"; profile: AccountProfile }
   | { status: "error"; code: string; message: string };
 
-
 /**
  * Types du contrat hôte des templates visuels (miroir distribué).
  *
@@ -516,7 +515,12 @@ export type TemplateState = {
   /** État public du mode `registered` (ADR-0177). */
   auth?: TemplateAuthState;
   /** État de présentation du compte enregistré, absent hors mode registered. */
-  account?: { mode: "registered"; authenticated: boolean; profileAvailable?: boolean; securityAvailable?: boolean };
+  account?: {
+    mode: "registered";
+    authenticated: boolean;
+    profileAvailable?: boolean;
+    securityAvailable?: boolean;
+  };
 };
 
 /** Identité soumise par le visiteur. */
@@ -552,7 +556,7 @@ export type TemplateAction =
     }
   | { action: "loginAppUser"; payload: { email: string; password: string } }
   | { action: "verifyAuthOtp"; payload: { challengeId: string; code: string } }
-  | { action: "resendAuthOtp"; payload: {challengeId:string} }
+  | { action: "resendAuthOtp"; payload: { challengeId: string } }
   | { action: "logoutAppUser" }
   | { action: "openAccountProfile" }
   | { action: "openAccountSecurity" }
@@ -640,11 +644,13 @@ export type TemplateActions = {
   }): Promise<{ step: string; challengeId?: string; expiresAt?: string }>;
   verifyAuthOtp(data: { challengeId: string; code: string }): Promise<void>;
   /** Optional on older hosts; replacement challenge is delivered via state.auth. */
-  resendAuthOtp?(data:{challengeId:string}):Promise<void>;
+  resendAuthOtp?(data: { challengeId: string }): Promise<void>;
+  /** Real logout is confirmed by the host; private runtime is removed immediately.
+   * An iframe is destroyed by the host, so do not depend on promise resolution there. */
   logoutAppUser(): Promise<void>;
   /** Présents sur un hôte ADR-0197 M02. Vérifier state.account.profileAvailable. */
   openAccountProfile?(): void;
-  /** Ouverture de la sécurité dans l’hôte ; aucun secret dans le contrat. */
+  /** Ouverture de la sécurité dans l’hôte ; aucun secret dans le contrat. Vérifier state.account.securityAvailable. */
   openAccountSecurity?(): void;
   loadAccountProfile?(): Promise<AccountProfileResult>;
   updateAccountProfile?(patch: AccountProfilePatch): Promise<AccountProfileResult>;

@@ -193,7 +193,8 @@ export default async function ApercuLinkPage({ params, searchParams }: PageProps
     configs: pgChatbotConfigRepository(pool),
   };
   const spec = await loadTemplateSpec(deps, link, surface, channel);
-  if (spec?.dataContracts.some((contract) => contract.loading === "eager")) {
+  const registeredPreview = surface === "page" && channel.identificationMode === "registered";
+  if (!registeredPreview && spec?.dataContracts.some((contract) => contract.loading === "eager")) {
     const dataDeps = await tryTemplateDataDependencies(pool);
     if (dataDeps !== undefined) deps.data = dataDeps;
   }
@@ -211,7 +212,14 @@ export default async function ApercuLinkPage({ params, searchParams }: PageProps
     spec === null
       ? null
       : await buildLinkContext(deps, link, spec, {
-          phase: surface === "widget" ? "chat" : "identity",
+          phase:
+            surface === "widget" ||
+            (registeredPreview &&
+              (spec.mode === "iframe" || !spec.identificationModes?.includes("registered")))
+              ? "chat"
+              : registeredPreview
+                ? "auth"
+                : "identity",
           messages: [],
           consent: surface === "widget" ? null : consent,
           surface,
@@ -239,13 +247,23 @@ export default async function ApercuLinkPage({ params, searchParams }: PageProps
         <TemplatePreviewEditor
           token="apercu"
           template={spec}
-          baseContext={context}
+          baseContext={
+            registeredPreview
+              ? {
+                  ...context,
+                  state: {
+                    ...context.state,
+                    account: { mode: "registered", authenticated: context.state.phase === "chat" },
+                  },
+                }
+              : context
+          }
           conversationId={null}
           initialMessages={[]}
           anonymous={surface === "widget" && link.type === "standard"}
           preview
           previewToken={previewToken}
-          previewStorageKey={`onir-preview:${link.id}:${surface}`}
+          previewStorageKey={`onir-preview:${link.id}:${surface}${registeredPreview ? ":registered-m05" : ""}`}
         />
       )}
     </main>

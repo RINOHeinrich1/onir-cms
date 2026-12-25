@@ -181,7 +181,11 @@ export default async function ChatPortalPage({ params }: PageProps) {
         ? null
         : await getRegisteredSessionForLink(authDeps, token, sessionToken);
     if (sessionState === null) {
-      if (spec !== null && spec.identificationModes?.includes("registered") === true) {
+      if (
+        spec !== null &&
+        spec.mode === "web-component" &&
+        spec.identificationModes?.includes("registered") === true
+      ) {
         const baseAuthContext = await buildLinkContext(deps, link, spec, {
           phase: "auth",
           messages: [],

@@ -356,14 +356,25 @@ describe("updateChatLink — découplage sources / identification", () => {
     expect(patch).not.toHaveProperty("registrationTwoFactorRequired");
   });
 
-  it("M04 : la politique 2FA seule peut protéger un lien historique sans changer le modèle",async()=>{
-    const current:ChatLink={...linkRow(null),identificationMode:"registered",profileModelId:null,registrationTwoFactorRequired:false};
-    const links=repo(current);
-    const updated=await updateChatLink({links,visualTemplates},ACTOR,"link-1",{registrationTwoFactorRequired:true});
+  it("M04 : la politique 2FA seule peut protéger un lien historique sans changer le modèle", async () => {
+    const current: ChatLink = {
+      ...linkRow(null),
+      identificationMode: "registered",
+      profileModelId: null,
+      registrationTwoFactorRequired: false,
+    };
+    const links = repo(current);
+    const updated = await updateChatLink({ links, visualTemplates }, ACTOR, "link-1", {
+      registrationTwoFactorRequired: true,
+    });
     expect(updated.registrationTwoFactorRequired).toBe(true);
     expect(updated.profileModelId).toBeNull();
     expect(links.updateDetails.mock.calls[0]?.[2]).not.toHaveProperty("profileModelId");
-    await expect(updateChatLink({links,visualTemplates},ACTOR,"link-1",{registrationTwoFactorRequired:"false"})).rejects.toThrow(/2FA invalide/);
+    await expect(
+      updateChatLink({ links, visualTemplates }, ACTOR, "link-1", {
+        registrationTwoFactorRequired: "false",
+      }),
+    ).rejects.toThrow(/2FA invalide/);
   });
 
   it("refuse toujours l'activation du mode inscrit sans modèle de profil", async () => {

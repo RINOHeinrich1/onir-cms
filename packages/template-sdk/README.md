@@ -540,3 +540,30 @@ Ne pas transmettre de mot de passe ou de code à cette action de renvoi.
 Les limites et l'autorité sont côté serveur ; les aperçus/harness simulent,
 sans envoi SMTP. Un ancien template reste utilisable ; le bouton de sécurité
 est fourni par l'hôte si nécessaire. Starter candidat 1.14.0 ; aucun npm publish.
+
+
+### ADR-0197 M05 — qualification transversale (candidat non publié)
+
+- Vérifier les capacités effectives `ctx.state.account?.profileAvailable` et
+  `securityAvailable`, et la présence des actions optionnelles avant usage.
+  La déclaration d'une capacité ne donne aucune autorisation.
+- Un template iframe d'organisation utilise la connexion/inscription native
+  de confiance ; après authentification, les demandes `openAccountProfile`,
+  `openAccountSecurity` et `logoutAppUser` sont prises en charge par le parent.
+  Les mots de passe/codes de sécurité restent dans le document hôte. La
+  déconnexion détruit le runtime iframe : ne pas attendre une résolution de
+  promesse avant de nettoyer un état local, ni afficher de faux succès.
+- Dans l'aperçu registered, données de compte synthétiques uniquement, pas de
+  data eager réelle. Les formulaires de sécurité sont des simulations sans
+  secrets. Les autres contextes d'aperçu ne changent pas.
+- Harness : `?phase=chat&registered=1` donne un compte fictif et
+  `?phase=auth&registered=1` une simulation de connexion. Les actions
+  d'authentification sont des mocks, pas une preuve de sécurité. Le harness
+  écoute uniquement sur 127.0.0.1 ; le générateur par défaut n'annonce pas de
+  capacité account et n'ajoute pas automatiquement les boutons.
+- Le runtime standalone vérifie une session réelle au reload. Un export
+  précédemment produit doit être reconstruit, après autorisation, pour
+  intégrer ce runtime ; les releases historiques restent immuables.
+
+Recette locale : [ADR-0197 M05](../../README-ADR0197-M05-RECETTE.md) ;
+aucune publication ni montée de version npm/Starter dans ce lot.

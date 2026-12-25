@@ -249,8 +249,25 @@ Au HEAD `5cf1ff05`, le retour de recette locale M03 confirme PostgreSQL,
 rotation/rollback, deux nœuds, les trois variantes réelles et le rejeu M01/M02 ;
 lint séparé non exécuté. M04 : [README dédié](../../README-ADR0197-M04-RECETTE.md),
 candidat Starter 1.14.0, qualification non acquise à la livraison du patch.
-Cette première passe ne remplace aucun des autres critères de recette
-ci-dessus ; les contrôles non exécutés restent ouverts jusqu'à M05.
+Au HEAD fourni `532a0f6d`, rapport M04 : 55 tests ciblés, 12 tests PG,
+SDK 74/74 et Starter 20/20, trois variantes Chromium et rejeux M01–M03 sur
+0178 PASS. Lint séparé et surfaces transversales non exécutés. L'audit du
+runner précise que le même email inter-applications était prouvé en PG et
+que le renvoi UI login M04 était spécifique au candidat 1.14.0.
+
+M05 : [recette dédiée](../../README-ADR0197-M05-RECETTE.md). En standalone,
+tout runtime registered vérifie réellement la session avant de restaurer
+le contexte, sans réécrire les versions de templates. Un iframe
+d'organisation utilise le portail registered de confiance pour login/
+inscription (pas de méthode credentials implémentée dans le bridge) et
+les actions de compte médiées après connexion. Une demande de logout iframe
+démonte immédiatement le contexte ; sa promesse ne simule pas un succès.
+Aperçu registered explicitement simulé, sans ressources eager réelles ni
+inputs de sécurité ; harness en loopback, compte fictif et état remis à zéro.
+Qualification M05 non acquise à la livraison : assembler/edge local sans
+publication, trois stacks SDK, régression owner et contrôles BFCache réels.
+Pas de nouvelle migration ; le flag ADR-0196 reste inchangé. Préproduction,
+S3/domaine réel, activation ou publication exigent autorisation séparée.
 
 ## Hors périmètre
 

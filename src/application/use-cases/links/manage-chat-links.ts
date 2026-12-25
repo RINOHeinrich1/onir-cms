@@ -200,7 +200,10 @@ export async function updateChatLinkForOrganization(
     await assertAssignableProvider(deps, organizationId, aiAssignment);
   }
 
-  if ("registrationTwoFactorRequired" in source && typeof source.registrationTwoFactorRequired!=="boolean")
+  if (
+    "registrationTwoFactorRequired" in source &&
+    typeof source.registrationTwoFactorRequired !== "boolean"
+  )
     throw new ValidationError("Politique 2FA invalide");
   const registrationSettings = parseRegistrationSettings({
     registrationRequiresApproval:

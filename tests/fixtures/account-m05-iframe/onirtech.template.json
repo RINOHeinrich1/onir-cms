@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "kind": "template",
+  "id": "account-m05-iframe",
+  "name": "Recette compte iframe M05",
+  "description": "Fixture locale jetable, jamais publi\u00e9e",
+  "version": "1.0.0",
+  "publisher": {
+    "id": "recette",
+    "name": "Recette locale",
+    "trustLevel": "community"
+  },
+  "compatibility": {
+    "hostProtocol": "onirtech.template-host.v1"
+  },
+  "ui": {
+    "mode": "iframe",
+    "entry": "./src/index.js",
+    "element": "onirtech-template-account-m05-iframe",
+    "integrity": "sha256-YT1cXprZFoCCvBTqdvB/025PtLlsg/Xdhlk1Ki/EEHk=",
+    "shadowDom": "open"
+  },
+  "identificationModes": ["contact", "registered"],
+  "capabilities": ["messages", "account", "accountProfile", "accountSecurity"],
+  "network": [],
+  "params": []
+}

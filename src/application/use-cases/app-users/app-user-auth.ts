@@ -107,7 +107,10 @@ export async function sendAuthCode(
     link: ChatLink;
     to: string;
     code: string;
-    purpose: AppUserAuthChallengePurpose | "account_two_factor_enable" | "account_two_factor_disable";
+    purpose:
+      | AppUserAuthChallengePurpose
+      | "account_two_factor_enable"
+      | "account_two_factor_disable";
   },
 ): Promise<void> {
   const transport = await tryEmailTransport(deps, input.organizationId);
@@ -116,9 +119,12 @@ export async function sendAuthCode(
   const isLogin = input.purpose === "login_two_factor";
   const isAccount = input.purpose.startsWith("account_two_factor_");
   const operation = input.purpose === "account_two_factor_enable" ? "activation" : "désactivation";
-  const subject = isAccount ? `Confirmation sécurité (${operation}) — ${label}` :
-    isLogin ? `Code de connexion — ${label}` : `Vérification de votre email — ${label}`;
-  const text = `Votre code de ${isAccount ? "confirmation de "+operation : isLogin ? "connexion" : "vérification"} est : ${input.code}\n\nIl expire dans 10 minutes et ne peut être utilisé qu'une fois.`;
+  const subject = isAccount
+    ? `Confirmation sécurité (${operation}) — ${label}`
+    : isLogin
+      ? `Code de connexion — ${label}`
+      : `Vérification de votre email — ${label}`;
+  const text = `Votre code de ${isAccount ? "confirmation de " + operation : isLogin ? "connexion" : "vérification"} est : ${input.code}\n\nIl expire dans 10 minutes et ne peut être utilisé qu'une fois.`;
   try {
     await smtpEmailSender(transport).send({
       to: input.to,
@@ -128,12 +134,18 @@ export async function sendAuthCode(
     });
   } catch {
     // Sanitized last-delivery status for administration; never record a code or recipient.
-    await deps.emailSettings.recordTest(transport.source === "organization" ? input.organizationId : null,
-      false,"Échec d’un envoi d’authentification").catch(()=>undefined);
+    await deps.emailSettings
+      .recordTest(
+        transport.source === "organization" ? input.organizationId : null,
+        false,
+        "Échec d’un envoi d’authentification",
+      )
+      .catch(() => undefined);
     throw new BadGatewayError("L'envoi du code a échoué, réessayez dans un instant");
   }
-  await deps.emailSettings.recordTest(transport.source === "organization" ? input.organizationId : null,
-    true,null).catch(()=>undefined);
+  await deps.emailSettings
+    .recordTest(transport.source === "organization" ? input.organizationId : null, true, null)
+    .catch(() => undefined);
 }
 
 function registrationError(registration: AppUserRegistration | null): never {
@@ -201,7 +213,15 @@ async function authView(
 
 async function sendEmailVerification(
   deps: AppUserAuthDependencies,
-  input: { link: ChatLink; appUserId: string; credentialVersion: number; email: string; context: AppUserAuthRequestContext; replacementChallengeId?: string; previousCodeHash?: string },
+  input: {
+    link: ChatLink;
+    appUserId: string;
+    credentialVersion: number;
+    email: string;
+    context: AppUserAuthRequestContext;
+    replacementChallengeId?: string;
+    previousCodeHash?: string;
+  },
 ): Promise<
   | { step: "verify_email"; challengeId: string; expiresAt: string }
   | { step: "pending_approval"; message: string }
@@ -215,10 +235,13 @@ async function sendEmailVerification(
     };
   }
   let code = emailCode();
-  while (codeHash(code)===input.previousCodeHash) code=emailCode();
+  while (codeHash(code) === input.previousCodeHash) code = emailCode();
   const expiresAt = new Date(Date.now() + CODE_TTL_MS).toISOString();
   const challenge = await deps.auth.createChallenge({
-    limitIssuance:true, ...(input.replacementChallengeId===undefined?{}:{replacementChallengeId:input.replacementChallengeId}),
+    limitIssuance: true,
+    ...(input.replacementChallengeId === undefined
+      ? {}
+      : { replacementChallengeId: input.replacementChallengeId }),
     organizationId: input.link.organizationId,
     appUserId: input.appUserId,
     linkId: input.link.id,
@@ -516,7 +539,9 @@ export async function resendAppUserVerification(
     challenge === null ||
     challenge.linkId !== link.id ||
     challenge.purpose !== "email_verification" ||
-    challenge.appUserId === null || challenge.consumedAt !== null || !challenge.deliveryConfirmed
+    challenge.appUserId === null ||
+    challenge.consumedAt !== null ||
+    !challenge.deliveryConfirmed
   ) {
     throw new ValidationError("Demande de code invalide");
   }
@@ -526,10 +551,18 @@ export async function resendAppUserVerification(
   );
   if (credentials === null || credentials.credentialVersion !== challenge.credentialVersion)
     throw new ValidationError("Demande de code invalide");
-  if (credentials.linkId!==link.id || credentials.email!==challenge.email) throw new ValidationError("Demande de code invalide");
+  if (credentials.linkId !== link.id || credentials.email !== challenge.email)
+    throw new ValidationError("Demande de code invalide");
   if (credentials.emailVerifiedAt !== null) throw new ValidationError("Email déjà vérifié");
-  const registration=await deps.auth.findRegistration(link.organizationId,link.id,challenge.appUserId);
-  if(registration===null || ["disabled","expired"].includes(appUserRegistrationStatus(registration)))
+  const registration = await deps.auth.findRegistration(
+    link.organizationId,
+    link.id,
+    challenge.appUserId,
+  );
+  if (
+    registration === null ||
+    ["disabled", "expired"].includes(appUserRegistrationStatus(registration))
+  )
     registrationError(registration);
   return sendEmailVerification(deps, {
     link,
@@ -537,7 +570,8 @@ export async function resendAppUserVerification(
     credentialVersion: credentials.credentialVersion,
     email: challenge.email,
     context: input.context,
-    replacementChallengeId:challenge.id, previousCodeHash:challenge.codeHash,
+    replacementChallengeId: challenge.id,
+    previousCodeHash: challenge.codeHash,
   });
 }
 
@@ -557,8 +591,13 @@ export async function resendAppUserAuthOtp(
   if (challenge.purpose === "email_verification") {
     return resendAppUserVerification(deps, input);
   }
-  if (challenge.credentialVersion === null || challenge.consumedAt !== null || !challenge.deliveryConfirmed ||
-      Date.parse(challenge.expiresAt) <= Date.now() || challenge.attempts >= challenge.maxAttempts)
+  if (
+    challenge.credentialVersion === null ||
+    challenge.consumedAt !== null ||
+    !challenge.deliveryConfirmed ||
+    Date.parse(challenge.expiresAt) <= Date.now() ||
+    challenge.attempts >= challenge.maxAttempts
+  )
     throw new ValidationError("Demande de code invalide ou expirée");
   const registration = await deps.auth.findRegistration(
     link.organizationId,
@@ -569,10 +608,11 @@ export async function resendAppUserAuthOtp(
   const transport = await tryEmailTransport(deps, link.organizationId);
   if (transport === null) throw new BadGatewayError("Configuration email indisponible");
   let code = emailCode();
-  while (codeHash(code)===challenge.codeHash) code=emailCode();
+  while (codeHash(code) === challenge.codeHash) code = emailCode();
   const expiresAt = new Date(Date.now() + CODE_TTL_MS).toISOString();
   const newChallenge = await deps.auth.createChallenge({
-    limitIssuance:true, replacementChallengeId:challenge.id,
+    limitIssuance: true,
+    replacementChallengeId: challenge.id,
     organizationId: link.organizationId,
     appUserId: challenge.appUserId,
     linkId: link.id,
@@ -642,7 +682,11 @@ export async function loginAppUser(
     );
     throw new ValidationError("Email ou mot de passe incorrect");
   }
-  await deps.auth.recordLoginSuccess(link.organizationId, credentials.appUserId, credentials.credentialVersion);
+  await deps.auth.recordLoginSuccess(
+    link.organizationId,
+    credentials.appUserId,
+    credentials.credentialVersion,
+  );
   const registration = await deps.auth.findRegistration(
     link.organizationId,
     link.id,
@@ -698,12 +742,12 @@ export async function loginAppUser(
       credentials.personalTwoFactor,
     )
   ) {
-    if (await tryEmailTransport(deps,link.organizationId)===null)
+    if ((await tryEmailTransport(deps, link.organizationId)) === null)
       throw new BadGatewayError("Double authentification requise, service email indisponible");
     const code = emailCode();
     const expiresAt = new Date(Date.now() + CODE_TTL_MS).toISOString();
     const challenge = await deps.auth.createChallenge({
-      limitIssuance:true,
+      limitIssuance: true,
       organizationId: link.organizationId,
       appUserId: credentials.appUserId,
       linkId: link.id,
@@ -755,8 +799,8 @@ export async function verifyAppUserTwoFactor(
   expiresAt: string;
   user: AppUserAuthView;
 }> {
-  const currentLink=await loadRegisteredLink(deps,input.token);
-  if (await tryEmailTransport(deps,currentLink.link.organizationId)===null)
+  const currentLink = await loadRegisteredLink(deps, input.token);
+  if ((await tryEmailTransport(deps, currentLink.link.organizationId)) === null)
     throw new BadGatewayError("Double authentification requise, service email indisponible");
   const { link, challenge } = await consumeAuthChallenge(deps, {
     token: input.token,
@@ -827,9 +871,15 @@ export async function getAppUserSessionState(
     deps.auth.findRegistration(session.organizationId, session.linkId, session.appUserId),
     deps.appUsers.findById(session.organizationId, session.appUserId),
   ]);
-  if (credentials === null || registration === null || appUser === null ||
-      credentials.linkId !== session.linkId || credentials.emailVerifiedAt === null ||
-      credentials.credentialVersion !== session.credentialVersion) return null;
+  if (
+    credentials === null ||
+    registration === null ||
+    appUser === null ||
+    credentials.linkId !== session.linkId ||
+    credentials.emailVerifiedAt === null ||
+    credentials.credentialVersion !== session.credentialVersion
+  )
+    return null;
   if (!isAppUserRegistrationUsable(registration)) return null;
   await deps.auth.touchSession(session.id);
   return { session, credentials, registration, appUser };

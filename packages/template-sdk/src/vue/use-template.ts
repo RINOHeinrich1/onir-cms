@@ -70,14 +70,25 @@ export function useTemplate(): UseTemplateResult {
     registerAppUser: (data) => store.value.actions.registerAppUser(data),
     loginAppUser: (data) => store.value.actions.loginAppUser(data),
     verifyAuthOtp: (data) => store.value.actions.verifyAuthOtp(data),
-    resendAuthOtp: (data) => store.value.actions.resendAuthOtp?.(data) ?? Promise.reject(new Error("Renvoi indisponible")),
+    resendAuthOtp: (data) =>
+      store.value.actions.resendAuthOtp?.(data) ?? Promise.reject(new Error("Renvoi indisponible")),
     logoutAppUser: () => store.value.actions.logoutAppUser(),
     openAccountSecurity: () => store.value.actions.openAccountSecurity?.(),
     openAccountProfile: () => store.value.actions.openAccountProfile?.(),
-    loadAccountProfile: () => store.value.actions.loadAccountProfile?.() ??
-      Promise.resolve({ status: "error", code: "ACCOUNT_UNAVAILABLE", message: "Profil indisponible" }),
-    updateAccountProfile: (patch) => store.value.actions.updateAccountProfile?.(patch) ??
-      Promise.resolve({ status: "error", code: "ACCOUNT_UNAVAILABLE", message: "Profil indisponible" }),
+    loadAccountProfile: () =>
+      store.value.actions.loadAccountProfile?.() ??
+      Promise.resolve({
+        status: "error",
+        code: "ACCOUNT_UNAVAILABLE",
+        message: "Profil indisponible",
+      }),
+    updateAccountProfile: (patch) =>
+      store.value.actions.updateAccountProfile?.(patch) ??
+      Promise.resolve({
+        status: "error",
+        code: "ACCOUNT_UNAVAILABLE",
+        message: "Profil indisponible",
+      }),
     sendMessage: (content, attachmentIds) =>
       attachmentIds === undefined
         ? store.value.actions.sendMessage(content)

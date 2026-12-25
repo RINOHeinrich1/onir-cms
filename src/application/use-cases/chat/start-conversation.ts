@@ -238,7 +238,7 @@ export async function startConversation(
             link.id,
             appUser.id,
             channelKind,
-            "registered",
+            null,
           );
     if (existing !== null) {
       await deps.conversations.markEmailVerified?.(

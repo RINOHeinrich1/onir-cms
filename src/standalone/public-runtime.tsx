@@ -3,7 +3,11 @@
 import { createElement, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AppAuthPortal } from "@/components/chat/AppAuthPortal";
-import { TemplateHost } from "@/components/templates/TemplateHost";
+import {
+  type ApiChatMessage,
+  fromApiMessage,
+  TemplateHost,
+} from "@/components/templates/TemplateHost";
 import { ToastProvider } from "@/components/ui/ToastProvider";
 import type { StandaloneRuntimeConfig } from "@/domain/standalone";
 import type { TemplateMessage } from "@/domain/template-contract";
@@ -45,7 +49,7 @@ function StandaloneRegisteredGate({ runtimeConfig }: { runtimeConfig: Standalone
       try {
         const sessionResponse = await fetch(
           `/api/app-auth/session?token=${encodeURIComponent(runtimeConfig.token)}`,
-          { credentials: "include" },
+          { credentials: "include", cache: "no-store" },
         );
         const sessionJson = (await sessionResponse.json().catch(() => ({}))) as {
           authenticated?: boolean;
@@ -66,7 +70,7 @@ function StandaloneRegisteredGate({ runtimeConfig }: { runtimeConfig: Standalone
         });
         const startJson = (await startResponse.json().catch(() => ({}))) as {
           conversationId?: string;
-          messages?: TemplateMessage[];
+          messages?: ApiChatMessage[];
           error?: string;
         };
         if (!startResponse.ok || typeof startJson.conversationId !== "string") {
@@ -78,7 +82,16 @@ function StandaloneRegisteredGate({ runtimeConfig }: { runtimeConfig: Standalone
         }
         if (!cancelled) {
           setConversationId(startJson.conversationId);
-          setMessages(Array.isArray(startJson.messages) ? startJson.messages : []);
+          setMessages(
+            Array.isArray(startJson.messages)
+              ? startJson.messages.map((message) =>
+                  fromApiMessage(
+                    message,
+                    runtimeConfig.template.capabilities.includes("attachments"),
+                  ),
+                )
+              : [],
+          );
           setState("chat");
         }
       } catch {
@@ -89,12 +102,29 @@ function StandaloneRegisteredGate({ runtimeConfig }: { runtimeConfig: Standalone
     return () => {
       cancelled = true;
     };
-  }, [runtimeConfig.token]);
+  }, [runtimeConfig.token, runtimeConfig.template.capabilities]);
 
   if (state === "checking") {
     return <p className="hint">Chargement…</p>;
   }
   if (state === "auth") {
+    if (
+      runtimeConfig.template.mode === "web-component" &&
+      runtimeConfig.template.identificationModes?.includes("registered") === true
+    ) {
+      return (
+        <ToastProvider>
+          <TemplateHost
+            token={runtimeConfig.token}
+            template={runtimeConfig.template}
+            baseContext={runtimeConfig.context}
+            conversationId={null}
+            initialMessages={[]}
+            platform={runtimeConfig.chatApiBaseUrl}
+          />
+        </ToastProvider>
+      );
+    }
     return (
       <AppAuthPortal
         token={runtimeConfig.token}
@@ -135,11 +165,9 @@ function StandaloneRegisteredGate({ runtimeConfig }: { runtimeConfig: Standalone
 }
 
 const isRegistered = config.context.state.phase === "auth";
-const templateSupportsRegistered =
-  config.template.identificationModes?.includes("registered") === true;
 
 createRoot(root).render(
-  isRegistered && !templateSupportsRegistered
+  isRegistered
     ? createElement(StandaloneRegisteredGate, { runtimeConfig: config })
     : createElement(
         ToastProvider,

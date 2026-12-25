@@ -72,6 +72,9 @@ export function renderIframeFrame(input: IframeFrameInput): string {
     }
     const actions = {
       async resendAuthOtp(data) { send("resendAuthOtp", { challengeId: data.challengeId }); },
+      // Le parent démonte cette iframe dès la demande. Ne jamais résoudre
+      // artificiellement la promesse avant confirmation serveur.
+      logoutAppUser() { return new Promise(() => send("logoutAppUser")); },
       openAccountSecurity() { send("openAccountSecurity"); },
       openAccountProfile() { send("openAccountProfile"); },
       loadAccountProfile() { return accountCall("loadAccountProfile"); },

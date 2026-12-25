@@ -5,6 +5,10 @@ Toutes les évolutions notables de ce projet sont documentées dans ce fichier.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 versionnement suit [Semantic Versioning](https://semver.org/lang/fr/).
 
+## Non publié — ADR-0197 M05
+
+- Compte registered : restauration standalone, pont de déconnexion iframe, aperçu et harness simulés ; recette transversale locale à exécuter. Aucune migration après 0178 ni publication.
+
 ## [0.56.0](https://github.com/RINOHeinrich1/onir-cms/compare/v0.55.0...v0.56.0) (2026-12-17)
 
 

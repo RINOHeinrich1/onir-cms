@@ -23,7 +23,7 @@ if [[ -z "${ONIR_ACCOUNT_STARTER_OLD_ARCHIVE:-}" ]]; then
 fi
 if [[ -z "${ONIR_ACCOUNT_STARTER_NEW_ARCHIVE:-}" ]]; then
   mkdir -p "$tmp/new"
-  if [[ "${ONIR_ACCOUNT_RECIPE:-m01}" == m04 ]]; then
+  if [[ "${ONIR_ACCOUNT_RECIPE:-m01}" == m04 || "${ONIR_ACCOUNT_RECIPE:-m01}" == m05 ]]; then
     cp -a template-kit/template "$tmp/new/template"
     version=1.14.0
   elif [[ "${ONIR_ACCOUNT_RECIPE:-m01}" == m03 ]]; then
@@ -44,4 +44,10 @@ if [[ -z "${ONIR_ACCOUNT_STARTER_NEW_ARCHIVE:-}" ]]; then
 fi
 test -f "$ONIR_ACCOUNT_STARTER_OLD_ARCHIVE"
 test -f "$ONIR_ACCOUNT_STARTER_NEW_ARCHIVE"
+if [[ "${ONIR_ACCOUNT_RECIPE:-m01}" == m05 ]]; then
+  cp -a tests/fixtures/account-m05-iframe "$tmp/iframe"
+  node template-kit/bin/onirtech-template.mjs pack "$tmp/iframe"
+  export ONIR_ACCOUNT_M05_IFRAME_ARCHIVE="$tmp/iframe/release/account-m05-iframe-1.0.0.onirtech-template"
+  test -f "$ONIR_ACCOUNT_M05_IFRAME_ARCHIVE"
+fi
 node_modules/.bin/tsx scripts/account-m01-local.ts

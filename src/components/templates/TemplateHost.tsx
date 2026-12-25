@@ -1,17 +1,25 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { RegisteredSecurityButton, RegisteredSecurityDialog } from "@/components/chat/RegisteredSecurity";
-import { requestAccountPassword } from "@/lib/account-password-client";
-import { RegisteredProfileButton, RegisteredProfileDialog } from "@/components/chat/RegisteredProfile";
-import { type AccountProfilePatch, type AccountProfileResult, parseAccountProfilePatch } from "@/domain/account-profile";
-import { accountProfileError, previewAccountProfile, requestAccountProfile } from "@/lib/account-profile-client";
 import {
   RegisteredLogoutBoundary,
   RegisteredLogoutButton,
   useRegisteredLogout,
 } from "@/components/chat/RegisteredLogoutBoundary";
+import {
+  RegisteredProfileButton,
+  RegisteredProfileDialog,
+} from "@/components/chat/RegisteredProfile";
+import {
+  RegisteredSecurityButton,
+  RegisteredSecurityDialog,
+} from "@/components/chat/RegisteredSecurity";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
+import {
+  type AccountProfilePatch,
+  type AccountProfileResult,
+  parseAccountProfilePatch,
+} from "@/domain/account-profile";
 import type { DataInputValue } from "@/domain/data-contracts";
 import { isUserState } from "@/domain/entities/user-state";
 import type { TemplateCapability } from "@/domain/entities/visual-template";
@@ -28,6 +36,12 @@ import {
   type TemplateSpec,
 } from "@/domain/template-contract";
 import type { TemplateDataResult } from "@/domain/template-data";
+import { requestAccountPassword } from "@/lib/account-password-client";
+import {
+  accountProfileError,
+  previewAccountProfile,
+  requestAccountProfile,
+} from "@/lib/account-profile-client";
 import { fetchChatWithIdempotentRetry } from "@/lib/idempotent-chat-fetch";
 import {
   appAuthBaseUrl,
@@ -65,7 +79,7 @@ type TemplateActions = {
     password: string;
   }): Promise<{ step: string; challengeId?: string; expiresAt?: string; message?: string }>;
   verifyAuthOtp(data: { challengeId: string; code: string }): Promise<void>;
-  resendAuthOtp(data: {challengeId:string}): Promise<void>;
+  resendAuthOtp(data: { challengeId: string }): Promise<void>;
   logoutAppUser(): Promise<void>;
   openAccountProfile(): void;
   openAccountSecurity(): void;
@@ -101,7 +115,7 @@ type TemplateDataApi = {
   ): Promise<TemplateDataResult<T>>;
 };
 
-type ApiChatMessage = {
+export type ApiChatMessage = {
   id: string;
   role: "user" | "assistant" | "operator";
   content: string;
@@ -133,7 +147,10 @@ function readPreviewState(key: string | undefined): StoredPreviewState | null {
     if (raw === null) return null;
     const parsed = JSON.parse(raw) as Partial<StoredPreviewState>;
     if (
-      (parsed.phase !== "identity" && parsed.phase !== "otp" && parsed.phase !== "chat") ||
+      (parsed.phase !== "identity" &&
+        parsed.phase !== "otp" &&
+        parsed.phase !== "auth" &&
+        parsed.phase !== "chat") ||
       (parsed.status !== "en_cours" && parsed.status !== "finalisee") ||
       !Array.isArray(parsed.messages)
     ) {
@@ -216,7 +233,10 @@ function withAt(message: TemplateMessage, allowAttachments: boolean): TemplateMe
 }
 
 /** Convertit un message API en message de contrat template (ADR-0043). */
-function fromApiMessage(message: ApiChatMessage, allowAttachments: boolean): TemplateMessage {
+export function fromApiMessage(
+  message: ApiChatMessage,
+  allowAttachments: boolean,
+): TemplateMessage {
   const operator = message.role === "operator";
   return withAt(
     {
@@ -370,11 +390,13 @@ function TemplateHostRuntime({
   const supportsSecurity = template.capabilities.includes("accountSecurity");
   const account = useMemo(() => {
     const state = registeredAccountState(baseContext, phase);
-    return state === undefined ? undefined : {
-      ...state,
-      profileAvailable: state.authenticated && supportsProfile && !editorActive,
-      securityAvailable: state.authenticated && supportsSecurity && !editorActive,
-    };
+    return state === undefined
+      ? undefined
+      : {
+          ...state,
+          profileAvailable: state.authenticated && supportsProfile && !editorActive,
+          securityAvailable: state.authenticated && supportsSecurity && !editorActive,
+        };
   }, [baseContext, phase, supportsProfile, supportsSecurity, editorActive]);
   const [profileOpen, setProfileOpen] = useState(false);
   const [securityOpen, setSecurityOpen] = useState(false);
@@ -388,15 +410,22 @@ function TemplateHostRuntime({
       profileRequests.current = null;
     };
   }, []);
-  const profileRequest = useCallback(async (patch?: AccountProfilePatch, signal?: AbortSignal): Promise<AccountProfileResult> => {
-    if (account?.authenticated !== true || editorActive) return accountProfileError();
-    if (preview) return previewAccountProfile(patch);
-    const lifetime = profileRequests.current?.signal;
-    if (lifetime === undefined || lifetime.aborted) return accountProfileError();
-    const result = await requestAccountProfile(profileEndpoint, token, patch,
-      signal === undefined ? lifetime : AbortSignal.any([signal, lifetime]));
-    return lifetime.aborted ? accountProfileError() : result;
-  }, [account?.authenticated, editorActive, preview, profileEndpoint, token]);
+  const profileRequest = useCallback(
+    async (patch?: AccountProfilePatch, signal?: AbortSignal): Promise<AccountProfileResult> => {
+      if (account?.authenticated !== true || editorActive) return accountProfileError();
+      if (preview) return previewAccountProfile(patch);
+      const lifetime = profileRequests.current?.signal;
+      if (lifetime === undefined || lifetime.aborted) return accountProfileError();
+      const result = await requestAccountProfile(
+        profileEndpoint,
+        token,
+        patch,
+        signal === undefined ? lifetime : AbortSignal.any([signal, lifetime]),
+      );
+      return lifetime.aborted ? accountProfileError() : result;
+    },
+    [account?.authenticated, editorActive, preview, profileEndpoint, token],
+  );
   const registeredLogout = useRegisteredLogout();
 
   const conversationRef = useRef<string | null>(initialConversationId);
@@ -918,19 +947,40 @@ function TemplateHostRuntime({
       },
       resendAuthOtp: async (data) => {
         if (preview) {
-          setAuthState(current=>({...current,challengeId:"preview-resent",message:"Code simulé (aucun email envoyé)",error:null}));
+          setAuthState((current) => ({
+            ...current,
+            challengeId: "preview-resent",
+            message: "Code simulé (aucun email envoyé)",
+            error: null,
+          }));
           return;
         }
-        if ((authState.step!=="two_factor"&&authState.step!=="verify_email") || data.challengeId!==authState.challengeId)
+        if (
+          (authState.step !== "two_factor" && authState.step !== "verify_email") ||
+          data.challengeId !== authState.challengeId
+        )
           throw new Error("Demande de code invalide");
-        const json=await postAuth("/auth-otp/resend",{challengeId:data.challengeId});
-        if ((json.step==="verify_email"||json.step==="two_factor")&&typeof json.challengeId==="string"){
-          setAuthState(current=>({...current,step:json.step as "verify_email"|"two_factor",
-            challengeId:json.challengeId as string,message:"Un nouveau code a été envoyé.",error:null}));
-        }else if(json.step==="pending_approval"){
-          setAuthState(current=>({...current,step:"pending_approval",challengeId:null,
-            message:typeof json.message==="string"?json.message:"Inscription en attente",error:null}));
-        }else throw new Error("Renvoi non confirmé");
+        const json = await postAuth("/auth-otp/resend", { challengeId: data.challengeId });
+        if (
+          (json.step === "verify_email" || json.step === "two_factor") &&
+          typeof json.challengeId === "string"
+        ) {
+          setAuthState((current) => ({
+            ...current,
+            step: json.step as "verify_email" | "two_factor",
+            challengeId: json.challengeId as string,
+            message: "Un nouveau code a été envoyé.",
+            error: null,
+          }));
+        } else if (json.step === "pending_approval") {
+          setAuthState((current) => ({
+            ...current,
+            step: "pending_approval",
+            challengeId: null,
+            message: typeof json.message === "string" ? json.message : "Inscription en attente",
+            error: null,
+          }));
+        } else throw new Error("Renvoi non confirmé");
       },
       openAccountSecurity: () => {
         if (account?.securityAvailable === true) setSecurityOpen(true);
@@ -943,7 +993,9 @@ function TemplateHostRuntime({
       updateAccountProfile: async (input) => {
         if (account?.profileAvailable !== true) return accountProfileError();
         const patch = parseAccountProfilePatch(input);
-        return patch === null ? accountProfileError("PROFILE_INVALID", "Profil invalide") : profileRequest(patch);
+        return patch === null
+          ? accountProfileError("PROFILE_INVALID", "Profil invalide")
+          : profileRequest(patch);
       },
       logoutAppUser: async () => {
         if (!isRegisteredAccountPage(baseContext)) {
@@ -1731,11 +1783,16 @@ function TemplateHostRuntime({
         case "updateAccountProfile": {
           const target = iframeRef.current?.contentWindow;
           const requestId = action.payload.requestId;
-          const pending = action.action === "loadAccountProfile"
-            ? actions.loadAccountProfile() : actions.updateAccountProfile(action.payload.patch);
+          const pending =
+            action.action === "loadAccountProfile"
+              ? actions.loadAccountProfile()
+              : actions.updateAccountProfile(action.payload.patch);
           void pending.then((result) => {
             if (target && iframeRef.current?.contentWindow === target) {
-              target.postMessage({ __onirtech: 1, type: "profileResult", payload: { requestId, result } }, "*");
+              target.postMessage(
+                { __onirtech: 1, type: "profileResult", payload: { requestId, result } },
+                "*",
+              );
             }
           });
           break;
@@ -1947,10 +2004,17 @@ function TemplateHostRuntime({
       else if (data.action === "loadAccountProfile" || data.action === "updateAccountProfile") {
         const payload = data.payload as { requestId?: unknown } | undefined;
         if (typeof payload?.requestId === "string" && payload.requestId.length <= 120) {
-          iframeRef.current?.contentWindow?.postMessage({
-            __onirtech: 1, type: "profileResult",
-            payload: { requestId: payload.requestId, result: accountProfileError("PROFILE_INVALID", "Profil invalide") },
-          }, "*");
+          iframeRef.current?.contentWindow?.postMessage(
+            {
+              __onirtech: 1,
+              type: "profileResult",
+              payload: {
+                requestId: payload.requestId,
+                result: accountProfileError("PROFILE_INVALID", "Profil invalide"),
+              },
+            },
+            "*",
+          );
         }
       }
     };
@@ -1964,32 +2028,61 @@ function TemplateHostRuntime({
     iframeRef.current?.contentWindow?.postMessage({ __onirtech: 1, type: "init", context }, "*");
   }, [template.mode, liveContext]);
 
-  const fallbackLogout = account?.authenticated === true && !template.capabilities.includes("account");
+  const previewAccountGate =
+    preview && account !== undefined && !editorActive ? (
+      <div className="registered-account-controls">
+        <span>Aperçu simulé — ne saisissez aucun identifiant réel.</span>
+        {!account.authenticated &&
+        (template.mode === "iframe" || !template.identificationModes?.includes("registered")) ? (
+          <button
+            type="button"
+            className="btn ghost small"
+            onClick={() => void startRegisteredConversationPreview()}
+          >
+            Simuler une connexion
+          </button>
+        ) : null}
+      </div>
+    ) : null;
+  const fallbackLogout =
+    account?.authenticated === true && !template.capabilities.includes("account");
   const fallbackProfile = account?.authenticated === true && !supportsProfile && !editorActive;
   const fallbackSecurity = account?.authenticated === true && !supportsSecurity && !editorActive;
-  const accountControl = fallbackLogout || fallbackProfile || fallbackSecurity ? (
-    <>
-      {fallbackLogout ? <RegisteredLogoutButton logout={actions.logoutAppUser} /> : null}
-      {fallbackProfile ? <RegisteredProfileButton open={() => setProfileOpen(true)} /> : null}
-      {fallbackSecurity ? <RegisteredSecurityButton open={() => setSecurityOpen(true)} /> : null}
-    </>
-  ) : null;
-  const profileDialog = profileOpen && account?.authenticated === true && !editorActive ? (
-    <RegisteredProfileDialog request={profileRequest} close={() => setProfileOpen(false)} />
-  ) : null;
+  const accountControl =
+    fallbackLogout || fallbackProfile || fallbackSecurity ? (
+      <>
+        {fallbackLogout ? <RegisteredLogoutButton logout={actions.logoutAppUser} /> : null}
+        {fallbackProfile ? <RegisteredProfileButton open={() => setProfileOpen(true)} /> : null}
+        {fallbackSecurity ? <RegisteredSecurityButton open={() => setSecurityOpen(true)} /> : null}
+      </>
+    ) : null;
+  const profileDialog =
+    profileOpen && account?.authenticated === true && !editorActive ? (
+      <RegisteredProfileDialog request={profileRequest} close={() => setProfileOpen(false)} />
+    ) : null;
 
-  const securityDialog = securityOpen && account?.authenticated === true && !editorActive ? (
-    <RegisteredSecurityDialog
-      request={change => preview ? Promise.resolve({status:"ok" as const}) :
-        requestAccountPassword(`${authBaseUrl}/password`, token, change)}
-      twoFactorEndpoint={`${authBaseUrl}/two-factor/preference`} token={token} preview={preview}
-      close={() => setSecurityOpen(false)}
-      reauthenticate={async () => { setSecurityOpen(false); await actions.logoutAppUser(); }}
-    />
-  ) : null;
+  const securityDialog =
+    securityOpen && account?.authenticated === true && !editorActive ? (
+      <RegisteredSecurityDialog
+        request={(change) =>
+          preview
+            ? Promise.resolve({ status: "ok" as const })
+            : requestAccountPassword(`${authBaseUrl}/password`, token, change)
+        }
+        twoFactorEndpoint={`${authBaseUrl}/two-factor/preference`}
+        token={token}
+        preview={preview}
+        close={() => setSecurityOpen(false)}
+        reauthenticate={async () => {
+          setSecurityOpen(false);
+          await actions.logoutAppUser();
+        }}
+      />
+    ) : null;
   if (template.mode === "iframe") {
     return (
       <>
+        {previewAccountGate}
         {accountControl}
         {profileDialog}
         {securityDialog}
@@ -2023,6 +2116,7 @@ function TemplateHostRuntime({
 
   return (
     <>
+      {previewAccountGate}
       {accountControl}
       {profileDialog}
       {securityDialog}

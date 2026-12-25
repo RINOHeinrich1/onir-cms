@@ -83,8 +83,11 @@ function hostPage(manifest, opts = {}) {
     capabilities: manifest.capabilities,
     params: buildParams(manifest, opts.params),
     state: {
-      phase: startChat ? "chat" : "identity",
-      ...(startChat && opts.registered ? { account: { mode: "registered", authenticated: true, profileAvailable: (manifest.capabilities ?? []).includes("accountProfile"), securityAvailable: (manifest.capabilities ?? []).includes("accountSecurity") } } : {}),
+      phase: startChat ? "chat" : opts.registered ? "auth" : "identity",
+      ...(opts.registered ? {
+        account: { mode: "registered", authenticated: startChat, profileAvailable: startChat && (manifest.capabilities ?? []).includes("accountProfile"), securityAvailable: startChat && (manifest.capabilities ?? []).includes("accountSecurity") },
+        ...(startChat ? {} : { auth:{step:"login",email:null,message:null,error:null,twoFactorRequired:false,registrationRequiresApproval:false} })
+      } : {}),
       status: "en_cours",
       messages: startChat
         ? [{ id: "m0", role: "assistant", content: "Bonjour ! (phase « chat » au chargement — sas sauté)", medias: [], at: new Date().toISOString() }]
@@ -123,6 +126,7 @@ function hostPage(manifest, opts = {}) {
 <script type="module">
   const manifest = ${JSON.stringify(manifest)};
   const ctx = ${JSON.stringify(ctx)};
+  const optsRegistered = ${JSON.stringify(Boolean(opts.registered))};
   const clone = (v) => JSON.parse(JSON.stringify(v));
   // Fixture générique sans réseau externe. Le jeton est fictif et local au harness.
   const mockSources = [{ id: "mock-fiche", modelKey: "exemple", label: "Fiche de démonstration", fields: [
@@ -140,6 +144,14 @@ function hostPage(manifest, opts = {}) {
   const mockProfileAvailable = () => ctx.state.account?.authenticated === true && ctx.state.account?.profileAvailable === true;
   const mockProfileError = () => ({status:"error",code:"ACCOUNT_UNAVAILABLE",message:"Profil mock indisponible"});
   const actions = {
+    // Opt-in mock account only; no HTTP and no credential persistence.
+    loginAppUser: async () => {
+      if (!optsRegistered) return {step:"login"};
+      ctx.state.account={mode:"registered",authenticated:true,profileAvailable:(manifest.capabilities??[]).includes("accountProfile"),securityAvailable:(manifest.capabilities??[]).includes("accountSecurity")};
+      ctx.state.phase="chat";
+      ctx.state.messages=[{id:"mock-account",role:"assistant",content:"Compte de démonstration",medias:[],at:new Date().toISOString()}];
+      render(); return {step:"authenticated"};
+    },
     resendAuthOtp: async () => {
       if (ctx.state.auth) ctx.state.auth={...ctx.state.auth,challengeId:"mock-resent",message:"Code simulé (aucun email envoyé)"};
       emit("state",ctx.state);
@@ -183,10 +195,13 @@ function hostPage(manifest, opts = {}) {
       form.onsubmit = async (event) => { event.preventDefault(); await actions.updateAccountProfile({revision:mockProfile.revision,nom:inputs.nom.value,prenom:inputs.prenom.value}); modal.close(); };
       modal.onclose = () => modal.remove(); form.append(save,close); modal.append(form); document.body.append(modal); modal.showModal();
     },
-    logoutAppUser: () => {
+    logoutAppUser: async () => {
       if (ctx.state.account?.authenticated !== true) return;
       ctx.state.account = {mode:"registered",authenticated:false,profileAvailable:false,securityAvailable:false};
-      ctx.state.messages = []; ctx.state.phase = "identity"; render();
+      ctx.state.messages = []; ctx.state.phase = "auth";
+      ctx.state.auth={step:"login",email:null,message:null,error:null,twoFactorRequired:false,registrationRequiresApproval:false};
+      mockProfile={nom:"Exemple",prenom:"Profil",email:"profil@example.test",revision:"0".repeat(64),modelVersion:null,fields:[]};
+      render();
     },
     submitIdentity: (data) => {
       ctx.state.phase = "chat";
@@ -321,8 +336,9 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(port, () => {
-  console.log(`Harness (hôte simulé) — http://localhost:${port}`);
+server.listen(port, "127.0.0.1", () => {
+  const actual = server.address();
+  console.log(`Harness (hôte simulé) — http://127.0.0.1:${actual.port}`);
   console.log(`Template : ${templateDir}`);
   console.log("MOCK / aucune connexion à la prod.");
 });

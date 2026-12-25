@@ -3,7 +3,7 @@
  * Real public logins, real imports, actual Playwright assertions. No AI or SMTP.
  */
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
@@ -41,22 +41,32 @@ const base = node1;
 const profileRecipe = process.env.ONIR_ACCOUNT_RECIPE === "m02";
 const passwordRecipe = process.env.ONIR_ACCOUNT_RECIPE === "m03";
 const twoFactorRecipe = process.env.ONIR_ACCOUNT_RECIPE === "m04";
-const smtpControl=twoFactorRecipe?localUrl("ONIR_ACCOUNT_M04_SMTP_HTTP","http:").origin:"";
-const smtpPort=twoFactorRecipe?Number(required("ONIR_ACCOUNT_M04_SMTP_PORT")):0;
-if(twoFactorRecipe)assert(Number.isInteger(smtpPort)&&smtpPort>=1024&&smtpPort<=65535);
-const candidate = twoFactorRecipe ? "1.14.0" : passwordRecipe ? "1.13.0" : profileRecipe ? "1.12.0" : "1.11.0";
+const qualificationRecipe = process.env.ONIR_ACCOUNT_RECIPE === "m05";
+const needsAdmin = twoFactorRecipe || qualificationRecipe;
+const smtpControl = needsAdmin ? localUrl("ONIR_ACCOUNT_M04_SMTP_HTTP", "http:").origin : "";
+const smtpPort = needsAdmin ? Number(required("ONIR_ACCOUNT_M04_SMTP_PORT")) : 0;
+if (needsAdmin) assert(Number.isInteger(smtpPort) && smtpPort >= 1024 && smtpPort <= 65535);
+const candidate =
+  twoFactorRecipe || qualificationRecipe
+    ? "1.14.0"
+    : passwordRecipe
+      ? "1.13.0"
+      : profileRecipe
+        ? "1.12.0"
+        : "1.11.0";
 const pool = new Pool({ connectionString: dbUrl.toString() });
 const run = randomBytes(5).toString("hex");
 const org = randomUUID();
 const adminId = randomUUID();
 const email = `import-${run}@m01.example.test`;
 const adminPassword = secret();
-const recipeAdminId=randomUUID();
-const recipeAdminEmail=`m04-admin-${run}@m04.example.test`;
-const recipeAdminPassword=secret();
+const recipeAdminId = randomUUID();
+const recipeAdminEmail = `m04-admin-${run}@m04.example.test`;
+const recipeAdminPassword = secret();
 const sharedM03Password = secret();
+const sharedM04Passwords = { Alice: secret(), Bob: secret() };
 function secret() {
-  return "M01!" + randomBytes(24).toString("base64url");
+  return `M01!${randomBytes(24).toString("base64url")}`;
 }
 async function tx<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
   const c = await pool.connect();
@@ -80,16 +90,57 @@ async function preflight() {
   assert.equal(r.rows[0].name, dbName);
   assert.equal(r.rows[0].migrated, true, "Migrations jusqu'à 0177 requises");
   assert.notEqual(r.rows[0].role, "onir_app", "Connexion de fixture distincte du rôle runtime");
-  if(twoFactorRecipe){
-    assert.equal(dbName,"onir_account_m04_test","Base M04 jetable attendue");
-    assert.equal((await pool.query("SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE name='0178_app_user_personal_two_factor.sql') AS ok")).rows[0].ok,true);
-    const health=await fetch(smtpControl+"/health",{redirect:"error",signal:AbortSignal.timeout(5000)});
-    assert(health.ok&&(await health.json()).ok===true,"SMTP local non disponible");
+  if (qualificationRecipe) {
+    assert.equal(dbName, "onir_account_m05_test", "Base M05 jetable attendue");
+    assert.equal(
+      process.env.STORAGE_DRIVER,
+      "disk",
+      "STORAGE_DRIVER=disk obligatoire pour la recette M05",
+    );
+    assert(process.env.MEDIA_DIR, "MEDIA_DIR jetable partagé obligatoire");
+    const role = (
+      await pool.query(`SELECT NOT rolsuper AND NOT rolbypassrls
+      AND NOT EXISTS (SELECT 1 FROM pg_class WHERE relowner=pg_roles.oid AND relnamespace='public'::regnamespace) AS ok
+      FROM pg_roles WHERE rolname='onir_app'`)
+    ).rows[0];
+    assert.equal(role?.ok, true, "onir_app non propriétaire/NOBYPASSRLS requis");
+    assert.equal(
+      (
+        await pool.query(
+          "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE name='0178_app_user_personal_two_factor.sql') AS ok",
+        )
+      ).rows[0].ok,
+      true,
+    );
+    const health = await fetch(`${smtpControl}/health`, {
+      redirect: "error",
+      signal: AbortSignal.timeout(5000),
+    });
+    assert(health.ok && (await health.json()).ok === true, "SMTP local non disponible");
+  }
+  if (twoFactorRecipe) {
+    assert(
+      ["onir_account_m04_test", "onir_account_m05_test"].includes(dbName),
+      "Base M04/M05 jetable attendue",
+    );
+    assert.equal(
+      (
+        await pool.query(
+          "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE name='0178_app_user_personal_two_factor.sql') AS ok",
+        )
+      ).rows[0].ok,
+      true,
+    );
+    const health = await fetch(`${smtpControl}/health`, {
+      redirect: "error",
+      signal: AbortSignal.timeout(5000),
+    });
+    assert(health.ok && (await health.json()).ok === true, "SMTP local non disponible");
     // Prevent any external SMTP in M04: dedicated org settings are set below;
     // no platform configuration or shared destination is touched.
   }
   for (const node of [node1, node2]) {
-    const response = await fetch(node + "/api/health", {
+    const response = await fetch(`${node}/api/health`, {
       redirect: "error",
       signal: AbortSignal.timeout(10000),
     });
@@ -121,18 +172,27 @@ async function createOrgAndImporter() {
       "INSERT INTO organization_members(organization_id,user_id,role) VALUES($1,$2,'admin')",
       [org, adminId],
     );
-    if(twoFactorRecipe){
-      await c.query(`INSERT INTO users(id,email,password_hash,role,must_change_password,is_super_admin,last_active_organization_id)
-       VALUES($1,$2,$3,'admin',false,false,$4)`,[recipeAdminId,recipeAdminEmail,hashPassword(recipeAdminPassword),org]);
-      await c.query("INSERT INTO organization_members(organization_id,user_id,role) VALUES($1,$2,'admin')",[org,recipeAdminId]);
-      await c.query(`INSERT INTO organization_email_settings(organization_id,host,port,secure,username,password_enc,from_email,from_name,reply_to,status)
-       VALUES($1,'127.0.0.1',$2,false,'','','m04@example.test','M04 local','','active')`,[org,smtpPort]);
+    if (needsAdmin) {
+      await c.query(
+        `INSERT INTO users(id,email,password_hash,role,must_change_password,is_super_admin,last_active_organization_id)
+       VALUES($1,$2,$3,'admin',false,false,$4)`,
+        [recipeAdminId, recipeAdminEmail, hashPassword(recipeAdminPassword), org],
+      );
+      await c.query(
+        "INSERT INTO organization_members(organization_id,user_id,role) VALUES($1,$2,'admin')",
+        [org, recipeAdminId],
+      );
+      await c.query(
+        `INSERT INTO organization_email_settings(organization_id,host,port,secure,username,password_enc,from_email,from_name,reply_to,status)
+       VALUES($1,'127.0.0.1',$2,false,'','','m04@example.test','M04 local','','active')`,
+        [org, smtpPort],
+      );
     }
   });
 }
 async function importTemplates() {
   // Real login proves that node 1 uses the same local database BEFORE any import.
-  const login = await fetch(base + "/api/auth/login", {
+  const login = await fetch(`${base}/api/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, password: adminPassword }),
@@ -164,7 +224,7 @@ async function importTemplates() {
           new Blob([new Uint8Array(readFileSync(archive))], { type: "application/zip" }),
           basename(archive),
         );
-        const response: Response = await fetch(base + "/api/visual-templates/import", {
+        const response: Response = await fetch(`${base}/api/visual-templates/import`, {
           method: "POST",
           headers: { Cookie: cookie },
           body: form,
@@ -195,6 +255,58 @@ async function disableImporter() {
       adminId,
       email,
     ]);
+  });
+}
+async function importIframe() {
+  const login = await fetch(`${base}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: recipeAdminEmail, password: recipeAdminPassword }),
+    redirect: "error",
+  });
+  assert.equal(login.status, 200);
+  assert.equal((await login.json()).organization?.id, org);
+  const cookie = login.headers
+    .getSetCookie()
+    .map((v) => (v ?? "").split(";")[0])
+    .find((v): v is string => v?.startsWith("onirtech_session=") === true);
+  assert(cookie);
+  const path = required("ONIR_ACCOUNT_M05_IFRAME_ARCHIVE");
+  const form = new FormData();
+  form.set(
+    "fichier",
+    new Blob([new Uint8Array(readFileSync(path))], { type: "application/zip" }),
+    basename(path),
+  );
+  const response = await fetch(`${base}/api/organization/visual-templates/import`, {
+    method: "POST",
+    headers: { Cookie: cookie },
+    body: form,
+    redirect: "error",
+  });
+  assert.equal(response.status, 201, "Import HTTP organisation iframe");
+  const { template: t, version: v } = await response.json();
+  assert.equal(t.ownerOrganizationId, org);
+  assert.equal(v.mode, "iframe");
+  console.log("PASS import HTTP organisation iframe (201)");
+  return { id: t.id as string, version: v.version as string };
+}
+async function runBrowser(spec: string, env: NodeJS.ProcessEnv, timeout: number) {
+  return new Promise<boolean>((resolve) => {
+    const child = spawn(
+      "npx",
+      ["--no-install", "playwright", "test", spec, "--workers=1", "--retries=0"],
+      { env, stdio: "inherit" },
+    );
+    const timer = setTimeout(() => child.kill("SIGTERM"), timeout);
+    child.once("error", () => {
+      clearTimeout(timer);
+      resolve(false);
+    });
+    child.once("close", (code) => {
+      clearTimeout(timer);
+      resolve(code === 0);
+    });
   });
 }
 async function fixture(label: string, selected: { id: string; version: string } | null) {
@@ -242,29 +354,56 @@ async function fixture(label: string, selected: { id: string; version: string } 
       link,
       org,
     ]);
-    const fieldName = profileRecipe && selected ? (label === "starter-new" ? "alias" : "entreprise") : null;
+    const fieldName =
+      (profileRecipe || (qualificationRecipe && !label.startsWith("legacy-"))) && selected
+        ? label === "starter-new"
+          ? "alias"
+          : "entreprise"
+        : null;
     let profileModelId: string | null = null;
     if (fieldName !== null) {
       const key = `m02-${run}-${label}`;
       const fields = [
         { name: "nom", label: "Nom", type: "text", required: true },
         { name: "prenom", label: "Prénom", type: "text", required: false },
-        { name: fieldName, label: fieldName === "alias" ? "Alias" : "Entreprise", type: "text", required: true },
+        {
+          name: fieldName,
+          label: fieldName === "alias" ? "Alias" : "Entreprise",
+          type: "text",
+          required: true,
+        },
         { name: "quantite", label: "Quantité", type: "integer", required: true },
         { name: "choix", label: "Choix", type: "multi", options: ["A", "B"], required: false },
         { name: "document", label: "Document", type: "file", required: false },
       ];
-      profileModelId = (await c.query<{ id: string }>(
+      const insertedProfile = await c.query<{ id: string }>(
         "INSERT INTO fiche_collectes(organization_id,key,label,fields) VALUES($1,$2,$3,$4::jsonb) RETURNING id",
         [org, key, "Profil M02", JSON.stringify(fields)],
-      )).rows[0]!.id;
-      await c.query("INSERT INTO fiche_collecte_versions(fiche_collecte_id,version,key,label,fields) VALUES($1,1,$2,$3,$4::jsonb)",
-        [profileModelId,key,"Profil M02",JSON.stringify(fields)]);
-      await c.query("UPDATE chat_links SET profile_model_id=$1 WHERE id=$2 AND organization_id=$3", [profileModelId,link,org]);
+      );
+      profileModelId = insertedProfile.rows[0]?.id ?? null;
+      if (profileModelId === null) throw new Error("Modèle de profil non créé");
+      await c.query(
+        "INSERT INTO fiche_collecte_versions(fiche_collecte_id,version,key,label,fields) VALUES($1,1,$2,$3,$4::jsonb)",
+        [profileModelId, key, "Profil M02", JSON.stringify(fields)],
+      );
+      await c.query(
+        "UPDATE chat_links SET profile_model_id=$1 WHERE id=$2 AND organization_id=$3",
+        [profileModelId, link, org],
+      );
     }
     async function person(name: string) {
-      const email = twoFactorRecipe ? `${name.toLowerCase()}-${run}-${label}@m04.example.test` : passwordRecipe ? `${name.toLowerCase()}-${run}@m03.example.test` : profileRecipe ? `${name.toLowerCase()}-${run}@m02.example.test` : `${name.toLowerCase()}-${run}-${label}@m01.example.test`;
-      const password = passwordRecipe ? sharedM03Password : secret();
+      const email = twoFactorRecipe
+        ? `${name.toLowerCase()}-${run}@m04.example.test`
+        : passwordRecipe
+          ? `${name.toLowerCase()}-${run}@m03.example.test`
+          : profileRecipe
+            ? `${name.toLowerCase()}-${run}@m02.example.test`
+            : `${name.toLowerCase()}-${run}-${label}@m01.example.test`;
+      const password = twoFactorRecipe
+        ? sharedM04Passwords[name as keyof typeof sharedM04Passwords]
+        : passwordRecipe
+          ? sharedM03Password
+          : secret();
       const id = (
         await c.query(
           "INSERT INTO app_users(nom,nature,email,organization_id,link_id) VALUES($1,'physique',$2,$3,$4) RETURNING id",
@@ -272,9 +411,20 @@ async function fixture(label: string, selected: { id: string; version: string } 
         )
       ).rows[0].id;
       if (fieldName !== null && profileModelId !== null) {
-        await c.query("UPDATE app_users SET profile_model_id=$1,profile_model_version=1,profile_data=$2::jsonb WHERE id=$3",
-          [profileModelId, JSON.stringify({ [fieldName]: name + "-" + label, quantite: 0, choix: ["A"],
-            document: "private-storage-reference-m02", historical: false }), id]);
+        await c.query(
+          "UPDATE app_users SET profile_model_id=$1,profile_model_version=1,profile_data=$2::jsonb WHERE id=$3",
+          [
+            profileModelId,
+            JSON.stringify({
+              [fieldName]: `${name}-${label}`,
+              quantite: 0,
+              choix: ["A"],
+              document: "private-storage-reference-m02",
+              historical: false,
+            }),
+            id,
+          ],
+        );
       }
       await c.query(
         "INSERT INTO app_user_registrations(organization_id,app_user_id,link_id,active) VALUES($1,$2,$3,true)",
@@ -304,7 +454,7 @@ async function fixture(label: string, selected: { id: string; version: string } 
       "INSERT INTO chat_messages(conversation_id,role,content) VALUES($1,'assistant',$2)",
       [conversation, marker],
     );
-    return { alice, bob, fieldName,linkId:link };
+    return { alice, bob, fieldName, linkId: link, conversationId: conversation };
   });
   return { ...actors, token, marker };
 }
@@ -318,28 +468,37 @@ async function main() {
     await disableImporter();
   }
   const results: string[] = [];
-  const foreign = profileRecipe || passwordRecipe || twoFactorRecipe ? await fixture("other", null) : null;
+  const iframe = qualificationRecipe ? await importIframe() : null;
+  const foreign =
+    profileRecipe || passwordRecipe || twoFactorRecipe ? await fixture("other", null) : null;
   for (const [label, version] of [
     ["starter-new", candidate],
     ["starter-old", "1.10.2"],
     ["native", null],
+    ...(iframe ? ([["iframe", iframe.version]] as const) : []),
   ] as const) {
     if (version && importErrors.includes(version)) {
       results.push(`${label}: FAIL (import)`);
       continue;
     }
-    const selected = version ? await template(version) : null;
+    const selected = label === "iframe" ? iframe : version ? await template(version) : null;
     if (version) assert(selected, `Starter ${version} absent`);
     const f = await fixture(label, selected);
     const env = {
       ...process.env,
       CI: "false",
       E2E_BASE_URL: base,
-      ONIR_ACCOUNT_M01: profileRecipe || passwordRecipe || twoFactorRecipe ? "0" : "1",
-      ONIR_ACCOUNT_M04:twoFactorRecipe?"1":"0",
-      ONIR_ACCOUNT_M04_ADMIN_EMAIL:twoFactorRecipe?recipeAdminEmail:"",
-      ONIR_ACCOUNT_M04_ADMIN_PASSWORD:twoFactorRecipe?recipeAdminPassword:"",
-      ONIR_ACCOUNT_M04_LINK_ID:f.linkId,
+      ONIR_ACCOUNT_M01:
+        profileRecipe || passwordRecipe || twoFactorRecipe || qualificationRecipe ? "0" : "1",
+      ONIR_ACCOUNT_M04: twoFactorRecipe ? "1" : "0",
+      ONIR_ACCOUNT_M05: qualificationRecipe ? "1" : "0",
+      ONIR_ACCOUNT_M05_ADMIN_EMAIL: qualificationRecipe ? recipeAdminEmail : "",
+      ONIR_ACCOUNT_M05_ADMIN_PASSWORD: qualificationRecipe ? recipeAdminPassword : "",
+      ONIR_ACCOUNT_M05_LINK_ID: f.linkId,
+      ONIR_ACCOUNT_M05_EDGE_URL: "",
+      ONIR_ACCOUNT_M04_ADMIN_EMAIL: twoFactorRecipe ? recipeAdminEmail : "",
+      ONIR_ACCOUNT_M04_ADMIN_PASSWORD: twoFactorRecipe ? recipeAdminPassword : "",
+      ONIR_ACCOUNT_M04_LINK_ID: f.linkId,
       ONIR_ACCOUNT_M03: passwordRecipe ? "1" : "0",
       ONIR_ACCOUNT_M02: profileRecipe ? "1" : "0",
       ONIR_ACCOUNT_PROFILE_FIELD: f.fieldName ?? "",
@@ -347,7 +506,7 @@ async function main() {
       ONIR_ACCOUNT_OTHER_EMAIL: foreign?.alice.email ?? "",
       ONIR_ACCOUNT_OTHER_PASSWORD: foreign?.alice.password ?? "",
       ONIR_ACCOUNT_NEW_PASSWORD: passwordRecipe ? secret() : "",
-      ONIR_ACCOUNT_VARIANT: version ? "starter" : "native",
+      ONIR_ACCOUNT_VARIANT: label === "iframe" ? "iframe" : version ? "starter" : "native",
       ONIR_ACCOUNT_EXPECT_STARTER_VERSION: version ?? "native",
       ONIR_ACCOUNT_NODE1: node1,
       ONIR_ACCOUNT_NODE2: node2,
@@ -365,51 +524,144 @@ async function main() {
       "ONIR_ACCOUNT_BASIC_PASSWORD",
       "ONIR_ACCOUNT_M01_DB_URL",
       "DATABASE_MIGRATION_URL",
+      "PLATFORM_DATABASE_URL",
+      "DATABASE_URL",
     ])
       delete (env as Record<string, string | undefined>)[key];
     console.log(`\n--- ${label}: Playwright réel ---`);
+    if (qualificationRecipe) {
+      // Real import + real HTTP API. Local edge mapping/storage are fixtures;
+      // the assembled artifact and edge proxy are production code.
+      const { startAccountM05Edge } = await import("./account-m05-edge-local");
+      const edge = selected
+        ? await startAccountM05Edge({
+            pool,
+            org,
+            linkId: f.linkId,
+            token: f.token,
+            apiOrigin: base,
+          })
+        : null;
+      try {
+        env.ONIR_ACCOUNT_M05_EDGE_URL = edge?.url ?? "";
+        const ok = await runBrowser("tests/e2e/registered-account-m05.spec.ts", env, 300000);
+        results.push(`${label}: ${ok ? "PASS" : "FAIL"}`);
+      } finally {
+        await edge?.close();
+      }
+      continue;
+    }
     const result = spawnSync(
       "npx",
       [
         "--no-install",
         "playwright",
         "test",
-        twoFactorRecipe ? "tests/e2e/registered-account-m04.spec.ts" : passwordRecipe ? "tests/e2e/registered-account-m03.spec.ts" : profileRecipe ? "tests/e2e/registered-account-m02.spec.ts" : "tests/e2e/registered-account-m01.spec.ts",
+        twoFactorRecipe
+          ? "tests/e2e/registered-account-m04.spec.ts"
+          : passwordRecipe
+            ? "tests/e2e/registered-account-m03.spec.ts"
+            : profileRecipe
+              ? "tests/e2e/registered-account-m02.spec.ts"
+              : "tests/e2e/registered-account-m01.spec.ts",
         "--workers=1",
         "--retries=0",
       ],
-      { env, stdio: "inherit", timeout: twoFactorRecipe?300000:240000 },
+      { env, stdio: "inherit", timeout: twoFactorRecipe ? 300000 : 240000 },
     );
     let ok = result.status === 0 && !result.error;
     if (profileRecipe && f.fieldName !== null) {
-      const persisted = (await pool.query(
-        "SELECT profile_data FROM app_users WHERE organization_id=$1 AND id=$2", [org, f.alice.id],
-      )).rows[0]?.profile_data;
-      const preserved = persisted?.historical === false && persisted?.document === "private-storage-reference-m02";
+      const persisted = (
+        await pool.query("SELECT profile_data FROM app_users WHERE organization_id=$1 AND id=$2", [
+          org,
+          f.alice.id,
+        ])
+      ).rows[0]?.profile_data;
+      const preserved =
+        persisted?.historical === false && persisted?.document === "private-storage-reference-m02";
       console.log(`${label}: historical false + document readonly conservés = ${preserved}`);
       ok = ok && preserved;
     }
     if (passwordRecipe) {
-      const row = (await pool.query(
-        `SELECT c.credential_version,(SELECT count(*)::int FROM app_user_sessions s
+      const row = (
+        await pool.query(
+          `SELECT c.credential_version,(SELECT count(*)::int FROM app_user_sessions s
             WHERE s.app_user_id=c.app_user_id AND s.credential_version=1 AND s.revoked_at IS NULL) AS old_sessions
-            FROM app_user_credentials c WHERE c.app_user_id=$1`, [f.alice.id],
-      )).rows[0];
-      const other = (await pool.query("SELECT credential_version FROM app_user_credentials WHERE app_user_id=$1",[foreign?.alice.id])).rows[0];
-      const proven = row?.credential_version === 2 && row?.old_sessions === 0 && other?.credential_version === 1;
-      console.log(`${label}: version avancée, anciennes sessions révoquées, compte autre application inchangé = ${proven}`);
+            FROM app_user_credentials c WHERE c.app_user_id=$1`,
+          [f.alice.id],
+        )
+      ).rows[0];
+      const other = (
+        await pool.query(
+          "SELECT credential_version FROM app_user_credentials WHERE app_user_id=$1",
+          [foreign?.alice.id],
+        )
+      ).rows[0];
+      const proven =
+        row?.credential_version === 2 && row?.old_sessions === 0 && other?.credential_version === 1;
+      console.log(
+        `${label}: version avancée, anciennes sessions révoquées, compte autre application inchangé = ${proven}`,
+      );
       ok = ok && proven;
     }
-    if(twoFactorRecipe){
-      const row=(await pool.query("SELECT personal_two_factor,credential_version FROM app_user_credentials WHERE app_user_id=$1",[f.alice.id])).rows[0];
-      const other=(await pool.query("SELECT personal_two_factor,credential_version FROM app_user_credentials WHERE app_user_id=$1",[foreign?.alice.id])).rows[0];
-      const proven=row?.personal_two_factor===(version!=="1.14.0")&&row?.credential_version>=(version==="1.14.0"?4:3)&&other?.personal_two_factor===false&&other?.credential_version===1;
+    if (twoFactorRecipe) {
+      const row = (
+        await pool.query(
+          "SELECT personal_two_factor,credential_version FROM app_user_credentials WHERE app_user_id=$1",
+          [f.alice.id],
+        )
+      ).rows[0];
+      const other = (
+        await pool.query(
+          "SELECT personal_two_factor,credential_version FROM app_user_credentials WHERE app_user_id=$1",
+          [foreign?.alice.id],
+        )
+      ).rows[0];
+      const proven =
+        row?.personal_two_factor === (version !== "1.14.0") &&
+        row?.credential_version >= (version === "1.14.0" ? 4 : 3) &&
+        other?.personal_two_factor === false &&
+        other?.credential_version === 1;
       console.log(`${label}: préférence conservée et autre application intacte = ${proven}`);
-      ok=ok&&proven;
+      ok = ok && proven;
     }
     results.push(`${label}: ${ok ? "PASS" : "FAIL"}`);
   }
-  console.log("\n" + results.join("\n"));
+  if (qualificationRecipe) {
+    for (const mode of ["contact", "otp", "anonymous"] as const) {
+      const f = await fixture(`legacy-${mode}`, await template(candidate));
+      // Keep a synthetic registered-era history on this same link to prove
+      // that a non-registered consumer never resumes it (same email).
+      await tx(async (c) => {
+        await c.query("UPDATE chat_links SET identification_mode=$1 WHERE id=$2", [mode, f.linkId]);
+        await c.query(
+          "UPDATE chat_link_channels SET identification_mode=$1 WHERE link_id=$2 AND channel='page'",
+          [mode, f.linkId],
+        );
+      });
+      const env = {
+        ...process.env,
+        CI: "false",
+        E2E_BASE_URL: base,
+        ONIR_ACCOUNT_M05_LEGACY: "1",
+        ONIR_ACCOUNT_M05_LEGACY_MODE: mode,
+        ONIR_ACCOUNT_TOKEN: f.token,
+        ONIR_ACCOUNT_ALICE_EMAIL: f.alice.email,
+        ONIR_ACCOUNT_ALICE_MARKER: f.marker,
+        ONIR_ACCOUNT_M05_OLD_CONVERSATION: f.conversationId,
+      };
+      for (const key of [
+        "ONIR_ACCOUNT_M01_DB_URL",
+        "DATABASE_MIGRATION_URL",
+        "PLATFORM_DATABASE_URL",
+        "DATABASE_URL",
+      ])
+        delete (env as Record<string, string | undefined>)[key];
+      const ok = await runBrowser("tests/e2e/registered-account-m05-legacy.spec.ts", env, 120000);
+      results.push(`legacy-${mode}: ${ok ? "PASS" : "FAIL"}`);
+    }
+  }
+  console.log(`\n${results.join("\n")}`);
   console.log(`Organisation locale de recette conservée: ${org}; importateur désactivé.`);
   if (results.some((r) => r.includes("FAIL"))) process.exitCode = 1;
 }
@@ -419,10 +671,14 @@ main()
     console.error("M01 interrompu:", e instanceof Error ? e.message : "Erreur inconnue");
     process.exitCode = 1;
   })
-  .finally(async()=>{
-    if(twoFactorRecipe){
-      await pool.query("DELETE FROM sessions WHERE user_id=$1",[recipeAdminId]).catch(()=>undefined);
-      await pool.query("UPDATE users SET actif=false WHERE id=$1",[recipeAdminId]).catch(()=>undefined);
+  .finally(async () => {
+    if (needsAdmin) {
+      await pool
+        .query("DELETE FROM sessions WHERE user_id=$1", [recipeAdminId])
+        .catch(() => undefined);
+      await pool
+        .query("UPDATE users SET actif=false WHERE id=$1", [recipeAdminId])
+        .catch(() => undefined);
     }
     await pool.end();
   });

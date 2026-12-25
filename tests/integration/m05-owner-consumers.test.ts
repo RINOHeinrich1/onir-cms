@@ -113,12 +113,12 @@ beforeAll(async () => {
   // setupDb DROPS public. Exact DB name + explicit opt-in protects the live M04B environment.
   const url = new URL(testDatabaseUrl());
   if (
-    process.env.M05_ALLOW_RESET !== "yes" ||
-    url.pathname !== "/onir_m05_suite_test" ||
+    (process.env.M05_ALLOW_RESET !== "yes" && process.env.ONIR_ACCOUNT_M05_ALLOW_RESET !== "yes") ||
+    !["/onir_m05_suite_test", "/onir_account_m05_suite_test"].includes(url.pathname) ||
     !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)
   ) {
     throw new Error(
-      "Use only the disposable loopback DB onir_m05_suite_test and M05_ALLOW_RESET=yes",
+      "Use only the disposable loopback DB onir_m05_suite_test or onir_account_m05_suite_test and M05_ALLOW_RESET=yes",
     );
   }
   process.env.ONIR_FICHE_OWNERSHIP = "true";
@@ -232,16 +232,17 @@ async function search(
     expect(batch.candidates.map((c) => c.recordId)).toEqual(expectedIds);
     if (expectedIds.length) {
       const rows = value(await reader.hydrate(context, [batch], expectedIds));
-      expect(rows.map((f) => f.id)).toEqual(expectedIds);
+      expect(rows.map((f) => f!.id)).toEqual(expectedIds);
       expect(rows[0]?.data.nom).toBe(expected?.marker);
       expect(JSON.stringify(rows)).not.toContain(other.marker);
     }
   });
 }
 const legacy = async (access: FicheAccessContext | undefined, ids: string[] | null = null) =>
-  withFicheAccess(access, () =>
-    pgFicheRepository(runtime).listForModelRuntime!(org, link, modelKey, ids),
-  );
+  withFicheAccess(access, async () => {
+    if (pgFicheRepository(runtime).listForModelRuntime === undefined) return [];
+    return (await pgFicheRepository(runtime).listForModelRuntime?.(org, link, modelKey, ids)) ?? [];
+  });
 function resourceUrl(p: Person) {
   return signedSourceResourceUrl({
     organizationId: org,
@@ -278,11 +279,11 @@ describe("M05 — private consumers, real repositories and non-owner RLS", () =>
     await search(bob, ctx(bob), bob, "separate");
   });
   it("legacy repository: all + explicit foreign ID + no context", async () => {
-    expect((await legacy(ctx(alice))).map((f) => f.id)).toEqual([alice.ficheId]);
-    expect((await legacy(ctx(bob))).map((f) => f.id)).toEqual([bob.ficheId]);
+    expect((await legacy(ctx(alice))).map((f) => f!.id)).toEqual([alice.ficheId!]);
+    expect((await legacy(ctx(bob))).map((f) => f!.id)).toEqual([bob.ficheId!]);
     expect(await legacy(ctx(alice), [bob.ficheId])).toEqual([]);
     expect(await legacy(undefined)).toEqual([]);
-    expect((await legacy(ctx(alice))).map((f) => f.id)).toEqual([alice.ficheId]);
+    expect((await legacy(ctx(alice))).map((f) => f!.id)).toEqual([alice.ficheId!]);
   });
   it("flag OFF remains fail closed even with a registered context", async () => {
     process.env.ONIR_FICHE_OWNERSHIP = "false";
