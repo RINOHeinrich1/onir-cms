@@ -269,6 +269,38 @@ publication, trois stacks SDK, régression owner et contrôles BFCache réels.
 Pas de nouvelle migration ; le flag ADR-0196 reste inchangé. Préproduction,
 S3/domaine réel, activation ou publication exigent autorisation séparée.
 
+
+### Résultats BFCache M05 (complément)
+
+Le Chromium headless shell par défaut de Playwright ne restaure pas les pages
+depuis le BFCache : `pageshow.persisted` reste `false` même sur une page HTML
+triviale, avec `notRestoredReasons.reason = "masked"`. `ignoreDefaultArgs:
+["--disable-back-forward-cache"]` ne suffit pas dans ce mode. La recette
+BFCache utilise donc le Chromium complet (`channel: "chromium"`) avec cette
+option retirée, sans simulation de `pageshow.persisted`.
+
+Résultats réellement observés sur les artefacts standalone enregistrés
+(`runtime standalone` réel, session authentifiée, historique marqueur) :
+
+- Starter candidat 1.14.0 : `pageshow.persisted = true` ;
+- Starter historique 1.10.2 : `pageshow.persisted = true` ;
+- iframe d'organisation synthétique : `pageshow.persisted = true`.
+
+L'assertion `BFCache réel requis sur le standalone registered` est désormais
+obligatoire dans `tests/e2e/registered-account-m05.spec.ts` pour ces trois
+variantes standalone ; la variante native n'expose pas de standalone et reste
+skippée. Après révocation serveur, les scénarios vérifient que le contenu
+privé reste masqué, que la reconnexion est exigée et que l'ancien cookie est
+refusé sur les deux nœuds.
+
+Pages publiques `/l/<token>` : `pageshow.persisted = false` reste observé avec
+le Chromium complet ; la navigation arrière reste sûre (contenu privé masqué,
+formulaire de reconnexion, cookie refusé), mais la restauration BFCache réelle
+n'est pas revendiquée sur cette surface. Les raisons précises de
+non-restauration (`PerformanceNavigationTiming.notRestoredReasons`) n'ont pas
+été collectées dans cette passe ; elles restent à instrumenter avant toute
+conclusion sur la cause (SSE, cache, cookies ou autre raison Chromium).
+
 ## Hors périmètre
 
 Changement d'email de connexion, récupération de mot de passe, authentificateur

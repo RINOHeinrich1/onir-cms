@@ -183,7 +183,12 @@ async function accountJourney(page: Page, url: string) {
     const persisted = await back.evaluate(
       () => localStorage.getItem("m05-bfcache-observed") === "yes",
     );
-    console.log(`M05 navigation arrière sûre; BFCache réellement observé = ${persisted}`);
+    const standalone = edge !== "" && origin === new URL(edge).origin;
+    console.log(
+      `M05 navigation arrière sûre; BFCache réellement observé = ${persisted}; surface = ${standalone ? "standalone" : "publique"}`,
+    );
+    if (standalone)
+      expect(persisted, "BFCache réel requis sur le standalone registered").toBe(true);
     expect(await auth(page, base, saved)).toBe(false);
     expect(await auth(page, node2, saved)).toBe(false);
     await signIn(page, bob);
