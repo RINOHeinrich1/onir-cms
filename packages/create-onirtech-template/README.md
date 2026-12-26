@@ -67,8 +67,7 @@ appeler `ctx.actions.openAccountProfile?.()` (formulaire hôte, recommandé).
 Pour un rendu personnalisé, `loadAccountProfile?.()` retourne
 `{status:"ok", profile}` ou `{status:"error", code, message}` ;
 `updateAccountProfile?.({ revision: profile.revision, prenom: "Alice" })`
-retourne le profil actualisé. Envoyer seulement les modifications souhaitées
-dans `profileData` ; ne jamais inventer un identifiant de compte ou modifier
+retourne le profil actualisé. Envoyer seulement les modifications souhaitées (`nom`/`prenom` au niveau du patch, champs personnalisés dans `profileData`) ; ne jamais inventer un identifiant de compte ou modifier
 l'email de connexion. Sur `PROFILE_CONFLICT`, recharger avant toute nouvelle
 sauvegarde. Respecter `editable`, et ne pas chercher à télécharger les
 ressources privées du profil. Ne pas persister le profil dans un cache partagé.
@@ -97,11 +96,11 @@ Le réglage personnel 2FA est M04.
 La capacité `accountSecurity` et `actions.openAccountSecurity?.()` restent
 inchangées. Le formulaire de préférence, le mot de passe courant et le code
 de confirmation sont **dans l’hôte**, y compris pour un template iframe ;
-aucune action SDK ne reçoit ces secrets. Le réglage obligatoire du créateur
+aucune action de changement de sécurité SDK ne reçoit ces secrets. Le parcours historique de connexion d’un composant de confiance conserve ses signatures ; l’iframe d’organisation utilise l’authentification native du Host. Le réglage obligatoire du créateur
 prime, la préférence est conservée et tout changement personnel confirmé
 provoque une reconnexion. L'activation obligatoire du projet révoque les
 sessions déjà ouvertes de l'application ; ne pas conserver du contenu privé
-après le refus d'une session.
+après le refus d'une session. 2FA exigée (projet OU compte) et SMTP indisponible : connexion refusée, aucune session créée, aucun contournement.
 
 Sur le parcours d'authentification historique (`state.auth.step` =
 `verify_email` ou `two_factor`), tester la présence de l'action additive
@@ -132,9 +131,24 @@ est fourni par l'hôte si nécessaire. Starter 1.14.0 ; ce contrat est inclus da
   d'authentification sont des mocks, pas une preuve de sécurité. Le harness
   écoute uniquement sur 127.0.0.1 ; le générateur par défaut n'annonce pas de
   capacité account et n'ajoute pas automatiquement les boutons.
-- Le runtime standalone vérifie une session réelle au reload. Un export
+- Ne jamais restaurer de données privées persistées ou partagées après logout, refus ou navigation arrière ; l’hôte masque puis revalide. BFCache réel qualifié localement en standalone registered, réserve public/natif conservée. Le runtime standalone vérifie une session réelle au reload. Un export
   précédemment produit doit être reconstruit, après autorisation, pour
   intégrer ce runtime ; les releases historiques restent immuables.
 
 Recette locale : [ADR-0197 M05](../../README-ADR0197-M05-RECETTE.md) ;
 SDK 0.5.0 publié ; aucune publication de Starter sur npm.
+
+### Contrat de développement actuel (ADR-0193/0194/0196/0197)
+
+Le Skill `skills/onirtech-template-sdk/SKILL.md` du dépôt ou `/documentation/skill`
+sur le Host cible fournit les exemples validés et les règles à jour. Les entrées
+interactives déclarées sont des valeurs `runtime` ; `template` désigne le binding
+publié, `assistant` la proposition IA. Seul le serveur fournit `system` et
+`actor`, valide les sources puis les défauts ; `testVariables` ne sont pas des
+valeurs de production. Une vue à revalider ne doit jamais être contournée.
+Les fiches `owner` exigent une session registered du propriétaire ; aucun repli
+partagé, aucun stockage privé persistant, aucune reconstruction de ressource
+signée. Une ressource privée en iframe s’ouvre via le Host selon ses droits.
+Le harness et le preview restent des simulations sans preuve d’autorisation.
+La documentation du dépôt peut évoluer indépendamment de la version npm déjà
+publiée ; vérifiez la version du SDK, du Skill et du Host.

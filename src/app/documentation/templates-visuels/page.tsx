@@ -47,11 +47,12 @@ const CAPABILITY_DESCRIPTIONS: Record<TemplateCapability, { text: string; field:
   },
   accountSecurity: {
     text: "Sécurité du compte inscrit : mot de passe et préférence 2FA email (formulaire hôte)",
-    field: "ctx.state.account / actions.openAccountSecurity()",
+    field: "ctx.state.account.securityAvailable / actions.openAccountSecurity?.()",
   },
   accountProfile: {
     text: "Profil personnel de l’utilisateur inscrit, uniquement à la demande",
-    field: "actions.openAccountProfile() / loadAccountProfile() / updateAccountProfile()",
+    field:
+      "ctx.state.account.profileAvailable / actions.openAccountProfile?.() / loadAccountProfile?.() / updateAccountProfile?.()",
   },
 };
 
@@ -995,6 +996,13 @@ export default function TemplateDocsPage() {
         <code>business_view</code> restent distinctes et passent par <code>message.sources</code>.
       </p>
 
+      <p>
+        Un contrat de vue n’accorde aucun droit à lui seul : il doit être lié à un attachement
+        autorisé pour le projet et la surface. Les vues individuelles et fiches owner exigent une
+        session registered vérifiée ; aucun repli sur des données partagées. En cas de changement de
+        version du contrat, respecter la revalidation du CMS ; ne jamais contourner un refus. Voir
+        le <a href="/documentation/skill">Skill (exemples et règles ADR-0193 à 0197)</a>.
+      </p>
       <h2>13. Références</h2>
       <ul>
         <li>

@@ -83,7 +83,7 @@ export default function ActionsDocsPage() {
           <code>postMessage</code>.
         </li>
         <li>
-          <strong>Iframe</strong> (community, hors SDK v1) : le template envoie{" "}
+          <strong>Iframe</strong> (community, médiation par le Host) : le template envoie{" "}
           <code>{`{ action, payload }`}</code> en <code>postMessage</code>. L&apos;hôte valide
           chaque action avec <code>parseTemplateAction</code> et rejette tout ce qui n&apos;est pas
           conforme.
@@ -294,6 +294,44 @@ export default function ActionsDocsPage() {
         pièces sont en attente. Aucun OCR ni analyse IA n&apos;est effectué.
       </p>
 
+      <h2 id="compte-inscrit">Compte inscrit : actions additives (ADR-0197)</h2>
+      <p>
+        Déclarer seulement les capacités rendues (<code>account</code>, <code>accountProfile</code>,{" "}
+        <code>accountSecurity</code>). Afficher selon <code>state.account.authenticated</code>,{" "}
+        <code>profileAvailable</code>, <code>securityAvailable</code> et la présence des actions
+        optionnelles. Le serveur reste l’autorité. Les anciennes versions conservent les contrôles
+        de secours de l’hôte.
+      </p>
+      <Code>{`// Exemples distincts, à appeler depuis les contrôles UI disponibles.
+// Ne pas exécuter ces actions en séquence ni au montage.
+ctx.actions.logoutAppUser() // Promise<void>, Host confirme la révocation
+ctx.actions.openAccountProfile?.() // void
+ctx.actions.openAccountSecurity?.() // void, aucun argument
+// Profil personnalisé, uniquement si disponible et à la demande :
+const result = await ctx.actions.loadAccountProfile?.()
+if (result?.status === "ok") {
+  await ctx.actions.updateAccountProfile?.({ revision: result.profile.revision, prenom: "Alice" })
+}
+// Renvoi de code sur le parcours historique :
+const auth = ctx.state.auth
+if ((auth?.step === "verify_email" || auth?.step === "two_factor") && auth.challengeId) {
+  await ctx.actions.resendAuthOtp?.({ challengeId: auth.challengeId })
+}`}</Code>
+      <p>
+        Le <a href="/documentation/skill">Skill</a> contient les handlers complets avec les gardes
+        de capacités et d’état, à relier séparément aux boutons.
+      </p>
+      <p>
+        Profil : seuls les champs éditables changent, l’email est en lecture seule, les champs
+        personnalisés passent dans <code>profileData</code> ; en cas de{" "}
+        <code>PROFILE_CONFLICT</code>, relire le profil. Le formulaire de changement de mot de passe
+        et de préférence 2FA est rendu par le Host, sans nouveau transport de secret dans le SDK. Le
+        parcours historique de login des composants de confiance conserve ses signatures ; l’iframe
+        d’organisation utilise l’authentification native de confiance. La révocation du compte
+        démonte le privé, y compris en cas de réponse ambiguë. La 2FA exigée ne peut être contournée
+        si SMTP échoue. Pour le renvoi, utiliser le nouveau challenge du contexte ; aucun code
+        stocké par le template.
+      </p>
       <h2 id="autres">7. request, openMedia, resize, ready</h2>
       <Code>{REQUEST}</Code>
       <ul>

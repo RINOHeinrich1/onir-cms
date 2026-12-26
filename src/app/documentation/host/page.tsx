@@ -62,8 +62,8 @@ export default function HostDocsPage() {
       <p>
         Le runtime unifié expose aussi des{" "}
         <a href="/documentation/conversation-sources">sources conversationnelles typées</a>. Les
-        contrats d’affichage dynamiques sont alimentés par les fiches ; la galerie historique est
-        retirée.
+        contrats d’affichage dynamiques sont alimentés par les fiches ou des vues métier autorisées
+        ; la galerie historique est retirée.
       </p>
 
       <h2 id="principe">1. Le principe</h2>
@@ -81,8 +81,8 @@ export default function HostDocsPage() {
                                                  ▼
                           API / PostgreSQL / LLM`}</Code>
       <p>
-        Conséquence : le template fonctionne <strong>à l&apos;identique</strong> en mock et en
-        production. Seul l&apos;hôte change.
+        Le même contrat de présentation fonctionne en mock et en production ; le mock ne prouve ni
+        l’autorisation réelle, ni les sessions, ni la révocation, ni le SMTP.
       </p>
 
       <div className="doc-callout">
@@ -94,6 +94,14 @@ export default function HostDocsPage() {
       </div>
 
       <h2 id="contexte">2. Ce que le template reçoit</h2>
+      <p>
+        En mode registered, <code>state.account</code> annonce les contrôles effectifs ; ce n’est
+        pas une autorisation. L’hôte vérifie le triplet organisation/lien/utilisateur et garde les
+        secrets. Après refus ou logout, ne pas conserver d’état privé, de profil ni de résultat dans
+        un stockage persistant. En iframe, les opérations et l’ouverture des ressources privées sont
+        médiées par le Host. En preview/harness, données de compte fictives uniquement. Voir{" "}
+        <a href="/documentation/skill">les règles ADR-0196/0197 du Skill</a>.
+      </p>
       <Code>{CONTEXT}</Code>
       <div className="table-scroll">
         <table className="table">
@@ -110,8 +118,8 @@ export default function HostDocsPage() {
                 <code>state</code>
               </td>
               <td>
-                phase (<code>identity</code>/<code>chat</code>), statut, messages,{" "}
-                <code>typing</code>
+                phase (<code>identity</code>/<code>otp</code>/<code>auth</code>/<code>chat</code>),
+                statut, messages, <code>typing</code>
               </td>
               <td>l&apos;hôte (serveur + conversation)</td>
             </tr>

@@ -82,8 +82,11 @@ export default function ConversationSourcesPage() {
         sont pas purgées. Ne jamais reconstruire une URL de stockage.
       </p>
       <p>
-        Les URL signées internes expirent et sont revalidées lors de leur accès. Les URL externes ne
-        sont pas protégées par cette révocation.
+        Les URL signées internes expirent et sont revalidées lors de leur accès. Pour une fiche
+        <code>owner</code> (ADR-0196), une session registered valide du propriétaire est exigée en
+        plus de la signature. Contact, OTP visiteur, anonyme ou session révoquée ne donnent aucun
+        accès. Une URL externe n’est pas protégée par cette révocation. Ne jamais conserver les URL
+        privées ou les résultats privés dans un cache persistant ou partagé.
       </p>
       <p>
         La récupération utilise la stratégie déclarée par le modèle. À défaut de configuration
@@ -106,12 +109,17 @@ export default function ConversationSourcesPage() {
       <p>
         Les formats personnalisés importés en interne sont transportés comme fichiers opaques (
         <code>application/octet-stream</code>). Chaque URL signée porte une extension déclarée (
-        <code>extension=glb</code> par exemple), non une attestation du format. Un template peut
-        télécharger les octets via <code>fetch(url, &#123; credentials: "omit" &#125;)</code> et les
-        interpréter avec son propre moteur de rendu. En iframe, le manifeste doit autoriser
-        l’origine publique du CMS dans <code>network</code>. Le téléchargement forcé en navigation
-        directe protège le transport ; il n’impose pas la représentation. Prévoir un repli et
-        valider les octets avant toute interprétation.
+        <code>extension=glb</code> par exemple), non une attestation du format. Pour une ressource
+        accessible sans session, un template peut télécharger les octets via{" "}
+        <code>fetch(url, &#123; credentials: "omit" &#125;)</code> et les interpréter avec son
+        propre moteur de rendu. En iframe, le manifeste doit autoriser l’origine publique du CMS
+        dans <code>network</code>. Le téléchargement forcé en navigation directe protège le
+        transport ; il n’impose pas la représentation. Prévoir un repli et valider les octets avant
+        toute interprétation. Pour une ressource owner en iframe, utiliser au clic{" "}
+        <code>actions.openMedia(url)</code> avec l’URL absolue HTTP(S) fournie/résolue par le Host :
+        le parent ouvre la ressource et le serveur revalide les droits. Ne pas tenter de fetch
+        anonyme, de proxy ou de reconstruction de signature ; afficher un état indisponible si refus
+        ou expiration.
       </p>
       <h2>Sélection finale des sources</h2>
       <p>
@@ -120,6 +128,16 @@ export default function ConversationSourcesPage() {
         et fournit les valeurs originales. Une liste de sources vide est normale, même si des
         informations ont alimenté la réponse. Le template ne doit ni rechercher les fiches
         manquantes ni déduire les sources à partir du texte.
+      </p>
+      <h2>Sources de vues métier (ADR-0193)</h2>
+      <p>
+        Une source <code>modelKey: &quot;business_view&quot;</code> est publiée par l’assistant si
+        une vue attachée et autorisée a été exécutée. Elle contient les champs typés{" "}
+        <code>date</code>, <code>count</code> et <code>rows</code> (texte JSON d’un extrait ou
+        message vide/limité). Rendre comme les autres sources, avec repli textuel sûr. Ne pas
+        confondre ce texte avec le résultat direct <code>TemplateBusinessViewData</code>. Assistant
+        OFF ou absence de sélection : ne pas fabriquer de carte, ni compléter avec un autre contrat.
+        Respecter l’isolation du propriétaire et remplacer les snapshots du même message.
       </p>
       <h2>Rendu</h2>
       <p>
@@ -147,8 +165,8 @@ export default function ConversationSourcesPage() {
       <p>
         Le streaming de gros fichiers n’est pas pris en charge. Les ressources externes restent hors
         du contrôle du backend. Les URL signées peuvent expirer ; prévoir un état indisponible et
-        utiliser les nouvelles URL fournies lors de la reprise. Les types SDK de cette branche
-        nécessitent une publication avant utilisation externe.
+        utiliser les nouvelles URL fournies lors de la reprise. Les types sont disponibles dans le
+        SDK publié 0.5.0 ; vérifier la compatibilité effective du Host.
       </p>
       <p>
         Voir également le <a href="/documentation/skill">skill SDK</a> et le{" "}

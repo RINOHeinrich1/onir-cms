@@ -1,6 +1,6 @@
 ---
 name: onirtech-template-sdk
-description: Use when creating, modifying, testing, building, validating, or packaging an Onirtech visual template (React, Vue, or vanilla HTML/CSS/JS) with @onirtech/template-sdk. Covers the host contract, capabilities, params, zones d’inspection (ADR-0105), actions, the mock harness, build, validation, packing, and known pitfalls.
+description: Use when creating, modifying, testing, building, validating, or packaging an Onirtech visual template (React, Vue, or vanilla HTML/CSS/JS) with @onirtech/template-sdk. Covers the host contract, business views and runtime filters (ADR-0193/0194), private data and signed resources (ADR-0196), registered accounts (ADR-0197), inspection zones, actions, mock harness, build, validation and packing.
 ---
 
 # Onirtech template SDK
@@ -70,7 +70,7 @@ Template (UI) ──actions──▶ Hôte (harness | dashboard) ──HTTP─�
 ## Démarrage
 
 ```bash
-npx @onirtech/create-onirtech-template <id> --stack react   # ou vue | vanilla
+npx @onirtech/create-onirtech-template@0.2.0 <id> --stack react   # ou vue | vanilla
 cd <id>
 npm install
 npm run dev      # http://localhost:4500
@@ -80,7 +80,7 @@ npm run validate
 npm run pack     # release/<id>-<version>.onirtech-template
 ```
 
-Prérequis : Node.js 22.12+ (LTS 22), npm. Le SDK 0.5.0 et le générateur 0.2.0 sont publiés sur npm ; installation du skill : `npx skills add RINOHeinrich1/onir-cms --skill onirtech-template-sdk`.
+Prérequis : Node.js 22.12+ (LTS 22), npm. Le SDK 0.5.0 et le générateur 0.2.0 sont publiés sur npm. Le générateur initialise le projet ; le SDK est sa dépendance de développement/runtime. Vérifier `npm ls @onirtech/template-sdk` après installation. Installation/mise à jour du skill (indépendante de npm) : `npx skills add RINOHeinrich1/onir-cms --skill onirtech-template-sdk`. Vérifier la révision du skill installé et celle du Host cible ; une publication npm n'active ni les fonctionnalités du Host ni une nouvelle version de template.
 
 ## Structure d'un projet
 
@@ -120,7 +120,13 @@ type TemplateContext = {
     status: "en_cours" | "finalisee";
     messages: TemplateMessage[];
     typing: boolean;
-    account?: { mode: "registered"; authenticated: boolean };
+    auth?: TemplateAuthState;
+    account?: {
+      mode: "registered";
+      authenticated: boolean;
+      profileAvailable?: boolean;
+      securityAvailable?: boolean;
+    };
   };
   resources: {
     data?: Record<string, unknown>;
@@ -128,6 +134,8 @@ type TemplateContext = {
   };
 };
 ```
+
+Ce bloc est un extrait de présentation, pas une redéfinition des types : importer les types du SDK (`TemplateContext`, `TemplateAuthState`, `TemplateMessage`).
 
 Propriétés utiles de `TemplateMessage` : `id`, `role`, `content`, `at`,
 `sources?`, `attachments?`, `userState?`, `authorName?`. Rendre le texte et
@@ -145,7 +153,9 @@ Capacités et données :
 | `fallback` | `state.fallback`, `actions.selectFallback()` | absent |
 | `data` | `ctx.resources.data`, `ctx.data.load(key, options?)` | contrats `data` indisponibles |
 | `history` | `actions.loadConversations()`, `openConversation(id)`, `startConversation()` | historique navigable indisponible |
-| `account` | interface du compte inscrit, `state.account`, `actions.logoutAppUser()` | bouton de secours hôte |
+| `account` | déconnexion, `state.account`, `actions.logoutAppUser()` | bouton de secours hôte |
+| `accountProfile` | `state.account.profileAvailable`, actions optionnelles de profil | formulaire/contrôle de secours hôte |
+| `accountSecurity` | `state.account.securityAvailable`, `actions.openAccountSecurity?.()` | contrôle de secours hôte |
 
 ## Identification (`identificationModes`)
 
@@ -161,30 +171,28 @@ rendre :
   affiche `OtpGate` à la place ;
 - le template ne fait jamais l'authentification OTP lui-même : il utilise les
   actions du host ;
-- `registered` (utilisateur inscrit, ADR-0177) : compte `app_user`, email + mot de passe, vérification email et 2FA optionnelle ; uniquement sur lien standard + canal page ;
+- `registered` (utilisateur inscrit, ADR-0177) : compte `app_user`, email + mot de passe, vérification email et 2FA effective si imposée par le projet ou activée personnellement ; uniquement sur lien standard + canal page ;
 - actions hôte `registerAppUser`, `loginAppUser`, `verifyAuthOtp`, `logoutAppUser` et état `ctx.state.auth` (`step`, `email`, `challengeId`, `message`, `error`) ;
 - le template ne stocke jamais mot de passe, cookie ou jeton de session ;
 - ADR-0197 M01 : déclarer `account` seulement si le template fournit une
   déconnexion accessible. Afficher l'action lorsque `ctx.state.account?.authenticated === true`.
   Cette indication ne donne aucun droit côté serveur ; l'état peut être absent
-  sur un ancien hôte. Appeler `ctx.actions.logoutAppUser()`, sans masquer soi-même
-  les messages ni créer une nouvelle session. L'hôte démonte le runtime pendant
+  sur un ancien hôte. Appeler `ctx.actions.logoutAppUser()` ; ne pas simuler la déconnexion en effaçant seulement les messages ni créer soi-même une nouvelle session. Nettoyer l’état local au démontage. L'hôte démonte le runtime pendant
   l'opération et recharge après confirmation ; en cas d'erreur, il propose de
   réessayer. Ne pas interpréter une erreur comme une déconnexion réussie.
-  Sans capacité `account`, le host rend le contrôle de secours. Les opérations
-  de profil et de sécurité ne sont pas encore disponibles dans M01 ;
+  Sans capacité `account`, le host rend le contrôle de secours. Profil et sécurité ont leurs propres capacités additives (`accountProfile`, `accountSecurity`) ; ne pas déduire leur disponibilité de `account` seul ;
 - sans rendu `registered` dans le template, l’hôte affiche son écran d’authentification de secours ;
 - le fallback host ne change jamais le mode effectif du lien ;
 - capacité `history` en mode `registered` : `loadConversations`, `openConversation` et `startConversation` retournent uniquement les conversations créées en mode `registered` pour l’`app_user` connecté sur ce lien (ADR-0178).
 
 ## Données d’affichage dynamiques : galerie, album, bibliothèque, catalogue
 
-Toutes les données métier proviennent des fiches. Une galerie est une présentation
+Les données métier proviennent des fiches ou des résultats de vues métier autorisées. Une galerie est une présentation
 choisie par le template, pas une source spéciale du CMS.
 
 - Déclarer la capacité `data` et un contrat de données dans `data.contracts`
   du manifeste (clé, libellé, description, version, schéma, `inputs` et mode `eager` ou `lazy`). L’exploitant associe le
-  contrat à un modèle de fiches et configure les mappings et filtres dans le CMS
+  contrat à un modèle de fiches (mappings et filtres) ou à un attachement de vue métier dans le CMS
   (paramètres d’affichage dynamiques, ADR-0161).
 - Pour un contrat `eager`, lire `ctx.resources.data?.[key]` : la valeur est
   directement le contenu du contrat (par exemple `{ "items": [...] }`). Pour un
@@ -192,9 +200,9 @@ choisie par le template, pas une source spéciale du CMS.
   déclarées (`options.inputs` si nécessaire). Le retour a exactement la forme :
 
   ```ts
-  type TemplateDataResult<T> =
+  type DataResult<T> =
     | { status: "ok"; data: T; meta: { cached: boolean; generatedAt: string; revision: number; truncated: boolean } }
-    | { status: "error"; code: string; message: string };
+    | { status: "error"; code: DataErrorCode; message: string; fieldErrors?: { path: string; message: string }[] };
   ```
 
   Pour un contrat de collection, `T` est `{ items: Item[] }`. Ne jamais déballer
@@ -252,7 +260,7 @@ Une donnée de contexte peut toujours être reformulée dans le texte. Lire les
 ressources associées aux messages sans élargir la sélection du moteur.
 
 ```ts
-// Types exportés par le SDK de cette branche
+// Types exportés par le SDK publié 0.5.0
 import type { ConversationSource, SourceField, SourceObject } from "@onirtech/template-sdk";
 // source : { id, modelKey, label, fields: SourceField[] }
 // field : { key, label, type, value, unit?, mime? }
@@ -269,7 +277,7 @@ import type { ConversationSource, SourceField, SourceObject } from "@onirtech/te
 - N'autoriser que les URL HTTP(S) et les chemins de ressources autorisés du Host. Refuser les URL de schéma dangereux et les routes API internes non prévues pour le rendu. Pour les liens externes, utiliser `rel="noopener noreferrer"`.
 - Un type inconnu doit avoir un repli textuel sûr ; ne jamais interpréter sa valeur comme HTML.
 - Les ressources internes et externes peuvent être présentes dans les sous-fiches. Pour un champ `file`, `mime` est indicatif et peut être absent (notamment en cas de liste hétérogène). Prévoir un lien de téléchargement sûr par défaut ; ne rendre une image, un lecteur audio ou vidéo que si le type/MIME est compatible. Les documents internes PDF, DOCX et TXT UTF-8 sont servis en téléchargement. Les formats et limites de fichiers sont déclarés dans le modèle, non par le template.
-- Le backend prend en charge les nouveaux imports PNG/JPEG/WebP/GIF/AVIF, PDF/DOCX/TXT UTF-8, MP3/WAV/Ogg, MP4/WebM (10 Mio maximum). Ne pas supposer qu'un fichier référencé est disponible ou que son contenu binaire a été analysé par l'IA. Les URL signées expirent, sont revalidées et peuvent renvoyer 404 ; prévoir un état indisponible, ne pas reconstruire les paramètres, et ne pas contourner le Host. La réouverture de la conversation peut fournir de nouvelles URL. Les liens externes restent hors du contrôle du backend.
+- Le backend prend en charge les nouveaux imports PNG/JPEG/WebP/GIF/AVIF, PDF/DOCX/TXT UTF-8, MP3/WAV/Ogg, MP4/WebM (10 Mio maximum). Ne pas supposer qu'un fichier référencé est disponible ou que son contenu binaire a été analysé par l'IA. Les URL signées expirent, sont revalidées et peuvent renvoyer 404 ; prévoir un état indisponible, ne pas reconstruire les paramètres, et ne pas contourner le Host. Pour une ressource individuelle, une URL valide ne suffit pas : la session du propriétaire doit encore être valide (voir la section ADR-0196). La réouverture de la conversation peut fournir de nouvelles URL. Les liens externes restent hors du contrôle du backend.
 - La projection borne la profondeur à 3, les objets à 40 champs et les collections à 20 lignes ; elle applique un budget par source. Un tableau n'est pas nécessairement exhaustif. Les descendants ne sont pas indexables à ce stade.
 - Les sources sélectionnées et leurs URLs sont transmises avec la réponse. Ne déclencher aucune recherche complémentaire. Charger les fichiers indépendamment du texte : image avec `loading="lazy"`, audio/vidéo avec `preload="none"`, document au clic. Remplacer le snapshot du même `id` sans créer de doublon et préserver les lecteurs inchangés. Ne pas fusionner les sources avec un état local périmé.
 - Prendre en charge `sources` dans le widget et la pleine page. Tester aussi les messages sans sources et la réouverture d'une conversation.
@@ -673,7 +681,14 @@ Contrôles navigateur (`npm run dev`, http://localhost:4500) :
 - l'élément se monte, le Shadow DOM contient l'UI ;
 - identité → chat ; envoi → `typing` → réponse ;
 - `finish` → statut finalisée ;
-- aucun `pageerror` (le 404 `favicon.ico` est sans impact).
+- aucun `pageerror` (le 404 `favicon.ico` est sans impact) ;
+- si déclaré : vue métier lazy/eager, filtre absent/null/scalaire, cas vide/tronqué/refus,
+  sources `business_view` et message sans source, réconciliation des snapshots ;
+- si registered : profil, sécurité, déconnexion/reconnexion simulés, état refusé,
+  sans donnée privée persistée. Si Host réel autorisé : contrôle des droits et
+  ressources, deux comptes successifs, navigation arrière ; signaler BLOCKED
+  si accès absent. Utiliser Chromium complet pour une preuve BFCache réelle,
+  vérifier `pageshow.persisted` et non un simple `goBack()` ; pas de simulation.
 
 Contrôles de cohérence :
 
@@ -722,7 +737,7 @@ Contrôles de cohérence :
   `/documentation/template-migration` (prompt distinct).
 - ADR-0019 (packages UI-only), ADR-0020 (capacités), ADR-0023 (paramètres),
   ADR-0024 (SDK), ADR-0095 (paramètres structurés `object`/`array`),
-  ADR-0105 (curseur d’inspection et zones).
+  ADR-0105 (curseur d’inspection et zones), ADR-0193 (vues métier), ADR-0194 (paramétrage runtime), ADR-0196 (propriété individuelle), ADR-0197 (compte inscrit).
 
 ### Formats personnalisés : le template choisit son rendu
 
@@ -734,8 +749,8 @@ métadonnée déclarative signée, y compris si le champ contient plusieurs fich
 Ne pas reconstruire, modifier ou journaliser l’URL signée. Le serveur impose un
 téléchargement lors d’une navigation directe, mais **le template reste libre de
 récupérer et interpréter les octets** avec son propre parseur ou moteur de rendu.
-Utiliser `fetch(url, { credentials: "omit" })`, vérifier `response.ok`, puis
-`response.arrayBuffer()`. Une iframe doit autoriser l’origine publique du CMS
+Pour les ressources signées accessibles sans cookie (non privées), utiliser `fetch(url, { credentials: "omit" })`, vérifier `response.ok`, puis
+`response.arrayBuffer()`. Ne pas appliquer ce mode aux ressources `owner` qui exigent une session ; voir ADR-0196 ci-dessous. Une iframe doit autoriser l’origine publique du CMS
 dans son manifeste `network` (CSP `connect-src`). La route signée accepte CORS
 sans credentials ; les endpoints dashboard restent privés. Prévoir un
 téléchargement ou un état indisponible en repli. Ne jamais exécuter un fichier
@@ -745,7 +760,7 @@ contenu ; le parseur doit valider les octets.
 
 ## Vues métier (`business_view`) — contrat de données
 
-Une vue métier est un contrat de données public `TemplateBusinessViewData`.
+Une vue métier expose le type public du SDK `TemplateBusinessViewData` ; cela ne signifie pas que les données sont publiques.
 Elle se consomme **uniquement** via `ctx.data.load(key, options?)` (ou
 `ctx.resources.data?.[key]` pour un contrat `eager`), comme un contrat
 `fiche_model` ; ne jamais créer une seconde API de chargement.
@@ -759,61 +774,289 @@ Elle se consomme **uniquement** via `ctx.data.load(key, options?)` (ou
   ["data"]`, le contrat dans `data.contracts[]` avec `provider: "business_view"`,
   la clé du contrat, sa version, ses `inputs` et un schéma compatible.
 
-### Forme réellement retournée par le runtime
+### Exemple complet du bloc de manifeste (ventes par catégorie)
 
-```ts
-type TemplateBusinessViewData = {
-  columns: { key: string; label?: string; type: string }[];
-  rows: (readonly unknown[])[];
-  rowCount: number;
-  truncated: boolean;
-  emptyResult: boolean;
-  resolvedParameters: Record<string, unknown>;
-  executedAt: string;
-  contractVersion: number;
-  visualizationHint?: Record<string, unknown>;
-};
+Ajouter ce bloc au manifeste source d'un projet généré, en conservant ses autres
+capacités et contrats. Le générateur produit les autres champs obligatoires (UI,
+identifiant, version, réseau, etc.). L'exploitant publie un binding pour `ventes`
+vers un **attachement** autorisé de la vue, pour le lien et la surface d'usage ;
+le template ne choisit pas `attachmentId`, `linkId`, l'organisation ni des IDs de
+vue à l'exécution. Exposer les colonnes `categorie` et `total` et autoriser la
+source `runtime` du paramètre facultatif `categorie` sur la vue et son attachement.
+
+<!-- skill-example: business-view-manifest -->
+```json
+{
+  "capabilities": ["data"],
+  "data": {
+    "contracts": [{
+      "provider": "business_view",
+      "key": "ventes",
+      "label": "Ventes par catégorie",
+      "description": "Totaux calculés par le CMS pour le périmètre autorisé",
+      "version": 1,
+      "loading": "lazy",
+      "inputs": [{ "key": "categorie", "type": "string", "required": false }],
+      "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["columns", "rowCount", "truncated", "emptyResult", "resolvedParameters", "executedAt", "contractVersion"],
+        "properties": {
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true,
+              "required": ["key", "type"],
+              "properties": { "key": { "type": "string" }, "label": { "type": "string" }, "type": { "type": "string" } }
+            }
+          },
+          "rowCount": { "type": "integer" },
+          "truncated": { "type": "boolean" },
+          "emptyResult": { "type": "boolean" },
+          "resolvedParameters": { "type": "object", "additionalProperties": true },
+          "executedAt": { "type": "string" },
+          "contractVersion": { "type": "integer" }
+        }
+      }
+    }]
+  }
+}
 ```
 
-Le template reçoit `result.data` tel quel : afficher les colonnes et les lignes
-selon `columns[]`, sans recalculer la logique métier, les agrégats, les filtres
-ou les règles de l’exploitant. Ne pas déduire de totaux d’un extrait tronqué.
+Le sous-ensemble JSON Schema du CMS exige `items` homogène pour un tableau :
+il ne sait pas décrire les cellules hétérogènes de `rows` avec `oneOf`, des tuples
+ou `type: "null"`. Comme les exemples officiels A/B, laisser `rows` dans les
+propriétés additionnelles et **vérifier le tableau et les cellules par type** au
+rendu. Le runtime fournit `rows` ; ne pas le fabriquer lorsque le retour est
+invalide. `additionalProperties` n'étend jamais les autorisations du serveur.
 
-### Paramètres et valeurs
+Fixture de développement `harness-data.json` (données fictives, réponse par
+`default` du harness, pas une requête réelle à la vue) :
 
-- Déclarer les `inputs` dans le contrat ; ils sont validés par le serveur.
-- Distinguer **absence** (`input` omis), **`null` explicite** (`null` est
-  transporté et le contrat décide de sa validité), `0`, `false` et `""`.
-- `system` et `actor` (identité authentifiée, organisation, lien, dates) sont
-  fournis exclusivement par le serveur : un template ne peut jamais les inventer
-  ni les passer comme entrée.
-- Les valeurs par défaut sont appliquées côté hôte ; ne pas les simuler.
+<!-- skill-example: business-view-fixture -->
+```json
+{
+  "ventes": {
+    "default": {
+      "columns": [{ "key": "categorie", "type": "string" }, { "key": "total", "type": "number" }],
+      "rows": [["A", 100], ["B", 200], ["C", 0]],
+      "rowCount": 3,
+      "truncated": false,
+      "emptyResult": false,
+      "resolvedParameters": {},
+      "executedAt": "2026-01-01T00:00:00.000Z",
+      "contractVersion": 1
+    }
+  }
+}
+```
 
-### États à rendre
+### Forme réellement retournée par le runtime
 
-Prévoir explicitement : chargement, succès, **vide** (`emptyResult` ou
-`rowCount === 0`), **tronqué** (`truncated`), erreur (`status: "error"` avec
-`code`/`message`), accès refusé (`DATA_UNAUTHORIZED`), contrat incompatible
-(`DATA_CONTRACT_INVALID`/`DATA_PROVIDER_ERROR`) et absence de binding
-(`DATA_UNBOUND`). En cas d’erreur, afficher un message humain sans données
-inventées.
+Importer `TemplateBusinessViewData` depuis le SDK 0.5.0 : `columns` (clé, label
+facultatif, type), `rows` (cellules hétérogènes en lecture seule), `rowCount`,
+`truncated`, `emptyResult`, `resolvedParameters`, `executedAt`, `contractVersion`
+et éventuellement `visualizationHint`. Ne pas confondre `data.contracts[].version`
+(version du contrat du template) et `contractVersion` (version du contrat de
+paramètres de la vue). Le SDK ne fournit pas de moteur de graphiques dédié ;
+le template choisit son rendu, sans recalculer la logique métier ni déduire un
+total d'un extrait tronqué. `resolvedParameters` ne doit pas servir à déduire
+l'identité : les paramètres sensibles et réservés ne sont pas exposés.
 
-### Direct vs conversationnel
+### Filtre interactif et états de rendu
 
-- **Vue métier directe** : contrat `provider: "business_view"` dans
-  `data.contracts` + `ctx.data.load`.
-- **Sources conversationnelles** : `message.sources` (capacité `messages`) ;
-  ne pas utiliser un contrat de données pour compléter artificiellement une
-  réponse. Les sources génériques restent rendues par le renderer de sources.
+<!-- skill-example: business-view-filter -->
+```ts
+import type { OnirtechContext, TemplateBusinessViewData } from "@onirtech/template-sdk";
 
-### Versionnement et autorisations
+// Fonction locale à appeler au chargement/à la validation du filtre.
+// undefined = absence ; null et chaîne vide ne sont pas des absences (0/false restent des valeurs des autres types d’inputs).
+async function chargerVentes(ctx: OnirtechContext, categorie?: string | null) {
+  return ctx.data.load<TemplateBusinessViewData>("ventes", {
+    inputs: categorie === undefined ? {} : { categorie },
+  });
+}
+```
 
-Respecter la version du contrat, les colonnes exposées et les autorisations
-définies dans le CMS. Une vue individuelle exige une session `registered`
-vérifiée ; ne jamais contourner l’hôte ni appeler une API métier directe. Pour
-toute nouvelle version de template, incrémenter sa version et repacker sans
-écraser une version publiée.
+Exemple : `chargerVentes(ctx, "B")` demande la catégorie B ;
+`chargerVentes(ctx)` laisse le serveur résoudre les valeurs ;
+`chargerVentes(ctx, null)` envoie un null explicite (accepté seulement si nullable
+sur la vue). Dans le contrôle « Toutes », choisir explicitement l'absence si
+c'est la sémantique voulue. Ne pas utiliser `value || default` ni filtrer les
+lignes localement pour prétendre recalculer les totaux. En Vue, passer
+`ctx.value` dans le script. Pour un `eager`, lire `ctx.resources.data?.[key]`
+selon son schéma ; ne pas supposer que la valeur existe.
 
+Prévoir chargement, succès, vide (`emptyResult` ou `rowCount === 0`),
+tronqué (`truncated`), et `status: "error"`. L'UI rend seulement les lignes et
+colonnes reçues, avec un repli sûr pour les cellules inconnues. Ne jamais
+interpréter un résultat vide ou une erreur comme une valeur métier zéro.
+Traiter `DATA_UNBOUND`, `DATA_DISABLED`, `DATA_INPUT_INVALID`, `DATA_TIMEOUT`,
+`DATA_LIMIT`, `DATA_UNAUTHORIZED`, `DATA_CONTRACT_INVALID` et `DATA_PROVIDER_ERROR`
+selon le `DataResult` du SDK. N'inventer aucun code SDK : une incompatibilité ou
+une revalidation peut être exposée via `DATA_PROVIDER_ERROR` ; indiquer que la
+configuration doit être vérifiée. Masquer les données précédentes si le contexte
+ou les droits changent ; ignorer les réponses tardives d'un ancien contexte.
+
+### Paramètres et valeurs (ADR-0194)
+
+- `ctx.data.load(key, { inputs })` transporte uniquement les clés déclarées
+  (`TemplateDataInputValue = string | number | boolean | null`, nombre fini,
+  entier si déclaré `integer`) ; pas de tableau/objet ou filtre SQL libre. Le
+  domaine d'une vue peut avoir d'autres types/bindings serveur, ce n'est pas
+  une extension du transport scalaire du SDK.
+- `system` et `actor` (organisation/dates serveur, utilisateur/lien/conversation
+  vérifiés) viennent uniquement du serveur. Ne jamais les déclarer comme inputs
+  clients, ni fournir `owner_id`, identifier le propriétaire via email, substituer
+  un identifiant à une session, ou inventer une valeur de repli.
+- `runtime` = valeur explicite du consommateur (ex. `inputs.categorie`),
+  `template` = valeur d'un binding de paramètres du template publié résolue côté
+  serveur, `assistant` = proposition IA validée côté serveur. Les trois sont
+  distinctes. Le manifeste ne déclare pas `allowedSources` : ce réglage est
+  celui de la vue et de son attachement dans le CMS.
+- Le serveur rejette d'abord les sources/paramètres non autorisés, puis résout
+  les valeurs présentes par priorité `system > actor > runtime > template > assistant`.
+  Aucune source non autorisée n'est ignorée silencieusement. Réservés `system` /
+  `actor` : aucun consommateur ni défaut ne peut les remplacer.
+- `testVariables` sont uniquement des valeurs de préparation/test de la vue,
+  jamais des données d'exécution. `runtimeDefaults` n'est pas une source : si
+  aucune valeur autorisée n'a été fournie, le défaut valide de l'attachement
+  prime celui de la vue ; aucun défaut sur `system`/`actor`. `null` explicite
+  accepté court-circuite les défauts. `required`/`nullable`, types, contraintes
+  et options sont vérifiés par le serveur ; ne pas suppléer un paramètre absent
+  ou invalide côté UI.
+- Un changement de vue peut être `compatible`, `needs_validation` ou
+  `incompatible`. La validation/revalidation des versions et empreintes revient
+  à l'exploitant ; pas de basculement silencieux, ni contournement avec un
+  contrat antérieur/une autre vue. Afficher l'indisponibilité, demander de
+  vérifier l'attachement/binding et revalider ou republier si nécessaire. Un
+  changement du manifeste impose une nouvelle version du template, pas une
+  modification d'une version installée.
+
+### Direct vs conversationnel (ADR-0193)
+
+- Direct : `provider: "business_view"` + contrat `data` ; ne déclenche pas l'IA.
+- Conversationnel : `message.sources` (capacité `messages`) ; l'assistant choisit
+  les attachements autorisés pour la surface `chat` et propose des paramètres
+  autorisés. ON/OFF est une configuration serveur, pas une option du template.
+  OFF ou aucune sélection valide : aucune carte `business_view` à inventer ;
+  les autres sources peuvent rester présentes. Ne pas appeler `ctx.data.load`
+  pour recréer une carte ni lancer de second chat pour compléter la réponse.
+- La carte réellement publiée a `modelKey: "business_view"`, `id` de
+  l'attachement, `label`, `fields` avec `date` (texte), `count` (nombre),
+  `rows` (texte : JSON d'un échantillon `{ columns, rows }` ou message vide/limité).
+  Ce n'est **pas** `TemplateBusinessViewData` ni une API d'exécution. Rendre par
+  le renderer générique ; si un rendu spécial parse ce texte, valider la forme
+  et prévoir un repli textuel échappé. Ne jamais déduire le total d'un extrait.
+
+<!-- skill-example: business-view-source -->
+```json
+{
+  "id": "attachement-exemple",
+  "modelKey": "business_view",
+  "label": "Ventes par catégorie",
+  "fields": [
+    { "key": "date", "label": "Calcul", "type": "text", "value": "2026-01-01T00:00:00.000Z" },
+    { "key": "count", "label": "Lignes retournées", "type": "number", "value": 1 },
+    { "key": "rows", "label": "Résultat", "type": "text", "value": "{\"columns\":[\"categorie\",\"total\"],\"rows\":[[\"B\",200]]}" }
+  ]
+}
+```
+
+Tester la carte réelle, son absence, `Extrait`, 0 ligne, la réouverture et le
+remplacement du snapshot par `message.id`. Une carte n'est pas une preuve
+supplémentaire d'autorisation. Le catalogue d'attachements, Search V2, la
+planification et SQL restent des responsabilités serveur.
+
+## Données privées et propriété des fiches (ADR-0196)
+
+- `shared` est la politique par défaut ; `owner` est une politique immuable
+  choisie à la création d'un modèle, opt-in expérimental, flag serveur
+  `ONIR_FICHE_OWNERSHIP` désactivé par défaut. Ne pas activer ce flag depuis un
+  template. Une fiche `shared` n'est pas nécessairement publique : les droits
+  du projet, de la surface et des champs s'appliquent toujours.
+- Pour `owner` (fiche ou vue individuelle), session `registered` vérifiée pour
+  l'organisation et le lien, identité déduite par le serveur, jamais par un
+  email/ID fourni par l'UI. Contact, OTP visiteur, anonyme, session expirée ou
+  révoquée n'autorisent pas une fiche privée. `account.authenticated` est une
+  indication d'affichage, pas une preuve d'autorisation. `owner_id` est une
+  projection système en lecture seule côté vues ; ne pas l'écrire en collecte.
+- Aucun repli sur un modèle partagé, une vue globale, un ancien snapshot, un
+  résultat d'Alice ou une recherche directe si Bob reçoit vide/refus. Ne pas
+  essayer de partager/exporter, changer ou migrer le propriétaire depuis le
+  template. Les parcours V1 non pris en charge doivent rester refusés.
+- Les vues individuelles ne partagent pas le cache runtime entre utilisateurs.
+  Côté template, aucun stockage persistant ni cache partagé des profils, fiches,
+  messages privés, résultats, URLs signées ou binaires (localStorage,
+  sessionStorage, IndexedDB, Cache Storage, service worker). Garder seulement
+  l'état en mémoire nécessaire à l'écran courant ; le détruire au démontage,
+  changement de compte/conversation ou refus de session/droits. Ignorer toute
+  réponse asynchrone d'un contexte devenu obsolète. Ne jamais injecter de données
+  privées dans des paramètres de template, journaux ou télémétrie.
+- Ressources privées : la signature de `/api/chat/source-resource` ne suffit pas
+  pour une fiche `owner` ; l'accès revalide la session et la propriété, ainsi que
+  l'autorisation du champ. En iframe d'organisation (origine opaque), ne pas
+  utiliser `fetch(..., { credentials: "omit" })` pour un fichier `owner` ni
+  ajouter des cookies, tokens, CORS ou une route proxy. Pour un clic d'ouverture
+  ou de téléchargement utiliser `ctx.actions.openMedia(url)` avec l'URL HTTP(S)
+  absolue déjà fournie/résolue par l'hôte ; le parent ouvre la ressource et le
+  serveur contrôle la session. Si l'URL n'est pas exploitable ou si le rendu
+  intégré est refusé, afficher un repli/état indisponible ; ne pas reconstruire
+  la signature ou l'origine. Une URL expirée (404) ou révoquée ne doit pas être
+  conservée/rejouée ; à la reprise, utiliser seulement les références fraîches
+  du Host. Le fetch opaque sans credentials concerne les ressources accessibles
+  sans session, non les fichiers privés. Ne jamais loguer une URL signée.
+- Recette avec Host autorisé : Alice puis Bob, même navigateur et autre onglet,
+  autre compte/autre application, anonyme/OTP/contact, ancienne URL/cookie
+  après logout/rotation, ressource expirée naturellement. Vérifier que seules
+  les données du propriétaire apparaissent. Harness = données fictives, pas
+  preuve de RLS, d'autorisation de ressource ou de révocation serveur.
+
+## Compte utilisateur inscrit (ADR-0197)
+
+### Contrôles de compte et renvoi de code
+
+Pour un template de confiance, les handlers suivants sont des fonctions locales
+à relier à des boutons distincts (ne pas les exécuter au montage). Le manifeste
+ne déclare que les contrôles réellement rendus ; les autres restent à l’hôte.
+En iframe, utiliser le bridge/document hôte et les mêmes actions médiées ; le
+formulaire de connexion/inscription est natif et hors de l’iframe non fiable.
+
+<!-- skill-example: account-controls -->
+```ts
+import { hasCapability, type OnirtechContext } from "@onirtech/template-sdk";
+
+function controlesCompte(ctx: OnirtechContext) {
+  const account = ctx.state.account;
+  const connecte = account?.mode === "registered" && account.authenticated;
+  return {
+    deconnexion: connecte && hasCapability(ctx, "account")
+      ? () => ctx.actions.logoutAppUser() : undefined,
+    profil: connecte && account?.profileAvailable === true &&
+      hasCapability(ctx, "accountProfile") && ctx.actions.openAccountProfile
+      ? () => ctx.actions.openAccountProfile?.() : undefined,
+    securite: connecte && account?.securityAvailable === true &&
+      hasCapability(ctx, "accountSecurity") && ctx.actions.openAccountSecurity
+      ? () => ctx.actions.openAccountSecurity?.() : undefined,
+  };
+}
+
+async function renvoyerCode(ctx: OnirtechContext) {
+  const auth = ctx.state.auth;
+  if ((auth?.step === "verify_email" || auth?.step === "two_factor") &&
+      auth.challengeId && ctx.actions.resendAuthOtp) {
+    await ctx.actions.resendAuthOtp({ challengeId: auth.challengeId });
+    // Le Host fournit le nouveau challenge via state.auth ; relire le contexte live.
+  }
+}
+```
+
+Recalculer les contrôles à chaque actualisation du contexte, masquer les
+contrôles personnalisés indisponibles, afficher l'erreur si l'hôte la signale.
+Ne pas conserver les closures d'un contexte privé démonté. Un clic sur profil
+ou sécurité ne signifie pas que l'opération a réussi. Le Host gère les contrôles
+de secours, les formulaires sensibles et le résultat de la déconnexion.
 
 ### Profil personnel — ADR-0197 M02
 
@@ -821,7 +1064,7 @@ Capacité additive `accountProfile`, indépendante de `account` (déconnexion).
 Sur une page registered authentifiée, vérifier
 `ctx.state.account?.profileAvailable === true`. Le bouton « Mon profil » peut
 appeler `ctx.actions.openAccountProfile?.()` (formulaire hôte, recommandé).
-Pour un rendu personnalisé, `loadAccountProfile?.()` retourne
+Pour un rendu personnalisé, `loadAccountProfile?.()` est optionnelle (retour `undefined` si absente), sinon sa promesse retourne
 `{status:"ok", profile}` ou `{status:"error", code, message}` ;
 `updateAccountProfile?.({ revision: profile.revision, prenom: "Alice" })`
 retourne le profil actualisé. Envoyer seulement les modifications souhaitées
@@ -846,7 +1089,7 @@ en cache ni afficher le mot de passe à travers une action template.
 La réussite implique une nouvelle authentification ; ne pas supposer qu'un
 simple clic a changé le mot de passe. Anciennes versions : fallback hôte.
 Harness `?phase=chat&registered=1` : simulation sans aucun secret.
-Le réglage personnel 2FA est M04.
+La préférence 2FA (M04) suit les règles ci-dessous ; pas de récupération de mot de passe sans session dans ce contrat.
 
 
 ### ADR-0197 M04 — Double authentification email personnelle
@@ -854,18 +1097,18 @@ Le réglage personnel 2FA est M04.
 La capacité `accountSecurity` et `actions.openAccountSecurity?.()` restent
 inchangées. Le formulaire de préférence, le mot de passe courant et le code
 de confirmation sont **dans l’hôte**, y compris pour un template iframe ;
-aucune action SDK ne reçoit ces secrets. Le réglage obligatoire du créateur
+aucune action de **changement de sécurité** du SDK ne reçoit ces secrets. Le parcours historique de connexion/inscription d’un web-component de confiance conserve `loginAppUser`/`registerAppUser` et `verifyAuthOtp` avec leurs signatures existantes ; jamais de secret dans le contexte, un stockage ou une iframe non fiable. Le réglage obligatoire du créateur
 prime, la préférence est conservée et tout changement personnel confirmé
 provoque une reconnexion. L'activation obligatoire du projet révoque les
 sessions déjà ouvertes de l'application ; ne pas conserver du contenu privé
-après le refus d'une session.
+après le refus d'une session. Si le projet cesse d’imposer la 2FA, la préférence personnelle reste inchangée. Une indisponibilité SMTP avec 2FA exigée (projet OU compte) bloque explicitement la connexion : aucune session n’est créée, aucun contournement ni code de secours automatique. Ne pas fabriquer une session ou masquer un refus.
 
 Sur le parcours d'authentification historique (`state.auth.step` =
 `verify_email` ou `two_factor`), tester la présence de l'action additive
 `actions.resendAuthOtp?.({challengeId})`. Utiliser le **nouveau**
 `state.auth.challengeId` fourni par l'hôte ; le précédent est invalidé.
 Ne pas transmettre de mot de passe ou de code à cette action de renvoi.
-Les limites et l'autorité sont côté serveur ; les aperçus/harness simulent,
+Les anciens codes ne sont pas réutilisables, les limites et l'autorité sont côté serveur ; les aperçus/harness simulent,
 sans envoi SMTP. Un ancien template reste utilisable ; le bouton de sécurité
 est fourni par l'hôte si nécessaire. Starter 1.14.0 ; ce contrat est inclus dans le SDK 0.5.0.
 
@@ -889,8 +1132,14 @@ est fourni par l'hôte si nécessaire. Starter 1.14.0 ; ce contrat est inclus da
   d'authentification sont des mocks, pas une preuve de sécurité. Le harness
   écoute uniquement sur 127.0.0.1 ; le générateur par défaut n'annonce pas de
   capacité account et n'ajoute pas automatiquement les boutons.
+- Ne pas persister le runtime privé lors de navigation (BFCache), logout,
+  révocation ou changement de compte. L'hôte masque/démonte la vue privée et
+  revalide au retour ; les signaux inter-onglets ne contiennent aucune donnée
+  privée. Ne pas ajouter de stockage ou de mécanisme de restauration concurrent
+  ni supposer qu'un `pageshow` prouve une session. Tester retour arrière et
+  reconnexion avec deux comptes dans le même navigateur.
 - Le runtime standalone vérifie une session réelle au reload. Un export
   précédemment produit doit être reconstruit, après autorisation, pour
   intégrer ce runtime ; les releases historiques restent immuables.
 
-Recette locale : [ADR-0197 M05](../../README-ADR0197-M05-RECETTE.md) ; SDK 0.5.0 publié.
+Recette locale : [ADR-0197 M05](../../README-ADR0197-M05-RECETTE.md) ; SDK 0.5.0 publié. BFCache réellement observé en standalone pour Starter 1.14.0, 1.10.2 et iframe (Chromium complet, `pageshow.persisted === true`) ; navigation arrière sûre mais restauration BFCache public `/l/<token>`/natif non démontrée. Ne pas annoncer une qualification BFCache sur ces surfaces. ADR-0193/0194/0196 : 11 contrôles fonctionnels locaux consolidés sur plusieurs exécutions, pas un run unique ; latence IA variable, S3/DNS/préproduction restant à qualifier. Le harness ne clôture aucune de ces réserves.

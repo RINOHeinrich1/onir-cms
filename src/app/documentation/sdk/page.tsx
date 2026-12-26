@@ -783,7 +783,7 @@ export default function SdkDocsPage() {
               <td>
                 <code>create-onirtech-template</code>
                 <br />
-                <span className="hint">local ; npx après publication npm</span>
+                <span className="hint">npx (générateur 0.2.0 publié)</span>
               </td>
               <td>—</td>
               <td>projet complet</td>
@@ -942,6 +942,26 @@ export default function SdkDocsPage() {
         <code>message.sources</code>.
       </p>
 
+      <p>
+        Les entrées explicites du template sont des valeurs <code>runtime</code> ; les bindings
+        publiés sont des valeurs <code>template</code>. Le serveur vérifie les sources autorisées
+        avant la priorité system, actor, runtime, template, assistant. Les valeurs de test ne sont
+        jamais des défauts runtime ; un null autorisé court-circuite les défauts. En cas de contrat
+        incompatible ou à revalider, afficher un état indisponible, sans fallback arbitraire. Le{" "}
+        <a href="/documentation/skill">Skill</a> fournit un manifeste, un filtre et une fixture
+        validables.
+      </p>
+      <h2 id="comptes-inscrits">Compte inscrit et données privées (ADR-0196/0197)</h2>
+      <p>
+        Les capacités additives <code>account</code>, <code>accountProfile</code> et{" "}
+        <code>accountSecurity</code> déclarent des contrôles UI, pas des droits. Vérifier le
+        contexte effectif et la présence des actions optionnelles. Pour les actions de profil,
+        sécurité et renvoi de code, voir{" "}
+        <a href="/documentation/actions#compte-inscrit">les signatures</a>. L’hôte contrôle la
+        session, rend les formulaires de sécurité et démonte le runtime privé. Les données
+        individuelles ne doivent jamais retomber sur un contexte partagé. Harness et preview sont
+        fictifs, les preuves d’autorisation requièrent un Host réel.
+      </p>
       <h2 id="references">12. Références</h2>
       <ul>
         <li>ADR-0024 — SDK JavaScript des templates visuels (API complète).</li>

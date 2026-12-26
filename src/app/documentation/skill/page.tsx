@@ -14,11 +14,14 @@ const SKILL_MD = readFileSync(join(process.cwd(), SKILL_PATH), "utf8");
 const INSTALL = `# Installer le skill depuis le dépôt public
 npx skills add RINOHeinrich1/onir-cms --skill onirtech-template-sdk`;
 
-const PROMPT = `Crée un template React nommé "album" avec :
-- un paramètre "titre" (défaut « Album souvenirs ») ;
-- la couleur d'accent "#023777" ;
-- un formulaire d'identité puis un chat ;
-- des tests, un build, une validation et un pack.
+const PROMPT = `Crée un template React nommé "ventes" avec :
+- un paramètre "titre" (défaut « Mes ventes ») ;
+- un contrat lazy business_view ventes et un filtre categorie facultatif ;
+- les colonnes/lignes autorisées, états vide/tronqué/refus ;
+- le rendu des sources réellement publiées du chat ;
+- si le projet est registered, les contrôles de compte disponibles via le Host ;
+- des fixtures fictives, tests, build, validation et pack.
+Ne fournis aucun identifiant de propriétaire, ne recalcule pas les totaux.
 Utilise le skill onirtech-template-sdk et vérifie chaque étape.`;
 
 function Doc({ children }: { children: ReactNode }) {
@@ -38,9 +41,9 @@ export default function SkillDocsPage() {
 
       <p>
         Le skill <code>onirtech-template-sdk</code> décrit le contrat hôte, les capacités, les
-        paramètres, les actions, le harness, le build, les vérifications et les pièges connus. Il
-        est conçu pour être chargé par un agent (opencode, Claude Code, Cursor…) au moment où la
-        tâche concerne un template visuel Onirtech.
+        paramètres, les actions, les vues métier, les données privées et les comptes inscrits, le
+        harness, le build et les vérifications. Il est conçu pour être chargé par un agent
+        (opencode, Claude Code, Cursor…) au moment où la tâche concerne un template visuel Onirtech.
       </p>
 
       <h2 id="pourquoi">1. Pourquoi un skill ?</h2>
@@ -108,6 +111,20 @@ export default function SkillDocsPage() {
               <td>React, Vue, vanilla ; manifeste et paramètres</td>
             </tr>
             <tr>
+              <td>Vues métier (ADR-0193/0194)</td>
+              <td>
+                contrat, filtre runtime, versions, sources conversationnelles, exemples vérifiables
+              </td>
+            </tr>
+            <tr>
+              <td>Fiches privées (ADR-0196)</td>
+              <td>isolation registered, accès refusé, cache, ressources signées via le Host</td>
+            </tr>
+            <tr>
+              <td>Compte (ADR-0197)</td>
+              <td>déconnexion, profil, sécurité, 2FA, iframe, standalone et preview</td>
+            </tr>
+            <tr>
               <td>Actions</td>
               <td>identité, envoi, fin, ressources, garde-fous</td>
             </tr>
@@ -150,8 +167,9 @@ export default function SkillDocsPage() {
           Incrémenter <code>version</code> dans le manifeste pour toute mise à jour.
         </li>
         <li>
-          Toujours exécuter <code>npm test</code>, <code>build</code>, <code>validate</code>,{" "}
-          <code>pack</code>.
+          Toujours exécuter <code>npm test</code>, <code>build</code> (React/Vue/TS),{" "}
+          <code>validate</code>, <code>pack</code> et un contrôle navigateur. Le harness ne prouve
+          pas les droits réels.
         </li>
       </ol>
 
@@ -166,7 +184,8 @@ export default function SkillDocsPage() {
       <h2 id="fichier">6. Fichier complet</h2>
       <p>
         Contenu intégral de <code>{SKILL_PATH}</code> — utilisez le bouton <strong>Copier</strong>{" "}
-        pour le réutiliser tel quel.
+        pour le réutiliser tel quel. SDK 0.5.0 et générateur 0.2.0 publiés sur npm ; le Skill est
+        installé séparément. Vérifier la version du Host cible avant tout usage.
       </p>
       <details className="doc-details">
         <summary>Voir le fichier SKILL.md</summary>
