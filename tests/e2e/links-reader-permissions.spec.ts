@@ -23,6 +23,8 @@ let providerLabel: string;
 let draftLabel: string;
 let draftId: string;
 let internalLabel: string;
+let disabledInternalLabel: string;
+let disabledInternalLinkId: string;
 let memberCounter = 0;
 
 function hashPassword(password: string): string {
@@ -169,6 +171,23 @@ test.beforeAll(async () => {
     payload.channels.page.identificationMode = "internal";
     payload.channels.widget.enabled = false;
   });
+
+  disabledInternalLabel = `Assistant interne désactivé ${Date.now()}`;
+  const disabledInternal = await createProject(
+    fixtureA.adminCookie,
+    disabledInternalLabel,
+    (payload) => {
+      payload.identificationMode = "internal";
+      payload.channels.page.enabled = true;
+      payload.channels.page.identificationMode = "internal";
+      payload.channels.widget.enabled = false;
+    },
+  );
+  disabledInternalLinkId = disabledInternal.id;
+  await pool.query(
+    "UPDATE chat_link_channels SET enabled = false WHERE link_id = $1 AND channel = 'page'",
+    [disabledInternalLinkId],
+  );
 });
 
 test.afterAll(async () => {
@@ -196,6 +215,9 @@ test("lecteur : consultation seule, permissions réelles, isolement organisation
   await expect(page.getByRole("heading", { name: fixtureA.label, exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: draftLabel, exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: internalLabel, exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: disabledInternalLabel, exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole("heading", { name: fixtureB.label, exact: true })).toHaveCount(0);
   expect(await page.content()).not.toContain(providerLabel);
 
@@ -294,6 +316,24 @@ test("lecteur : consultation seule, permissions réelles, isolement organisation
   );
   await page.keyboard.press("Escape");
 
+  const disabledInternalCard = page.locator("article.chatbot-card", {
+    has: page.getByRole("heading", { name: disabledInternalLabel, exact: true }),
+  });
+  const disabledInternalMenu = await openProjectMenu(disabledInternalCard);
+  await expect(disabledInternalMenu.getByText("Ouvrir le projet", { exact: true })).toHaveCount(0);
+  await expect(disabledInternalMenu.getByText("Copier le lien", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await disabledInternalCard.getByRole("button", { name: "Consulter", exact: true }).click();
+  const disabledInternalAnalysis = page.getByRole("dialog");
+  await expect(
+    disabledInternalAnalysis.getByRole("heading", { name: "Analyse du chatbot" }),
+  ).toBeVisible();
+  await expect(
+    disabledInternalAnalysis.getByRole("button", { name: "Aperçu", exact: true }),
+  ).toHaveCount(0);
+  expect(new URL(page.url()).pathname).toBe("/liens");
+  await page.keyboard.press("Escape");
+
   await page.screenshot({
     animations: "disabled",
     path: testInfo.outputPath("lecteur-liens.png"),
@@ -324,6 +364,10 @@ test("lecteur : consultation seule, permissions réelles, isolement organisation
   await expect(
     page.getByText(/La modification est réservée aux personnes autorisées/),
   ).toBeVisible();
+  const disabledInternalApercu = await page.goto(`/liens/${disabledInternalLinkId}/apercu`);
+  expect(disabledInternalApercu?.status()).toBe(200);
+  await expect(page.getByText("Paramètres d’affichage", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Enregistrer", exact: true })).toBeDisabled();
   expect((await page.goto(`/donnees?lien=${fixtureA.linkId}`))?.status()).toBe(200);
   expect((await page.goto("/utilisateurs"))?.status()).toBe(200);
   expect(
@@ -450,6 +494,21 @@ test("admin et marketeur : toutes leurs fonctionnalités restent disponibles", a
       });
     }
     await page.keyboard.press("Escape");
+
+    const disabledInternalCard = page.locator("article.chatbot-card", {
+      has: page.getByRole("heading", { name: disabledInternalLabel, exact: true }),
+    });
+    const disabledInternalMenu = await openProjectMenu(disabledInternalCard);
+    await expect(disabledInternalMenu.getByText("Ouvrir le projet", { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await disabledInternalCard.locator("summary.chatbot-card-menu-trigger").click();
+    const disabledInternalPanel = disabledInternalCard.locator(".action-menu-panel");
+    await disabledInternalPanel.getByRole("button", { name: "Analytique", exact: true }).click();
+    const disabledInternalAnalysis = page.getByRole("dialog");
+    await expect(disabledInternalAnalysis).toBeVisible();
+    await disabledInternalAnalysis.getByRole("button", { name: "Aperçu", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/assistants/${disabledInternalLinkId}$`));
+    await page.goto("/liens");
 
     // Selection mode stays available for authorized roles.
     await page.getByRole("button", { name: "Sélectionner", exact: true }).click();

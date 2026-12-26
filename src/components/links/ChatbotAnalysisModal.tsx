@@ -2,6 +2,7 @@
 
 import { Modal } from "@/components/ui/Modal";
 import { channelsForLink, chatLinkBlockReason, chatLinkQuota } from "@/domain/entities/chat";
+import { assistantOpeningFor } from "./assistant-opening";
 import type { AiProviderOption, ChatLinkRow } from "./types";
 
 function formatDate(value: string | null): string {
@@ -55,10 +56,8 @@ export function ChatbotAnalysisModal({
   const blockReason = chatLinkBlockReason(link);
   const quota = chatLinkQuota(link);
   const channels = channelsForLink(link);
-  const internalAssistant =
-    channels.page.enabled && channels.page.identificationMode === "internal";
-  const opensInternalAssistant = internalAssistant || link.type === "specifique";
-  const canOpenPreview = link.url !== null && (!opensInternalAssistant || canUseChat);
+  const opening = assistantOpeningFor(link);
+  const canOpenPreview = opening.kind === "internal" ? canUseChat : opening.kind === "public";
   const provider =
     link.aiProviderId === null
       ? "Défaut organisation"

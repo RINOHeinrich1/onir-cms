@@ -121,7 +121,9 @@ test("B05 UI réelle : fichier, réponse perdue après commit, rejeu, export HTT
 
   await page.goto(`/liens/${linkId}/exporter`);
   await expect(page.getByRole("heading", { name: /^Exporter / })).toBeVisible();
-  await page.getByRole("checkbox", { name: /J’ai vérifié le contenu/ }).check();
+  const exportConfirmation = page.getByRole("checkbox", { name: /J’ai vérifié le contenu/ });
+  await page.locator("label.inbox-group-toggle", { hasText: "J’ai vérifié le contenu" }).click();
+  await expect(exportConfirmation).toBeChecked();
   const responsePromise = page.waitForResponse(
     (response) =>
       response.url().endsWith(`/api/links/${linkId}/export`) &&

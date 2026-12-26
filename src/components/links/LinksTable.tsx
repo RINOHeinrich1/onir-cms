@@ -24,6 +24,7 @@ import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
 import { usePagination } from "@/components/ui/use-pagination";
 import { channelsForLink, chatLinkBlockReason } from "@/domain/entities/chat";
 import { resolveActionMenuPlacement } from "./action-menu-placement";
+import { assistantOpeningFor } from "./assistant-opening";
 import { ChatbotAnalysisModal } from "./ChatbotAnalysisModal";
 import { ChatbotTemplatePreview } from "./ChatbotTemplatePreview";
 import { chatbotTemplatePreviewUrl } from "./chatbot-preview-url";
@@ -847,8 +848,9 @@ export function LinksTable({
           const previewUrl = chatbotTemplatePreviewUrl(link);
           const channels = channelsForLink(link);
           const widgetEnabled = channels.widget.enabled;
-          const internal = channels.page.identificationMode === "internal";
-          const canOpenProject = internal ? canUseChat : link.url !== null;
+          const opening = assistantOpeningFor(link);
+          const internal = opening.kind === "internal";
+          const canOpenProject = internal ? canUseChat : opening.kind === "public";
           const showActions =
             canOpenProject ||
             link.url !== null ||
@@ -1042,19 +1044,15 @@ export function LinksTable({
                       >
                         <summary className="action-menu-heading">Actions</summary>
                         <div className="action-menu-group-body">
-                          {internal ? (
+                          {opening.kind === "internal" ? (
                             canUseChat ? (
-                              <a
-                                href={`/assistants/${link.id}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                              >
+                              <a href={opening.href} target="_blank" rel="noopener noreferrer">
                                 <MenuEntryIcon name="external" />
                                 Ouvrir le projet
                               </a>
                             ) : null
-                          ) : link.url !== null ? (
-                            <a href={link.url} target="_blank" rel="noopener noreferrer">
+                          ) : opening.kind === "public" ? (
+                            <a href={opening.href} target="_blank" rel="noopener noreferrer">
                               <MenuEntryIcon name="external" />
                               Ouvrir le projet
                             </a>
@@ -1389,12 +1387,10 @@ export function LinksTable({
                 onClose={() => setDetailsLinkId(null)}
                 onCopy={() => void doCopy(detailsLink)}
                 onPreview={() => {
-                  const internalLink =
-                    channelsForLink(detailsLink).page.identificationMode === "internal";
-                  if (internalLink || detailsLink.type === "specifique")
-                    router.push(`/assistants/${detailsLink.id}`);
-                  else if (detailsLink.url !== null)
-                    window.open(detailsLink.url, "_blank", "noopener,noreferrer");
+                  const opening = assistantOpeningFor(detailsLink);
+                  if (opening.kind === "internal") router.push(opening.href);
+                  else if (opening.kind === "public")
+                    window.open(opening.href, "_blank", "noopener,noreferrer");
                 }}
                 onRegenerate={() => void doRegenerate(detailsLink)}
                 onConversations={() =>

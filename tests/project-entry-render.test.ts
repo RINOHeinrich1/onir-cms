@@ -244,6 +244,36 @@ const internalProjectWithoutUrl: ChatLinkRow = {
   url: null,
 };
 
+const disabledInternalProject: ChatLinkRow = {
+  ...internalProject,
+  id: "project-internal-disabled",
+  label: "Assistant interne désactivé",
+  channels: {
+    page: {
+      channel: "page",
+      enabled: false,
+      identificationMode: "internal",
+      confidentialiteId: null,
+      visualTemplateId: null,
+      visualTemplateVersion: null,
+      visualTemplateConfig: {},
+      visualTemplateParams: {},
+      widgetConfig: {},
+    },
+    widget: {
+      channel: "widget",
+      enabled: false,
+      identificationMode: "anonymous",
+      confidentialiteId: null,
+      visualTemplateId: null,
+      visualTemplateVersion: null,
+      visualTemplateConfig: {},
+      visualTemplateParams: {},
+      widgetConfig: {},
+    },
+  },
+};
+
 const readerCaps = {
   canCreate: false,
   canUpdate: false,
@@ -273,7 +303,13 @@ describe("Espace projets — permissions fines lecteur / admin", () => {
   it("lecteur : aucune action interdite, seules les consultations autorisées restent visibles", async () => {
     await render({
       ...readerCaps,
-      initialLinks: [providerProject, legacyProject, internalProject, internalProjectWithoutUrl],
+      initialLinks: [
+        providerProject,
+        legacyProject,
+        internalProject,
+        internalProjectWithoutUrl,
+        disabledInternalProject,
+      ],
       initialDrafts: [draft],
     });
 
@@ -283,6 +319,7 @@ describe("Espace projets — permissions fines lecteur / admin", () => {
       legacyProject.label,
       internalProject.label,
       internalProjectWithoutUrl.label,
+      disabledInternalProject.label,
       draft.label,
     ]);
     expect(container.textContent).not.toContain("Nouveau projet");
@@ -344,6 +381,11 @@ describe("Espace projets — permissions fines lecteur / admin", () => {
       ),
     ).toBe(false);
 
+    const disabledInternalCard = cardByHeading(disabledInternalProject.label);
+    const disabledInternalPanel = disabledInternalCard.querySelector(".action-menu-panel");
+    expect(disabledInternalPanel?.textContent).not.toContain("Ouvrir le projet");
+    expect(disabledInternalPanel?.textContent).toContain("Copier le lien");
+
     const draftCard = cardByHeading(draft.label);
     expect(draftCard.textContent).toContain("Brouillon");
     expect(draftCard.textContent).toContain("Sauvegardé le");
@@ -355,7 +397,7 @@ describe("Espace projets — permissions fines lecteur / admin", () => {
   it("lecteur : modale analytique en lecture seule et fournisseur non consultable", async () => {
     await render({
       ...readerCaps,
-      initialLinks: [providerProject, legacyProject, internalProject],
+      initialLinks: [providerProject, legacyProject, internalProject, disabledInternalProject],
       initialDrafts: [],
       aiProviders: [
         { id: "provider-a", label: "Fournisseur interdit", preset: "openai", defaultModel: null },
@@ -387,11 +429,18 @@ describe("Espace projets — permissions fines lecteur / admin", () => {
     expect(dialog().textContent).not.toContain("Aperçu");
     expect(dialog().textContent).not.toContain("Modifier");
     await act(async () => closeDialog());
+
+    const disabledInternalCard = cardByHeading(disabledInternalProject.label);
+    await click("Consulter", disabledInternalCard);
+    expect(dialog().textContent).not.toContain("Aperçu");
+    expect(dialog().textContent).not.toContain("Modifier");
+    expect(navigation.push).not.toHaveBeenCalledWith(`/assistants/${disabledInternalProject.id}`);
+    await act(async () => closeDialog());
   });
 
   it("admin et marketeur : toutes les actions autorisées et fournisseurs restent disponibles", async () => {
     await render({
-      initialLinks: [providerProject, legacyProject, internalProject],
+      initialLinks: [providerProject, legacyProject, internalProject, disabledInternalProject],
       initialDrafts: [draft],
       aiProviders: [
         { id: "provider-a", label: "Fournisseur autorisé", preset: "openai", defaultModel: null },
@@ -441,5 +490,13 @@ describe("Espace projets — permissions fines lecteur / admin", () => {
     await click("Analytique", legacyCard);
     expect(dialog().textContent).toContain("Régénérer le lien");
     await act(async () => closeDialog());
+
+    const disabledInternalCard = cardByHeading(disabledInternalProject.label);
+    const disabledInternalPanel = disabledInternalCard.querySelector(".action-menu-panel");
+    expect(disabledInternalPanel?.textContent).toContain("Ouvrir le projet");
+    await click("Analytique", disabledInternalCard);
+    expect(dialog().textContent).toContain("Aperçu");
+    await click("Aperçu", dialog());
+    expect(navigation.push).toHaveBeenLastCalledWith(`/assistants/${disabledInternalProject.id}`);
   });
 });
