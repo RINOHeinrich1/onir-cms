@@ -41,6 +41,20 @@ function fmt(value: unknown): string {
   return String(value);
 }
 
+// Query results are ordered JSON rows, not entities with a guaranteed unique ID.
+// A typed row signature distinguishes values that have the same display label;
+// the occurrence counter preserves every legitimate duplicate. The JSON tuple
+// also avoids delimiter collisions and does not depend on a row's position.
+function withRowKeys<T extends { row: unknown[] }>(entries: readonly T[]) {
+  const occurrences = new Map<string, number>();
+  return entries.map((entry) => {
+    const signature = JSON.stringify(entry.row);
+    const occurrence = (occurrences.get(signature) ?? 0) + 1;
+    occurrences.set(signature, occurrence);
+    return { ...entry, rowKey: JSON.stringify([signature, occurrence]) };
+  });
+}
+
 export function BusinessViewVisualization({
   spec,
   columns,
@@ -405,7 +419,7 @@ export function BusinessViewVisualization({
       plotW = 400 - left - right,
       plotH = 260 - top - bottom;
     const yMax = Math.max(1, ...numericRows.map((entry) => entry.y));
-    const points = numericRows.map((entry, i) => {
+    const points = withRowKeys(numericRows).map((entry, i) => {
       const x = numericRows.length > 1 ? (i / (numericRows.length - 1)) * plotW + left : left;
       const y = top + plotH - (Math.max(0, Math.min(100, (entry.y / yMax) * 100)) * plotH) / 100;
       return { x, y, entry };
@@ -460,13 +474,7 @@ export function BusinessViewVisualization({
             strokeWidth="1.5"
           />
           {points.map((point) => (
-            <circle
-              key={`${point.x}-${point.y}-${fmt(point.entry.x)}`}
-              cx={point.x}
-              cy={point.y}
-              r="2.2"
-              fill="currentColor"
-            >
+            <circle key={point.entry.rowKey} cx={point.x} cy={point.y} r="2.2" fill="currentColor">
               <title>{`${fmt(point.entry.x)} — ${fmt(point.entry.y)}`}</title>
             </circle>
           ))}
@@ -534,8 +542,8 @@ export function BusinessViewVisualization({
             fontSize: "0.8rem",
           }}
         >
-          {numericRows.slice(0, 8).map((entry, i) => (
-            <li key={`${fmt(entry.x)}-${fmt(entry.y)}`}>
+          {withRowKeys(numericRows.slice(0, 8)).map((entry, i) => (
+            <li key={entry.rowKey}>
               <span
                 style={{
                   display: "inline-block",
