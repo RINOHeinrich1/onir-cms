@@ -7,6 +7,7 @@ import type { FicheRepository } from "@/application/ports/fiche-repository";
 import { createFiche } from "@/application/use-cases/fiche/manage-fiches";
 import { renderFicheDocument } from "@/application/use-cases/fiche/render-fiche";
 import { type Fiche, MANUAL_FICHE_DEFINITION, MANUAL_FICHE_KEY } from "@/domain/entities/fiche";
+import { withSystemTimestampFields } from "@/domain/field-defaults";
 
 const ACTOR: Actor = {
   id: "user-1",
@@ -60,7 +61,7 @@ describe("fiche manuelle sans modèle de raisonnement", () => {
     expect(createMock).toHaveBeenCalledWith(
       "org-1",
       expect.objectContaining({
-        definition: MANUAL_FICHE_DEFINITION,
+        definition: withSystemTimestampFields(MANUAL_FICHE_DEFINITION),
         ficheKey: MANUAL_FICHE_KEY,
         chatLinkIds: ["link-1"],
         data: expect.objectContaining({ description: "Refonte du site" }),
@@ -105,6 +106,14 @@ describe("fiche manuelle sans modèle de raisonnement", () => {
       ficheCollecteId: "fc-1",
       data: { nom: "Hôtel Anosibe" },
     });
+    const expectedFields = withSystemTimestampFields({
+      key: ficheCollecte.key,
+      label: ficheCollecte.label,
+      description: ficheCollecte.description,
+      systemPrompt: "",
+      fields: ficheCollecte.fields,
+      renderTemplate: ficheCollecte.renderTemplate,
+    }).fields;
     expect(create).toHaveBeenCalledWith(
       "org-1",
       expect.objectContaining({
@@ -113,9 +122,13 @@ describe("fiche manuelle sans modèle de raisonnement", () => {
         definition: expect.objectContaining({
           key: "hotel",
           label: "Hôtel",
-          fields: ficheCollecte.fields,
+          fields: expectedFields,
         }),
-        data: { nom: "Hôtel Anosibe" },
+        data: {
+          nom: "Hôtel Anosibe",
+          created_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
+          updated_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
+        },
       }),
     );
   });

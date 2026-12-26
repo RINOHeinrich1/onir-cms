@@ -180,7 +180,11 @@ export function BusinessViewRuntimeParametersForm({
                   ))}
                 </UiSelect>
               ) : def.type === "multi" ? (
-                <div className="tools" role="group" aria-label={label}>
+                <fieldset
+                  className="tools"
+                  style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
+                  aria-label={label}
+                >
                   {(def.options ?? []).map((option) => {
                     const selected = Array.isArray(current) && current.includes(option.value);
                     return (
@@ -202,7 +206,7 @@ export function BusinessViewRuntimeParametersForm({
                       </button>
                     );
                   })}
-                </div>
+                </fieldset>
               ) : def.type === "boolean" ? (
                 <UiSelect
                   id={inputId}

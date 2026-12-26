@@ -29,9 +29,7 @@
           "format": "date-time"
         }
       },
-      "required": [
-        "name"
-      ],
+      "required": ["name"],
       "additionalProperties": false
     },
     "chatbot": {
@@ -64,13 +62,7 @@
       "$ref": "#/$defs/report"
     }
   },
-  "required": [
-    "format",
-    "formatVersion",
-    "metadata",
-    "chatbot",
-    "dependencies"
-  ],
+  "required": ["format", "formatVersion", "metadata", "chatbot", "dependencies"],
   "additionalProperties": false,
   "$defs": {
     "safeKey": {
@@ -78,33 +70,20 @@
       "minLength": 1,
       "maxLength": 256,
       "not": {
-        "enum": [
-          "__proto__",
-          "constructor",
-          "prototype"
-        ]
+        "enum": ["__proto__", "constructor", "prototype"]
       }
     },
     "reference": {
       "type": "string",
       "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$",
       "not": {
-        "enum": [
-          "__proto__",
-          "constructor",
-          "prototype"
-        ]
+        "enum": ["__proto__", "constructor", "prototype"]
       }
     },
     "jsonValue": {
       "anyOf": [
         {
-          "type": [
-            "string",
-            "number",
-            "boolean",
-            "null"
-          ]
+          "type": ["string", "number", "boolean", "null"]
         },
         {
           "type": "array",
@@ -143,9 +122,7 @@
                   "const": "auto"
                 }
               },
-              "required": [
-                "mode"
-              ],
+              "required": ["mode"],
               "additionalProperties": false
             },
             {
@@ -160,10 +137,7 @@
                   "minLength": 1
                 }
               },
-              "required": [
-                "mode",
-                "value"
-              ],
+              "required": ["mode", "value"],
               "additionalProperties": false
             }
           ]
@@ -187,14 +161,7 @@
           "maxLength": 4000
         }
       },
-      "required": [
-        "role",
-        "objective",
-        "language",
-        "tone",
-        "guardrails",
-        "extraInstructions"
-      ],
+      "required": ["role", "objective", "language", "tone", "guardrails", "extraInstructions"],
       "additionalProperties": false
     },
     "field": {
@@ -244,10 +211,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "field",
-            "equals"
-          ],
+          "required": ["field", "equals"],
           "additionalProperties": false
         },
         "example": {
@@ -288,43 +252,27 @@
               "maximum": 10485760
             }
           },
-          "required": [
-            "accept",
-            "maxFiles",
-            "maxBytes"
-          ],
+          "required": ["accept", "maxFiles", "maxBytes"],
           "additionalProperties": false
         }
       },
-      "required": [
-        "name",
-        "label",
-        "type",
-        "required"
-      ],
+      "required": ["name", "label", "type", "required"],
       "additionalProperties": false,
       "allOf": [
         {
           "if": {
             "properties": {
               "type": {
-                "enum": [
-                  "fiche",
-                  "tableau_de_fiches"
-                ]
+                "enum": ["fiche", "tableau_de_fiches"]
               }
             }
           },
           "then": {
-            "required": [
-              "ficheKey"
-            ]
+            "required": ["ficheKey"]
           },
           "else": {
             "not": {
-              "required": [
-                "ficheKey"
-              ]
+              "required": ["ficheKey"]
             }
           }
         }
@@ -369,26 +317,14 @@
           "format": "date-time"
         }
       },
-      "required": [
-        "key",
-        "label",
-        "order",
-        "isDefault"
-      ],
+      "required": ["key", "label", "order", "isDefault"],
       "additionalProperties": false
     },
     "retrieval": {
       "type": "object",
       "properties": {
         "mode": {
-          "enum": [
-            "index",
-            "search",
-            "hybrid",
-            "search_v2",
-            "search_v3",
-            "search_v4"
-          ]
+          "enum": ["index", "search", "hybrid", "search_v2", "search_v3", "search_v4"]
         },
         "indexFields": {
           "type": "array",
@@ -405,9 +341,7 @@
                 "type": "boolean"
               }
             },
-            "required": [
-              "name"
-            ],
+            "required": ["name"],
             "additionalProperties": false
           }
         },
@@ -420,16 +354,10 @@
           "minimum": 1
         },
         "fallback": {
-          "enum": [
-            "index",
-            "title"
-          ]
+          "enum": ["index", "title"]
         }
       },
-      "required": [
-        "mode",
-        "indexFields"
-      ],
+      "required": ["mode", "indexFields"],
       "additionalProperties": false
     },
     "modelDefinition": {
@@ -656,14 +584,7 @@
           "$ref": "#/$defs/reference"
         }
       },
-      "required": [
-        "key",
-        "label",
-        "description",
-        "fields",
-        "renderTemplate",
-        "systemPrompt"
-      ],
+      "required": ["key", "label", "description", "fields", "renderTemplate", "systemPrompt"],
       "additionalProperties": false
     },
     "model": {
@@ -679,10 +600,7 @@
           "type": "object",
           "properties": {
             "mode": {
-              "enum": [
-                "global",
-                "restricted"
-              ]
+              "enum": ["global", "restricted"]
             },
             "links": {
               "type": "array",
@@ -693,20 +611,14 @@
               "uniqueItems": true
             }
           },
-          "required": [
-            "mode"
-          ],
+          "required": ["mode"],
           "additionalProperties": false
         },
         "defaultScope": {
           "type": "object",
           "properties": {
             "mode": {
-              "enum": [
-                "global",
-                "restricted",
-                "none"
-              ]
+              "enum": ["global", "restricted", "none"]
             },
             "links": {
               "type": "array",
@@ -717,18 +629,11 @@
               "uniqueItems": true
             }
           },
-          "required": [
-            "mode"
-          ],
+          "required": ["mode"],
           "additionalProperties": false
         }
       },
-      "required": [
-        "ref",
-        "definition",
-        "scope",
-        "defaultScope"
-      ],
+      "required": ["ref", "definition", "scope", "defaultScope"],
       "additionalProperties": false
     },
     "modelVersion": {
@@ -748,11 +653,7 @@
           "$ref": "#/$defs/versionDefinition"
         }
       },
-      "required": [
-        "ref",
-        "modelRef",
-        "definition"
-      ],
+      "required": ["ref", "modelRef", "definition"],
       "additionalProperties": false
     },
     "template": {
@@ -781,12 +682,7 @@
           "$ref": "#/$defs/reference"
         }
       },
-      "required": [
-        "ref",
-        "publisherId",
-        "key",
-        "version"
-      ],
+      "required": ["ref", "publisherId", "key", "version"],
       "additionalProperties": false
     },
     "asset": {
@@ -796,11 +692,7 @@
           "$ref": "#/$defs/reference"
         },
         "kind": {
-          "enum": [
-            "template_package",
-            "template_param",
-            "fiche_resource"
-          ]
+          "enum": ["template_package", "template_param", "fiche_resource"]
         },
         "fileName": {
           "type": "string",
@@ -828,14 +720,7 @@
           "pattern": "^(templates|assets)/[^\\\\/]+(?:/[^\\\\/]+)*$"
         }
       },
-      "required": [
-        "ref",
-        "kind",
-        "fileName",
-        "mime",
-        "sizeBytes",
-        "sha256"
-      ],
+      "required": ["ref", "kind", "fileName", "mime", "sizeBytes", "sha256"],
       "additionalProperties": false
     },
     "privacy": {
@@ -857,13 +742,7 @@
           "type": "boolean"
         }
       },
-      "required": [
-        "ref",
-        "titre",
-        "texte",
-        "lien",
-        "actif"
-      ],
+      "required": ["ref", "titre", "texte", "lien", "actif"],
       "additionalProperties": false
     },
     "recordReference": {
@@ -876,10 +755,7 @@
           "$ref": "#/$defs/reference"
         }
       },
-      "required": [
-        "ref",
-        "modelRef"
-      ],
+      "required": ["ref", "modelRef"],
       "additionalProperties": false
     },
     "secret": {
@@ -893,10 +769,7 @@
           "minLength": 1
         }
       },
-      "required": [
-        "ref",
-        "label"
-      ],
+      "required": ["ref", "label"],
       "additionalProperties": false
     },
     "record": {
@@ -927,12 +800,7 @@
           "type": "object",
           "properties": {
             "mode": {
-              "enum": [
-                "inherit",
-                "global",
-                "restricted",
-                "none"
-              ]
+              "enum": ["inherit", "global", "restricted", "none"]
             },
             "links": {
               "type": "array",
@@ -943,9 +811,7 @@
               "uniqueItems": true
             }
           },
-          "required": [
-            "mode"
-          ],
+          "required": ["mode"],
           "additionalProperties": false
         },
         "qualificationStatusKey": {
@@ -962,12 +828,7 @@
           "type": "boolean"
         }
       },
-      "required": [
-        "ref",
-        "modelRef",
-        "data",
-        "scope"
-      ],
+      "required": ["ref", "modelRef", "data", "scope"],
       "additionalProperties": false
     },
     "source": {
@@ -977,10 +838,7 @@
           "type": "boolean"
         },
         "mode": {
-          "enum": [
-            "all",
-            "selected"
-          ]
+          "enum": ["all", "selected"]
         },
         "recordRefs": {
           "type": "array",
@@ -996,19 +854,11 @@
             "$ref": "#/$defs/safeKey"
           },
           "additionalProperties": {
-            "enum": [
-              "excluded",
-              "context",
-              "context_and_source"
-            ]
+            "enum": ["excluded", "context", "context_and_source"]
           }
         }
       },
-      "required": [
-        "enabled",
-        "mode",
-        "fieldUsage"
-      ],
+      "required": ["enabled", "mode", "fieldUsage"],
       "additionalProperties": false,
       "allOf": [
         {
@@ -1020,9 +870,7 @@
             }
           },
           "then": {
-            "required": [
-              "recordRefs"
-            ]
+            "required": ["recordRefs"]
           }
         }
       ]
@@ -1034,13 +882,7 @@
           "type": "boolean"
         },
         "identificationMode": {
-          "enum": [
-            "contact",
-            "anonymous",
-            "otp",
-            "internal",
-            "registered"
-          ]
+          "enum": ["contact", "anonymous", "otp", "internal", "registered"]
         },
         "templateRef": {
           "oneOf": [
@@ -1084,12 +926,7 @@
           "type": "object",
           "properties": {
             "position": {
-              "enum": [
-                "bottom-right",
-                "bottom-left",
-                "top-right",
-                "top-left"
-              ]
+              "enum": ["bottom-right", "bottom-left", "top-right", "top-left"]
             }
           },
           "required": [],
@@ -1116,9 +953,7 @@
               "const": "inherit"
             }
           },
-          "required": [
-            "mode"
-          ],
+          "required": ["mode"],
           "additionalProperties": false
         },
         {
@@ -1128,14 +963,7 @@
               "const": "preferred"
             },
             "preset": {
-              "enum": [
-                "infomaniak",
-                "openai",
-                "deepseek",
-                "openrouter",
-                "deepinfra",
-                "custom"
-              ]
+              "enum": ["infomaniak", "openai", "deepseek", "openrouter", "deepinfra", "custom"]
             },
             "providerLabel": {
               "type": "string",
@@ -1149,12 +977,7 @@
               "type": "boolean"
             }
           },
-          "required": [
-            "mode",
-            "preset",
-            "model",
-            "required"
-          ],
+          "required": ["mode", "preset", "model", "required"],
           "additionalProperties": false
         }
       ]
@@ -1187,10 +1010,7 @@
           ]
         },
         "tokenResetMode": {
-          "enum": [
-            "manual",
-            "duration"
-          ]
+          "enum": ["manual", "duration"]
         },
         "tokenResetDays": {
           "oneOf": [
@@ -1205,12 +1025,7 @@
           ]
         }
       },
-      "required": [
-        "maxFiches",
-        "maxTokens",
-        "tokenResetMode",
-        "tokenResetDays"
-      ],
+      "required": ["maxFiches", "maxTokens", "tokenResetMode", "tokenResetDays"],
       "additionalProperties": false,
       "allOf": [
         {
@@ -1244,23 +1059,13 @@
       "type": "object",
       "properties": {
         "mission": {
-          "enum": [
-            "collect",
-            "inform",
-            "hybrid"
-          ]
+          "enum": ["collect", "inform", "hybrid"]
         },
         "behaviorMode": {
-          "enum": [
-            "guided",
-            "expert"
-          ]
+          "enum": ["guided", "expert"]
         },
         "collectionMode": {
-          "enum": [
-            "ai",
-            "semi_heuristic"
-          ]
+          "enum": ["ai", "semi_heuristic"]
         },
         "systemPrompt": {
           "type": "string"
@@ -1302,11 +1107,7 @@
                     "minLength": 1
                   }
                 },
-                "required": [
-                  "id",
-                  "label",
-                  "answer"
-                ],
+                "required": ["id", "label", "answer"],
                 "additionalProperties": false
               },
               "maxItems": 20
@@ -1315,12 +1116,7 @@
               "type": "boolean"
             }
           },
-          "required": [
-            "enabled",
-            "intro",
-            "questions",
-            "showCollectionForm"
-          ],
+          "required": ["enabled", "intro", "questions", "showCollectionForm"],
           "additionalProperties": false
         },
         "fiches": {
@@ -1346,15 +1142,11 @@
                   }
                 }
               },
-              "required": [
-                "models"
-              ],
+              "required": ["models"],
               "additionalProperties": false
             }
           },
-          "required": [
-            "dataSources"
-          ],
+          "required": ["dataSources"],
           "additionalProperties": false
         }
       },
@@ -1378,14 +1170,10 @@
             }
           },
           "then": {
-            "required": [
-              "simple"
-            ]
+            "required": ["simple"]
           },
           "else": {
-            "required": [
-              "systemPrompt"
-            ]
+            "required": ["systemPrompt"]
           }
         },
         {
@@ -1414,10 +1202,7 @@
           "maxLength": 120
         },
         "type": {
-          "enum": [
-            "standard",
-            "specifique"
-          ]
+          "enum": ["standard", "specifique"]
         },
         "appUserBinding": {
           "const": "required"
@@ -1455,10 +1240,7 @@
               "$ref": "#/$defs/channel"
             }
           },
-          "required": [
-            "page",
-            "widget"
-          ],
+          "required": ["page", "widget"],
           "additionalProperties": false
         },
         "config": {
@@ -1486,15 +1268,11 @@
             }
           },
           "then": {
-            "required": [
-              "appUserBinding"
-            ]
+            "required": ["appUserBinding"]
           },
           "else": {
             "not": {
-              "required": [
-                "appUserBinding"
-              ]
+              "required": ["appUserBinding"]
             }
           }
         }
@@ -1512,10 +1290,7 @@
               "$ref": "#/$defs/safeKey"
             }
           },
-          "required": [
-            "kind",
-            "field"
-          ],
+          "required": ["kind", "field"],
           "additionalProperties": false
         },
         {
@@ -1525,16 +1300,10 @@
               "const": "meta"
             },
             "key": {
-              "enum": [
-                "id",
-                "index"
-              ]
+              "enum": ["id", "index"]
             }
           },
-          "required": [
-            "kind",
-            "key"
-          ],
+          "required": ["kind", "key"],
           "additionalProperties": false
         },
         {
@@ -1544,27 +1313,17 @@
               "const": "constant"
             },
             "value": {
-              "type": [
-                "string",
-                "boolean",
-                "number"
-              ]
+              "type": ["string", "boolean", "number"]
             }
           },
-          "required": [
-            "kind",
-            "value"
-          ],
+          "required": ["kind", "value"],
           "additionalProperties": false
         },
         {
           "type": "object",
           "properties": {
             "kind": {
-              "enum": [
-                "object",
-                "array"
-              ]
+              "enum": ["object", "array"]
             },
             "field": {
               "$ref": "#/$defs/safeKey"
@@ -1585,13 +1344,7 @@
               }
             }
           },
-          "required": [
-            "kind",
-            "field",
-            "modelRef",
-            "modelVersionRef",
-            "item"
-          ],
+          "required": ["kind", "field", "modelRef", "modelVersionRef", "item"],
           "additionalProperties": false
         }
       ]
@@ -1621,10 +1374,7 @@
           }
         }
       },
-      "required": [
-        "collection",
-        "item"
-      ],
+      "required": ["collection", "item"],
       "additionalProperties": false
     },
     "condition": {
@@ -1648,40 +1398,27 @@
           ]
         },
         "value": {
-          "type": [
-            "string",
-            "number"
-          ]
+          "type": ["string", "number"]
         }
       },
-      "required": [
-        "field",
-        "operator"
-      ],
+      "required": ["field", "operator"],
       "additionalProperties": false,
       "allOf": [
         {
           "if": {
             "properties": {
               "operator": {
-                "enum": [
-                  "empty",
-                  "notEmpty"
-                ]
+                "enum": ["empty", "notEmpty"]
               }
             }
           },
           "then": {
             "not": {
-              "required": [
-                "value"
-              ]
+              "required": ["value"]
             }
           },
           "else": {
-            "required": [
-              "value"
-            ]
+            "required": ["value"]
           }
         }
       ]
@@ -1692,10 +1429,7 @@
           "type": "object",
           "properties": {
             "surface": {
-              "enum": [
-                "page",
-                "widget"
-              ]
+              "enum": ["page", "widget"]
             },
             "templateRef": {
               "$ref": "#/$defs/reference"
@@ -1743,10 +1477,7 @@
           "type": "object",
           "properties": {
             "surface": {
-              "enum": [
-                "page",
-                "widget"
-              ]
+              "enum": ["page", "widget"]
             },
             "templateRef": {
               "$ref": "#/$defs/reference"
@@ -1755,28 +1486,17 @@
               "$ref": "#/$defs/safeKey"
             },
             "mode": {
-              "enum": [
-                "disabled",
-                "unbound"
-              ]
+              "enum": ["disabled", "unbound"]
             }
           },
-          "required": [
-            "surface",
-            "templateRef",
-            "contractKey",
-            "mode"
-          ],
+          "required": ["surface", "templateRef", "contractKey", "mode"],
           "additionalProperties": false
         },
         {
           "type": "object",
           "properties": {
             "surface": {
-              "enum": [
-                "page",
-                "widget"
-              ]
+              "enum": ["page", "widget"]
             },
             "templateRef": {
               "$ref": "#/$defs/reference"
@@ -1838,11 +1558,7 @@
               "const": false
             }
           },
-          "required": [
-            "name",
-            "value",
-            "secret"
-          ],
+          "required": ["name", "value", "secret"],
           "additionalProperties": false
         },
         {
@@ -1859,11 +1575,7 @@
               "$ref": "#/$defs/reference"
             }
           },
-          "required": [
-            "name",
-            "secret",
-            "secretRef"
-          ],
+          "required": ["name", "secret", "secretRef"],
           "additionalProperties": false
         }
       ]
@@ -1883,10 +1595,7 @@
               "const": null
             }
           },
-          "required": [
-            "eventType",
-            "fieldKey"
-          ],
+          "required": ["eventType", "fieldKey"],
           "additionalProperties": false
         },
         {
@@ -1907,11 +1616,7 @@
               "uniqueItems": true
             }
           },
-          "required": [
-            "eventType",
-            "fieldKey",
-            "fieldKeys"
-          ],
+          "required": ["eventType", "fieldKey", "fieldKeys"],
           "additionalProperties": false
         },
         {
@@ -1931,10 +1636,7 @@
               "const": null
             }
           },
-          "required": [
-            "eventType",
-            "fieldKey"
-          ],
+          "required": ["eventType", "fieldKey"],
           "additionalProperties": false
         }
       ]
@@ -1943,12 +1645,7 @@
       "type": "object",
       "properties": {
         "source": {
-          "enum": [
-            "field",
-            "meta",
-            "appUser",
-            "attachment"
-          ]
+          "enum": ["field", "meta", "appUser", "attachment"]
         },
         "field": {
           "type": "string",
@@ -1962,20 +1659,10 @@
           "type": "boolean"
         },
         "fileMode": {
-          "enum": [
-            "signed_url",
-            "base64",
-            "multipart"
-          ]
+          "enum": ["signed_url", "base64", "multipart"]
         }
       },
-      "required": [
-        "source",
-        "field",
-        "target",
-        "required",
-        "fileMode"
-      ],
+      "required": ["source", "field", "target", "required", "fileMode"],
       "additionalProperties": false
     },
     "auth": {
@@ -1987,9 +1674,7 @@
               "const": "none"
             }
           },
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false
         },
         {
@@ -2002,10 +1687,7 @@
               "$ref": "#/$defs/reference"
             }
           },
-          "required": [
-            "type",
-            "tokenRef"
-          ],
+          "required": ["type", "tokenRef"],
           "additionalProperties": false
         },
         {
@@ -2025,38 +1707,27 @@
               "$ref": "#/$defs/reference"
             }
           },
-          "required": [
-            "type",
-            "passwordRef"
-          ],
+          "required": ["type", "passwordRef"],
           "additionalProperties": false,
           "allOf": [
             {
               "oneOf": [
                 {
-                  "required": [
-                    "username"
-                  ],
+                  "required": ["username"],
                   "not": {
                     "anyOf": [
                       {
-                        "required": [
-                          "usernameRef"
-                        ]
+                        "required": ["usernameRef"]
                       }
                     ]
                   }
                 },
                 {
-                  "required": [
-                    "usernameRef"
-                  ],
+                  "required": ["usernameRef"],
                   "not": {
                     "anyOf": [
                       {
-                        "required": [
-                          "username"
-                        ]
+                        "required": ["username"]
                       }
                     ]
                   }
@@ -2079,11 +1750,7 @@
               "$ref": "#/$defs/reference"
             }
           },
-          "required": [
-            "type",
-            "headerName",
-            "keyRef"
-          ],
+          "required": ["type", "headerName", "keyRef"],
           "additionalProperties": false
         },
         {
@@ -2100,11 +1767,7 @@
               "$ref": "#/$defs/reference"
             }
           },
-          "required": [
-            "type",
-            "paramName",
-            "keyRef"
-          ],
+          "required": ["type", "paramName", "keyRef"],
           "additionalProperties": false
         },
         {
@@ -2117,10 +1780,7 @@
               "$ref": "#/$defs/reference"
             }
           },
-          "required": [
-            "type",
-            "secretRef"
-          ],
+          "required": ["type", "secretRef"],
           "additionalProperties": false
         },
         {
@@ -2151,39 +1811,27 @@
               "type": "string"
             }
           },
-          "required": [
-            "type",
-            "clientSecretRef",
-            "scope"
-          ],
+          "required": ["type", "clientSecretRef", "scope"],
           "additionalProperties": false,
           "allOf": [
             {
               "oneOf": [
                 {
-                  "required": [
-                    "tokenUrl"
-                  ],
+                  "required": ["tokenUrl"],
                   "not": {
                     "anyOf": [
                       {
-                        "required": [
-                          "tokenUrlRef"
-                        ]
+                        "required": ["tokenUrlRef"]
                       }
                     ]
                   }
                 },
                 {
-                  "required": [
-                    "tokenUrlRef"
-                  ],
+                  "required": ["tokenUrlRef"],
                   "not": {
                     "anyOf": [
                       {
-                        "required": [
-                          "tokenUrl"
-                        ]
+                        "required": ["tokenUrl"]
                       }
                     ]
                   }
@@ -2193,29 +1841,21 @@
             {
               "oneOf": [
                 {
-                  "required": [
-                    "clientId"
-                  ],
+                  "required": ["clientId"],
                   "not": {
                     "anyOf": [
                       {
-                        "required": [
-                          "clientIdRef"
-                        ]
+                        "required": ["clientIdRef"]
                       }
                     ]
                   }
                 },
                 {
-                  "required": [
-                    "clientIdRef"
-                  ],
+                  "required": ["clientIdRef"],
                   "not": {
                     "anyOf": [
                       {
-                        "required": [
-                          "clientId"
-                        ]
+                        "required": ["clientId"]
                       }
                     ]
                   }
@@ -2255,14 +1895,7 @@
           "type": "boolean"
         },
         "httpMethod": {
-          "enum": [
-            "GET",
-            "HEAD",
-            "POST",
-            "PUT",
-            "PATCH",
-            "DELETE"
-          ]
+          "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]
         },
         "url": {
           "type": "string",
@@ -2287,12 +1920,7 @@
           "maxItems": 50
         },
         "bodyMode": {
-          "enum": [
-            "json",
-            "form_urlencoded",
-            "multipart",
-            "raw"
-          ]
+          "enum": ["json", "form_urlencoded", "multipart", "raw"]
         },
         "bodyTemplate": {
           "type": "string",
@@ -2371,29 +1999,21 @@
         {
           "oneOf": [
             {
-              "required": [
-                "url"
-              ],
+              "required": ["url"],
               "not": {
                 "anyOf": [
                   {
-                    "required": [
-                      "urlRef"
-                    ]
+                    "required": ["urlRef"]
                   }
                 ]
               }
             },
             {
-              "required": [
-                "urlRef"
-              ],
+              "required": ["urlRef"],
               "not": {
                 "anyOf": [
                   {
-                    "required": [
-                      "url"
-                    ]
+                    "required": ["url"]
                   }
                 ]
               }
@@ -2403,29 +2023,21 @@
         {
           "oneOf": [
             {
-              "required": [
-                "bodyTemplate"
-              ],
+              "required": ["bodyTemplate"],
               "not": {
                 "anyOf": [
                   {
-                    "required": [
-                      "bodyTemplateRef"
-                    ]
+                    "required": ["bodyTemplateRef"]
                   }
                 ]
               }
             },
             {
-              "required": [
-                "bodyTemplateRef"
-              ],
+              "required": ["bodyTemplateRef"],
               "not": {
                 "anyOf": [
                   {
-                    "required": [
-                      "bodyTemplate"
-                    ]
+                    "required": ["bodyTemplate"]
                   }
                 ]
               }
@@ -2446,9 +2058,7 @@
                 "const": ""
               }
             },
-            "required": [
-              "bodyTemplate"
-            ]
+            "required": ["bodyTemplate"]
           }
         }
       ]
@@ -2467,11 +2077,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "code",
-        "path",
-        "message"
-      ],
+      "required": ["code", "path", "message"],
       "additionalProperties": false
     },
     "report": {
@@ -2543,12 +2149,7 @@
           ]
         }
       },
-      "required": [
-        "complete",
-        "warnings",
-        "omissions",
-        "options"
-      ],
+      "required": ["complete", "warnings", "omissions", "options"],
       "additionalProperties": false
     },
     "dependencies": {

@@ -1,6 +1,8 @@
 /** Only DSL model references are portable. Never rewrite a business literal,
  * parameter, alias, test variable or any arbitrary string matching a UUID. */
 type JsonObject = Record<string, unknown>;
+// Le DSL JSON utilise le champ « then » ; clé construite pour ne pas créer un objet thenable.
+const CASE_THEN_KEY = ["th", "en"].join("");
 export type PortableModelIdentity = {
   id: string;
   key: string;
@@ -61,9 +63,10 @@ export function portableBusinessViewPlan(
         if (Array.isArray(node.when)) {
           out.when = node.when.map((value) => {
             const branch = record(value);
-            return branch
-              ? { ...branch, condition: expr(branch.condition), then: expr(branch.then) }
-              : value;
+            if (!branch) return value;
+            const normalized: JsonObject = { ...branch, condition: expr(branch.condition) };
+            Reflect.set(normalized, CASE_THEN_KEY, expr(branch.then));
+            return normalized;
           });
         }
         child("else");

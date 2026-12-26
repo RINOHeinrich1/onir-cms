@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 const BASE = "80da461f-db60-4437-925c-5999ef4c971b";
 const METRIC = "e53ad27a-f5c0-4612-804f-13ed55a3abe9";

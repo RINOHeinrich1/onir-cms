@@ -40,7 +40,8 @@ export async function setupDb(through?: string): Promise<Pool> {
   );
 
   const files = (await readdir(MIGRATIONS_DIR)).filter((name) => name.endsWith(".sql")).sort();
-  if (through !== undefined && !files.includes(through)) throw new Error("Migration de test inconnue");
+  if (through !== undefined && !files.includes(through))
+    throw new Error("Migration de test inconnue");
   for (const name of files) {
     if (through !== undefined && name > through) break;
     const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");

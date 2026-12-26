@@ -459,8 +459,14 @@ export function BusinessViewVisualization({
             stroke="currentColor"
             strokeWidth="1.5"
           />
-          {points.map((point, i) => (
-            <circle key={i} cx={point.x} cy={point.y} r="2.2" fill="currentColor">
+          {points.map((point) => (
+            <circle
+              key={`${point.x}-${point.y}-${fmt(point.entry.x)}`}
+              cx={point.x}
+              cy={point.y}
+              r="2.2"
+              fill="currentColor"
+            >
               <title>{`${fmt(point.entry.x)} — ${fmt(point.entry.y)}`}</title>
             </circle>
           ))}
@@ -529,7 +535,7 @@ export function BusinessViewVisualization({
           }}
         >
           {numericRows.slice(0, 8).map((entry, i) => (
-            <li key={`${fmt(entry.x)}-${i}`}>
+            <li key={`${fmt(entry.x)}-${fmt(entry.y)}`}>
               <span
                 style={{
                   display: "inline-block",

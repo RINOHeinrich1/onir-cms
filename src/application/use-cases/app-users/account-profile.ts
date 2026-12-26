@@ -27,17 +27,35 @@ export type AccountProfileSnapshot = {
 };
 
 function present(value: unknown): boolean {
-  return value !== undefined && value !== null &&
+  return (
+    value !== undefined &&
+    value !== null &&
     !(typeof value === "string" && value.trim() === "") &&
-    !(Array.isArray(value) && value.length === 0);
+    !(Array.isArray(value) && value.length === 0)
+  );
 }
 
 const IDENTITY = new Set(["nom", "prenom", "email"]);
-const EDITABLE = new Set(["text", "textarea", "email", "url", "number", "integer", "date", "datetime", "select", "multi"]);
+const EDITABLE = new Set([
+  "text",
+  "textarea",
+  "email",
+  "url",
+  "number",
+  "integer",
+  "date",
+  "datetime",
+  "select",
+  "multi",
+]);
 function editable(field: TemplateField): boolean {
-  return EDITABLE.has(field.type) && !IDENTITY.has(field.name) && safeProfileKey(field.name) &&
+  return (
+    EDITABLE.has(field.type) &&
+    !IDENTITY.has(field.name) &&
+    safeProfileKey(field.name) &&
     (field.defaultPolicy === undefined || field.defaultPolicy.kind === "literal") &&
-    field.autoUpdate !== true;
+    field.autoUpdate !== true
+  );
 }
 function compatible(snapshot: AccountProfileSnapshot): boolean {
   const model = snapshot.model;
@@ -45,8 +63,10 @@ function compatible(snapshot: AccountProfileSnapshot): boolean {
   if (snapshot.storedModelId === null) {
     return snapshot.storedVersion === null && Object.keys(snapshot.data).length === 0;
   }
-  return snapshot.storedModelId === model.id &&
-    (snapshot.storedVersion === null || snapshot.storedVersion <= model.version);
+  return (
+    snapshot.storedModelId === model.id &&
+    (snapshot.storedVersion === null || snapshot.storedVersion <= model.version)
+  );
 }
 function assertCompatible(snapshot: AccountProfileSnapshot): void {
   if (!compatible(snapshot)) {
@@ -54,10 +74,17 @@ function assertCompatible(snapshot: AccountProfileSnapshot): void {
   }
 }
 function revision(snapshot: AccountProfileSnapshot): string {
-  return createHash("sha256").update(JSON.stringify([
-    snapshot.userId, snapshot.linkId, snapshot.rowVersion, snapshot.model?.id ?? null,
-    snapshot.model?.version ?? null,
-  ])).digest("hex");
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        snapshot.userId,
+        snapshot.linkId,
+        snapshot.rowVersion,
+        snapshot.model?.id ?? null,
+        snapshot.model?.version ?? null,
+      ]),
+    )
+    .digest("hex");
 }
 
 function fieldDto(field: TemplateField, data: Record<string, unknown>): AccountProfileField {
@@ -85,28 +112,40 @@ export function accountProfileDto(snapshot: AccountProfileSnapshot): AccountProf
     email: snapshot.email,
     revision: revision(snapshot),
     modelVersion: snapshot.model?.version ?? null,
-    fields: (snapshot.model?.fields ?? []).filter((field) => safeProfileKey(field.name) && !IDENTITY.has(field.name))
+    fields: (snapshot.model?.fields ?? [])
+      .filter((field) => safeProfileKey(field.name) && !IDENTITY.has(field.name))
       .map((field) => fieldDto(field, snapshot.data)),
   };
 }
 
 function assertValue(field: TemplateField, value: AccountProfileValue): void {
   // Valeur vide explicite : vérifiée ensuite sur les données effectives.
-  if (value === null || (value === "" && !["number", "integer", "multi"].includes(field.type))) return;
-  const valid = field.type === "number" ? typeof value === "number" :
-    field.type === "integer" ? typeof value === "number" && Number.isInteger(value) :
-    field.type === "multi" ? Array.isArray(value) &&
-      value.every((entry) => field.options?.includes(entry) === true) &&
-      new Set(value).size === value.length :
-    field.type === "select" ? typeof value === "string" && field.options?.includes(value) === true :
-    typeof value === "string";
+  if (value === null || (value === "" && !["number", "integer", "multi"].includes(field.type)))
+    return;
+  const valid =
+    field.type === "number"
+      ? typeof value === "number"
+      : field.type === "integer"
+        ? typeof value === "number" && Number.isInteger(value)
+        : field.type === "multi"
+          ? Array.isArray(value) &&
+            value.every((entry) => field.options?.includes(entry) === true) &&
+            new Set(value).size === value.length
+          : field.type === "select"
+            ? typeof value === "string" && field.options?.includes(value) === true
+            : typeof value === "string";
   if (!valid) throw new ValidationError(`« ${field.label} » : valeur invalide`);
 }
 
-export function prepareAccountProfileUpdate(snapshot: AccountProfileSnapshot, patch: AccountProfilePatch) {
+export function prepareAccountProfileUpdate(
+  snapshot: AccountProfileSnapshot,
+  patch: AccountProfilePatch,
+) {
   assertCompatible(snapshot);
   if (patch.revision !== revision(snapshot)) {
-    throw new ConflictError("Votre profil ou son modèle a été modifié. Rechargez avant de réessayer.");
+    throw new ConflictError(
+      "Votre profil ou son modèle a été modifié. Rechargez avant de réessayer.",
+    );
   }
   const nom = patch.nom?.trim() ?? snapshot.nom;
   const prenom = patch.prenom?.trim() ?? snapshot.prenom;
@@ -143,26 +182,49 @@ export function prepareAccountProfileUpdate(snapshot: AccountProfileSnapshot, pa
     for (const field of model.fields) {
       // Nested/unknown historical values are deliberately opaque and readonly.
       // Check requiredness and structure without walking or rewriting their contents.
-      if (!isTemplateFieldType(field.type) || field.type === "fiche" || field.type === "tableau_de_fiches") {
+      if (
+        !isTemplateFieldType(field.type) ||
+        field.type === "fiche" ||
+        field.type === "tableau_de_fiches"
+      ) {
         const value = data[field.name];
         const condition = field.requiredIf;
-        const required = field.required ||
-          (condition !== undefined && typeof data[condition.field] === "string" &&
+        const required =
+          field.required ||
+          (condition !== undefined &&
+            typeof data[condition.field] === "string" &&
             (data[condition.field] as string).trim() === condition.equals);
-        if (required && !present(value)) throw new ValidationError(`« ${field.label} » est obligatoire`);
-        if (present(value) && (
-          (field.type === "fiche" && (value === null || typeof value !== "object" || Array.isArray(value))) ||
-          (field.type === "tableau_de_fiches" && (!Array.isArray(value) ||
-            value.some((row) => row === null || typeof row !== "object" || Array.isArray(row))))
-        )) throw new ConflictError(`« ${field.label} » : donnée historique incompatible`);
+        if (required && !present(value))
+          throw new ValidationError(`« ${field.label} » est obligatoire`);
+        if (
+          present(value) &&
+          ((field.type === "fiche" &&
+            (value === null || typeof value !== "object" || Array.isArray(value))) ||
+            (field.type === "tableau_de_fiches" &&
+              (!Array.isArray(value) ||
+                value.some(
+                  (row) => row === null || typeof row !== "object" || Array.isArray(row),
+                ))))
+        )
+          throw new ConflictError(`« ${field.label} » : donnée historique incompatible`);
         continue;
       }
       fields.push(field);
     }
-    const validated = validateTemplateData({
-      key: "account-profile", label: "Profil", description: "", systemPrompt: "",
-      renderTemplate: "{{fields}}", fields,
-    }, data, {}, true, { allowFicheResource: () => true });
+    const validated = validateTemplateData(
+      {
+        key: "account-profile",
+        label: "Profil",
+        description: "",
+        systemPrompt: "",
+        renderTemplate: "{{fields}}",
+        fields,
+      },
+      data,
+      {},
+      true,
+      { allowFicheResource: () => true },
+    );
     if (!validated.ok) throw new ValidationError(validated.errors.join(" ; "));
     // Normalize ONLY explicitly edited keys; absent keys and readonly data remain unchanged.
     for (const key of Object.keys(changes)) {
@@ -170,7 +232,9 @@ export function prepareAccountProfileUpdate(snapshot: AccountProfileSnapshot, pa
     }
   }
   return {
-    nom, prenom, data,
+    nom,
+    prenom,
+    data,
     modelId: model?.id ?? snapshot.storedModelId,
     modelVersion: model?.version ?? snapshot.storedVersion,
   };

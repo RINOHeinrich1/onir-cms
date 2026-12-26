@@ -8,10 +8,8 @@ const globalStorage = globalThis as typeof globalThis & {
   __onirFicheAccessStorage?: AsyncLocalStorage<FicheAccessContext | undefined>;
 };
 const storage =
-  globalStorage.__onirFicheAccessStorage ??
-  (globalStorage.__onirFicheAccessStorage = new AsyncLocalStorage<
-    FicheAccessContext | undefined
-  >());
+  globalStorage.__onirFicheAccessStorage ?? new AsyncLocalStorage<FicheAccessContext | undefined>();
+globalStorage.__onirFicheAccessStorage = storage;
 
 /** This is an internal server capability, not a value accepted from request bodies. */
 export function withFicheAccess<T>(context: FicheAccessContext | undefined, run: () => T): T {

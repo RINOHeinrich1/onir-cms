@@ -39,7 +39,9 @@ export function profileRecord(value: unknown): value is Record<string, unknown> 
 }
 
 export function safeProfileKey(key: string): boolean {
-  return key.length > 0 && key.length <= 200 && !["__proto__", "constructor", "prototype"].includes(key);
+  return (
+    key.length > 0 && key.length <= 200 && !["__proto__", "constructor", "prototype"].includes(key)
+  );
 }
 
 export function profileValue(value: unknown): value is AccountProfileValue {
@@ -59,7 +61,8 @@ export function parseAccountProfilePatch(input: unknown): AccountProfilePatch | 
     Object.keys(input).some((key) => !["revision", "nom", "prenom", "profileData"].includes(key)) ||
     typeof input.revision !== "string" ||
     !/^[a-f0-9]{64}$/.test(input.revision)
-  ) return null;
+  )
+    return null;
   const patch: AccountProfilePatch = { revision: input.revision };
   for (const key of ["nom", "prenom"] as const) {
     if (!Object.hasOwn(input, key)) continue;

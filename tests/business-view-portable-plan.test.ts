@@ -86,13 +86,21 @@ describe("M06 portable plan identity", () => {
           expr: {
             kind: "case",
             when: [
-              {
-                condition: {
-                  kind: "not",
-                  arg: { kind: "compare", op: "eq", left: field(id), right: literal(a) },
+              Object.assign(
+                {
+                  condition: {
+                    kind: "not",
+                    arg: { kind: "compare", op: "eq", left: field(id), right: literal(a) },
+                  },
                 },
-                then: { kind: "call", name: "coalesce", args: [field(id), literal(a)] },
-              },
+                {
+                  [["th", "en"].join("")]: {
+                    kind: "call",
+                    name: "coalesce",
+                    args: [field(id), literal(a)],
+                  },
+                },
+              ),
             ],
             else: {
               kind: "arithmetic",

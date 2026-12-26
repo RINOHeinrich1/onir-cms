@@ -9,9 +9,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { RegisteredSecurityControl } from "./RegisteredSecurity";
-import { RegisteredProfileControl } from "./RegisteredProfile";
 import { requestRegisteredLogout } from "@/lib/registered-account-logout";
+import { RegisteredProfileControl } from "./RegisteredProfile";
+import { RegisteredSecurityControl } from "./RegisteredSecurity";
 
 const LOGOUT_SIGNAL = "onir:app-user-logout";
 
@@ -96,8 +96,12 @@ export function RegisteredLogoutBoundary({
       {status === "idle" ? (
         <LogoutContext.Provider value={logout}>
           {showControl ? <RegisteredLogoutButton logout={logout} /> : null}
-          {showControl && profileToken !== undefined ? <RegisteredProfileControl token={profileToken} /> : null}
-          {showControl && profileToken !== undefined ? <RegisteredSecurityControl token={profileToken} reauthenticate={logout} /> : null}
+          {showControl && profileToken !== undefined ? (
+            <RegisteredProfileControl token={profileToken} />
+          ) : null}
+          {showControl && profileToken !== undefined ? (
+            <RegisteredSecurityControl token={profileToken} reauthenticate={logout} />
+          ) : null}
           {children}
         </LogoutContext.Provider>
       ) : (

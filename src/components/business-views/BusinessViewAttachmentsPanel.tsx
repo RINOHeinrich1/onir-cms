@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { FloatingMenu } from "@/components/ui/FloatingMenu";
 import { useToastOnMessage } from "@/components/ui/ToastProvider";
 import type { BusinessViewParameterDefinition } from "@/domain/business-views/parameter-contract";
@@ -56,7 +56,7 @@ export function BusinessViewAttachmentsPanel({
         : []),
     ];
   })();
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -80,10 +80,12 @@ export function BusinessViewAttachmentsPanel({
     } finally {
       setLoading(false);
     }
-  };
+  }, [viewId]);
   useEffect(() => {
+    // Un changement de version de contrat recharge aussi la liste.
+    void parameterContractVersion;
     void load();
-  }, [viewId, parameterContractVersion]);
+  }, [load, parameterContractVersion]);
   async function revalidate(item: AttachmentDto): Promise<void> {
     const r = await fetch(`/api/business-views/${viewId}/attachments/${item.id}/revalidate`, {
       method: "POST",

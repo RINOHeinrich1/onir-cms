@@ -1,10 +1,24 @@
 {
   "chat": [
-    {"name":"search-mode Alice","node":0,"user":"alice","question":"REMPLACER PAR QUESTION DE RECETTE","expectedSource":"MARQUEUR_ALICE","forbiddenSource":"MARQUEUR_BOB"},
-    {"name":"search-mode Bob","node":1,"user":"bob","question":"REMPLACER PAR QUESTION DE RECETTE","expectedSource":"MARQUEUR_BOB","forbiddenSource":"MARQUEUR_ALICE"}
+    {
+      "name": "search-mode Alice",
+      "node": 0,
+      "user": "alice",
+      "question": "REMPLACER PAR QUESTION DE RECETTE",
+      "expectedSource": "MARQUEUR_ALICE",
+      "forbiddenSource": "MARQUEUR_BOB"
+    },
+    {
+      "name": "search-mode Bob",
+      "node": 1,
+      "user": "bob",
+      "question": "REMPLACER PAR QUESTION DE RECETTE",
+      "expectedSource": "MARQUEUR_BOB",
+      "forbiddenSource": "MARQUEUR_ALICE"
+    }
   ],
   "resource": {
-    "path":"/api/chat/source-resource?REMPLACER",
-    "sha256":"REMPLACER_PAR_SHA256_DES_OCTETS_REELS"
+    "path": "/api/chat/source-resource?REMPLACER",
+    "sha256": "REMPLACER_PAR_SHA256_DES_OCTETS_REELS"
   }
 }

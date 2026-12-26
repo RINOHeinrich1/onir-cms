@@ -211,9 +211,15 @@ export function BusinessViewAttachmentEditor({
               Tout désélectionner
             </button>
           </div>
-          <div
-            style={{ display: "grid", gap: "0.35rem", marginTop: "0.5rem" }}
-            role="group"
+          <fieldset
+            style={{
+              display: "grid",
+              gap: "0.35rem",
+              margin: "0.5rem 0 0",
+              padding: 0,
+              border: 0,
+              minWidth: 0,
+            }}
             aria-label="Colonnes exposées"
           >
             {columns.map((column) => (
@@ -226,7 +232,7 @@ export function BusinessViewAttachmentEditor({
                 {column}
               </label>
             ))}
-          </div>
+          </fieldset>
           <span className="hint">
             Seules les colonnes cochées pourront être affichées ou lues par les consommateurs.
           </span>
@@ -267,9 +273,9 @@ export function BusinessViewAttachmentEditor({
                       : "Contexte acteur (verrouillé)"}
                   </span>
                 ) : null}
-                <div
+                <fieldset
                   className="tools"
-                  role="group"
+                  style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
                   aria-label={`Sources pour ${parameterDisplayLabel(def)}`}
                 >
                   {allowed.map((source) => (
@@ -282,7 +288,7 @@ export function BusinessViewAttachmentEditor({
                       {sourceLabel(source)}
                     </label>
                   ))}
-                </div>
+                </fieldset>
                 {!serverOnly ? (
                   <div style={{ display: "grid", gap: "0.25rem" }}>
                     {def.type === "boolean" || def.type === "enum" ? (

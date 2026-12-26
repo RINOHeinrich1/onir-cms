@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { parseTemplateAction } from "@/domain/template-contract";
 import { declaredInputs } from "@/domain/business-views/runtime-context";
+import { parseTemplateAction } from "@/domain/template-contract";
 
 describe("entrées de données de template — null explicite", () => {
   it("accepte null dans l'action loadData et le transporte sans le supprimer", () => {
