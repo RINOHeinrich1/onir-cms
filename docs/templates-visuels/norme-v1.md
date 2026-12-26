@@ -334,7 +334,7 @@ deux transports.
 
 ```bash
 # Scaffolder un template + harness de dev
-npx create-onirtech-template mon-template
+npx @onirtech/create-onirtech-template mon-template
 
 # Dev : harness local (émule le côté HÔTE du contrat, données mock, live-reload,
 #       transport au choix web-component | iframe)
@@ -818,7 +818,7 @@ service externe ou exécuter du code.
   du contrat direct.
 
 
-### ADR-0197 M05 — qualification transversale (candidat non publié)
+### ADR-0197 M05 — qualification transversale
 
 - Vérifier les capacités effectives `ctx.state.account?.profileAvailable` et
   `securityAvailable`, et la présence des actions optionnelles avant usage.

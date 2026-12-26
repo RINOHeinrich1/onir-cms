@@ -1,0 +1,64 @@
+name: Publish create-onirtech-template
+
+# Publication du générateur par tag : le tag porte la version publiée.
+# Exemple : `git tag create-onirtech-template-v0.2.0 && git push origin create-onirtech-template-v0.2.0`.
+# `workflow_dispatch` ne publie rien : il rejoue le smoke hors tag.
+on:
+  push:
+    tags:
+      - create-onirtech-template-v*
+  workflow_dispatch: {}
+
+concurrency:
+  group: publish-create-onirtech-template
+  cancel-in-progress: false
+
+# Trusted publishing OIDC (aucun NPM_TOKEN). Le trusted publisher npm doit être
+# configuré en stage-only pour ce dépôt et ce fichier de workflow : le workflow
+# prépare la version (`npm stage publish`) et un mainteneur l'approuve avec sa 2FA.
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: https://registry.npmjs.org
+
+      # Trusted publishing exige npm >= 11.5.1. On reste sur la branche 11.
+      - name: npm 11 (OIDC)
+        run: npm install -g npm@11
+
+      - name: Contrôle tag ↔ version du paquet
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./packages/create-onirtech-template/package.json').version")
+          echo "version=${VERSION} ref=${GITHUB_REF_NAME} type=${GITHUB_REF_TYPE}"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "create-onirtech-template-v${VERSION}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} ≠ version ${VERSION} (attendu create-onirtech-template-v${VERSION})."
+            exit 1
+          fi
+
+      - name: Dépendances
+        run: npm ci --prefix packages/create-onirtech-template
+
+      - name: Smoke générateur (3 stacks, hors réseau)
+        run: npm run smoke --prefix packages/create-onirtech-template
+
+      - name: Contrôle contenu tarball
+        working-directory: packages/create-onirtech-template
+        run: npm pack --dry-run
+
+      # Jamais de staging depuis une branche : uniquement sur un tag.
+      # `working-directory` détermine le paquet publié.
+      # Stage-only : un mainteneur approuve ensuite avec sa 2FA.
+      - name: Staging npm (approbation humaine)
+        if: startsWith(github.ref, 'refs/tags/')
+        working-directory: packages/create-onirtech-template
+        run: npm stage publish --access public --provenance

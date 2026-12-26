@@ -35,11 +35,11 @@ npm run validate
 npm run pack     # release/<id>-<version>.onirtech-template
 ```
 
-Le projet cible `@onirtech/template-sdk` en `^0.5.0`. Cette version n’est pas publiée par ce dépôt sans approbation : utilisez le générateur du dépôt et installez le tarball du SDK construit localement (`npm pack`), ou une version réellement publiée compatible.
+Le projet cible `@onirtech/template-sdk` en `^0.5.0`, publié sur npm.
 
 ## Prérequis
 
-- Node.js 22.12+ (Vite pour React/Vue). Utilisez le tarball local du SDK tant que 0.5.0 n’est pas publié.
+- Node.js 22.12+ (Vite pour React/Vue).
 - npm.
 
 ## Licence
@@ -55,12 +55,10 @@ déclarez dans le manifeste source un contrat `data.contracts[]` avec
 `provider: "business_view"`, clé, version, `inputs` et schéma compatible, puis
 utilisez `ctx.data.load(key, { inputs })`. Les entrées acceptent `null`
 explicite ; `system`/`actor` sont fournis par le serveur. Validez et empaquetez
-avec `npm run validate` et `npm run pack`. Le SDK cible `^0.5.0` (non publié par
-ce dépôt tant qu’aucune publication npm n’est approuvée) : utilisez le tarball
-local du SDK pour les essais.
+avec `npm run validate` et `npm run pack`. Le SDK cible `^0.5.0`, publié sur npm.
 
 
-### Profil personnel — ADR-0197 M02 (candidat non publié)
+### Profil personnel — ADR-0197 M02
 
 Capacité additive `accountProfile`, indépendante de `account` (déconnexion).
 Sur une page registered authentifiée, vérifier
@@ -77,10 +75,10 @@ ressources privées du profil. Ne pas persister le profil dans un cache partagé
 Ces actions sont à la demande, pas des ressources eager. Sur un ancien hôte
 elles peuvent être absentes ; sur un ancien template l'hôte fournit un bouton.
 Harness local : `?phase=chat&registered=1` (données fictives uniquement).
-Aucune publication npm incluse dans M02.
 
 
-### Sécurité personnelle — ADR-0197 M03 (candidat non publié)
+
+### Sécurité personnelle — ADR-0197 M03
 
 Déclarer `accountSecurity` si le template fournit le bouton « Sécurité du
 compte ». Vérifier `ctx.state.account?.securityAvailable === true`, puis
@@ -91,10 +89,10 @@ en cache ni afficher le mot de passe à travers une action template.
 La réussite implique une nouvelle authentification ; ne pas supposer qu'un
 simple clic a changé le mot de passe. Anciennes versions : fallback hôte.
 Harness `?phase=chat&registered=1` : simulation sans aucun secret.
-Le réglage personnel 2FA est M04. Aucune publication npm incluse en M03.
+Le réglage personnel 2FA est M04.
 
 
-### ADR-0197 M04 — Double authentification email personnelle (candidat non publié)
+### ADR-0197 M04 — Double authentification email personnelle
 
 La capacité `accountSecurity` et `actions.openAccountSecurity?.()` restent
 inchangées. Le formulaire de préférence, le mot de passe courant et le code
@@ -112,10 +110,10 @@ Sur le parcours d'authentification historique (`state.auth.step` =
 Ne pas transmettre de mot de passe ou de code à cette action de renvoi.
 Les limites et l'autorité sont côté serveur ; les aperçus/harness simulent,
 sans envoi SMTP. Un ancien template reste utilisable ; le bouton de sécurité
-est fourni par l'hôte si nécessaire. Starter candidat 1.14.0 ; aucun npm publish.
+est fourni par l'hôte si nécessaire. Starter 1.14.0 ; ce contrat est inclus dans le SDK 0.5.0.
 
 
-### ADR-0197 M05 — qualification transversale (candidat non publié)
+### ADR-0197 M05 — qualification transversale
 
 - Vérifier les capacités effectives `ctx.state.account?.profileAvailable` et
   `securityAvailable`, et la présence des actions optionnelles avant usage.
@@ -139,4 +137,4 @@ est fourni par l'hôte si nécessaire. Starter candidat 1.14.0 ; aucun npm publi
   intégrer ce runtime ; les releases historiques restent immuables.
 
 Recette locale : [ADR-0197 M05](../../README-ADR0197-M05-RECETTE.md) ;
-aucune publication ni montée de version npm/Starter dans ce lot.
+SDK 0.5.0 publié ; aucune publication de Starter sur npm.

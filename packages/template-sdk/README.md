@@ -4,12 +4,9 @@ SDK TypeScript des **templates visuels ONIRTECH** (contrat `onirtech.template-ho
 ADR-0024). Le SDK est **embarqué dans le bundle du template** : l'hôte ne sert aucun
 runtime partagé (les templates sont isolés).
 
-> **Version du dépôt : 0.5.0 (non publiée).** Les nouveaux scaffolds ciblent `^0.5.0` ; tant que la version n’est pas publiée sur npm, installez le tarball local.
-> Vérifiez la disponibilité sur npm (`npm view @onirtech/template-sdk@0.5.0 version`)
-> et la publication du générateur actualisé. À défaut, générez le projet depuis
-> `template-kit/bin/create-onirtech-template.mjs`, construisez et empaquetez le SDK
-> localement (`npm install`, `npm run build`, `npm pack` dans `packages/template-sdk`),
-> puis installez le tarball dans le projet généré.
+> **Version publiée : 0.5.0.** Les scaffolds ciblent `^0.5.0`. Le générateur
+> `@onirtech/create-onirtech-template` 0.2.0 est publié sur npm et génère les trois
+> stacks avec cette dépendance.
 
 ## Installation
 
@@ -152,7 +149,7 @@ conversations créées en mode `registered` pour l’utilisateur connecté et le
 avec le même email restent exclues. Les modes contact simple, anonyme et lien
 spécifique seul sont exclus.
 
-## Compte inscrit (ADR-0197, candidat M01 non publié)
+## Compte inscrit (ADR-0197, M01)
 
 Sur un lien page `registered`, `ctx.state.account?.authenticated === true`
 indique qu'un compte est connecté. Un template avec capacité `account` doit
@@ -487,7 +484,7 @@ incompatible, sans recalculer la logique métier. Les sources conversationnelles
 restent consommées via `message.sources`, distinctement du contrat direct.
 
 
-### Profil personnel — ADR-0197 M02 (candidat non publié)
+### Profil personnel — ADR-0197 M02
 
 Capacité additive `accountProfile`, indépendante de `account` (déconnexion).
 Sur une page registered authentifiée, vérifier
@@ -504,10 +501,10 @@ ressources privées du profil. Ne pas persister le profil dans un cache partagé
 Ces actions sont à la demande, pas des ressources eager. Sur un ancien hôte
 elles peuvent être absentes ; sur un ancien template l'hôte fournit un bouton.
 Harness local : `?phase=chat&registered=1` (données fictives uniquement).
-Aucune publication npm incluse dans M02.
 
 
-### Sécurité personnelle — ADR-0197 M03 (candidat non publié)
+
+### Sécurité personnelle — ADR-0197 M03
 
 Déclarer `accountSecurity` si le template fournit le bouton « Sécurité du
 compte ». Vérifier `ctx.state.account?.securityAvailable === true`, puis
@@ -518,10 +515,10 @@ en cache ni afficher le mot de passe à travers une action template.
 La réussite implique une nouvelle authentification ; ne pas supposer qu'un
 simple clic a changé le mot de passe. Anciennes versions : fallback hôte.
 Harness `?phase=chat&registered=1` : simulation sans aucun secret.
-Le réglage personnel 2FA est M04. Aucune publication npm incluse en M03.
+Le réglage personnel 2FA est décrit dans M04.
 
 
-### ADR-0197 M04 — Double authentification email personnelle (candidat non publié)
+### ADR-0197 M04 — Double authentification email personnelle
 
 La capacité `accountSecurity` et `actions.openAccountSecurity?.()` restent
 inchangées. Le formulaire de préférence, le mot de passe courant et le code
@@ -539,10 +536,10 @@ Sur le parcours d'authentification historique (`state.auth.step` =
 Ne pas transmettre de mot de passe ou de code à cette action de renvoi.
 Les limites et l'autorité sont côté serveur ; les aperçus/harness simulent,
 sans envoi SMTP. Un ancien template reste utilisable ; le bouton de sécurité
-est fourni par l'hôte si nécessaire. Starter candidat 1.14.0 ; aucun npm publish.
+est fourni par l'hôte si nécessaire. Starter 1.14.0 ; ce contrat est inclus dans le SDK 0.5.0.
 
 
-### ADR-0197 M05 — qualification transversale (candidat non publié)
+### ADR-0197 M05 — qualification transversale
 
 - Vérifier les capacités effectives `ctx.state.account?.profileAvailable` et
   `securityAvailable`, et la présence des actions optionnelles avant usage.
@@ -565,5 +562,4 @@ est fourni par l'hôte si nécessaire. Starter candidat 1.14.0 ; aucun npm publi
   précédemment produit doit être reconstruit, après autorisation, pour
   intégrer ce runtime ; les releases historiques restent immuables.
 
-Recette locale : [ADR-0197 M05](../../README-ADR0197-M05-RECETTE.md) ;
-aucune publication ni montée de version npm/Starter dans ce lot.
+Recette locale : [ADR-0197 M05](../../README-ADR0197-M05-RECETTE.md) ; contrat inclus dans le SDK 0.5.0.

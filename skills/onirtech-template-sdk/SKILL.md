@@ -80,7 +80,7 @@ npm run validate
 npm run pack     # release/<id>-<version>.onirtech-template
 ```
 
-Prérequis : Node.js 22.12+ (LTS 22), npm. Utilisez le tarball local du SDK tant que 0.5.0 n’est pas publié.
+Prérequis : Node.js 22.12+ (LTS 22), npm. Le SDK 0.5.0 et le générateur 0.2.0 sont publiés sur npm ; installation du skill : `npx skills add RINOHeinrich1/onir-cms --skill onirtech-template-sdk`.
 
 ## Structure d'un projet
 
@@ -815,7 +815,7 @@ toute nouvelle version de template, incrémenter sa version et repacker sans
 écraser une version publiée.
 
 
-### Profil personnel — ADR-0197 M02 (candidat non publié)
+### Profil personnel — ADR-0197 M02
 
 Capacité additive `accountProfile`, indépendante de `account` (déconnexion).
 Sur une page registered authentifiée, vérifier
@@ -832,10 +832,10 @@ ressources privées du profil. Ne pas persister le profil dans un cache partagé
 Ces actions sont à la demande, pas des ressources eager. Sur un ancien hôte
 elles peuvent être absentes ; sur un ancien template l'hôte fournit un bouton.
 Harness local : `?phase=chat&registered=1` (données fictives uniquement).
-Aucune publication npm incluse dans M02.
 
 
-### Sécurité personnelle — ADR-0197 M03 (candidat non publié)
+
+### Sécurité personnelle — ADR-0197 M03
 
 Déclarer `accountSecurity` si le template fournit le bouton « Sécurité du
 compte ». Vérifier `ctx.state.account?.securityAvailable === true`, puis
@@ -846,10 +846,10 @@ en cache ni afficher le mot de passe à travers une action template.
 La réussite implique une nouvelle authentification ; ne pas supposer qu'un
 simple clic a changé le mot de passe. Anciennes versions : fallback hôte.
 Harness `?phase=chat&registered=1` : simulation sans aucun secret.
-Le réglage personnel 2FA est M04. Aucune publication npm incluse en M03.
+Le réglage personnel 2FA est M04.
 
 
-### ADR-0197 M04 — Double authentification email personnelle (candidat non publié)
+### ADR-0197 M04 — Double authentification email personnelle
 
 La capacité `accountSecurity` et `actions.openAccountSecurity?.()` restent
 inchangées. Le formulaire de préférence, le mot de passe courant et le code
@@ -867,10 +867,10 @@ Sur le parcours d'authentification historique (`state.auth.step` =
 Ne pas transmettre de mot de passe ou de code à cette action de renvoi.
 Les limites et l'autorité sont côté serveur ; les aperçus/harness simulent,
 sans envoi SMTP. Un ancien template reste utilisable ; le bouton de sécurité
-est fourni par l'hôte si nécessaire. Starter candidat 1.14.0 ; aucun npm publish.
+est fourni par l'hôte si nécessaire. Starter 1.14.0 ; ce contrat est inclus dans le SDK 0.5.0.
 
 
-### ADR-0197 M05 — qualification transversale (candidat non publié)
+### ADR-0197 M05 — qualification transversale
 
 - Vérifier les capacités effectives `ctx.state.account?.profileAvailable` et
   `securityAvailable`, et la présence des actions optionnelles avant usage.
@@ -893,5 +893,4 @@ est fourni par l'hôte si nécessaire. Starter candidat 1.14.0 ; aucun npm publi
   précédemment produit doit être reconstruit, après autorisation, pour
   intégrer ce runtime ; les releases historiques restent immuables.
 
-Recette locale : [ADR-0197 M05](../../../README-ADR0197-M05-RECETTE.md) ;
-aucune publication ni montée de version npm/Starter dans ce lot.
+Recette locale : [ADR-0197 M05](../../README-ADR0197-M05-RECETTE.md) ; SDK 0.5.0 publié.

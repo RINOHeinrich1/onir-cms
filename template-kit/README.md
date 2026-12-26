@@ -15,7 +15,7 @@ vers la prod ; l'intégration réelle passe par l'**admin** (panneau « Template
 
 ## Prérequis
 
-- Node.js 22.12+ (cible officielle des scaffolds et de Vitest 5 ; utiliser le tarball local du SDK tant que 0.5.0 n’est pas publié).
+- Node.js 22.12+ (cible officielle des scaffolds et de Vitest 5 ; SDK 0.5.0 publié sur npm).
 
 ## Cycle de développement
 
@@ -65,11 +65,9 @@ npm run pack       # release/<id>-<version>.onirtech-template
 | `react` | Vite | `dist/index.js` | `styles.css?inline` |
 | `vue` | Vite | `dist/index.js` | `styles.css?inline` |
 
-Les projets générés ciblent le SDK `^0.5.0` du dépôt (à installer via tarball local tant qu’il n’est pas publié) et rendent les champs
+Les projets générés ciblent le SDK `^0.5.0` publié sur npm et rendent les champs
 `message.sources` par type (`src/sources.js`, testé par `tests/sources.test.js`).
-Vérifiez la publication npm de cette version et du générateur actualisé avant
-l'installation. Sinon, construisez le SDK (`npm install`, `npm run build`,
-`npm pack` dans `packages/template-sdk`) et installez son tarball dans le projet.
+Le SDK 0.5.0 et le générateur 0.2.0 sont publiés sur npm.
 
 - API et quick starts : [`../packages/template-sdk/README.md`](../packages/template-sdk/README.md)
 - Décision : [ADR-0024](../docs/adr/0024-sdk-javascript-templates.md)
@@ -117,7 +115,7 @@ Le harness local charge les fixtures via `ctx.data.load` en acceptant `null`
 restent rendus via `message.sources` par les templates Starter et Immersive.
 
 
-### Profil personnel — ADR-0197 M02 (candidat non publié)
+### Profil personnel — ADR-0197 M02
 
 Capacité additive `accountProfile`, indépendante de `account` (déconnexion).
 Sur une page registered authentifiée, vérifier
@@ -137,7 +135,7 @@ Harness local : `?phase=chat&registered=1` (données fictives uniquement).
 Aucune publication npm incluse dans M02.
 
 
-### Sécurité personnelle — ADR-0197 M03 (candidat non publié)
+### Sécurité personnelle — ADR-0197 M03
 
 Déclarer `accountSecurity` si le template fournit le bouton « Sécurité du
 compte ». Vérifier `ctx.state.account?.securityAvailable === true`, puis
@@ -151,7 +149,7 @@ Harness `?phase=chat&registered=1` : simulation sans aucun secret.
 Le réglage personnel 2FA est M04. Aucune publication npm incluse en M03.
 
 
-### ADR-0197 M04 — Double authentification email personnelle (candidat non publié)
+### ADR-0197 M04 — Double authentification email personnelle
 
 La capacité `accountSecurity` et `actions.openAccountSecurity?.()` restent
 inchangées. Le formulaire de préférence, le mot de passe courant et le code
@@ -172,7 +170,7 @@ sans envoi SMTP. Un ancien template reste utilisable ; le bouton de sécurité
 est fourni par l'hôte si nécessaire. Starter candidat 1.14.0 ; aucun npm publish.
 
 
-### ADR-0197 M05 — qualification transversale (candidat non publié)
+### ADR-0197 M05 — qualification transversale
 
 - Vérifier les capacités effectives `ctx.state.account?.profileAvailable` et
   `securityAvailable`, et la présence des actions optionnelles avant usage.

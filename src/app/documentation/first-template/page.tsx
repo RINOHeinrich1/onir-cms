@@ -152,15 +152,15 @@ export default function FirstTemplatePage() {
         <div>
           <span className="eyebrow">Guide</span>
           <h1 className="text-title">
-            Your first package <span className="badge">SDK 0.4.0 du dépôt</span>
+            Your first package <span className="badge">SDK 0.5.0</span>
           </h1>
         </div>
       </div>
 
       <p>
         Ce guide crée un template <strong>React</strong> complet. Les variantes <strong>Vue</strong>{" "}
-        et <strong>HTML/CSS/JS</strong> sont détaillées à l&apos;étape 12. Utilisez le générateur
-        actualisé du dépôt tant que sa publication npm n’est pas confirmée.
+        et <strong>HTML/CSS/JS</strong> sont détaillées à l&apos;étape 12. Le générateur est
+        disponible sur npm via <code>npx @onirtech/create-onirtech-template</code>.
       </p>
 
       <h2 id="avant">Avant de commencer</h2>

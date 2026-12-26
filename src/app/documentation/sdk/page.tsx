@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   title: "Documentation — SDK des templates",
 };
 
-const OVERVIEW = `# SDK 0.4.0 — générateur du dépôt (npm après publication) :
+const OVERVIEW = `# SDK 0.5.0 — générateur 0.2.0 publié sur npm :
 npx @onirtech/create-onirtech-template aurora --stack react   # ou vue | vanilla
 
 cd aurora
@@ -340,7 +340,7 @@ function StepIO({ command, functions }: { command: ReactNode; functions: ReactNo
   );
 }
 
-/** Documentation du SDK 0.4.0 du dépôt. */
+/** Documentation du SDK 0.5.0. */
 export default function SdkDocsPage() {
   return (
     <Doc>
@@ -348,7 +348,7 @@ export default function SdkDocsPage() {
         <div>
           <span className="eyebrow">Documentation</span>
           <h1 className="text-title">
-            Créer un template avec le SDK <span className="badge">v0.4.0</span>
+            Créer un template avec le SDK <span className="badge">v0.5.0</span>
           </h1>
         </div>
       </div>
@@ -362,11 +362,11 @@ export default function SdkDocsPage() {
       </p>
 
       <div className="doc-callout">
-        <strong>SDK 0.4.0 et générateurs alignés dans le dépôt.</strong>
+        <strong>SDK 0.5.0 et générateur 0.2.0 publiés sur npm.</strong>
         <p>
-          Vérifiez la disponibilité de la version 0.4.0 sur npm et du générateur actualisé. Utilisez{" "}
-          <code>npm install @onirtech/template-sdk@^0.4.0</code> après publication ; sinon,
-          construisez le SDK localement et utilisez le générateur du dépôt.
+          Installez le SDK publié avec <code>npm install @onirtech/template-sdk@^0.5.0</code> ou
+          créez directement un projet avec{" "}
+          <code>npx @onirtech/create-onirtech-template aurora --stack react</code>.
         </p>
       </div>
 

@@ -26,8 +26,8 @@ Options :
   -h, --help      Affiche cette aide
 
 Exemples :
-  npx create-onirtech-template aurora --stack react
-  npx create-onirtech-template decouverte
+  npx @onirtech/create-onirtech-template aurora --stack react
+  npx @onirtech/create-onirtech-template decouverte
 `;
 
 /** Erreur utilisateur : message clair, code de sortie non nul. */

@@ -8,18 +8,11 @@ export const metadata: Metadata = {
   title: "Skill pour agents IA — ONIR CMS",
 };
 
-const SKILL_PATH = "docs/skills/onirtech-template-sdk/SKILL.md";
+const SKILL_PATH = "skills/onirtech-template-sdk/SKILL.md";
 const SKILL_MD = readFileSync(join(process.cwd(), SKILL_PATH), "utf8");
 
-const INSTALL = `# Skill global (opencode)
-mkdir -p ~/.config/opencode/skills/onirtech-template-sdk
-cp docs/skills/onirtech-template-sdk/SKILL.md \\
-  ~/.config/opencode/skills/onirtech-template-sdk/SKILL.md
-
-# Ou dans le projet
-mkdir -p .opencode/skills/onirtech-template-sdk
-cp docs/skills/onirtech-template-sdk/SKILL.md \\
-  .opencode/skills/onirtech-template-sdk/SKILL.md`;
+const INSTALL = `# Installer le skill depuis le dépôt public
+npx skills add RINOHeinrich1/onir-cms --skill onirtech-template-sdk`;
 
 const PROMPT = `Crée un template React nommé "album" avec :
 - un paramètre "titre" (défaut « Album souvenirs ») ;

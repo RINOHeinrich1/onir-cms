@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   title: "Adapter un template existant — ONIR CMS",
 };
 
-const PROMPT_PATH = "docs/skills/onirtech-template-sdk/MIGRATION-PROMPT.md";
+const PROMPT_PATH = "skills/onirtech-template-sdk/MIGRATION-PROMPT.md";
 const PROMPT = readFileSync(join(process.cwd(), PROMPT_PATH), "utf8");
 
 export default function TemplateMigrationPage() {

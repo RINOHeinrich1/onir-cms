@@ -50,15 +50,7 @@ function buildParams(manifest, overrides = {}) {
         }
         break;
       default:
-        if (param.type === "object" || param.type === "array") {
-          try {
-            params[param.key] = JSON.parse(raw);
-          } catch {
-            params[param.key] = raw;
-          }
-        } else {
-          params[param.key] = raw;
-        }
+        params[param.key] = raw;
         break;
     }
   }
@@ -112,7 +104,10 @@ function hostPage(manifest, opts = {}) {
         ],
         liens: [{ id: "l1", libelle: "Documentation (mock)", url: "https://example.com/doc" }],
       } : { photos: [], liens: [] },
-      modelForm: [{ name: "sujet", label: "Sujet", type: "text", required: true }],
+      modelForm: [
+        { name: "sujet", label: "Sujet", type: "text", required: true },
+        ...(opts.modelFile === true ? [{ name: "piece", label: "Pièce", type: "file", required: false }] : []),
+      ],
     },
   };
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"/>
@@ -138,6 +133,9 @@ function hostPage(manifest, opts = {}) {
     { key: "nom", label: "Nom", type: "text", value: "Exemple de source" },
     { key: "illustration", label: "Illustration", type: "image", value: "/api/chat/source-resource?t=mock-image", mime: "image/png" }
   ] }];
+  const NL = String.fromCharCode(10);
+  const LONG_REPLY = ["Voici un compte rendu détaillé, volontairement long, destiné à vérifier la pagination du dialogue : la bulle garde une hauteur fixe et le texte se feuillette avec les flèches.", "Le premier constat porte sur la lisibilité. Sur un écran de bureau, une page d'une dizaine de lignes reste confortable, à condition de conserver une largeur de colonne mesurée et une interligne généreuse. Tasser davantage le texte se paie immédiatement en fatigue visuelle.", "Le deuxième constat concerne le rythme de lecture. Une révélation caractère par caractère produit une sensation de frappe naturelle ; les pauses après la ponctuation forte marquent les respirations sans ralentir exagérément le propos.", "Le troisième constat touche à la navigation. Lorsqu'un message dépasse la page, un marqueur de continuation en tête de la page suivante et un marqueur de troncature en pied de la page précédente remplissent cette fonction, sans jamais afficher de barre de défilement.", "Le quatrième constat est technique. La pagination est mesurée dans le DOM réel, puis découpée au mot : on ne devine pas un nombre de caractères, on observe la boîte de rendu. Cela évite les débordements silencieux et les lignes orphelines.", "Le cinquième constat porte sur l'accessibilité. La bulle animée reste masquée aux lecteurs d'écran, tandis qu'un miroir en direct annonce le texte complet de la page affichée. La navigation au clavier reprend les flèches gauche et droite, sans piéger le focus."].join(NL + NL)
+    + NL + NL + ["Largeur mesurée dans le DOM", "Découpe au mot, sans couper un mot en deux", "Marqueurs de continuation en tête et en pied", "Aucun défilement interne"].map((t) => "- " + t).join(NL) + NL;
   const listeners = new Map();
   const emit = (e, p) => (listeners.get(e) || new Set()).forEach((cb) => cb(p));
 
@@ -218,11 +216,12 @@ function hostPage(manifest, opts = {}) {
       render();
       setTimeout(() => {
         ctx.state.typing = false;
-        ctx.state.messages.push({ id: "a" + Date.now(), role: "assistant", content: "(mock) Merci, noté : « " + content + " ».", medias: ctx.resources.media.photos.slice(0, 1), at: new Date().toISOString() });
+        const reply = content.trim().startsWith("/long") ? LONG_REPLY : "(mock) Merci, noté : « " + content + " ».";
+        ctx.state.messages.push({ id: "a" + Date.now(), role: "assistant", content: reply, medias: ctx.resources.media.photos.slice(0, 1), ...((ctx.capabilities ?? []).includes("media") ? {} : { sources: clone(mockSources) }), at: new Date().toISOString() });
         render();
       }, 600);
     },
-    finish: () => { ctx.state.status = "finalisee"; render(); },
+    finish: () => { window.__finished = (window.__finished || 0) + 1; ctx.state.status = "finalisee"; render(); },
     request: async (cap) => (cap === "media" ? ctx.resources.media : cap === "modelForm" ? ctx.resources.modelForm : ctx.theme),
     openMedia: (url) => window.open(url, "_blank", "noopener"),
     resize: () => {},
@@ -230,7 +229,7 @@ function hostPage(manifest, opts = {}) {
   const on = (event, cb) => { const s = listeners.get(event) || new Set(); s.add(cb); listeners.set(event, s); return () => s.delete(cb); };
   const fixtures = ${JSON.stringify(opts.data ?? {})};
   const data = {
-    load: async (contract) => {
+    load: async (contract, options) => {
       const entry = fixtures[contract];
       const value = entry && typeof entry === "object" && Object.hasOwn(entry, "default") ? entry.default : entry;
       if (value === undefined) {
@@ -253,6 +252,11 @@ function hostPage(manifest, opts = {}) {
     element.onirtechContext = live();
     emit("state", ctx.state);
   }
+  // Hook dev/CI : re-cible l'élément après un re-montage (scénario remount).
+  window.__hostRender = () => {
+    element = document.querySelector(manifest.ui.element);
+    render();
+  };
   render();
 </script></body></html>`;
 }
@@ -266,25 +270,19 @@ const server = createServer(async (req, res) => {
       const params = {};
       for (const param of Array.isArray(manifest.params) ? manifest.params : []) {
         const value = url.searchParams.get(param.key);
-        if (value !== null) {
-          try {
-            params[param.key] =
-              param.type === "object" || param.type === "array" ? JSON.parse(value) : value;
-          } catch {
-            params[param.key] = value;
-          }
-        }
+        if (value !== null) params[param.key] = value;
       }
       let fixtures = {};
       try {
         fixtures = JSON.parse(await readFile(join(templateDir, "harness-data.json"), "utf8"));
       } catch {
-        // Pas de fixtures : data.load renvoie DATA_UNBOUND.
+        // Pas de fixtures : `ctx.data.load` renvoie DATA_UNBOUND.
       }
       const opts = {
         phase: url.searchParams.get("phase") || "identity",
         registered: url.searchParams.get("registered") === "1",
         consent: url.searchParams.get("consent") !== "0",
+        modelFile: url.searchParams.get("modelFile") === "1",
         params,
         data: fixtures,
       };

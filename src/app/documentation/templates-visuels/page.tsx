@@ -336,12 +336,12 @@ export default function TemplateDocsPage() {
       </p>
 
       <div className="doc-callout">
-        <strong>SDK JavaScript des templates — version 0.4.0 du dépôt.</strong>
+        <strong>SDK JavaScript des templates — version 0.5.0.</strong>
         <p>
-          Le SDK <code>@onirtech/template-sdk</code> 0.4.0 permet de créer un template en React, Vue
+          Le SDK <code>@onirtech/template-sdk</code> 0.5.0 permet de créer un template en React, Vue
           ou HTML/CSS/JS sans écrire le squelette du Custom Element :{" "}
-          <code>npm install @onirtech/template-sdk@^0.4.0</code> si cette version est publiée. Créez
-          un projet avec <code>npx @onirtech/create-onirtech-template aurora --stack react</code>.{" "}
+          <code>npm install @onirtech/template-sdk@^0.5.0</code>. Créez un projet avec{" "}
+          <code>npx @onirtech/create-onirtech-template aurora --stack react</code>.{" "}
           <a href="/documentation/sdk">Voir le workflow développeur complet</a>.
         </p>
       </div>
