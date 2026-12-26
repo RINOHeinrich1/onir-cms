@@ -1,6 +1,8 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
+import { PROJECT_ORIENTATIONS, type ProjectOrientation } from "./project-orientation";
 
 function SparklesIcon() {
   return (
@@ -29,6 +31,20 @@ function ImportIcon() {
   );
 }
 
+function OrientationIcon({ orientation }: { orientation: ProjectOrientation }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      {orientation === "assistant" ? (
+        <path d="M4 4h16v12H9l-5 4V4zM8 9h8M8 12h5" />
+      ) : orientation === "website" ? (
+        <path d="M3 4h18v16H3zM3 8h18M7 12h4v4H7zM14 12h4M14 16h4" />
+      ) : (
+        <path d="M4 4v16h16M8 16v-4M12 16V8M16 16v-6M20 16V5" />
+      )}
+    </svg>
+  );
+}
+
 export function NewProjectChoiceModal({
   onClose,
   onAi,
@@ -37,48 +53,102 @@ export function NewProjectChoiceModal({
 }: {
   onClose: () => void;
   onAi: () => void;
-  onManual: () => void;
+  onManual: (orientation: ProjectOrientation | null) => void;
   /** Absent si l'acteur ne dispose pas des permissions d'importation du projet. */
   onImport?: () => void;
 }) {
+  const [choosingOrientation, setChoosingOrientation] = useState(false);
+  const visitedOrientation = useRef(false);
+  const manualButton = useRef<HTMLButtonElement>(null);
+  const firstOrientation = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (choosingOrientation) firstOrientation.current?.focus();
+    else if (visitedOrientation.current) manualButton.current?.focus();
+  }, [choosingOrientation]);
+
   return (
     <Modal
-      title="Créer un projet"
+      title={choosingOrientation ? "Quel est votre besoin ?" : "Créer un projet"}
       onClose={onClose}
       dialogClassName="new-chatbot-choice-modal"
       bodyClassName="new-chatbot-choice-body"
     >
-      <div className="new-chatbot-choice-grid">
-        <button type="button" className="new-chatbot-choice" onClick={onAi}>
-          <span className="new-chatbot-choice-icon">
-            <SparklesIcon />
-          </span>
-          <span>
-            <strong>Créer avec l’IA</strong>
-            <small>Décrivez votre besoin. L’IA vous aide à préparer un assistant.</small>
-          </span>
-        </button>
-        {onImport !== undefined ? (
-          <button type="button" className="new-chatbot-choice" onClick={onImport}>
+      {choosingOrientation ? (
+        <>
+          <div className="new-chatbot-choice-grid">
+            {PROJECT_ORIENTATIONS.map((orientation, index) => (
+              <button
+                key={orientation.id}
+                ref={index === 0 ? firstOrientation : undefined}
+                type="button"
+                className="new-chatbot-choice"
+                onClick={() => onManual(orientation.id)}
+              >
+                <span className="new-chatbot-choice-icon">
+                  <OrientationIcon orientation={orientation.id} />
+                </span>
+                <span>
+                  <strong>{orientation.label}</strong>
+                  <small>{orientation.description}</small>
+                </span>
+              </button>
+            ))}
+          </div>
+          <div className="project-orientation-actions">
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => setChoosingOrientation(false)}
+            >
+              Retour
+            </button>
+            <button type="button" className="btn ghost" onClick={() => onManual(null)}>
+              Partir librement
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="new-chatbot-choice-grid">
+          <button type="button" className="new-chatbot-choice" onClick={onAi}>
             <span className="new-chatbot-choice-icon">
-              <ImportIcon />
+              <SparklesIcon />
             </span>
             <span>
-              <strong>Réutiliser un projet</strong>
-              <small>Importez un projet existant depuis un fichier.</small>
+              <strong>Créer avec l’IA</strong>
+              <small>Décrivez votre besoin. L’IA vous aide à préparer un assistant.</small>
             </span>
           </button>
-        ) : null}
-        <button type="button" className="new-chatbot-choice" onClick={onManual}>
-          <span className="new-chatbot-choice-icon">
-            <SlidersIcon />
-          </span>
-          <span>
-            <strong>Créer manuellement</strong>
-            <small>Configurez votre projet étape par étape.</small>
-          </span>
-        </button>
-      </div>
+          {onImport !== undefined ? (
+            <button type="button" className="new-chatbot-choice" onClick={onImport}>
+              <span className="new-chatbot-choice-icon">
+                <ImportIcon />
+              </span>
+              <span>
+                <strong>Réutiliser un projet</strong>
+                <small>Importez un projet existant depuis un fichier.</small>
+              </span>
+            </button>
+          ) : null}
+          <button
+            ref={manualButton}
+            type="button"
+            className="new-chatbot-choice"
+            onClick={() => {
+              visitedOrientation.current = true;
+              setChoosingOrientation(true);
+            }}
+          >
+            <span className="new-chatbot-choice-icon">
+              <SlidersIcon />
+            </span>
+            <span>
+              <strong>Créer manuellement</strong>
+              <small>Configurez votre projet étape par étape.</small>
+            </span>
+          </button>
+        </div>
+      )}
     </Modal>
   );
 }

@@ -2,7 +2,9 @@
 import { act, type ComponentProps, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ChatbotCreateForm } from "@/components/links/ChatbotCreateForm";
 import { LinksTable } from "@/components/links/LinksTable";
+import { PROJECT_ORIENTATIONS } from "@/components/links/project-orientation";
 import type { ChatbotDraftRow, ChatLinkRow } from "@/components/links/types";
 import { ToastProvider } from "@/components/ui/ToastProvider";
 
@@ -185,6 +187,7 @@ describe("Espace projets — création, permissions et liste", () => {
       await click("Nouveau projet");
       expect(dialog().querySelectorAll(".new-chatbot-choice")).toHaveLength(3);
       await click(label, dialog());
+      if (label === "Créer manuellement") await click("Partir librement", dialog());
       expect(navigation.push).toHaveBeenLastCalledWith(expected);
       expect(document.querySelector('[role="dialog"]')).toBeNull();
     }
@@ -192,6 +195,46 @@ describe("Espace projets — création, permissions et liste", () => {
     await click("Créer avec l’IA", dialog());
     expect(navigation.openBuilder).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("guide les trois orientations sans navigation ni création avant le choix", async () => {
+    await render();
+    for (const orientation of PROJECT_ORIENTATIONS) {
+      navigation.push.mockClear();
+      await click("Nouveau projet");
+      await click("Créer manuellement", dialog());
+      expect(dialog().querySelector("h3")?.textContent).toBe("Quel est votre besoin ?");
+      expect(dialog().querySelectorAll(".new-chatbot-choice")).toHaveLength(3);
+      expect(document.activeElement).toBe(button("Assistant IA", dialog()));
+      expect(navigation.push).not.toHaveBeenCalled();
+      expect(navigation.openBuilder).not.toHaveBeenCalled();
+      await click(orientation.label, dialog());
+      expect(navigation.push).toHaveBeenCalledExactlyOnceWith(
+        `/liens/nouveau?orientation=${orientation.id}`,
+      );
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    }
+  });
+
+  it("revient au choix initial, restitue le focus et réinitialise la modale après Échap", async () => {
+    await render();
+    const trigger = button("Nouveau projet", container);
+    trigger.focus();
+    await click("Nouveau projet");
+    await click("Créer manuellement", dialog());
+    await click("Retour", dialog());
+    expect(dialog().querySelector("h3")?.textContent).toBe("Créer un projet");
+    expect(document.activeElement).toBe(button("Créer manuellement", dialog()));
+    await click("Créer manuellement", dialog());
+    await act(async () =>
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+    );
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(navigation.push).not.toHaveBeenCalled();
+    expect(navigation.openBuilder).not.toHaveBeenCalled();
+    await click("Nouveau projet");
+    expect(dialog().querySelector("h3")?.textContent).toBe("Créer un projet");
   });
 
   it("cache la réutilisation sans droit d'import et conserve l'annulation clavier", async () => {
@@ -208,6 +251,96 @@ describe("Espace projets — création, permissions et liste", () => {
     expect(document.activeElement).toBe(trigger);
     expect(navigation.push).not.toHaveBeenCalled();
     expect(navigation.openBuilder).not.toHaveBeenCalled();
+  });
+});
+
+describe("UI03 — formulaire manuel monté", () => {
+  it("sauvegarde et recharge l’orientation dans le vrai wizard sans créer de brouillon vide", async () => {
+    const onCancel = vi.fn();
+    const requests: { url: string; method: string; state: Record<string, unknown> }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, options: RequestInit) => {
+        const body = JSON.parse(String(options.body)) as { state: Record<string, unknown> };
+        requests.push({ url, method: String(options.method), state: body.state });
+        return Response.json(
+          { draft: { id: "draft-ui03" } },
+          { status: options.method === "POST" ? 201 : 200 },
+        );
+      }),
+    );
+    const props: ComponentProps<typeof ChatbotCreateForm> = {
+      appUsers: [],
+      confidentialites: [],
+      visualTemplates: [],
+      aiProviders: [],
+      canAssignAi: true,
+      onCreated: vi.fn(),
+      onCancel,
+    };
+    async function renderForm(overrides: Partial<typeof props>, key: string) {
+      await act(async () =>
+        root.render(
+          createElement(
+            ToastProvider,
+            null,
+            createElement(ChatbotCreateForm, { ...props, ...overrides, key }),
+          ),
+        ),
+      );
+    }
+    function nameInput() {
+      const input = container.querySelector<HTMLInputElement>(
+        'input[placeholder="Ex. Site de mon entreprise"]',
+      );
+      if (input === null) throw new Error("Champ de nom orienté absent");
+      return input;
+    }
+    async function fillName(value: string) {
+      const input = nameInput();
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      if (setter === undefined) throw new Error("Setter natif absent");
+      await act(async () => {
+        setter.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+
+    await renderForm({ initialOrientation: "website" }, "empty");
+    expect(container.querySelector(".chatbot-page-eyebrow")?.textContent).toContain(
+      "Site web dynamique",
+    );
+    expect(nameInput().value).toBe("");
+    await click("Annuler", container);
+    expect(requests).toEqual([]);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+
+    await renderForm({ initialOrientation: "website" }, "new");
+    await fillName("Site UI03");
+    expect(nameInput().value).toBe("Site UI03");
+    await click("Annuler", container); // flushDraft : le vrai mécanisme de sauvegarde
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({
+      url: "/api/chatbot-drafts",
+      method: "POST",
+      state: { label: "Site UI03", projectOrientation: "website", wizardVersion: 3 },
+    });
+    const saved = requests[0]?.state;
+    if (saved === undefined) throw new Error("Brouillon absent");
+
+    await renderForm({ initialDraft: saved, draftId: "draft-ui03" }, "resumed");
+    expect(container.querySelector(".chatbot-page-eyebrow")?.textContent).toContain(
+      "Site web dynamique",
+    );
+    expect(nameInput().value).toBe("Site UI03");
+    await fillName("Site UI03 repris");
+    await click("Annuler", container);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toMatchObject({
+      url: "/api/chatbot-drafts/draft-ui03",
+      method: "PATCH",
+      state: { label: "Site UI03 repris", projectOrientation: "website", wizardVersion: 3 },
+    });
   });
 });
 

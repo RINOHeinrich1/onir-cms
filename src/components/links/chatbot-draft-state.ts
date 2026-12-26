@@ -16,10 +16,13 @@ import {
 } from "./chatbot-data-draft";
 import type { ChannelDraft, ChannelDrafts } from "./LinkChannelsFields";
 import type { LinkQuotaDraft } from "./LinkQuotaFields";
+import { type ProjectOrientation, parseProjectOrientation } from "./project-orientation";
 
 /** État complet (et sérialisable) du wizard de création de chatbot. */
 export type ChatbotDraftState = {
   step: number;
+  /** Guide de l’interface de création, non transmis au projet publié. */
+  projectOrientation: ProjectOrientation | null;
   type: ChatLinkType;
   appUserId: string;
   label: string;
@@ -52,6 +55,7 @@ function mapStep(value: number, version: number): number {
 export function defaultChatbotDraftState(defaultConfidentialiteId = ""): ChatbotDraftState {
   return {
     step: 0,
+    projectOrientation: null,
     type: "standard",
     appUserId: "",
     label: "",
@@ -192,6 +196,7 @@ export function hydrateChatbotDraftState(
       : fallback.activeChannel;
   return {
     step,
+    projectOrientation: parseProjectOrientation(source.projectOrientation),
     type,
     appUserId: text(source.appUserId),
     label: text(source.label),
@@ -215,6 +220,7 @@ export function hydrateChatbotDraftState(
 export function serializeChatbotDraftState(state: ChatbotDraftState): Record<string, unknown> {
   return {
     wizardVersion: 3,
+    ...(state.projectOrientation === null ? {} : { projectOrientation: state.projectOrientation }),
     step: state.step,
     type: state.type,
     appUserId: state.appUserId,

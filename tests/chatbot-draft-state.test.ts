@@ -6,6 +6,11 @@ import {
   isChatbotDraftStateMeaningful,
   serializeChatbotDraftState,
 } from "@/components/links/chatbot-draft-state";
+import {
+  PROJECT_ORIENTATIONS,
+  parseProjectOrientation,
+  projectCreationHref,
+} from "@/components/links/project-orientation";
 import { collectTemporaryFicheIds } from "@/domain/entities/chatbot-draft";
 
 describe("état de brouillon de chatbot", () => {
@@ -13,6 +18,57 @@ describe("état de brouillon de chatbot", () => {
     const state = defaultChatbotDraftState("conf-1");
     expect(state.channels.page.confidentialiteId).toBe("conf-1");
     expect(isChatbotDraftStateMeaningful(state)).toBe(false);
+  });
+
+  it("conserve uniquement une orientation de guidage, sans changer les réglages ni créer de brouillon vide", () => {
+    const blank = defaultChatbotDraftState("conf-1");
+    const serializedBlank = serializeChatbotDraftState(blank);
+    expect(serializedBlank).not.toHaveProperty("projectOrientation");
+    expect(serializedBlank.wizardVersion).toBe(3);
+    for (const { id } of PROJECT_ORIENTATIONS) {
+      expect(parseProjectOrientation(id)).toBe(id);
+      expect(projectCreationHref(id)).toBe(`/liens/nouveau?orientation=${id}`);
+      const oriented = { ...blank, projectOrientation: id };
+      expect(isChatbotDraftStateMeaningful(oriented)).toBe(false);
+      expect(serializeChatbotDraftState(oriented)).toEqual({
+        ...serializedBlank,
+        projectOrientation: id,
+      });
+      const named = { ...oriented, label: "Projet test" };
+      expect(isChatbotDraftStateMeaningful(named)).toBe(true);
+      const hydrated = hydrateChatbotDraftState(
+        serializeChatbotDraftState(named),
+        defaultChatbotDraftState("conf-1"),
+      );
+      expect(hydrated.projectOrientation).toBe(id);
+      expect(serializeChatbotDraftState(hydrated)).toEqual(serializeChatbotDraftState(named));
+    }
+  });
+
+  it("ignore les orientations inconnues, multiples ou non scalaires et conserve les brouillons historiques", () => {
+    const blank = defaultChatbotDraftState("conf-1");
+    const legacy = serializeChatbotDraftState({ ...blank, label: "Legacy" });
+    for (const invalid of [
+      undefined,
+      null,
+      "",
+      "video-4k",
+      "Website",
+      ["website"],
+      ["assistant", "website"],
+      { id: "website" },
+      1,
+    ]) {
+      expect(parseProjectOrientation(invalid)).toBeNull();
+      const hydrated = hydrateChatbotDraftState(
+        { ...legacy, projectOrientation: invalid },
+        { ...blank, projectOrientation: "assistant" },
+      );
+      expect(hydrated.projectOrientation).toBeNull();
+      expect(serializeChatbotDraftState(hydrated)).toEqual(legacy);
+    }
+    expect(projectCreationHref(null)).toBe("/liens/nouveau");
+    expect(hydrateChatbotDraftState(legacy, blank).projectOrientation).toBeNull();
   });
 
   it("détecte un libellé, une sélection de données ou un ajout", () => {

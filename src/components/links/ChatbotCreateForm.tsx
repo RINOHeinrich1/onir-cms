@@ -61,6 +61,7 @@ import {
 import { type ChannelDrafts, channelApiPayload, LinkChannelsFields } from "./LinkChannelsFields";
 import { LinkDataBindingsField } from "./LinkDataBindingsField";
 import { type LinkQuotaDraft, LinkQuotaFields } from "./LinkQuotaFields";
+import { type ProjectOrientation, projectOrientationDetails } from "./project-orientation";
 import type {
   AiProviderOption,
   AppUserOption,
@@ -83,6 +84,7 @@ type ChatbotCreateFormProps = {
   canAssignAi: boolean;
   /** État sérialisé d'un brouillon existant à reprendre (null = création). */
   initialDraft?: Record<string, unknown> | null;
+  initialOrientation?: ProjectOrientation | null;
   /** Identifiant du brouillon repris (null pour une création). */
   draftId?: string | null;
   onCreated: (created: CreatedLink) => void;
@@ -97,12 +99,14 @@ export function ChatbotCreateForm({
   aiProviders,
   canAssignAi,
   initialDraft = null,
+  initialOrientation = null,
   draftId = null,
   onCreated,
   onCancel,
 }: ChatbotCreateFormProps) {
   const fallbackState = useMemo(() => {
     const state = defaultChatbotDraftState(confidentialites[0]?.id ?? "");
+    state.projectOrientation = initialOrientation;
     const starter = defaultStarterSelection(visualTemplates);
     if (starter !== null) {
       state.channels.page = {
@@ -112,13 +116,15 @@ export function ChatbotCreateForm({
       };
     }
     return state;
-  }, [confidentialites, visualTemplates]);
+  }, [confidentialites, visualTemplates, initialOrientation]);
   const initial = useMemo(
     () =>
       initialDraft === null ? fallbackState : hydrateChatbotDraftState(initialDraft, fallbackState),
     [initialDraft, fallbackState],
   );
   const resumed = initialDraft !== null;
+  const [projectOrientation] = useState(initial.projectOrientation);
+  const orientation = projectOrientationDetails(projectOrientation);
   const [step, setStep] = useState(() => {
     if (isChatbotStepVisible(initial.step, initial.config.mission)) return initial.step;
     return visibleChatbotStepIndices(initial.config.mission)[0] ?? 0;
@@ -172,6 +178,7 @@ export function ChatbotCreateForm({
   const draftState = useMemo<ChatbotDraftState>(
     () => ({
       step,
+      projectOrientation,
       type,
       appUserId,
       label,
@@ -188,6 +195,7 @@ export function ChatbotCreateForm({
     }),
     [
       step,
+      projectOrientation,
       type,
       appUserId,
       label,
@@ -724,10 +732,15 @@ export function ChatbotCreateForm({
           <header className="chatbot-page-head">
             <div>
               <p className="chatbot-page-eyebrow">
+                {orientation === null ? null : `${orientation.label} · `}
                 Étape {stepPosition + 1} sur {stepIndices.length}
               </p>
               <h1>{CHATBOT_STEPS[step]?.title}</h1>
-              <p>{CHATBOT_STEPS[step]?.description}</p>
+              <p>
+                {step === 0 && orientation !== null
+                  ? orientation.guidance
+                  : CHATBOT_STEPS[step]?.description}
+              </p>
             </div>
             <div className="chatbot-page-progress">
               <span>{Math.round(((stepPosition + 1) / stepIndices.length) * 100)} %</span>
@@ -760,7 +773,7 @@ export function ChatbotCreateForm({
               <div className="chatbot-step-head">
                 <h4>Cadrage</h4>
                 <p className="hint">
-                  Identifiez le chatbot puis choisissez la façon de définir son comportement.
+                  Identifiez le projet puis choisissez la façon de définir son comportement.
                 </p>
               </div>
               <div className="chatbot-card">
@@ -773,11 +786,11 @@ export function ChatbotCreateForm({
                 </div>
                 <div className="chatbot-step-grid">
                   <label className="field">
-                    Nom du chatbot *
+                    Nom du projet *
                     <input
                       type="text"
                       required
-                      placeholder="Ex. Salon IT, Stand, Campagne"
+                      placeholder={orientation?.nameExample ?? "Ex. Salon IT, Stand, Campagne"}
                       maxLength={120}
                       value={label}
                       onChange={(event) => setLabel(event.target.value)}

@@ -30,6 +30,7 @@ import { ChatbotTemplatePreview } from "./ChatbotTemplatePreview";
 import { chatbotTemplatePreviewUrl } from "./chatbot-preview-url";
 import { CHATBOT_STEPS } from "./chatbot-steps";
 import { NewProjectChoiceModal } from "./NewProjectChoiceModal";
+import { projectCreationHref } from "./project-orientation";
 import type { AiProviderOption, ChatbotDraftRow, ChatLinkRow } from "./types";
 import { WidgetCodeModal } from "./WidgetCodeModal";
 
@@ -1355,9 +1356,9 @@ export function LinksTable({
             setNewProjectOpen(false);
             openBuilder();
           }}
-          onManual={() => {
+          onManual={(orientation) => {
             setNewProjectOpen(false);
-            router.push("/liens/nouveau");
+            router.push(projectCreationHref(orientation));
           }}
           {...(canImport
             ? {

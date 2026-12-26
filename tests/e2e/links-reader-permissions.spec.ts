@@ -343,6 +343,7 @@ test("lecteur : consultation seule, permissions réelles, isolement organisation
   // Forbidden direct routes redirect; allowed read/display routes remain accessible.
   for (const forbiddenPath of [
     "/liens/nouveau",
+    "/liens/nouveau?orientation=website",
     "/liens/importer",
     `/liens/${fixtureA.linkId}/modifier`,
     `/liens/${fixtureA.linkId}/identification`,

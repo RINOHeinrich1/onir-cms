@@ -74,3 +74,11 @@
   outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
+
+.project-orientation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
