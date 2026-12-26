@@ -89,8 +89,15 @@ async function render(overrides: Partial<ComponentProps<typeof LinksTable>> = {}
         null,
         createElement(LinksTable, {
           canCreate: true,
+          canUpdate: true,
+          canRevoke: true,
           canImport: true,
           canExport: true,
+          canListAiProviders: true,
+          canUseChat: true,
+          canViewConversations: true,
+          canViewData: true,
+          canViewUsers: true,
           initialLinks: [project],
           initialDrafts: [draft],
           aiProviders: [],
@@ -201,5 +208,238 @@ describe("Espace projets — création, permissions et liste", () => {
     expect(document.activeElement).toBe(trigger);
     expect(navigation.push).not.toHaveBeenCalled();
     expect(navigation.openBuilder).not.toHaveBeenCalled();
+  });
+});
+
+const providerProject: ChatLinkRow = {
+  ...project,
+  id: "project-provider",
+  label: "Projet fournisseur",
+  surface: "widget",
+  aiProviderId: "provider-a",
+  aiModel: "gpt-test",
+  url: "https://example.test/l/provider",
+};
+
+const legacyProject: ChatLinkRow = {
+  ...project,
+  id: "project-legacy",
+  label: "Projet legacy",
+  url: null,
+  aiProviderId: null,
+};
+
+const internalProject: ChatLinkRow = {
+  ...project,
+  id: "project-internal",
+  label: "Assistant interne",
+  identificationMode: "internal",
+  url: "https://example.test/l/internal",
+};
+
+const internalProjectWithoutUrl: ChatLinkRow = {
+  ...internalProject,
+  id: "project-internal-no-url",
+  label: "Assistant interne sans lien",
+  url: null,
+};
+
+const readerCaps = {
+  canCreate: false,
+  canUpdate: false,
+  canRevoke: false,
+  canImport: false,
+  canExport: false,
+  canListAiProviders: false,
+  canUseChat: false,
+  canViewConversations: true,
+  canViewData: true,
+  canViewUsers: true,
+} as const;
+
+function cardByHeading(label: string): HTMLElement {
+  const card = Array.from(container.querySelectorAll<HTMLElement>(".chatbot-card")).find(
+    (node) => node.querySelector("h2")?.textContent === label,
+  );
+  if (card === undefined) throw new Error(`Carte absente : ${label}`);
+  return card;
+}
+
+function closeDialog(): void {
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+}
+
+describe("Espace projets — permissions fines lecteur / admin", () => {
+  it("lecteur : aucune action interdite, seules les consultations autorisées restent visibles", async () => {
+    await render({
+      ...readerCaps,
+      initialLinks: [providerProject, legacyProject, internalProject, internalProjectWithoutUrl],
+      initialDrafts: [draft],
+    });
+
+    expect(container.querySelector("h1")?.textContent).toBe("Mes projets");
+    expect(headings()).toEqual([
+      providerProject.label,
+      legacyProject.label,
+      internalProject.label,
+      internalProjectWithoutUrl.label,
+      draft.label,
+    ]);
+    expect(container.textContent).not.toContain("Nouveau projet");
+    expect(container.textContent).not.toContain("Importer un projet");
+    expect(container.textContent).not.toContain("Sélectionner");
+    expect(container.querySelector(".chatbot-card-select")).toBeNull();
+    expect(container.querySelector(".links-selection-toolbar")).toBeNull();
+
+    const providerCard = cardByHeading(providerProject.label);
+    const readerManageButton =
+      providerCard.querySelector<HTMLButtonElement>(".chatbot-card-manage");
+    expect(readerManageButton?.textContent).toContain("Consulter");
+    expect(readerManageButton?.textContent).not.toContain("Gérer");
+    const providerPanel = providerCard.querySelector(".action-menu-panel");
+    if (providerPanel === null) throw new Error("Menu projet absent");
+    for (const allowed of [
+      "Données associées",
+      "Paramètres d’affichage",
+      "Gérer les utilisateurs",
+      "Conversations",
+      "Analytique",
+      "Ouvrir le projet",
+      "Copier le lien",
+      "Copier le code widget",
+    ]) {
+      expect(providerPanel.textContent).toContain(allowed);
+    }
+    for (const forbidden of [
+      "Intelligence artificielle",
+      "Méthode d’identification",
+      "Confidentialité",
+      "Déploiement standalone",
+      "Exporter le JSON",
+      "Désactiver",
+      "Activer",
+      "Supprimer",
+      "Générer le lien",
+    ]) {
+      expect(providerPanel.textContent).not.toContain(forbidden);
+    }
+
+    const legacyCard = cardByHeading(legacyProject.label);
+    const legacyPanel = legacyCard.querySelector(".action-menu-panel");
+    expect(legacyPanel?.textContent).not.toContain("Générer le lien");
+    expect(legacyPanel?.textContent).not.toContain("Ouvrir le projet");
+
+    const internalCard = cardByHeading(internalProject.label);
+    const internalPanel = internalCard.querySelector(".action-menu-panel");
+    expect(internalPanel?.textContent).not.toContain("Ouvrir le projet");
+    expect(internalPanel?.textContent).toContain("Copier le lien");
+
+    const internalWithoutUrlCard = cardByHeading(internalProjectWithoutUrl.label);
+    const internalWithoutUrlPanel = internalWithoutUrlCard.querySelector(".action-menu-panel");
+    expect(internalWithoutUrlPanel?.textContent).not.toContain("Ouvrir le projet");
+    expect(internalWithoutUrlPanel?.textContent).not.toContain("Copier le lien");
+    expect(
+      Array.from(internalWithoutUrlCard.querySelectorAll("summary.action-menu-heading")).some(
+        (node) => node.textContent === "Actions",
+      ),
+    ).toBe(false);
+
+    const draftCard = cardByHeading(draft.label);
+    expect(draftCard.textContent).toContain("Brouillon");
+    expect(draftCard.textContent).toContain("Sauvegardé le");
+    expect(draftCard.textContent).not.toContain("Reprendre");
+    expect(draftCard.textContent).not.toContain("Supprimer");
+    expect(draftCard.querySelector(".chatbot-card-menu")).toBeNull();
+  });
+
+  it("lecteur : modale analytique en lecture seule et fournisseur non consultable", async () => {
+    await render({
+      ...readerCaps,
+      initialLinks: [providerProject, legacyProject, internalProject],
+      initialDrafts: [],
+      aiProviders: [
+        { id: "provider-a", label: "Fournisseur interdit", preset: "openai", defaultModel: null },
+      ],
+    });
+
+    const providerCard = cardByHeading(providerProject.label);
+    await click("Consulter", providerCard);
+    expect(dialog().textContent).toContain("Analyse du chatbot");
+    expect(dialog().textContent).toContain("Non consultable");
+    expect(dialog().textContent).not.toContain("Fournisseur indisponible");
+    expect(dialog().textContent).not.toContain("Fournisseur interdit");
+    expect(dialog().textContent).not.toContain("Modifier");
+    expect(dialog().textContent).not.toContain("Régénérer le lien");
+    expect(dialog().textContent).toContain("Voir les conversations");
+    expect(dialog().textContent).toContain("Voir les données associées");
+    await act(async () => closeDialog());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+    const legacyCard = cardByHeading(legacyProject.label);
+    await click("Consulter", legacyCard);
+    expect(dialog().textContent).toContain("Lien non généré");
+    expect(dialog().textContent).not.toContain("Régénérer le lien");
+    expect(dialog().textContent).not.toContain("Modifier");
+    await act(async () => closeDialog());
+
+    const internalCard = cardByHeading(internalProject.label);
+    await click("Consulter", internalCard);
+    expect(dialog().textContent).not.toContain("Aperçu");
+    expect(dialog().textContent).not.toContain("Modifier");
+    await act(async () => closeDialog());
+  });
+
+  it("admin et marketeur : toutes les actions autorisées et fournisseurs restent disponibles", async () => {
+    await render({
+      initialLinks: [providerProject, legacyProject, internalProject],
+      initialDrafts: [draft],
+      aiProviders: [
+        { id: "provider-a", label: "Fournisseur autorisé", preset: "openai", defaultModel: null },
+      ],
+    });
+
+    expect(container.textContent).toContain("Nouveau projet");
+    expect(container.textContent).toContain("Importer un projet");
+    expect(container.textContent).toContain("Sélectionner");
+    expect(cardByHeading(draft.label).textContent).toContain("Reprendre");
+    expect(cardByHeading(draft.label).querySelector(".chatbot-card-menu")).not.toBeNull();
+
+    const providerCard = cardByHeading(providerProject.label);
+    const adminManageButton = providerCard.querySelector<HTMLButtonElement>(".chatbot-card-manage");
+    expect(adminManageButton?.textContent).toContain("Gérer");
+    expect(adminManageButton?.textContent).not.toContain("Consulter");
+    const panel = providerCard.querySelector(".action-menu-panel");
+    for (const entry of [
+      "Intelligence artificielle",
+      "Données associées",
+      "Paramètres d’affichage",
+      "Gérer les utilisateurs",
+      "Méthode d’identification",
+      "Confidentialité",
+      "Conversations",
+      "Analytique",
+      "Ouvrir le projet",
+      "Copier le lien",
+      "Copier le code widget",
+      "Déploiement standalone",
+      "Exporter le JSON",
+      "Désactiver",
+      "Supprimer",
+    ]) {
+      expect(panel?.textContent).toContain(entry);
+    }
+
+    await click("Analytique", providerCard);
+    expect(dialog().textContent).toContain("Fournisseur autorisé");
+    expect(dialog().textContent).toContain("Modifier");
+    expect(dialog().textContent).toContain("Aperçu");
+    await act(async () => closeDialog());
+
+    const legacyCard = cardByHeading(legacyProject.label);
+    const legacyPanel = legacyCard.querySelector(".action-menu-panel");
+    expect(legacyPanel?.textContent).toContain("Générer le lien");
+    await click("Analytique", legacyCard);
+    expect(dialog().textContent).toContain("Régénérer le lien");
+    await act(async () => closeDialog());
   });
 });

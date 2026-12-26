@@ -19,6 +19,12 @@ export function ChatbotAnalysisModal({
   link,
   aiProviders,
   nowIso,
+  canUpdate,
+  canCreate,
+  canListAiProviders,
+  canUseChat,
+  canViewConversations,
+  canViewData,
   onClose,
   onCopy,
   onPreview,
@@ -30,6 +36,12 @@ export function ChatbotAnalysisModal({
   link: ChatLinkRow;
   aiProviders: AiProviderOption[];
   nowIso: string;
+  canUpdate: boolean;
+  canCreate: boolean;
+  canListAiProviders: boolean;
+  canUseChat: boolean;
+  canViewConversations: boolean;
+  canViewData: boolean;
   onClose: () => void;
   onCopy: () => void;
   onPreview: () => void;
@@ -43,11 +55,17 @@ export function ChatbotAnalysisModal({
   const blockReason = chatLinkBlockReason(link);
   const quota = chatLinkQuota(link);
   const channels = channelsForLink(link);
+  const internalAssistant =
+    channels.page.enabled && channels.page.identificationMode === "internal";
+  const opensInternalAssistant = internalAssistant || link.type === "specifique";
+  const canOpenPreview = link.url !== null && (!opensInternalAssistant || canUseChat);
   const provider =
     link.aiProviderId === null
       ? "Défaut organisation"
-      : (aiProviders.find((entry) => entry.id === link.aiProviderId)?.label ??
-        "Fournisseur indisponible");
+      : !canListAiProviders
+        ? "Non consultable"
+        : (aiProviders.find((entry) => entry.id === link.aiProviderId)?.label ??
+          "Fournisseur indisponible");
   const status = !link.actif
     ? { label: "Inactif", className: "muted" }
     : expired
@@ -199,9 +217,11 @@ export function ChatbotAnalysisModal({
         {link.url === null ? (
           <div className="chatbot-analysis-url">
             <span>Lien non généré</span>
-            <button type="button" className="btn small" onClick={onRegenerate}>
-              Régénérer le lien
-            </button>
+            {canCreate ? (
+              <button type="button" className="btn small" onClick={onRegenerate}>
+                Régénérer le lien
+              </button>
+            ) : null}
           </div>
         ) : (
           <div className="chatbot-analysis-url">
@@ -209,24 +229,34 @@ export function ChatbotAnalysisModal({
             <button type="button" className="btn ghost small" onClick={onCopy}>
               Copier
             </button>
-            <button type="button" className="btn ghost small" onClick={onPreview}>
-              Aperçu
-            </button>
+            {canOpenPreview ? (
+              <button type="button" className="btn ghost small" onClick={onPreview}>
+                Aperçu
+              </button>
+            ) : null}
           </div>
         )}
       </section>
 
-      <footer className="chatbot-analysis-actions">
-        <button type="button" className="btn ghost small" onClick={onConversations}>
-          Voir les conversations
-        </button>
-        <button type="button" className="btn ghost small" onClick={onLeads}>
-          Voir les données associées
-        </button>
-        <button type="button" className="btn small" onClick={onEdit}>
-          Modifier
-        </button>
-      </footer>
+      {canViewConversations || canViewData || canUpdate ? (
+        <footer className="chatbot-analysis-actions">
+          {canViewConversations ? (
+            <button type="button" className="btn ghost small" onClick={onConversations}>
+              Voir les conversations
+            </button>
+          ) : null}
+          {canViewData ? (
+            <button type="button" className="btn ghost small" onClick={onLeads}>
+              Voir les données associées
+            </button>
+          ) : null}
+          {canUpdate ? (
+            <button type="button" className="btn small" onClick={onEdit}>
+              Modifier
+            </button>
+          ) : null}
+        </footer>
+      ) : null}
     </Modal>
   );
 }

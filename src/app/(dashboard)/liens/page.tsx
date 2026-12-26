@@ -33,10 +33,13 @@ export default async function LiensPage() {
 
   const pool = getPool();
   const linkRepository = pgChatLinkRepository(pool);
+  const canListAiProviders = actorCan(context.actor, "ai:list");
   const [rawLinks, drafts, aiProviders] = await Promise.all([
     listChatLinks({ links: linkRepository }, context.actor),
     listChatbotDrafts({ drafts: pgChatbotDraftRepository(pool) }, context.actor),
-    listAiProviders({ providers: pgAiProviderRepository(pool) }, context.actor),
+    canListAiProviders
+      ? listAiProviders({ providers: pgAiProviderRepository(pool) }, context.actor)
+      : Promise.resolve([]),
   ]);
   const descriptions =
     context.actor.organizationId === null
@@ -56,6 +59,18 @@ export default async function LiensPage() {
     <section>
       <LinksTable
         canCreate={actorCan(context.actor, "links:create")}
+        canUpdate={actorCan(context.actor, "links:update")}
+        canRevoke={actorCan(context.actor, "links:revoke")}
+        canListAiProviders={canListAiProviders}
+        canUseChat={actorCan(context.actor, "chat:use")}
+        canViewConversations={
+          actorCan(context.actor, "conversations:list") &&
+          actorCan(context.actor, "conversations:read")
+        }
+        canViewData={
+          context.actor.organizationId !== null && actorCan(context.actor, "connaissances:list")
+        }
+        canViewUsers={actorCan(context.actor, "app_users:list")}
         canImport={
           context.actor.organizationId !== null &&
           actorCan(context.actor, "links:import") &&

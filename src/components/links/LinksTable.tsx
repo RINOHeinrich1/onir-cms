@@ -278,16 +278,30 @@ function placeActionMenu(details: HTMLDetailsElement): void {
 /** Table des liens de chat : création, URL copiable, édition, suppression (US-LIENS-001). */
 export function LinksTable({
   canCreate,
+  canUpdate,
+  canRevoke,
   canImport = false,
   canExport = false,
+  canListAiProviders,
+  canUseChat,
+  canViewConversations,
+  canViewData,
+  canViewUsers,
   initialLinks,
   initialDrafts,
   aiProviders,
   nowIso,
 }: {
   canCreate: boolean;
+  canUpdate: boolean;
+  canRevoke: boolean;
   canImport?: boolean;
   canExport?: boolean;
+  canListAiProviders: boolean;
+  canUseChat: boolean;
+  canViewConversations: boolean;
+  canViewData: boolean;
+  canViewUsers: boolean;
   initialLinks: ChatLinkRow[];
   initialDrafts: ChatbotDraftRow[];
   aiProviders: AiProviderOption[];
@@ -398,6 +412,7 @@ export function LinksTable({
   const [bulkPending, setBulkPending] = useState(false);
   const [selectedDraftIds, setSelectedDraftIds] = useState<string[]>([]);
   const [draftBulkPending, setDraftBulkPending] = useState(false);
+  const deletionSelectionActive = canRevoke && selectionMode;
   const creators = creatorOptions([...links, ...drafts]);
   const showUnassigned = hasUnassignedCreator([...links, ...drafts]);
   const query = search.trim().toLocaleLowerCase("fr");
@@ -442,6 +457,7 @@ export function LinksTable({
     setSelectedDraftIds([]);
   };
   const toggleSelectionMode = (): void => {
+    if (!canRevoke) return;
     setSelectionMode((current) => {
       if (current) {
         setSelectedIds([]);
@@ -688,13 +704,13 @@ export function LinksTable({
   };
 
   return (
-    <div className={`links-admin${selectionMode ? " is-selecting" : ""}`}>
+    <div className={`links-admin${deletionSelectionActive ? " is-selecting" : ""}`}>
       {error !== null ? <p className="alert error">{error}</p> : null}
 
       <header className="projects-header">
         <h1>Mes projets</h1>
         <div className="projects-header-actions">
-          {canCreate && canImport ? (
+          {canImport ? (
             <a className="btn ghost" href="/liens/importer">
               Importer un projet
             </a>
@@ -741,14 +757,16 @@ export function LinksTable({
             setSelectedDraftIds([]);
           }}
         />
-        <button
-          type="button"
-          className="btn ghost small links-select-toggle"
-          aria-pressed={selectionMode}
-          onClick={toggleSelectionMode}
-        >
-          {selectionMode ? "Terminer" : "Sélectionner"}
-        </button>
+        {canRevoke ? (
+          <button
+            type="button"
+            className="btn ghost small links-select-toggle"
+            aria-pressed={selectionMode}
+            onClick={toggleSelectionMode}
+          >
+            {selectionMode ? "Terminer" : "Sélectionner"}
+          </button>
+        ) : null}
       </div>
 
       <div className="chatbot-tabs" role="tablist" aria-label="Filtrer les projets">
@@ -774,7 +792,7 @@ export function LinksTable({
         ))}
       </div>
 
-      {selectionMode ? (
+      {deletionSelectionActive ? (
         <div className="links-selection-toolbar">
           <RoundCheckbox
             checked={selectableState === "all"}
@@ -790,7 +808,7 @@ export function LinksTable({
         </div>
       ) : null}
 
-      {selectedIds.length > 0 ? (
+      {canRevoke && selectedIds.length > 0 ? (
         <div className="links-bulk-bar" role="status">
           <strong>{selectedIds.length} projet(s) sélectionné(s)</strong>
           <button
@@ -804,7 +822,7 @@ export function LinksTable({
         </div>
       ) : null}
 
-      {selectedDraftIds.length > 0 ? (
+      {canRevoke && selectedDraftIds.length > 0 ? (
         <div className="links-bulk-bar" role="status">
           <strong>
             {selectedDraftIds.length} brouillon{selectedDraftIds.length > 1 ? "s" : ""} sélectionné
@@ -821,13 +839,24 @@ export function LinksTable({
         </div>
       ) : null}
 
-      <div className={`chatbot-grid chatbot-grid--links${selectionMode ? " is-selecting" : ""}`}>
+      <div
+        className={`chatbot-grid chatbot-grid--links${deletionSelectionActive ? " is-selecting" : ""}`}
+      >
         {pagination.pageItems.map((link) => {
           const displaySettingsHref = displaySettingsHrefFor(link);
           const previewUrl = chatbotTemplatePreviewUrl(link);
           const channels = channelsForLink(link);
           const widgetEnabled = channels.widget.enabled;
           const internal = channels.page.identificationMode === "internal";
+          const canOpenProject = internal ? canUseChat : link.url !== null;
+          const showActions =
+            canOpenProject ||
+            link.url !== null ||
+            widgetEnabled ||
+            (!internal && link.url === null && canCreate) ||
+            canUpdate ||
+            canExport ||
+            canRevoke;
           const status = linkStatus(link, nowIso);
           const label = link.label === "" ? "Projet sans nom" : link.label;
           return (
@@ -845,7 +874,7 @@ export function LinksTable({
                     </span>
                   }
                 />
-                {selectionMode ? (
+                {deletionSelectionActive ? (
                   <RoundCheckbox
                     className="chatbot-card-select chatbot-card-select--overlay"
                     checked={selectedIds.includes(link.id)}
@@ -900,26 +929,30 @@ export function LinksTable({
                     >
                       <summary className="action-menu-heading">Configuration</summary>
                       <div className="action-menu-group-body">
-                        <button
-                          type="button"
-                          className="action-menu-entry"
-                          onClick={() => router.push(`/liens/${link.id}/modifier?section=ia`)}
-                        >
-                          <span className="action-menu-entry-label">
-                            <MenuEntryIcon name="ai" />
-                            <strong>Intelligence artificielle</strong>
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          className="action-menu-entry"
-                          onClick={() => router.push(dataHrefFor(link))}
-                        >
-                          <span className="action-menu-entry-label">
-                            <MenuEntryIcon name="data" />
-                            <strong>Données associées</strong>
-                          </span>
-                        </button>
+                        {canUpdate ? (
+                          <button
+                            type="button"
+                            className="action-menu-entry"
+                            onClick={() => router.push(`/liens/${link.id}/modifier?section=ia`)}
+                          >
+                            <span className="action-menu-entry-label">
+                              <MenuEntryIcon name="ai" />
+                              <strong>Intelligence artificielle</strong>
+                            </span>
+                          </button>
+                        ) : null}
+                        {canViewData ? (
+                          <button
+                            type="button"
+                            className="action-menu-entry"
+                            onClick={() => router.push(dataHrefFor(link))}
+                          >
+                            <span className="action-menu-entry-label">
+                              <MenuEntryIcon name="data" />
+                              <strong>Données associées</strong>
+                            </span>
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           className="action-menu-entry"
@@ -930,36 +963,42 @@ export function LinksTable({
                             <strong>Paramètres d’affichage</strong>
                           </span>
                         </button>
-                        <button
-                          type="button"
-                          className="action-menu-entry"
-                          onClick={() => router.push(usersHrefFor(link))}
-                        >
-                          <span className="action-menu-entry-label">
-                            <MenuEntryIcon name="users" />
-                            <strong>Gérer les utilisateurs</strong>
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          className="action-menu-entry"
-                          onClick={() => router.push(`/liens/${link.id}/identification`)}
-                        >
-                          <span className="action-menu-entry-label">
-                            <MenuEntryIcon name="identification" />
-                            <strong>Méthode d’identification</strong>
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          className="action-menu-entry"
-                          onClick={() => router.push(`/liens/${link.id}/confidentialite`)}
-                        >
-                          <span className="action-menu-entry-label">
-                            <MenuEntryIcon name="privacy" />
-                            <strong>Confidentialité</strong>
-                          </span>
-                        </button>
+                        {canViewUsers ? (
+                          <button
+                            type="button"
+                            className="action-menu-entry"
+                            onClick={() => router.push(usersHrefFor(link))}
+                          >
+                            <span className="action-menu-entry-label">
+                              <MenuEntryIcon name="users" />
+                              <strong>Gérer les utilisateurs</strong>
+                            </span>
+                          </button>
+                        ) : null}
+                        {canUpdate ? (
+                          <button
+                            type="button"
+                            className="action-menu-entry"
+                            onClick={() => router.push(`/liens/${link.id}/identification`)}
+                          >
+                            <span className="action-menu-entry-label">
+                              <MenuEntryIcon name="identification" />
+                              <strong>Méthode d’identification</strong>
+                            </span>
+                          </button>
+                        ) : null}
+                        {canUpdate ? (
+                          <button
+                            type="button"
+                            className="action-menu-entry"
+                            onClick={() => router.push(`/liens/${link.id}/confidentialite`)}
+                          >
+                            <span className="action-menu-entry-label">
+                              <MenuEntryIcon name="privacy" />
+                              <strong>Confidentialité</strong>
+                            </span>
+                          </button>
+                        ) : null}
                       </div>
                     </details>
                     <details
@@ -969,18 +1008,20 @@ export function LinksTable({
                     >
                       <summary className="action-menu-heading">Suivi</summary>
                       <div className="action-menu-group-body">
-                        <button
-                          type="button"
-                          className="action-menu-entry"
-                          onClick={() =>
-                            router.push(chatbotContentHref("/conversations", link.label))
-                          }
-                        >
-                          <span className="action-menu-entry-label">
-                            <MenuEntryIcon name="conversations" />
-                            <strong>Conversations</strong>
-                          </span>
-                        </button>
+                        {canViewConversations ? (
+                          <button
+                            type="button"
+                            className="action-menu-entry"
+                            onClick={() =>
+                              router.push(chatbotContentHref("/conversations", link.label))
+                            }
+                          >
+                            <span className="action-menu-entry-label">
+                              <MenuEntryIcon name="conversations" />
+                              <strong>Conversations</strong>
+                            </span>
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           className="action-menu-entry"
@@ -993,95 +1034,106 @@ export function LinksTable({
                         </button>
                       </div>
                     </details>
-                    <details
-                      className="action-menu-group"
-                      open={menuGroups.actions}
-                      onToggle={(event) => updateMenuGroup("actions", event.currentTarget.open)}
-                    >
-                      <summary className="action-menu-heading">Actions</summary>
-                      <div className="action-menu-group-body">
-                        {internal ? (
-                          <a
-                            href={`/assistants/${link.id}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            <MenuEntryIcon name="external" />
-                            Ouvrir le projet
-                          </a>
-                        ) : link.url !== null ? (
-                          <a href={link.url} target="_blank" rel="noopener noreferrer">
-                            <MenuEntryIcon name="external" />
-                            Ouvrir le projet
-                          </a>
-                        ) : (
-                          <button type="button" disabled>
-                            <MenuEntryIcon name="external" />
-                            Ouvrir le projet
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          disabled={link.url === null}
-                          onClick={() => void doCopy(link)}
-                        >
-                          <MenuEntryIcon name="copy" />
-                          Copier le lien
-                        </button>
-                        {widgetEnabled ? (
-                          <button
-                            type="button"
-                            disabled={loadingWidgetId === link.id}
-                            onClick={() => void openWidgetCode(link)}
-                          >
-                            <MenuEntryIcon name="code" />
-                            {loadingWidgetId === link.id ? "Chargement…" : "Copier le code widget"}
-                          </button>
-                        ) : null}
-                        {!internal && link.url === null ? (
-                          <button
-                            type="button"
-                            disabled={generatingId === link.id}
-                            onClick={() => void doRegenerate(link)}
-                          >
-                            <MenuEntryIcon name="generate" />
-                            {generatingId === link.id ? "Génération…" : "Générer le lien"}
-                          </button>
-                        ) : null}
-                        <button
-                          type="button"
-                          onClick={() => router.push(`/liens/${link.id}/deploiement-standalone`)}
-                        >
-                          <MenuEntryIcon name="deploy" />
-                          Déploiement standalone
-                        </button>
-                        {canExport ? (
-                          <button
-                            type="button"
-                            onClick={() => router.push(`/liens/${link.id}/exporter`)}
-                          >
-                            <MenuEntryIcon name="export" />
-                            Exporter le JSON
-                          </button>
-                        ) : null}
-                        <button
-                          type="button"
-                          disabled={activationPendingId !== null}
-                          onClick={() => void toggleActivation(link)}
-                        >
-                          <MenuEntryIcon name="power" />
-                          {activationPendingId === link.id
-                            ? "Mise à jour…"
-                            : link.actif
-                              ? "Désactiver"
-                              : "Activer"}
-                        </button>
-                        <button type="button" className="danger" onClick={() => void remove(link)}>
-                          <MenuEntryIcon name="trash" />
-                          Supprimer
-                        </button>
-                      </div>
-                    </details>
+                    {showActions ? (
+                      <details
+                        className="action-menu-group"
+                        open={menuGroups.actions}
+                        onToggle={(event) => updateMenuGroup("actions", event.currentTarget.open)}
+                      >
+                        <summary className="action-menu-heading">Actions</summary>
+                        <div className="action-menu-group-body">
+                          {internal ? (
+                            canUseChat ? (
+                              <a
+                                href={`/assistants/${link.id}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                <MenuEntryIcon name="external" />
+                                Ouvrir le projet
+                              </a>
+                            ) : null
+                          ) : link.url !== null ? (
+                            <a href={link.url} target="_blank" rel="noopener noreferrer">
+                              <MenuEntryIcon name="external" />
+                              Ouvrir le projet
+                            </a>
+                          ) : null}
+                          {link.url !== null ? (
+                            <button type="button" onClick={() => void doCopy(link)}>
+                              <MenuEntryIcon name="copy" />
+                              Copier le lien
+                            </button>
+                          ) : null}
+                          {widgetEnabled ? (
+                            <button
+                              type="button"
+                              disabled={loadingWidgetId === link.id}
+                              onClick={() => void openWidgetCode(link)}
+                            >
+                              <MenuEntryIcon name="code" />
+                              {loadingWidgetId === link.id
+                                ? "Chargement…"
+                                : "Copier le code widget"}
+                            </button>
+                          ) : null}
+                          {!internal && link.url === null && canCreate ? (
+                            <button
+                              type="button"
+                              disabled={generatingId === link.id}
+                              onClick={() => void doRegenerate(link)}
+                            >
+                              <MenuEntryIcon name="generate" />
+                              {generatingId === link.id ? "Génération…" : "Générer le lien"}
+                            </button>
+                          ) : null}
+                          {canUpdate ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                router.push(`/liens/${link.id}/deploiement-standalone`)
+                              }
+                            >
+                              <MenuEntryIcon name="deploy" />
+                              Déploiement standalone
+                            </button>
+                          ) : null}
+                          {canExport ? (
+                            <button
+                              type="button"
+                              onClick={() => router.push(`/liens/${link.id}/exporter`)}
+                            >
+                              <MenuEntryIcon name="export" />
+                              Exporter le JSON
+                            </button>
+                          ) : null}
+                          {canUpdate ? (
+                            <button
+                              type="button"
+                              disabled={activationPendingId !== null}
+                              onClick={() => void toggleActivation(link)}
+                            >
+                              <MenuEntryIcon name="power" />
+                              {activationPendingId === link.id
+                                ? "Mise à jour…"
+                                : link.actif
+                                  ? "Désactiver"
+                                  : "Activer"}
+                            </button>
+                          ) : null}
+                          {canRevoke ? (
+                            <button
+                              type="button"
+                              className="danger"
+                              onClick={() => void remove(link)}
+                            >
+                              <MenuEntryIcon name="trash" />
+                              Supprimer
+                            </button>
+                          ) : null}
+                        </div>
+                      </details>
+                    ) : null}
                   </div>
                 </details>
               </div>
@@ -1121,13 +1173,23 @@ export function LinksTable({
                     </svg>
                     {formatVisits(link.visitCount)} visite{link.visitCount > 1 ? "s" : ""}
                   </span>
-                  <button
-                    type="button"
-                    className="btn small chatbot-card-manage"
-                    onClick={() => router.push(`/liens/${link.id}/modifier`)}
-                  >
-                    Gérer <span aria-hidden="true">→</span>
-                  </button>
+                  {canUpdate ? (
+                    <button
+                      type="button"
+                      className="btn small chatbot-card-manage"
+                      onClick={() => router.push(`/liens/${link.id}/modifier`)}
+                    >
+                      Gérer <span aria-hidden="true">→</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn small chatbot-card-manage"
+                      onClick={() => setDetailsLinkId(link.id)}
+                    >
+                      Consulter <span aria-hidden="true">→</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </article>
@@ -1146,7 +1208,7 @@ export function LinksTable({
                 <div className="chatbot-card-draft-art">
                   <ProjectIcon />
                 </div>
-                {selectionMode ? (
+                {deletionSelectionActive ? (
                   <RoundCheckbox
                     className="chatbot-card-select chatbot-card-select--overlay"
                     checked={selectedDraftIds.includes(draft.id)}
@@ -1163,48 +1225,54 @@ export function LinksTable({
                     Brouillon
                   </span>
                 )}
-                <details
-                  className="action-menu chatbot-card-menu"
-                  onToggle={(event) => {
-                    const details = event.currentTarget;
-                    if (details.open) {
-                      placeActionMenu(details);
-                      return;
-                    }
-                    delete details.dataset.placement;
-                    details
-                      .querySelector<HTMLElement>(".action-menu-panel")
-                      ?.style.removeProperty("--action-menu-max-height");
-                  }}
-                >
-                  <summary className="chatbot-card-menu-trigger" aria-label="Autres actions">
-                    ⋯
-                  </summary>
-                  <button
-                    type="button"
-                    className="action-menu-sheet-backdrop"
-                    aria-label="Fermer le menu"
-                    onClick={(event) => {
-                      const details = event.currentTarget.closest("details");
-                      if (details !== null) details.open = false;
+                {canUpdate || canRevoke ? (
+                  <details
+                    className="action-menu chatbot-card-menu"
+                    onToggle={(event) => {
+                      const details = event.currentTarget;
+                      if (details.open) {
+                        placeActionMenu(details);
+                        return;
+                      }
+                      delete details.dataset.placement;
+                      details
+                        .querySelector<HTMLElement>(".action-menu-panel")
+                        ?.style.removeProperty("--action-menu-max-height");
                     }}
-                  />
-                  <div className="action-menu-panel">
+                  >
+                    <summary className="chatbot-card-menu-trigger" aria-label="Autres actions">
+                      ⋯
+                    </summary>
                     <button
                       type="button"
-                      onClick={() => router.push(`/liens/brouillons/${draft.id}`)}
-                    >
-                      Reprendre
-                    </button>
-                    <button
-                      type="button"
-                      className="danger"
-                      onClick={() => void removeDraft(draft)}
-                    >
-                      Supprimer
-                    </button>
-                  </div>
-                </details>
+                      className="action-menu-sheet-backdrop"
+                      aria-label="Fermer le menu"
+                      onClick={(event) => {
+                        const details = event.currentTarget.closest("details");
+                        if (details !== null) details.open = false;
+                      }}
+                    />
+                    <div className="action-menu-panel">
+                      {canUpdate ? (
+                        <button
+                          type="button"
+                          onClick={() => router.push(`/liens/brouillons/${draft.id}`)}
+                        >
+                          Reprendre
+                        </button>
+                      ) : null}
+                      {canRevoke ? (
+                        <button
+                          type="button"
+                          className="danger"
+                          onClick={() => void removeDraft(draft)}
+                        >
+                          Supprimer
+                        </button>
+                      ) : null}
+                    </div>
+                  </details>
+                ) : null}
               </div>
               <div className="chatbot-card-body">
                 <h2 title={label}>{label}</h2>
@@ -1243,13 +1311,15 @@ export function LinksTable({
                     </svg>
                     Sauvegardé le {new Date(draft.updatedAt).toLocaleDateString("fr-FR")}
                   </span>
-                  <button
-                    type="button"
-                    className="btn small chatbot-card-manage"
-                    onClick={() => router.push(`/liens/brouillons/${draft.id}`)}
-                  >
-                    Reprendre <span aria-hidden="true">→</span>
-                  </button>
+                  {canUpdate ? (
+                    <button
+                      type="button"
+                      className="btn small chatbot-card-manage"
+                      onClick={() => router.push(`/liens/brouillons/${draft.id}`)}
+                    >
+                      Reprendre <span aria-hidden="true">→</span>
+                    </button>
+                  ) : null}
                 </div>
               </div>
             </article>
@@ -1310,10 +1380,18 @@ export function LinksTable({
                 link={detailsLink}
                 aiProviders={aiProviders}
                 nowIso={nowIso}
+                canUpdate={canUpdate}
+                canCreate={canCreate}
+                canListAiProviders={canListAiProviders}
+                canUseChat={canUseChat}
+                canViewConversations={canViewConversations}
+                canViewData={canViewData}
                 onClose={() => setDetailsLinkId(null)}
                 onCopy={() => void doCopy(detailsLink)}
                 onPreview={() => {
-                  if (detailsLink.type === "specifique")
+                  const internalLink =
+                    channelsForLink(detailsLink).page.identificationMode === "internal";
+                  if (internalLink || detailsLink.type === "specifique")
                     router.push(`/assistants/${detailsLink.id}`);
                   else if (detailsLink.url !== null)
                     window.open(detailsLink.url, "_blank", "noopener,noreferrer");
