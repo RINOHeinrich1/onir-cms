@@ -594,7 +594,7 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
     <section className="chatbot-config-page">
       <div className="panel" style={{ maxWidth: 960, margin: "24px auto", padding: 24 }}>
         <div className="page-head">
-          <h1>Importer un assistant IA</h1>
+          <h1>Importer un projet</h1>
           <a
             className="btn ghost"
             href="/liens"
@@ -612,7 +612,7 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
           </a>
         </div>
         <p>
-          Importez un JSON portable ou une archive .onir-chatbot. L’assistant et ses webhooks sont
+          Importez un JSON portable ou une archive .onir-chatbot. Le projet et ses webhooks sont
           créés désactivés. Le mode archive est soumis au feature flag serveur.
         </p>
         {error && (
@@ -765,7 +765,7 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
               className="btn primary"
               href={`/liens/${encodeURIComponent(result.linkId)}/modifier`}
             >
-              Ouvrir l’assistant désactivé
+              Ouvrir le projet désactivé
             </a>
           </div>
         ) : (

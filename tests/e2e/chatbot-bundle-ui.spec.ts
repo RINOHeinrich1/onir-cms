@@ -64,7 +64,7 @@ test("B05 UI réelle : fichier, réponse perdue après commit, rejeu, export HTT
   });
   expect(login.ok()).toBe(true);
   await page.goto("/liens/importer");
-  await expect(page.getByRole("heading", { name: "Importer un assistant IA" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Importer un projet" })).toBeVisible();
   await page.locator('input[type="file"]').setInputFiles({
     name: "inform.json",
     mimeType: "application/json",
@@ -107,7 +107,7 @@ test("B05 UI réelle : fichier, réponse perdue après commit, rejeu, export HTT
   expect(await linkCount(a.organizationId)).toBe(beforeA + 1);
   await page.unroute("**/api/links/import");
   const href = await page
-    .getByRole("link", { name: "Ouvrir l’assistant désactivé" })
+    .getByRole("link", { name: "Ouvrir le projet désactivé" })
     .getAttribute("href");
   const linkId = href?.match(/^\/liens\/([0-9a-f-]+)\/modifier$/i)?.[1];
   if (!linkId) throw new Error("Lien importé absent");
@@ -116,7 +116,7 @@ test("B05 UI réelle : fichier, réponse perdue après commit, rejeu, export HTT
     a.organizationId,
   ]);
   expect(row.rows).toEqual([{ actif: false }]);
-  await page.getByRole("link", { name: "Ouvrir l’assistant désactivé" }).click();
+  await page.getByRole("link", { name: "Ouvrir le projet désactivé" }).click();
   await expect(page).toHaveURL(new RegExp(`/liens/${linkId}/modifier`));
 
   await page.goto(`/liens/${linkId}/exporter`);

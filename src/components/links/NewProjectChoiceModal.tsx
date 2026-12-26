@@ -21,42 +21,61 @@ function SlidersIcon() {
   );
 }
 
-export function NewChatbotChoiceModal({
+function ImportIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4" />
+    </svg>
+  );
+}
+
+export function NewProjectChoiceModal({
   onClose,
   onAi,
   onManual,
+  onImport,
 }: {
   onClose: () => void;
   onAi: () => void;
   onManual: () => void;
+  /** Absent si l'acteur ne dispose pas des permissions d'importation du projet. */
+  onImport?: () => void;
 }) {
   return (
     <Modal
-      title="Nouveau projet IA"
+      title="Créer un projet"
       onClose={onClose}
       dialogClassName="new-chatbot-choice-modal"
       bodyClassName="new-chatbot-choice-body"
     >
-      <p className="new-chatbot-choice-intro">Comment souhaitez-vous démarrer votre projet ?</p>
       <div className="new-chatbot-choice-grid">
         <button type="button" className="new-chatbot-choice" onClick={onAi}>
           <span className="new-chatbot-choice-icon">
             <SparklesIcon />
           </span>
           <span>
-            <strong>Démarrer avec l’IA</strong>
-            <small>
-              Décrivez votre besoin, l’IA prépare une première version de votre application IA.
-            </small>
+            <strong>Créer avec l’IA</strong>
+            <small>Décrivez votre besoin. L’IA vous aide à préparer un assistant.</small>
           </span>
         </button>
+        {onImport !== undefined ? (
+          <button type="button" className="new-chatbot-choice" onClick={onImport}>
+            <span className="new-chatbot-choice-icon">
+              <ImportIcon />
+            </span>
+            <span>
+              <strong>Réutiliser un projet</strong>
+              <small>Importez un projet existant depuis un fichier.</small>
+            </span>
+          </button>
+        ) : null}
         <button type="button" className="new-chatbot-choice" onClick={onManual}>
           <span className="new-chatbot-choice-icon">
             <SlidersIcon />
           </span>
           <span>
-            <strong>Configurer manuellement</strong>
-            <small>Configurer votre application IA étape par étape dans le wizard.</small>
+            <strong>Créer manuellement</strong>
+            <small>Configurez votre projet étape par étape.</small>
           </span>
         </button>
       </div>

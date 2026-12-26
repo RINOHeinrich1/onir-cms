@@ -10998,7 +10998,7 @@ a.subtab {
   gap: 1rem;
 }
 
-.links-admin .chatbot-card--links {
+.links-admin .chatbot-grid--links .chatbot-card--links {
   display: flex;
   flex-direction: column;
   gap: 0;
@@ -11014,12 +11014,12 @@ a.subtab {
     box-shadow var(--dur-fast) var(--ease-out-expo);
 }
 
-.links-admin .chatbot-card--links:hover {
+.links-admin .chatbot-grid--links .chatbot-card--links:hover {
   border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
   box-shadow: var(--sh-card);
 }
 
-.links-admin .chatbot-card--links.is-selected {
+.links-admin .chatbot-grid--links .chatbot-card--links.is-selected {
   border-color: var(--accent);
   background: var(--accent-soft);
 }

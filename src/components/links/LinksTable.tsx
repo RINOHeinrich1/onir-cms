@@ -28,7 +28,7 @@ import { ChatbotAnalysisModal } from "./ChatbotAnalysisModal";
 import { ChatbotTemplatePreview } from "./ChatbotTemplatePreview";
 import { chatbotTemplatePreviewUrl } from "./chatbot-preview-url";
 import { CHATBOT_STEPS } from "./chatbot-steps";
-import { NewChatbotChoiceModal } from "./NewChatbotChoiceModal";
+import { NewProjectChoiceModal } from "./NewProjectChoiceModal";
 import type { AiProviderOption, ChatbotDraftRow, ChatLinkRow } from "./types";
 import { WidgetCodeModal } from "./WidgetCodeModal";
 
@@ -694,7 +694,7 @@ export function LinksTable({
       <header className="projects-header">
         <h1>Mes projets</h1>
         <div className="projects-header-actions">
-          {canImport ? (
+          {canCreate && canImport ? (
             <a className="btn ghost" href="/liens/importer">
               Importer un projet
             </a>
@@ -1241,7 +1241,7 @@ export function LinksTable({
                       <circle cx="12" cy="12" r="8" />
                       <path d="M12 8v4l2.5 1.5" />
                     </svg>
-                    Dernière sauvegarde le {new Date(draft.updatedAt).toLocaleDateString("fr-FR")}
+                    Sauvegardé le {new Date(draft.updatedAt).toLocaleDateString("fr-FR")}
                   </span>
                   <button
                     type="button"
@@ -1282,7 +1282,7 @@ export function LinksTable({
       />
 
       {canCreate && newProjectOpen ? (
-        <NewChatbotChoiceModal
+        <NewProjectChoiceModal
           onClose={() => setNewProjectOpen(false)}
           onAi={() => {
             setNewProjectOpen(false);
@@ -1292,6 +1292,14 @@ export function LinksTable({
             setNewProjectOpen(false);
             router.push("/liens/nouveau");
           }}
+          {...(canImport
+            ? {
+                onImport: () => {
+                  setNewProjectOpen(false);
+                  router.push("/liens/importer");
+                },
+              }
+            : {})}
         />
       ) : null}
       {detailsLinkId !== null
