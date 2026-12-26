@@ -36,6 +36,7 @@ type Props = {
   active: ChatLinkSurface;
   onActiveChange: (channel: ChatLinkSurface) => void;
   type: ChatLinkType;
+  compact?: boolean;
   visualTemplates: VisualTemplateOption[];
   confidentialites: ConfidentialiteOption[];
   registrationRequiresApproval?: boolean;
@@ -60,6 +61,7 @@ export function LinkChannelsFields({
   active,
   onActiveChange,
   type,
+  compact = false,
   visualTemplates,
   confidentialites,
   registrationRequiresApproval = false,
@@ -76,6 +78,17 @@ export function LinkChannelsFields({
     active === "widget"
       ? visualTemplates.filter((item) => item.versions.some((version) => version.widget !== null))
       : visualTemplates;
+
+  const missingSelection =
+    compact &&
+    draft.visualTemplate !== "" &&
+    !selectableTemplates.some((item) =>
+      item.versions.some(
+        (entry) =>
+          `${item.id}@${entry.version}` === draft.visualTemplate &&
+          (active !== "widget" || entry.widget !== null),
+      ),
+    );
 
   const setDraft = (patch: Partial<ChannelDraft>): void => {
     onChange({ ...value, [active]: { ...draft, ...patch } });
@@ -116,9 +129,26 @@ export function LinkChannelsFields({
     }
   };
 
+  const templateParamsFields = (
+    <TemplateParamsFields
+      schema={paramsSchema}
+      values={draft.params}
+      collections={selectedEditor?.version === 2 ? selectedEditor.collections : undefined}
+      references={selectedEditor?.version === 2 ? selectedEditor.references : undefined}
+      groups={selectedEditor?.version === 2 ? selectedEditor.groups : undefined}
+      fields={selectedEditor?.version === 2 ? selectedEditor.fields : undefined}
+      valueLabels={selectedEditor?.version === 2 ? selectedEditor.valueLabels : undefined}
+      onChange={(params) => setDraft({ params })}
+    />
+  );
+  const labelFor = (channel: ChatLinkSurface) =>
+    compact && channel === "page" && value.page.identificationMode === "internal"
+      ? "Page interne"
+      : LABELS[channel];
+
   return (
     <fieldset className="field">
-      <legend>Canaux de diffusion</legend>
+      <legend>{compact ? "Accès et affichage" : "Canaux de diffusion"}</legend>
       <p className="hint" style={{ marginTop: 0 }}>
         Activez les canaux à diffuser. Chaque canal garde sa propre configuration.
       </p>
@@ -133,7 +163,7 @@ export function LinkChannelsFields({
               onChange={(event) => toggle(channel, event.target.checked)}
             />
             <span>
-              <strong>{LABELS[channel]}</strong>
+              <strong>{labelFor(channel)}</strong>
               <small>
                 {channel === "page"
                   ? value.page.identificationMode === "internal"
@@ -157,7 +187,7 @@ export function LinkChannelsFields({
             disabled={!value[channel].enabled}
             onClick={() => onActiveChange(channel)}
           >
-            {LABELS[channel]}
+            {labelFor(channel)}
             {value[channel].enabled ? null : " (désactivé)"}
           </button>
         ))}
@@ -270,10 +300,10 @@ export function LinkChannelsFields({
           )}
 
           <label className="field">
-            Template visuel
+            {compact ? "Modèle visuel" : "Template visuel"}
             <UiSelect
               value={draft.visualTemplate}
-              disabled={selectableTemplates.length === 0}
+              disabled={!compact && selectableTemplates.length === 0}
               onChange={(event) => {
                 const next = event.target.value;
                 const display = widgetDisplayForSelection(visualTemplates, next);
@@ -310,7 +340,12 @@ export function LinkChannelsFields({
                 onChange(nextValue);
               }}
             >
-              <option value="">— Défaut —</option>
+              <option value="">{compact ? "Affichage par défaut" : "— Défaut —"}</option>
+              {missingSelection ? (
+                <option value={draft.visualTemplate} disabled>
+                  Modèle sélectionné indisponible
+                </option>
+              ) : null}
               {selectableTemplates.flatMap((item) =>
                 item.versions
                   .filter((entry) => active !== "widget" || entry.widget !== null)
@@ -337,7 +372,9 @@ export function LinkChannelsFields({
             <span className="hint">
               {active === "widget" && selectableTemplates.length === 0
                 ? "Aucun template installé ne supporte le widget."
-                : "Changer de template réinitialise ses paramètres aux valeurs par défaut."}
+                : compact
+                  ? "Les paramètres compatibles sont conservés lors du changement de modèle."
+                  : "Changer de template réinitialise ses paramètres aux valeurs par défaut."}
             </span>
           </label>
 
@@ -367,16 +404,14 @@ export function LinkChannelsFields({
             </label>
           ) : null}
 
-          <TemplateParamsFields
-            schema={paramsSchema}
-            values={draft.params}
-            collections={selectedEditor?.version === 2 ? selectedEditor.collections : undefined}
-            references={selectedEditor?.version === 2 ? selectedEditor.references : undefined}
-            groups={selectedEditor?.version === 2 ? selectedEditor.groups : undefined}
-            fields={selectedEditor?.version === 2 ? selectedEditor.fields : undefined}
-            valueLabels={selectedEditor?.version === 2 ? selectedEditor.valueLabels : undefined}
-            onChange={(params) => setDraft({ params })}
-          />
+          {compact ? (
+            <p className="hint">
+              Personnalisez les paramètres du modèle après la création, dans les paramètres
+              d’affichage.
+            </p>
+          ) : (
+            templateParamsFields
+          )}
         </div>
       ) : (
         <p className="hint">Active ce canal pour configurer sa diffusion.</p>

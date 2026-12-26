@@ -32,6 +32,9 @@ export type ChatbotDraftState = {
   activeChannel: ChatLinkSurface;
   sources: ChatLinkSources;
   userStateEnabled: boolean;
+  registrationRequiresApproval: boolean;
+  registrationTwoFactorRequired: boolean;
+  profileModelId: string;
   quota: LinkQuotaDraft;
   ai: LinkAiValue;
   aiUsage: Partial<Record<AiLinkUsage, AiLinkTarget>>;
@@ -82,6 +85,9 @@ export function defaultChatbotDraftState(defaultConfidentialiteId = ""): Chatbot
     activeChannel: "page",
     sources: { connaissances: true, phototheque: true, lien: true },
     userStateEnabled: false,
+    registrationRequiresApproval: false,
+    registrationTwoFactorRequired: false,
+    profileModelId: "",
     quota: {
       maxFiches: "",
       maxTokens: "",
@@ -129,7 +135,10 @@ function parseChannel(input: unknown, fallback: ChannelDraft): ChannelDraft {
   return {
     enabled: bool(source.enabled, fallback.enabled),
     identificationMode,
-    confidentialiteId: text(source.confidentialiteId) || fallback.confidentialiteId,
+    confidentialiteId:
+      typeof source.confidentialiteId === "string"
+        ? source.confidentialiteId
+        : fallback.confidentialiteId,
     visualTemplate: text(source.visualTemplate),
     params: params(source.params),
     widgetPosition,
@@ -209,6 +218,9 @@ export function hydrateChatbotDraftState(
     activeChannel,
     sources: parseLinkSources(source.sources ?? fallback.sources),
     userStateEnabled: bool(source.userStateEnabled, fallback.userStateEnabled),
+    registrationRequiresApproval: bool(source.registrationRequiresApproval, false),
+    registrationTwoFactorRequired: bool(source.registrationTwoFactorRequired, false),
+    profileModelId: text(source.profileModelId),
     quota: parseQuota(source.quota),
     ai: parseAi(source.ai),
     aiUsage: parseAiUsage(source.aiUsage),
@@ -231,6 +243,9 @@ export function serializeChatbotDraftState(state: ChatbotDraftState): Record<str
     activeChannel: state.activeChannel,
     sources: state.sources,
     userStateEnabled: state.userStateEnabled,
+    ...(state.registrationRequiresApproval ? { registrationRequiresApproval: true } : {}),
+    ...(state.registrationTwoFactorRequired ? { registrationTwoFactorRequired: true } : {}),
+    ...(state.profileModelId === "" ? {} : { profileModelId: state.profileModelId }),
     quota: state.quota,
     ai: state.ai,
     aiUsage: state.aiUsage,
@@ -302,7 +317,13 @@ export function isChatbotDraftStateMeaningful(state: ChatbotDraftState): boolean
   ) {
     return true;
   }
-  if (state.userStateEnabled) return true;
+  if (
+    state.userStateEnabled ||
+    state.registrationRequiresApproval ||
+    state.registrationTwoFactorRequired ||
+    state.profileModelId !== ""
+  )
+    return true;
   if (
     state.quota.maxFiches !== "" ||
     state.quota.maxTokens !== "" ||

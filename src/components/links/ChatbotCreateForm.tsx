@@ -1,7 +1,7 @@
 "use client";
 
 import type { FormEvent } from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ConnaissanceConflict } from "@/components/links/connaissance-conflict-types";
 import { HelpHint } from "@/components/ui/HelpHint";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
@@ -50,17 +50,9 @@ import {
   serializeChatbotDraftState,
 } from "./chatbot-draft-state";
 import { hasDraftInformationSource } from "./chatbot-source-draft";
-import {
-  CHATBOT_STEPS,
-  chatbotStepPosition,
-  isChatbotStepVisible,
-  nextChatbotStep,
-  previousChatbotStep,
-  visibleChatbotStepIndices,
-} from "./chatbot-steps";
 import { type ChannelDrafts, channelApiPayload, LinkChannelsFields } from "./LinkChannelsFields";
-import { LinkDataBindingsField } from "./LinkDataBindingsField";
 import { type LinkQuotaDraft, LinkQuotaFields } from "./LinkQuotaFields";
+import { projectCreationStepDetails, projectCreationStepIndices } from "./project-creation-flow";
 import { type ProjectOrientation, projectOrientationDetails } from "./project-orientation";
 import type {
   AiProviderOption,
@@ -125,12 +117,15 @@ export function ChatbotCreateForm({
   const resumed = initialDraft !== null;
   const [projectOrientation] = useState(initial.projectOrientation);
   const orientation = projectOrientationDetails(projectOrientation);
+  const oriented = orientation !== null;
+  const contentFirst =
+    projectOrientation === "website" || projectOrientation === "business-monitoring";
   const [step, setStep] = useState(() => {
-    if (isChatbotStepVisible(initial.step, initial.config.mission)) return initial.step;
-    return visibleChatbotStepIndices(initial.config.mission)[0] ?? 0;
+    const indices = projectCreationStepIndices(projectOrientation, initial.config.mission);
+    return indices.includes(initial.step) ? initial.step : (indices[0] ?? 0);
   });
-  const [maxVisited, setMaxVisited] = useState(
-    initialDraft === null ? initial.step : CHATBOT_STEPS.length - 1,
+  const [visitedSteps, setVisitedSteps] = useState<number[]>(() =>
+    initialDraft === null ? [step] : [0, 1, 2, 3, 4, 5],
   );
   const [stepError, setStepError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -149,9 +144,13 @@ export function ChatbotCreateForm({
   const [expiresAt, setExpiresAt] = useState(initial.expiresAt);
   const [sources] = useState<ChatLinkSources>(initial.sources);
   const [userStateEnabled, setUserStateEnabled] = useState(initial.userStateEnabled);
-  const [registrationRequiresApproval, setRegistrationRequiresApproval] = useState(false);
-  const [registrationTwoFactorRequired, setRegistrationTwoFactorRequired] = useState(false);
-  const [profileModelId, setProfileModelId] = useState("");
+  const [registrationRequiresApproval, setRegistrationRequiresApproval] = useState(
+    initial.registrationRequiresApproval,
+  );
+  const [registrationTwoFactorRequired, setRegistrationTwoFactorRequired] = useState(
+    initial.registrationTwoFactorRequired,
+  );
+  const [profileModelId, setProfileModelId] = useState(initial.profileModelId);
   const [quota, setQuota] = useState<LinkQuotaDraft>(initial.quota);
   const [dataDraft, setDataDraft] = useState<ChatbotDataDraft>(initial.dataDraft);
   const [ai] = useState<LinkAiValue>(initial.ai);
@@ -162,7 +161,6 @@ export function ChatbotCreateForm({
   const [saveError, setSaveError] = useState<string | null>(null);
   useToastOnMessage(stepError);
   useToastOnMessage(saveError);
-  const activeTemplate = parseVisualTemplateSelection(channels[activeChannel].visualTemplate);
   const widgetDisplay = widgetDisplayForSelection(visualTemplates, channels.widget.visualTemplate);
   const selectedAppUser = useMemo(
     () => appUsers.find((appUser) => appUser.id === appUserId) ?? null,
@@ -188,6 +186,9 @@ export function ChatbotCreateForm({
       activeChannel,
       sources,
       userStateEnabled,
+      registrationRequiresApproval,
+      registrationTwoFactorRequired,
+      profileModelId,
       quota,
       ai,
       aiUsage,
@@ -205,6 +206,9 @@ export function ChatbotCreateForm({
       activeChannel,
       sources,
       userStateEnabled,
+      registrationRequiresApproval,
+      registrationTwoFactorRequired,
+      profileModelId,
       quota,
       dataDraft,
       aiUsage,
@@ -355,7 +359,9 @@ export function ChatbotCreateForm({
   const validateStep = (index: number): string | null => {
     if (index === 0) {
       if (label.trim() === "") {
-        return "Le nom du chatbot est obligatoire.";
+        return oriented
+          ? "Le nom du projet est obligatoire."
+          : "Le nom du chatbot est obligatoire.";
       }
       if (type === "specifique" && appUserId === "") {
         return "Choisissez l’utilisateur rattaché à l’assistant IA.";
@@ -407,11 +413,29 @@ export function ChatbotCreateForm({
       }
       return null;
     }
+    if (index === 4 && oriented) {
+      if (channels.page.identificationMode === "registered" && profileModelId.trim() === "") {
+        return "Choisissez un modèle de fiches de profil pour le mode Utilisateur inscrit.";
+      }
+      if (channels.widget.enabled && widgetDisplay === null) {
+        return "Choisissez un modèle visuel compatible avec le widget ou désactivez le widget.";
+      }
+      for (const channel of Object.values(channels)) {
+        if (channel.visualTemplate === "") continue;
+        const selected = parseVisualTemplateSelection(channel.visualTemplate);
+        const version = visualTemplates
+          .find((item) => item.id === selected.id)
+          ?.versions.find((item) => item.version === selected.version);
+        if (version === undefined || version.disabled || version.healthStatus === "error") {
+          return "Un modèle visuel sélectionné est indisponible. Choisissez une version disponible.";
+        }
+      }
+    }
     return null;
   };
 
   const firstInvalidStep = (): { index: number; message: string } | null => {
-    for (const index of visibleChatbotStepIndices(config.mission)) {
+    for (const index of projectCreationStepIndices(projectOrientation, config.mission)) {
       const message = validateStep(index);
       if (message !== null) return { index, message };
     }
@@ -420,7 +444,7 @@ export function ChatbotCreateForm({
 
   const goToStep = (index: number): void => {
     setStep(index);
-    setMaxVisited((current) => Math.max(current, index));
+    setVisitedSteps((current) => (current.includes(index) ? current : [...current, index]));
     setStepError(null);
   };
 
@@ -430,15 +454,13 @@ export function ChatbotCreateForm({
       setStepError(message);
       return;
     }
-    const next = nextChatbotStep(step, config.mission);
+    const next = stepIndices[stepPosition + 1];
     if (next !== undefined) goToStep(next);
   };
 
   const goBack = (): void => {
-    const previous = previousChatbotStep(step, config.mission);
-    if (previous === undefined) return;
-    setStepError(null);
-    setStep(previous);
+    const previous = stepIndices[stepPosition - 1];
+    if (previous !== undefined) goToStep(previous);
   };
 
   const changeMission = (mission: ChatbotConfigDraft["mission"]): void => {
@@ -447,10 +469,8 @@ export function ChatbotCreateForm({
       mission,
       ...(mission === "inform" ? { collectionMode: "ai" } : {}),
     }));
-    if (!isChatbotStepVisible(step, mission)) {
-      const next = nextChatbotStep(step, mission) ?? previousChatbotStep(step, mission);
-      if (next !== undefined) setStep(next);
-    }
+    const indices = projectCreationStepIndices(projectOrientation, mission);
+    if (!indices.includes(step)) goToStep(indices[0] ?? 0);
   };
 
   /** Persiste l'état courant avant une action qui démonte le wizard. */
@@ -470,8 +490,7 @@ export function ChatbotCreateForm({
   const createChatbot = async (conflictAction?: ConnaissanceConflictAction): Promise<void> => {
     const invalid = firstInvalidStep();
     if (invalid !== null) {
-      setStep(invalid.index);
-      setMaxVisited((current) => Math.max(current, invalid.index));
+      goToStep(invalid.index);
       setStepError(invalid.message);
       return;
     }
@@ -547,9 +566,14 @@ export function ChatbotCreateForm({
           ...(expiresAt === "" ? {} : { expiresAt }),
           sources,
           userStateEnabled,
-          registrationRequiresApproval,
-          registrationTwoFactorRequired,
-          profileModelId: profileModelId === "" ? null : profileModelId,
+          registrationRequiresApproval:
+            channels.page.identificationMode === "registered" && registrationRequiresApproval,
+          registrationTwoFactorRequired:
+            channels.page.identificationMode === "registered" && registrationTwoFactorRequired,
+          profileModelId:
+            channels.page.identificationMode === "registered" && profileModelId !== ""
+              ? profileModelId
+              : null,
           maxFiches: quota.maxFiches === "" ? null : Number(quota.maxFiches),
           maxTokens: quota.maxTokens === "" ? null : Number(quota.maxTokens),
           tokenResetMode: quota.tokenResetMode,
@@ -639,7 +663,7 @@ export function ChatbotCreateForm({
           );
         }
       }
-      toast.success("Chatbot créé.");
+      toast.success(oriented ? "Projet créé." : "Chatbot créé.");
       setConnaissanceConflicts(null);
       if (Object.keys(aiUsage).length > 0) {
         const aiResponse = await fetch(`/api/links/${json.link.id}/ai-usage`, {
@@ -689,8 +713,9 @@ export function ChatbotCreateForm({
   };
 
   const canFinish = firstInvalidStep() === null;
-  const stepIndices = visibleChatbotStepIndices(config.mission);
-  const stepPosition = chatbotStepPosition(step, config.mission);
+  const stepIndices = projectCreationStepIndices(projectOrientation, config.mission);
+  const stepPosition = stepIndices.indexOf(step);
+  const stepDetails = projectCreationStepDetails(projectOrientation, step);
 
   const quotasSummary =
     quota.maxFiches === "" && quota.maxTokens === ""
@@ -700,22 +725,97 @@ export function ChatbotCreateForm({
           quota.maxTokens === "" ? "Tokens illimités" : `${quota.maxTokens} token(s)`,
         ].join(" · ");
 
+  const targetField = (
+    <label className="field">
+      Utilisateur cible
+      <HelpHint label="Aide sur l’utilisateur cible">
+        Aucun utilisateur : assistant IA standard. Un utilisateur : lien dédié à cet utilisateur,
+        sans formulaire de contact.
+      </HelpHint>
+      <UiSelect
+        value={type === "specifique" ? appUserId : ""}
+        onChange={(event) => {
+          const value = event.target.value;
+          if (value === "") {
+            changeType("standard");
+            setAppUserId("");
+          } else {
+            changeType("specifique");
+            setAppUserId(value);
+          }
+        }}
+      >
+        <option value="">Aucun utilisateur (standard)</option>
+        {appUsers.map((appUser) => (
+          <option key={appUser.id} value={appUser.id}>
+            {appUser.nom} {appUser.prenom} ({appUser.email})
+          </option>
+        ))}
+      </UiSelect>
+    </label>
+  );
+  const assistantSettings = (
+    <>
+      <ChatbotMissionField value={config.mission} onChange={changeMission} />
+      <ChatbotBehaviorFields value={config} onChange={setConfig} />
+      <UserStateField value={userStateEnabled} onChange={setUserStateEnabled} />
+    </>
+  );
+  const aiSettings = (
+    <>
+      <AiUsageOverridesField
+        providers={aiProviders}
+        value={aiUsage}
+        onChange={setAiUsage}
+        canAssign={canAssignAi}
+      />
+      <ChatbotFallbackFields
+        value={config.fallback}
+        onChange={(fallback) => setConfig((current) => ({ ...current, fallback }))}
+      />
+    </>
+  );
+
+  const quotaSettings = (
+    <div className="chatbot-card">
+      <div className="chatbot-card-head">
+        <div>
+          <h2>{oriented ? "Limites du projet" : "Limites du chatbot"}</h2>
+          <p className="hint">Fiches, tokens et expiration du lien.</p>
+        </div>
+      </div>
+      <LinkQuotaFields value={quota} onChange={setQuota} />
+      <label className="field">
+        Expiration (optionnel)
+        <input
+          type="date"
+          value={expiresAt}
+          onChange={(event) => setExpiresAt(event.target.value)}
+        />
+        <span className="hint">
+          Vide = sans expiration. Le lien reste valide jusqu&apos;à la fin du jour choisi.
+        </span>
+      </label>
+    </div>
+  );
   return (
     <>
       <form className="chatbot-wizard chatbot-wizard-page" onSubmit={onSubmit} noValidate>
         <nav className="chatbot-wizard-stepper" aria-label="Étapes de création">
           {stepIndices.map((index, position) => {
-            const entry = CHATBOT_STEPS[index];
-            if (entry === undefined) return null;
+            const entry = projectCreationStepDetails(projectOrientation, index);
             const current = index === step;
             const done = position < stepPosition;
             return (
               <button
-                key={entry.title}
+                key={index}
                 type="button"
                 className={`chatbot-step${current ? " active" : ""}${done ? " done" : ""}`}
                 aria-current={current ? "step" : undefined}
-                disabled={pending || index > maxVisited}
+                disabled={
+                  pending ||
+                  (oriented ? !visitedSteps.includes(index) : index > Math.max(...visitedSteps))
+                }
                 onClick={() => goToStep(index)}
               >
                 <span className="chatbot-step-number">{position + 1}</span>
@@ -735,12 +835,8 @@ export function ChatbotCreateForm({
                 {orientation === null ? null : `${orientation.label} · `}
                 Étape {stepPosition + 1} sur {stepIndices.length}
               </p>
-              <h1>{CHATBOT_STEPS[step]?.title}</h1>
-              <p>
-                {step === 0 && orientation !== null
-                  ? orientation.guidance
-                  : CHATBOT_STEPS[step]?.description}
-              </p>
+              <h1>{stepDetails.title}</h1>
+              <p>{stepDetails.description}</p>
             </div>
             <div className="chatbot-page-progress">
               <span>{Math.round(((stepPosition + 1) / stepIndices.length) * 100)} %</span>
@@ -769,13 +865,15 @@ export function ChatbotCreateForm({
           ) : null}
 
           {step === 0 ? (
-            <section className="chatbot-step-panel" aria-label={CHATBOT_STEPS[0].title}>
-              <div className="chatbot-step-head">
-                <h4>Cadrage</h4>
-                <p className="hint">
-                  Identifiez le projet puis choisissez la façon de définir son comportement.
-                </p>
-              </div>
+            <section className="chatbot-step-panel" aria-label={stepDetails.title}>
+              {oriented ? null : (
+                <div className="chatbot-step-head">
+                  <h4>Cadrage</h4>
+                  <p className="hint">
+                    Identifiez le projet puis choisissez la façon de définir son comportement.
+                  </p>
+                </div>
+              )}
               <div className="chatbot-card">
                 <div className="chatbot-card-head">
                   <div>
@@ -796,50 +894,39 @@ export function ChatbotCreateForm({
                       onChange={(event) => setLabel(event.target.value)}
                     />
                   </label>
-                  <label className="field">
-                    Utilisateur cible
-                    <HelpHint label="Aide sur l’utilisateur cible">
-                      Aucun utilisateur : assistant IA standard. Un utilisateur : lien dédié à cet
-                      utilisateur, sans formulaire de contact.
-                    </HelpHint>
-                    <UiSelect
-                      value={type === "specifique" ? appUserId : ""}
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        if (value === "") {
-                          changeType("standard");
-                          setAppUserId("");
-                        } else {
-                          changeType("specifique");
-                          setAppUserId(value);
-                        }
-                      }}
-                    >
-                      <option value="">Aucun utilisateur (standard)</option>
-                      {appUsers.map((appUser) => (
-                        <option key={appUser.id} value={appUser.id}>
-                          {appUser.nom} {appUser.prenom} ({appUser.email})
-                        </option>
-                      ))}
-                    </UiSelect>
-                  </label>
+                  {contentFirst ? null : targetField}
                 </div>
               </div>
-              <ChatbotMissionField value={config.mission} onChange={changeMission} />
-              <ChatbotBehaviorFields value={config} onChange={setConfig} />
-              <UserStateField value={userStateEnabled} onChange={setUserStateEnabled} />
+              {contentFirst ? (
+                <details
+                  className="chatbot-card project-advanced"
+                  open={stepError !== null ? true : undefined}
+                >
+                  <summary>Fonctions de l’assistant associé</summary>
+                  <p className="hint">
+                    Réglages conversationnels existants. Vous pouvez les conserver ou les
+                    personnaliser.
+                  </p>
+                  {targetField}
+                  {assistantSettings}
+                </details>
+              ) : (
+                assistantSettings
+              )}
             </section>
           ) : null}
 
           {step === 1 ? (
-            <section className="chatbot-step-panel" aria-label={CHATBOT_STEPS[1].title}>
-              <div className="chatbot-step-head">
-                <h4>Collecte</h4>
-                <p className="hint">
-                  Choisissez le modèle de fiches que le chatbot remplira lorsque l’utilisateur veut
-                  recueillir des informations.
-                </p>
-              </div>
+            <section className="chatbot-step-panel" aria-label={stepDetails.title}>
+              {oriented ? null : (
+                <div className="chatbot-step-head">
+                  <h4>Collecte</h4>
+                  <p className="hint">
+                    Choisissez le modèle de fiches que le chatbot remplira lorsque l’utilisateur
+                    veut recueillir des informations.
+                  </p>
+                </div>
+              )}
               <ChatbotFichePicker
                 value={config.fiches}
                 onChange={(fiches) => setConfig((current) => ({ ...current, fiches }))}
@@ -849,13 +936,21 @@ export function ChatbotCreateForm({
           ) : null}
 
           {step === 2 ? (
-            <section className="chatbot-step-panel" aria-label={CHATBOT_STEPS[2].title}>
-              <div className="chatbot-step-head">
-                <h4>Alimentation</h4>
+            <section className="chatbot-step-panel" aria-label={stepDetails.title}>
+              {oriented ? null : (
+                <div className="chatbot-step-head">
+                  <h4>Alimentation</h4>
+                  <p className="hint">
+                    Les sources que le chatbot consulte et les contenus qu’il peut utiliser.
+                  </p>
+                </div>
+              )}
+              {contentFirst ? (
                 <p className="hint">
-                  Les sources que le chatbot consulte et les contenus qu’il peut utiliser.
+                  Les liaisons entre le modèle visuel et les fiches ou vues métier se configurent
+                  dans les paramètres d’affichage après la création.
                 </p>
-              </div>
+              ) : null}
               <ChatbotDataStep
                 value={dataDraft}
                 onChange={setDataDraft}
@@ -873,61 +968,95 @@ export function ChatbotCreateForm({
           ) : null}
 
           {step === 3 ? (
-            <section className="chatbot-step-panel" aria-label={CHATBOT_STEPS[3].title}>
-              <div className="chatbot-step-head">
-                <h4>IA & secours</h4>
-                <p className="hint">
-                  Choisissez les modèles IA et le comportement de secours si l’IA ne répond pas.
-                </p>
-              </div>
-              <AiUsageOverridesField
-                providers={aiProviders}
-                value={aiUsage}
-                onChange={setAiUsage}
-                canAssign={canAssignAi}
-              />
-              <ChatbotFallbackFields
-                value={config.fallback}
-                onChange={(fallback) => setConfig((current) => ({ ...current, fallback }))}
-              />
+            <section className="chatbot-step-panel" aria-label={stepDetails.title}>
+              {oriented ? null : (
+                <div className="chatbot-step-head">
+                  <h4>IA & secours</h4>
+                  <p className="hint">
+                    Choisissez les modèles IA et le comportement de secours si l’IA ne répond pas.
+                  </p>
+                </div>
+              )}
+              {contentFirst ? (
+                <details
+                  className="chatbot-card project-advanced"
+                  open={stepError !== null ? true : undefined}
+                >
+                  <summary>Modèles IA et comportement de secours</summary>
+                  <p className="hint">
+                    Conservez les réglages de l’organisation si vous n’avez pas de besoin
+                    particulier.
+                  </p>
+                  {aiSettings}
+                </details>
+              ) : (
+                aiSettings
+              )}
             </section>
           ) : null}
 
           {step === 4 ? (
-            <section className="chatbot-step-panel" aria-label={CHATBOT_STEPS[4].title}>
-              <div className="chatbot-step-head">
-                <h4>Restrictions et quotas</h4>
-                <p className="hint">Définissez les limites d’usage et l’expiration du chatbot.</p>
-              </div>
-              <div className="chatbot-card">
-                <div className="chatbot-card-head">
-                  <div>
-                    <h2>Limites du chatbot</h2>
-                    <p className="hint">Fiches, tokens et expiration du lien.</p>
-                  </div>
+            <section className="chatbot-step-panel" aria-label={stepDetails.title}>
+              {oriented ? null : (
+                <div className="chatbot-step-head">
+                  <h4>Restrictions et quotas</h4>
+                  <p className="hint">Définissez les limites d’usage et l’expiration du chatbot.</p>
                 </div>
-                <LinkQuotaFields value={quota} onChange={setQuota} />
-                <label className="field">
-                  Expiration (optionnel)
-                  <input
-                    type="date"
-                    value={expiresAt}
-                    onChange={(event) => setExpiresAt(event.target.value)}
+              )}
+              {oriented ? (
+                <div className="chatbot-card">
+                  <LinkChannelsFields
+                    value={channels}
+                    onChange={setChannels}
+                    active={activeChannel}
+                    onActiveChange={setActiveChannel}
+                    type={type}
+                    visualTemplates={visualTemplates}
+                    confidentialites={confidentialites}
+                    registrationRequiresApproval={registrationRequiresApproval}
+                    registrationTwoFactorRequired={registrationTwoFactorRequired}
+                    profileModelId={profileModelId}
+                    onProfileModelChange={setProfileModelId}
+                    onRegistrationSettingsChange={(settings) => {
+                      setRegistrationRequiresApproval(settings.registrationRequiresApproval);
+                      setRegistrationTwoFactorRequired(settings.registrationTwoFactorRequired);
+                    }}
+                    compact
                   />
-                  <span className="hint">
-                    Vide = sans expiration. Le lien reste valide jusqu&apos;à la fin du jour choisi.
-                  </span>
-                </label>
-              </div>
+                  {contentFirst ? (
+                    <p className="hint">
+                      Choisissez un modèle adapté à votre besoin. Sans modèle adapté, le projet ne
+                      devient pas automatiquement un site ou un tableau de bord.
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+              {oriented ? (
+                <details className="chatbot-card project-advanced">
+                  <summary>Limites d’usage et expiration</summary>
+                  {quotaSettings}
+                </details>
+              ) : (
+                quotaSettings
+              )}
             </section>
           ) : null}
 
           {step === 5 ? (
-            <section className="chatbot-step-panel" aria-label={CHATBOT_STEPS[5].title}>
-              <div className="chatbot-step-head">
-                <h4>Validation</h4>
-                <p className="hint">Vérifiez la configuration avant de créer le chatbot.</p>
-              </div>
+            <section className="chatbot-step-panel" aria-label={stepDetails.title}>
+              {oriented ? null : (
+                <div className="chatbot-step-head">
+                  <h4>Validation</h4>
+                  <p className="hint">Vérifiez la configuration avant de créer le chatbot.</p>
+                </div>
+              )}
+              {contentFirst ? (
+                <p className="hint">
+                  Après la création, vous pourrez relier vos fiches et vos vues métier au modèle
+                  visuel dans les paramètres d’affichage. Le projet ne génère pas automatiquement
+                  ces liaisons.
+                </p>
+              ) : null}
               <dl className="kv chatbot-summary">
                 <dt>Utilisateur cible</dt>
                 <dd>
@@ -959,14 +1088,19 @@ export function ChatbotCreateForm({
                 <dd>
                   {config.mission === "collect"
                     ? "Désactivées par l’opération"
-                    : [
-                        config.searchTool.enabled ? "Fiches existantes" : "",
-                        sources.connaissances ? "Connaissances" : "",
-                        sources.phototheque ? "Photos" : "",
-                        sources.lien ? "Liens" : "",
-                      ]
-                        .filter((entry) => entry !== "")
-                        .join(", ") || "Aucune source active"}
+                    : oriented && config.dataSources !== undefined
+                      ? Object.entries(config.dataSources.models)
+                          .filter(([, source]) => source.enabled)
+                          .map(([key]) => key)
+                          .join(", ") || "Aucune source active"
+                      : [
+                          config.searchTool.enabled ? "Fiches existantes" : "",
+                          sources.connaissances ? "Connaissances" : "",
+                          sources.phototheque ? "Photos" : "",
+                          sources.lien ? "Liens" : "",
+                        ]
+                          .filter((entry) => entry !== "")
+                          .join(", ") || "Aucune source active"}
                 </dd>
                 <dt>Contenus ajoutés</dt>
                 <dd>{pendingDataCount === 0 ? "Aucune" : `${pendingDataCount} fiche(s)`}</dd>
@@ -987,9 +1121,50 @@ export function ChatbotCreateForm({
                   {enabledChannels.length === 0
                     ? "— Aucun —"
                     : enabledChannels
-                        .map((channel) => (channel === "page" ? "Page publique" : "Widget"))
+                        .map((channel) =>
+                          channel === "page"
+                            ? channels.page.identificationMode === "internal"
+                              ? "Page interne"
+                              : "Page publique"
+                            : "Widget",
+                        )
                         .join(", ")}
                 </dd>
+                {oriented
+                  ? enabledChannels.map((channel) => {
+                      const draft = channels[channel];
+                      const selection = parseVisualTemplateSelection(draft.visualTemplate);
+                      const name = visualTemplates.find((item) => item.id === selection.id)?.name;
+                      const access =
+                        type === "specifique"
+                          ? "Utilisateur rattaché"
+                          : {
+                              anonymous: "Anonyme",
+                              contact: "Nom et contact",
+                              otp: "Code par email",
+                              internal: "Interne ONIR-CMS",
+                              registered: "Utilisateur inscrit",
+                            }[draft.identificationMode];
+                      return (
+                        <Fragment key={channel}>
+                          <dt>
+                            {channel === "page"
+                              ? "Page — modèle et accès"
+                              : "Widget — modèle et accès"}
+                          </dt>
+                          <dd>
+                            {name === undefined
+                              ? "Affichage par défaut"
+                              : `${name} (${selection.version})`}{" "}
+                            · {access}
+                            {draft.identificationMode === "registered"
+                              ? ` · 2FA ${registrationTwoFactorRequired ? "obligatoire" : "optionnelle"} · validation admin ${registrationRequiresApproval ? "requise" : "non requise"}`
+                              : ""}
+                          </dd>
+                        </Fragment>
+                      );
+                    })
+                  : null}
                 <dt>Secours</dt>
                 <dd>
                   {config.fallback.enabled
@@ -1085,14 +1260,14 @@ export function ChatbotCreateForm({
                 Suivant
               </button>
             ) : null}
-            {canFinish ? (
+            {(oriented ? step === 5 : canFinish) ? (
               <button
                 type="button"
                 className="btn small"
                 disabled={pending}
                 onClick={() => void createChatbot()}
               >
-                {pending ? "Création…" : "Terminer"}
+                {pending ? "Création…" : oriented ? "Créer le projet" : "Terminer"}
               </button>
             ) : null}
           </div>

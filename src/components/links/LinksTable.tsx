@@ -30,6 +30,7 @@ import { ChatbotTemplatePreview } from "./ChatbotTemplatePreview";
 import { chatbotTemplatePreviewUrl } from "./chatbot-preview-url";
 import { CHATBOT_STEPS } from "./chatbot-steps";
 import { NewProjectChoiceModal } from "./NewProjectChoiceModal";
+import { orientedDraftProgress } from "./project-creation-flow";
 import { projectCreationHref } from "./project-orientation";
 import type { AiProviderOption, ChatbotDraftRow, ChatLinkRow } from "./types";
 import { WidgetCodeModal } from "./WidgetCodeModal";
@@ -102,6 +103,8 @@ function formatVisits(count: number): string {
 }
 
 function draftStep(draft: ChatbotDraftRow): { current: number; total: number } {
+  const oriented = orientedDraftProgress(draft.state);
+  if (oriented !== null) return oriented;
   const rawStep = draft.state.step;
   const stepIndex = typeof rawStep === "number" ? Math.trunc(rawStep) : 0;
   return {
