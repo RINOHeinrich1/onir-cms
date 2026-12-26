@@ -26,5 +26,11 @@
     "@gltf-transform/cli": "^4.5.1",
     "esbuild": "^0.28.2",
     "three": "^0.186.1"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2",
+    "semver": "7.8.6",
+    "glob": "14.0.9",
+    "minimatch": "11.0.27"
   }
 }

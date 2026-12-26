@@ -28,6 +28,7 @@ export function getAttribute(element: HtmlElement, name: string): string | undef
 export function collectElements(
   root: HtmlNode,
   predicate: (element: HtmlElement) => boolean,
+  skipTags?: ReadonlySet<string>,
 ): HtmlElement[] {
   const found: HtmlElement[] = [];
   const stack: HtmlNode[] = [...childrenOf(root)].reverse();
@@ -35,6 +36,7 @@ export function collectElements(
     const node = stack.pop();
     if (node === undefined) break;
     if (isElement(node)) {
+      if (skipTags?.has(node.tagName.toLowerCase()) === true) continue;
       if (predicate(node)) found.push(node);
       for (let index = node.childNodes.length - 1; index >= 0; index -= 1) {
         const child = node.childNodes[index];

@@ -182,7 +182,7 @@ async function loadRobots(
 
 const SKIPPED_TEXT_TAGS = new Set(["script", "style", "noscript", "template", "svg", "canvas"]);
 
-function extractPage(
+export function extractPage(
   html: string,
   url: string,
 ): { page: CrawledPage; links: string[]; stylesheets: string[] } {
@@ -195,13 +195,14 @@ function extractPage(
     const rel = getAttribute(element, "rel");
     const href = getAttribute(element, "href");
     if (rel === undefined || href === undefined || href.trim() === "") continue;
-    if (!rel.split(/\s+/).includes("stylesheet")) continue;
+    if (!rel.toLowerCase().split(/\s+/).includes("stylesheet")) continue;
     const normalized = normalizeUrl(href, url);
     if (normalized !== null) stylesheets.add(normalized);
   }
   const titleElement = collectElements(
     document,
     (candidate) => candidate.tagName.toLowerCase() === "title",
+    SKIPPED_TEXT_TAGS,
   )[0];
   const title = normalizeText(titleElement === undefined ? "" : textOf(titleElement)) || url;
   const body = collectElements(
@@ -213,6 +214,7 @@ function extractPage(
   for (const element of collectElements(
     document,
     (candidate) => candidate.tagName.toLowerCase() === "a",
+    SKIPPED_TEXT_TAGS,
   )) {
     const href = getAttribute(element, "href");
     if (href === undefined || href.trim() === "") continue;
