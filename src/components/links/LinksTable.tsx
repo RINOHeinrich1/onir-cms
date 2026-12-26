@@ -85,10 +85,12 @@ function linkStatus(link: ChatLinkRow, nowIso: string): { label: string; tone: C
 
 function linkSurfaceSummary(link: ChatLinkRow): string {
   const channels = channelsForLink(link);
+  if (channels.page.enabled && channels.page.identificationMode === "internal")
+    return channels.widget.enabled ? "Espace interne + widget" : "Espace interne";
   if (channels.page.enabled && channels.widget.enabled) return "Page publique + widget";
   if (channels.page.enabled) return "Page publique";
   if (channels.widget.enabled) return "Widget intégrable";
-  return "Assistant IA";
+  return "Aucune surface active";
 }
 
 function formatVisits(count: number): string {
@@ -106,106 +108,19 @@ function draftStep(draft: ChatbotDraftRow): { current: number; total: number } {
   };
 }
 
-function ChatIcon() {
+function ProjectIcon() {
   return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M5.5 5.5h13a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H10l-4.5 3v-3a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Z"
-        fill="currentColor"
-        opacity="0.16"
-      />
-      <path
-        d="M5.5 5.5h13a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H10l-4.5 3v-3a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Z"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinejoin="round"
-      />
-      <path d="M8 10h8M8 13h5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function RobotIllustration() {
-  return (
-    <svg className="chatbots-hero-art" viewBox="0 0 360 280" fill="none" aria-hidden="true">
-      <defs>
-        <linearGradient id="hero-bot-body" x1="135" y1="98" x2="250" y2="230">
-          <stop stopColor="#0b725c" />
-          <stop offset="1" stopColor="#023f33" />
-        </linearGradient>
-        <linearGradient id="hero-bot-screen" x1="150" y1="102" x2="225" y2="174">
-          <stop stopColor="#0b4c41" />
-          <stop offset="1" stopColor="#02251f" />
-        </linearGradient>
-        <linearGradient id="hero-bot-arm" x1="248" y1="168" x2="306" y2="196">
-          <stop stopColor="#e9f6ef" />
-          <stop offset="1" stopColor="#bfe4d5" />
-        </linearGradient>
-        <radialGradient
-          id="hero-bot-glow"
-          cx="0"
-          cy="0"
-          r="1"
-          gradientTransform="translate(192 144) rotate(90) scale(100)"
-        >
-          <stop stopColor="#7be0bc" stopOpacity="0.5" />
-          <stop offset="1" stopColor="#7be0bc" stopOpacity="0" />
-        </radialGradient>
-        <filter id="hero-bot-shadow" x="-30%" y="-30%" width="160%" height="180%">
-          <feDropShadow dx="0" dy="14" stdDeviation="13" floodColor="#005943" floodOpacity="0.22" />
-        </filter>
-      </defs>
-      <circle cx="197" cy="143" r="118" fill="url(#hero-bot-glow)" />
-      <path
-        d="M67 77c21-35 65-47 104-31 18-24 64-25 84 2 29-4 54 16 57 44 25 13 31 45 11 64 7 34-22 61-55 58-23 27-67 28-91 3-28 15-65 2-74-28-27-4-44-30-34-54-13-17-12-42-2-58Z"
-        fill="#d4f0e2"
-        opacity="0.72"
-      />
-      <g filter="url(#hero-bot-shadow)">
-        <rect x="123" y="204" width="126" height="50" rx="24" fill="url(#hero-bot-body)" />
-        <rect x="153" y="197" width="66" height="16" rx="8" fill="#bfe4d5" />
-        <rect x="133" y="96" width="108" height="112" rx="36" fill="url(#hero-bot-body)" />
-        <rect x="143" y="107" width="88" height="76" rx="27" fill="url(#hero-bot-screen)" />
-        <rect x="151" y="116" width="72" height="50" rx="20" fill="#062f27" opacity="0.7" />
-        <circle cx="174" cy="139" r="7" fill="#7be0bc" />
-        <circle cx="207" cy="139" r="7" fill="#7be0bc" />
-        <circle cx="176" cy="137" r="2.5" fill="#ffffff" />
-        <circle cx="209" cy="137" r="2.5" fill="#ffffff" />
-        <path d="M176 155c9 8 24 8 33 0" stroke="#7be0bc" strokeWidth="4" strokeLinecap="round" />
-        <rect x="159" y="91" width="56" height="10" rx="5" fill="#e9f6ef" />
-        <rect x="185" y="78" width="4" height="15" rx="2" fill="#e9f6ef" />
-        <circle cx="188" cy="75" r="6" fill="#ffc46b" />
-        <path
-          d="M133 132c-18 0-28 12-28 28s10 28 28 28"
-          stroke="#e9f6ef"
-          strokeWidth="18"
-          strokeLinecap="round"
-        />
-        <path
-          d="M241 132c18 0 28 12 28 28"
-          stroke="url(#hero-bot-arm)"
-          strokeWidth="18"
-          strokeLinecap="round"
-        />
-        <circle cx="273" cy="174" r="17" fill="#e9f6ef" />
-        <path
-          d="M268 170v9M273 166v13M278 170v9"
-          stroke="#0b725c"
-          strokeWidth="3"
-          strokeLinecap="round"
-        />
-      </g>
-      <g fill="#005943">
-        <circle cx="74" cy="184" r="4" opacity="0.36" />
-        <circle cx="91" cy="206" r="2.5" opacity="0.24" />
-        <circle cx="304" cy="109" r="3.5" opacity="0.3" />
-      </g>
-      <g>
-        <rect x="268" y="82" width="60" height="44" rx="14" fill="#fffdf6" opacity="0.96" />
-        <circle cx="287" cy="104" r="4" fill="#004a38" />
-        <circle cx="298" cy="104" r="4" fill="#004a38" opacity="0.72" />
-        <circle cx="309" cy="104" r="4" fill="#004a38" opacity="0.42" />
-      </g>
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+      <path d="M8 13h8M8 16h5" />
     </svg>
   );
 }
@@ -362,6 +277,7 @@ function placeActionMenu(details: HTMLDetailsElement): void {
 
 /** Table des liens de chat : création, URL copiable, édition, suppression (US-LIENS-001). */
 export function LinksTable({
+  canCreate,
   canImport = false,
   canExport = false,
   initialLinks,
@@ -369,6 +285,7 @@ export function LinksTable({
   aiProviders,
   nowIso,
 }: {
+  canCreate: boolean;
   canImport?: boolean;
   canExport?: boolean;
   initialLinks: ChatLinkRow[];
@@ -380,7 +297,7 @@ export function LinksTable({
   const router = useRouter();
   const toast = useToast();
   const { openBuilder } = useChatbotBuilder();
-  const [newChatbotOpen, setNewChatbotOpen] = useState(false);
+  const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [links, setLinks] = useState<ChatLinkRow[]>(initialLinks);
   const [drafts, setDrafts] = useState<ChatbotDraftRow[]>(initialDrafts);
 
@@ -667,7 +584,7 @@ export function LinksTable({
 
   const remove = async (link: ChatLinkRow): Promise<void> => {
     setError(null);
-    if (!(await confirmDialog("Supprimer ce lien et ses conversations ?"))) return;
+    if (!(await confirmDialog("Supprimer ce projet et ses conversations ?"))) return;
     try {
       const response = await fetch(`/api/links/${link.id}`, { method: "DELETE" });
       if (!response.ok) {
@@ -676,7 +593,7 @@ export function LinksTable({
         return;
       }
       setSelectedIds((current) => current.filter((id) => id !== link.id));
-      toast.success("Assistant IA supprimé.");
+      toast.success("Projet supprimé.");
       await refresh();
     } catch {
       setError("Erreur réseau, veuillez réessayer");
@@ -689,7 +606,7 @@ export function LinksTable({
     setError(null);
     if (
       !(await confirmDialog(
-        `Supprimer ${ids.length} assistant(s) IA et toutes leurs conversations ? Cette action est irréversible.`,
+        `Supprimer ${ids.length} projet(s) et toutes leurs conversations ? Cette action est irréversible.`,
         {
           title: "Supprimer la sélection",
           confirmLabel: "Supprimer",
@@ -722,16 +639,16 @@ export function LinksTable({
       await refresh();
 
       if (deleted === 0) {
-        setError("Aucun assistant IA supprimé");
+        setError("Aucun projet supprimé");
         return;
       }
       if ((json.missing ?? 0) > 0) {
         toast.warning(
-          `${deleted} assistant(s) IA supprimé(s), ${json.missing} introuvable${(json.missing ?? 0) > 1 ? "s" : ""}.`,
+          `${deleted} projet(s) supprimé(s), ${json.missing} introuvable${(json.missing ?? 0) > 1 ? "s" : ""}.`,
         );
         return;
       }
-      toast.success(`${deleted} assistant(s) IA supprimé(s).`);
+      toast.success(`${deleted} projet(s) supprimé(s).`);
     } catch {
       setError("Erreur réseau, veuillez réessayer");
     } finally {
@@ -774,24 +691,28 @@ export function LinksTable({
     <div className={`links-admin${selectionMode ? " is-selecting" : ""}`}>
       {error !== null ? <p className="alert error">{error}</p> : null}
 
-      <section className="chatbots-hero" aria-labelledby="chatbots-title">
-        <div className="chatbots-hero-copy">
-          <span className="chatbots-hero-eyebrow">Espace assistants IA</span>
-          <h1 id="chatbots-title">Mes Assistants IA</h1>
-          <p>Créez, personnalisez, démarrez votre projet d’assistant IA.</p>
-          <a className="btn chatbots-hero-cta" href="https://onir-cms.tech/articles/">
-            Découvrir ONIR-CMS <span aria-hidden="true">→</span>
-          </a>
+      <header className="projects-header">
+        <h1>Mes projets</h1>
+        <div className="projects-header-actions">
+          {canImport ? (
+            <a className="btn ghost" href="/liens/importer">
+              Importer un projet
+            </a>
+          ) : null}
+          {canCreate ? (
+            <button
+              type="button"
+              className="btn projects-create"
+              aria-haspopup="dialog"
+              onClick={() => setNewProjectOpen(true)}
+            >
+              <span aria-hidden="true">+</span> Nouveau projet
+            </button>
+          ) : null}
         </div>
-        <RobotIllustration />
-      </section>
+      </header>
 
       <div className="list-filters links-toolbar">
-        {canImport && (
-          <a className="btn ghost" href="/liens/importer">
-            Importer un assistant
-          </a>
-        )}
         <SearchInput
           value={search}
           onChange={(value) => {
@@ -799,8 +720,8 @@ export function LinksTable({
             setSelectedIds([]);
             setSelectedDraftIds([]);
           }}
-          placeholder="Rechercher un assistant IA…"
-          label="Rechercher un assistant IA"
+          placeholder="Rechercher un projet…"
+          label="Rechercher un projet"
         />
         <FilterMenu
           label="Filtres"
@@ -830,7 +751,7 @@ export function LinksTable({
         </button>
       </div>
 
-      <div className="chatbot-tabs" role="tablist" aria-label="Filtrer les assistants IA">
+      <div className="chatbot-tabs" role="tablist" aria-label="Filtrer les projets">
         {(
           [
             { id: "all", label: "Tous", count: allCount },
@@ -865,13 +786,13 @@ export function LinksTable({
             {selectableState === "all" ? "Tout désélectionner" : "Tout sélectionner"}
             <span className="connaissance-select-count">({selectableIds.length})</span>
           </RoundCheckbox>
-          <span className="hint">Sélectionnez les assistants IA à supprimer.</span>
+          <span className="hint">Sélectionnez les projets à supprimer.</span>
         </div>
       ) : null}
 
       {selectedIds.length > 0 ? (
         <div className="links-bulk-bar" role="status">
-          <strong>{selectedIds.length} assistant(s) IA sélectionné(s)</strong>
+          <strong>{selectedIds.length} projet(s) sélectionné(s)</strong>
           <button
             type="button"
             className="btn danger small"
@@ -901,16 +822,6 @@ export function LinksTable({
       ) : null}
 
       <div className={`chatbot-grid chatbot-grid--links${selectionMode ? " is-selecting" : ""}`}>
-        <button
-          type="button"
-          className="chatbot-card chatbot-card--links chatbot-card--new"
-          onClick={() => setNewChatbotOpen(true)}
-        >
-          <span className="chatbot-new-icon" aria-hidden="true">
-            +
-          </span>
-          <strong>Créer un nouvel assistant IA</strong>
-        </button>
         {pagination.pageItems.map((link) => {
           const displaySettingsHref = displaySettingsHrefFor(link);
           const previewUrl = chatbotTemplatePreviewUrl(link);
@@ -918,7 +829,7 @@ export function LinksTable({
           const widgetEnabled = channels.widget.enabled;
           const internal = channels.page.identificationMode === "internal";
           const status = linkStatus(link, nowIso);
-          const label = link.label === "" ? "Assistant IA sans nom" : link.label;
+          const label = link.label === "" ? "Projet sans nom" : link.label;
           return (
             <article
               className={`chatbot-card chatbot-card--links${selectedIds.includes(link.id) ? " is-selected" : ""}`}
@@ -930,7 +841,7 @@ export function LinksTable({
                   name={label}
                   fallback={
                     <span className="chatbot-card-fallback">
-                      <ChatIcon />
+                      <ProjectIcon />
                     </span>
                   }
                 />
@@ -1096,17 +1007,17 @@ export function LinksTable({
                             rel="noopener noreferrer"
                           >
                             <MenuEntryIcon name="external" />
-                            Ouvrir l’assistant IA
+                            Ouvrir le projet
                           </a>
                         ) : link.url !== null ? (
                           <a href={link.url} target="_blank" rel="noopener noreferrer">
                             <MenuEntryIcon name="external" />
-                            Ouvrir l’assistant IA
+                            Ouvrir le projet
                           </a>
                         ) : (
                           <button type="button" disabled>
                             <MenuEntryIcon name="external" />
-                            Ouvrir l’assistant IA
+                            Ouvrir le projet
                           </button>
                         )}
                         <button
@@ -1233,7 +1144,7 @@ export function LinksTable({
             >
               <div className="chatbot-card-media chatbot-card-media--draft">
                 <div className="chatbot-card-draft-art">
-                  <ChatIcon />
+                  <ProjectIcon />
                 </div>
                 {selectionMode ? (
                   <RoundCheckbox
@@ -1345,12 +1256,20 @@ export function LinksTable({
           );
         })}
 
-        {visibleLinks.length === 0 &&
-        visibleDrafts.length === 0 &&
-        (links.length > 0 || drafts.length > 0) ? (
-          <div className="empty-state">
-            <strong>Aucun chatbot.</strong>
-            <span>Aucun résultat pour ces filtres.</span>
+        {visibleLinks.length === 0 && visibleDrafts.length === 0 ? (
+          <div className="empty-state projects-empty" role="status">
+            <strong>
+              {allCount === 0 ? "Aucun projet pour le moment" : "Aucun projet trouvé"}
+            </strong>
+            <span>
+              {allCount === 0
+                ? canCreate
+                  ? canImport
+                    ? "Créez ou importez votre premier projet."
+                    : "Créez votre premier projet."
+                  : "Aucun projet n’est disponible."
+                : "Modifiez les filtres ou choisissez un autre onglet."}
+            </span>
           </div>
         ) : null}
       </div>
@@ -1359,18 +1278,18 @@ export function LinksTable({
         totalPages={pagination.totalPages}
         total={pagination.total}
         onPageChange={pagination.setPage}
-        label="Pagination des chatbots"
+        label="Pagination des projets"
       />
 
-      {newChatbotOpen ? (
+      {canCreate && newProjectOpen ? (
         <NewChatbotChoiceModal
-          onClose={() => setNewChatbotOpen(false)}
+          onClose={() => setNewProjectOpen(false)}
           onAi={() => {
-            setNewChatbotOpen(false);
+            setNewProjectOpen(false);
             openBuilder();
           }}
           onManual={() => {
-            setNewChatbotOpen(false);
+            setNewProjectOpen(false);
             router.push("/liens/nouveau");
           }}
         />

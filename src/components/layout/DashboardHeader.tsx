@@ -169,7 +169,7 @@ type NavItem = {
 
 const ITEMS: readonly NavItem[] = [
   { href: "/dashboard", label: "Vue globale", action: "dashboard:view", icon: "dashboard" },
-  { href: "/liens", label: "Projet IA", action: "links:list", icon: "links" },
+  { href: "/liens", label: "Projets", action: "links:list", icon: "links" },
   { href: "/utilisateurs", label: "Utilisateurs", action: "app_users:list", icon: "appUsers" },
   {
     href: "/conversations",

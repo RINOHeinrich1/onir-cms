@@ -18,7 +18,7 @@ import { getSessionContext } from "@/infrastructure/session/current-user";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Assistants IA",
+  title: "Mes projets",
 };
 
 /** US-LIENS-001 — génération et gestion des liens de prospection (admin/marketeur). */
@@ -55,6 +55,7 @@ export default async function LiensPage() {
   return (
     <section>
       <LinksTable
+        canCreate={actorCan(context.actor, "links:create")}
         canImport={
           context.actor.organizationId !== null &&
           actorCan(context.actor, "links:import") &&

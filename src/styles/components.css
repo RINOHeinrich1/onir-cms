@@ -10840,131 +10840,51 @@ a.subtab {
 }
 
 /* ============================================================
-   Page Chatbots — hero, cartes et navigation par état
+   Page Projets — en-tête, cartes et navigation par état
    ============================================================ */
 .links-admin {
   display: grid;
   gap: 1.15rem;
 }
 
-.chatbots-hero {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(12rem, 0.85fr);
+.projects-header {
+  display: flex;
   align-items: center;
-  min-height: 15.5rem;
-  padding: 1.6rem 1.75rem;
-  overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--accent) 22%, #b7dfcf);
-  border-radius: 1.35rem;
-  background:
-    radial-gradient(circle at 83% 22%, rgb(255 255 255 / 0.65), transparent 24%),
-    linear-gradient(125deg, #eef9f3 0%, #d7f0e4 48%, #b8e5d2 100%);
-  box-shadow: 0 20px 46px -34px rgb(0 74 56 / 0.34);
-  color: var(--ink);
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
 }
 
-.chatbots-hero::after {
-  position: absolute;
-  right: -3rem;
-  bottom: -4rem;
-  width: 17rem;
-  height: 17rem;
-  border: 1px solid rgb(255 255 255 / 0.4);
-  border-radius: 50%;
-  content: "";
-  pointer-events: none;
-}
-
-.chatbots-hero-copy {
-  position: relative;
-  z-index: 2;
-  max-width: 34rem;
-}
-
-.chatbots-hero-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  margin-bottom: 0.55rem;
-  color: #2f7d5b;
-  font-size: 0.67rem;
-  font-weight: 850;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.chatbots-hero-eyebrow::before {
-  width: 0.48rem;
-  height: 0.48rem;
-  border-radius: 50%;
-  background: #2f9e6f;
-  content: "";
-}
-
-.chatbots-hero h1 {
+.projects-header h1 {
   margin: 0;
-  color: var(--ink);
-  font-size: clamp(2.1rem, 1.25rem + 2.4vw, 3.15rem);
-  font-weight: 850;
-  letter-spacing: -0.045em;
-  line-height: 1.02;
-}
-
-.chatbots-hero-copy p {
-  max-width: 27rem;
-  margin: 0.45rem 0 1rem;
-  color: #356b59;
-  font-size: 0.98rem;
-  line-height: 1.45;
-}
-
-.chatbots-hero-cta {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  min-height: 2.5rem;
-  border-color: transparent;
-  border-radius: 999px;
-  background: var(--primary);
-  color: #fff;
-  font-size: 0.8rem;
-  font-weight: 800;
-  box-shadow: 0 10px 22px -14px rgb(0 74 56 / 0.7);
-}
-
-.chatbots-hero-cta:hover {
-  background: var(--primary-hover);
-}
-
-.chatbots-hero-art {
-  position: relative;
-  z-index: 1;
-  justify-self: end;
-  width: min(100%, 22rem);
-  height: auto;
-  margin: -0.7rem -0.4rem -1rem 0;
-  filter: drop-shadow(0 18px 25px rgb(0 74 56 / 0.14));
-}
-
-:root[data-theme="dark"] .chatbots-hero {
-  border-color: rgb(157 191 174 / 0.26);
-  background:
-    radial-gradient(circle at 83% 22%, rgb(123 224 188 / 0.12), transparent 24%),
-    linear-gradient(125deg, #152a23 0%, #10251f 52%, #0d211b 100%);
   color: var(--fg);
+  font-size: var(--fs-title);
+  font-weight: 650;
+  line-height: 1.2;
 }
 
-:root[data-theme="dark"] .chatbots-hero h1 {
-  color: var(--fg);
+.projects-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
-:root[data-theme="dark"] .chatbots-hero-copy p {
-  color: var(--fg-muted);
+.projects-header-actions .btn {
+  min-height: 2.75rem;
 }
 
-:root[data-theme="dark"] .chatbots-hero-eyebrow {
-  color: #9dbfae;
+.projects-create {
+  gap: 0.4rem;
+}
+
+.projects-create span {
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.projects-empty {
+  align-content: center;
+  min-height: 12rem;
 }
 
 .links-toolbar {
@@ -11085,20 +11005,18 @@ a.subtab {
   min-height: 0;
   padding: 0;
   overflow: visible;
-  border: 1px solid color-mix(in srgb, var(--accent) 13%, var(--border));
-  border-radius: 1.05rem;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
   background: var(--surface-raised);
-  box-shadow: 0 10px 30px -26px rgb(0 74 56 / 0.45);
+  box-shadow: var(--sh-card);
   transition:
     border-color var(--dur-fast) var(--ease-out-expo),
-    box-shadow var(--dur-fast) var(--ease-out-expo),
-    transform var(--dur-fast) var(--ease-out-expo);
+    box-shadow var(--dur-fast) var(--ease-out-expo);
 }
 
 .links-admin .chatbot-card--links:hover {
   border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
-  box-shadow: 0 18px 38px -28px rgb(0 74 56 / 0.55);
-  transform: translateY(-1px);
+  box-shadow: var(--sh-card);
 }
 
 .links-admin .chatbot-card--links.is-selected {
@@ -11111,10 +11029,8 @@ a.subtab {
   width: 100%;
   aspect-ratio: 16 / 10;
   overflow: visible;
-  border-radius: 1.05rem 1.05rem 0 0;
-  background:
-    radial-gradient(circle at 72% 16%, rgb(255 255 255 / 0.65), transparent 38%),
-    linear-gradient(135deg, #dff4e8, #a9dfc9);
+  border-radius: var(--r-card) var(--r-card) 0 0;
+  background: var(--accent-soft);
 }
 
 .links-admin .chatbot-card-preview {
@@ -11122,7 +11038,7 @@ a.subtab {
   height: 100%;
   margin: 0;
   overflow: hidden;
-  border-radius: 1.05rem 1.05rem 0 0;
+  border-radius: var(--r-card) var(--r-card) 0 0;
   aspect-ratio: auto;
   background: transparent;
 }
@@ -11143,7 +11059,7 @@ a.subtab {
   width: 3.5rem;
   height: 3.5rem;
   border-radius: 1rem;
-  background: rgb(255 255 255 / 0.7);
+  background: var(--surface);
 }
 
 .links-admin .chatbot-card-fallback svg {
@@ -11367,9 +11283,7 @@ a.subtab {
 .chatbot-card-media--draft {
   display: grid;
   place-items: center;
-  background:
-    radial-gradient(circle at 75% 18%, rgb(255 255 255 / 0.7), transparent 40%),
-    linear-gradient(135deg, #e6f5ec, #c7e9d8);
+  background: var(--accent-soft);
 }
 
 .chatbot-card-draft-art {
@@ -11378,9 +11292,8 @@ a.subtab {
   width: 4.2rem;
   height: 4.2rem;
   border-radius: 1.3rem;
-  background: rgb(255 255 255 / 0.72);
-  color: var(--primary);
-  box-shadow: 0 8px 24px -18px rgb(0 74 56 / 0.5);
+  background: var(--surface);
+  color: var(--accent);
 }
 
 .chatbot-card-draft-art svg {
@@ -11390,48 +11303,6 @@ a.subtab {
 
 .links-admin .chatbot-card--draft .chatbot-card-visits {
   max-width: 58%;
-}
-
-.links-admin .chatbot-card--new {
-  align-items: center;
-  justify-content: center;
-  gap: 0.55rem;
-  min-height: 18rem;
-  padding: 1.4rem;
-  border-style: dashed;
-  border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
-  background:
-    radial-gradient(circle at 82% 16%, rgb(255 255 255 / 0.52), transparent 35%),
-    color-mix(in srgb, var(--accent-soft) 35%, var(--surface-raised));
-  color: var(--fg);
-  text-align: center;
-  cursor: pointer;
-}
-
-.links-admin .chatbot-card--new:hover {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface-raised));
-}
-
-.chatbot-new-icon {
-  display: grid;
-  place-items: center;
-  width: 3.6rem;
-  height: 3.6rem;
-  margin-bottom: 0.25rem;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--accent-fg);
-  font-size: 1.6rem;
-  font-weight: 400;
-  line-height: 1;
-}
-
-.chatbot-card--new strong {
-  color: var(--fg);
-  font-size: 1rem;
-  font-weight: 800;
-  letter-spacing: -0.02em;
 }
 
 @media (max-width: 700px) {
@@ -11513,10 +11384,6 @@ a.subtab {
     gap: 0.7rem;
   }
 
-  .links-admin .chatbot-card--new {
-    min-height: 0;
-  }
-
   .links-admin .chatbot-card-body {
     gap: 0.2rem;
     padding: 0.72rem 0.75rem 0.8rem;
@@ -11567,31 +11434,12 @@ a.subtab {
     font-size: 1rem;
   }
 
-  .chatbots-hero {
-    grid-template-columns: minmax(0, 1fr);
-    min-height: 13.5rem;
-    padding: 1.25rem;
+  .projects-header-actions {
+    width: 100%;
   }
 
-  .chatbots-hero-copy {
-    max-width: 68%;
-  }
-
-  .chatbots-hero h1 {
-    font-size: clamp(1.9rem, 7vw, 2.35rem);
-  }
-
-  .chatbots-hero-copy p {
-    font-size: 0.86rem;
-  }
-
-  .chatbots-hero-art {
-    position: absolute;
-    right: -2.4rem;
-    bottom: -1.8rem;
-    width: 12.5rem;
-    margin: 0;
-    opacity: 0.9;
+  .projects-header-actions .btn {
+    flex: 1 1 auto;
   }
 
   .links-select-toggle {
@@ -11609,19 +11457,24 @@ a.subtab {
   }
 }
 
-@media (max-width: 460px) {
-  .chatbots-hero-copy {
-    max-width: 72%;
+@media (max-width: 520px) {
+  .links-admin .chatbot-grid--links {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .chatbots-hero-art {
-    right: -3.1rem;
-    width: 11.5rem;
-    opacity: 0.75;
+  .links-admin .chatbot-card-body h2 {
+    font-size: 1rem;
   }
 
-  .chatbots-hero-copy p {
-    max-width: 12rem;
+  .links-admin .chatbot-card-creator,
+  .links-admin .chatbot-card-subtitle,
+  .links-admin .chatbot-card-visits {
+    font-size: 0.8rem;
+  }
+
+  .links-admin .chatbot-card-manage {
+    min-height: 2.75rem;
+    font-size: 0.8rem;
   }
 }
 
