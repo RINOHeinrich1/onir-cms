@@ -1,6 +1,8 @@
 # Qualification finale locale ciblée — ADR-0193 / 0194 / 0196
 
 Base exacte : `0b494275a3a7d8a90c5b0844de3fe38e42d4cd39`, branche `review/adr-0196`.
+
+**Résultats consolidés (2026-12-25) :** base de qualification `3621ab03`, harnais Immersive final `7f7ae972`. Les 11 scénarios (05, 09–15, 17, 18, 18b) sont **PASS** en consolidation de plusieurs exécutions (phases complètes et rejeux ciblés), et non d’un run unique. La preuve 15 reste celle obtenue sous `3621ab03` ; le remplacement final du timeout par `data-onirtech-ready="1"` a été vérifié en syntaxe/lint ciblés mais n’a pas été rejoué. Voir le tableau détaillé et les réserves dans les ADR-0193, ADR-0194 et ADR-0196.
 Ce kit réutilise M07, **ne modifie aucun code produit**, aucune migration SQL, aucune version SDK ou Starter. Il ne valide pas à lui seul un déploiement.
 
 ## Périmètre et critères
