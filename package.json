@@ -33,11 +33,10 @@
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "bottleneck": "^2.19.5",
-    "cheerio": "^1.2.0",
     "fflate": "^0.8.3",
     "ioredis": "^6.0.0",
     "lottie-web": "^5.13.0",
-    "next": "^16.4.2",
+    "next": "^16.5.3",
     "nodemailer": "^10.6.0",
     "officeparser": "^8.2.0",
     "pdfkit": "^0.20.2",
@@ -48,7 +47,8 @@
     "remark-gfm": "^4.0.1",
     "robots-parser": "^3.0.1",
     "swagger-ui-dist": "^5.34.0",
-    "undici": "^7.30.1"
+    "undici": "^7.30.1",
+    "parse5": "8.1.1"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.15",
@@ -89,5 +89,8 @@
     "postgresql",
     "self-hosted",
     "open-source"
-  ]
+  ],
+  "overrides": {
+    "vite": "8.4.6"
+  }
 }

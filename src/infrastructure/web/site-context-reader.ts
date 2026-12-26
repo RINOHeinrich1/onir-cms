@@ -7,7 +7,6 @@
 
 import { lookup } from "node:dns/promises";
 import type { LookupFunction } from "node:net";
-import { load } from "cheerio";
 import robotsParser from "robots-parser";
 import { Agent, fetch as undiciFetch } from "undici";
 import type {
@@ -17,6 +16,7 @@ import type {
   WebsiteCrawlOptions,
 } from "@/application/ports/website-context-reader";
 import { EMPTY_SITE_PALETTE } from "@/domain/site-palette";
+import { collectElements, getAttribute, parseHtml, textOf } from "@/infrastructure/web/html-tree";
 import { assertPublicHttpUrl, isPrivateIp } from "@/infrastructure/web/safe-url";
 import { extractSitePalette } from "@/infrastructure/web/site-palette";
 
@@ -180,28 +180,45 @@ async function loadRobots(
   }
 }
 
+const SKIPPED_TEXT_TAGS = new Set(["script", "style", "noscript", "template", "svg", "canvas"]);
+
 function extractPage(
   html: string,
   url: string,
 ): { page: CrawledPage; links: string[]; stylesheets: string[] } {
-  const $ = load(html);
+  const document = parseHtml(html);
   const stylesheets = new Set<string>();
-  $('link[rel~="stylesheet"][href]').each((_index, element) => {
-    const href = $(element).attr("href");
-    if (href === undefined || href.trim() === "") return;
+  for (const element of collectElements(
+    document,
+    (candidate) => candidate.tagName.toLowerCase() === "link",
+  )) {
+    const rel = getAttribute(element, "rel");
+    const href = getAttribute(element, "href");
+    if (rel === undefined || href === undefined || href.trim() === "") continue;
+    if (!rel.split(/\s+/).includes("stylesheet")) continue;
     const normalized = normalizeUrl(href, url);
     if (normalized !== null) stylesheets.add(normalized);
-  });
-  $("script, style, noscript, template, svg, canvas").remove();
-  const title = normalizeText($("title").first().text()) || url;
-  const text = normalizeText($("body").text());
+  }
+  const titleElement = collectElements(
+    document,
+    (candidate) => candidate.tagName.toLowerCase() === "title",
+  )[0];
+  const title = normalizeText(titleElement === undefined ? "" : textOf(titleElement)) || url;
+  const body = collectElements(
+    document,
+    (candidate) => candidate.tagName.toLowerCase() === "body",
+  )[0];
+  const text = normalizeText(body === undefined ? "" : textOf(body, SKIPPED_TEXT_TAGS));
   const links = new Set<string>();
-  $("a[href]").each((_index, element) => {
-    const href = $(element).attr("href");
-    if (href === undefined || href.trim() === "") return;
+  for (const element of collectElements(
+    document,
+    (candidate) => candidate.tagName.toLowerCase() === "a",
+  )) {
+    const href = getAttribute(element, "href");
+    if (href === undefined || href.trim() === "") continue;
     const normalized = normalizeUrl(href, url);
     if (normalized !== null) links.add(normalized);
-  });
+  }
   return { page: { url, title, text }, links: [...links], stylesheets: [...stylesheets] };
 }
 

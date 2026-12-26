@@ -1,10 +1,10 @@
-import { load } from "cheerio";
 import {
   EMPTY_SITE_PALETTE,
   type SiteColorCandidate,
   type SitePalette,
   type SitePaletteContext,
 } from "@/domain/site-palette";
+import { collectElements, getAttribute, parseHtml, textOf } from "@/infrastructure/web/html-tree";
 
 type PalettePage = { url: string; html: string };
 type Accumulated = { weight: number; contexts: Set<SitePaletteContext>; pages: Set<string> };
@@ -235,19 +235,30 @@ export function extractSitePalette(
   const styles: Array<{ selector: string; declarations: string; page: string }> = [];
 
   for (const page of pages) {
-    const $ = load(page.html);
-    $('meta[name="theme-color"]').each((_i, element) => {
-      for (const color of colorsIn($(element).attr("content") ?? "", variables)) {
+    const document = parseHtml(page.html);
+    for (const element of collectElements(
+      document,
+      (candidate) =>
+        candidate.tagName.toLowerCase() === "meta" &&
+        getAttribute(candidate, "name") === "theme-color",
+    )) {
+      for (const color of colorsIn(getAttribute(element, "content") ?? "", variables)) {
         addColor(map, color, 0.8, "background", page.url);
       }
-    });
-    $("style").each((_i, element) => {
-      styles.push({ selector: "", declarations: $(element).text(), page: page.url });
-    });
-    $("[style]").each((_i, element) => {
-      const inline = $(element).attr("style") ?? "";
+    }
+    for (const element of collectElements(
+      document,
+      (candidate) => candidate.tagName.toLowerCase() === "style",
+    )) {
+      styles.push({ selector: "", declarations: textOf(element), page: page.url });
+    }
+    for (const element of collectElements(
+      document,
+      (candidate) => getAttribute(candidate, "style") !== undefined,
+    )) {
+      const inline = getAttribute(element, "style") ?? "";
       parseDeclarations(map, inline, "inline", page.url, variables);
-    });
+    }
   }
 
   for (const css of cssTexts) {

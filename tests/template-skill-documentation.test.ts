@@ -1,7 +1,6 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { load } from "cheerio";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
@@ -11,6 +10,7 @@ import TemplateMigrationPage from "@/app/documentation/template-migration/page";
 import { declaredInputs } from "@/domain/business-views/runtime-context";
 import { validateDataValue, validateTemplateDataBlock } from "@/domain/data-contracts";
 import { parseTemplateAction } from "@/domain/template-contract";
+import { collectElements, getAttribute, parseHtml, textOf } from "@/infrastructure/web/html-tree";
 import type {
   ConversationSource,
   TemplateBusinessViewData,
@@ -113,14 +113,33 @@ describe("documentation du Skill SDK — ADR-0193/0194/0196/0197", () => {
   });
 
   it("rend le Skill intégral, sans divergence entre la page et le fichier source", () => {
-    const $ = load(renderToStaticMarkup(createElement(SkillDocsPage)));
-    expect($("details pre code").text()).toBe(skill);
-    expect($("details button[aria-label='Copier le code']")).toHaveLength(1);
+    const document = parseHtml(renderToStaticMarkup(createElement(SkillDocsPage)));
+    const details = collectElements(document, (element) => element.tagName === "details");
+    const codeBlocks = details.flatMap((element) =>
+      collectElements(element, (pre) => pre.tagName === "pre").flatMap((pre) =>
+        collectElements(pre, (code) => code.tagName === "code"),
+      ),
+    );
+    expect(codeBlocks.map((block) => textOf(block)).join("")).toBe(skill);
+    const copyButtons = details.flatMap((element) =>
+      collectElements(
+        element,
+        (candidate) =>
+          candidate.tagName === "button" &&
+          getAttribute(candidate, "aria-label") === "Copier le code",
+      ),
+    );
+    expect(copyButtons).toHaveLength(1);
   });
 
   it("rend le prompt de migration intégral et garde les réserves de qualification", () => {
-    const $ = load(renderToStaticMarkup(createElement(TemplateMigrationPage)));
-    expect($("pre code").text()).toBe(migration);
+    const document = parseHtml(renderToStaticMarkup(createElement(TemplateMigrationPage)));
+    const pre = collectElements(document, (element) => element.tagName === "pre")[0];
+    const code =
+      pre === undefined
+        ? undefined
+        : collectElements(pre, (element) => element.tagName === "code")[0];
+    expect(code === undefined ? "" : textOf(code)).toBe(migration);
     for (const marker of [
       "ADR-0193",
       "ADR-0194",
