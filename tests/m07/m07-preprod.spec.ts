@@ -544,8 +544,10 @@ for (const key of ["starter", "immersive"]) {
         const tag = "onirtech-template-" + key;
         await expect(page.locator(tag)).toBeAttached({ timeout: 35000 });
         if (key === "immersive") {
-          // Immersive boots its 3D scene asynchronously: wait for readiness before entering discussion.
-          await page.waitForTimeout(3500);
+          // Immersive boots its 3D scene asynchronously: wait for its explicit readiness marker.
+          await expect(page.locator(tag)).toHaveAttribute("data-onirtech-ready", "1", {
+            timeout: 35000,
+          });
           const button = page.getByText("Discuter", { exact: true }).first();
           await expect(button).toBeVisible({ timeout: 35000 });
           await button.click();
