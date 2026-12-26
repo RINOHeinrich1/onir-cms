@@ -57,7 +57,10 @@ export function ChatbotAnalysisModal({
   const quota = chatLinkQuota(link);
   const channels = channelsForLink(link);
   const opening = assistantOpeningFor(link);
-  const canOpenPreview = opening.kind === "internal" ? canUseChat : opening.kind === "public";
+  const canOpenPreview =
+    opening.availability.state === "available" && (opening.nature === "public" || canUseChat);
+  const canRegenerate =
+    canCreate && opening.nature === "public" && opening.availability.state === "missing-url";
   const provider =
     link.aiProviderId === null
       ? "Défaut organisation"
@@ -216,9 +219,14 @@ export function ChatbotAnalysisModal({
         {link.url === null ? (
           <div className="chatbot-analysis-url">
             <span>Lien non généré</span>
-            {canCreate ? (
+            {canRegenerate ? (
               <button type="button" className="btn small" onClick={onRegenerate}>
                 Régénérer le lien
+              </button>
+            ) : null}
+            {canOpenPreview ? (
+              <button type="button" className="btn ghost small" onClick={onPreview}>
+                Aperçu
               </button>
             ) : null}
           </div>

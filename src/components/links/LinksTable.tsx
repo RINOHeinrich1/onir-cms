@@ -849,13 +849,19 @@ export function LinksTable({
           const channels = channelsForLink(link);
           const widgetEnabled = channels.widget.enabled;
           const opening = assistantOpeningFor(link);
-          const internal = opening.kind === "internal";
-          const canOpenProject = internal ? canUseChat : opening.kind === "public";
+          const destination =
+            opening.availability.state === "available" ? opening.availability.href : null;
+          const canOpenProject =
+            destination !== null && (opening.nature === "public" || canUseChat);
+          const canRegenerate =
+            canCreate &&
+            opening.nature === "public" &&
+            opening.availability.state === "missing-url";
           const showActions =
             canOpenProject ||
             link.url !== null ||
             widgetEnabled ||
-            (!internal && link.url === null && canCreate) ||
+            canRegenerate ||
             canUpdate ||
             canExport ||
             canRevoke;
@@ -1044,15 +1050,8 @@ export function LinksTable({
                       >
                         <summary className="action-menu-heading">Actions</summary>
                         <div className="action-menu-group-body">
-                          {opening.kind === "internal" ? (
-                            canUseChat ? (
-                              <a href={opening.href} target="_blank" rel="noopener noreferrer">
-                                <MenuEntryIcon name="external" />
-                                Ouvrir le projet
-                              </a>
-                            ) : null
-                          ) : opening.kind === "public" ? (
-                            <a href={opening.href} target="_blank" rel="noopener noreferrer">
+                          {canOpenProject && destination !== null ? (
+                            <a href={destination} target="_blank" rel="noopener noreferrer">
                               <MenuEntryIcon name="external" />
                               Ouvrir le projet
                             </a>
@@ -1075,7 +1074,7 @@ export function LinksTable({
                                 : "Copier le code widget"}
                             </button>
                           ) : null}
-                          {!internal && link.url === null && canCreate ? (
+                          {canRegenerate ? (
                             <button
                               type="button"
                               disabled={generatingId === link.id}
@@ -1388,9 +1387,9 @@ export function LinksTable({
                 onCopy={() => void doCopy(detailsLink)}
                 onPreview={() => {
                   const opening = assistantOpeningFor(detailsLink);
-                  if (opening.kind === "internal") router.push(opening.href);
-                  else if (opening.kind === "public")
-                    window.open(opening.href, "_blank", "noopener,noreferrer");
+                  if (opening.availability.state !== "available") return;
+                  if (opening.nature === "internal") router.push(opening.availability.href);
+                  else window.open(opening.availability.href, "_blank", "noopener,noreferrer");
                 }}
                 onRegenerate={() => void doRegenerate(detailsLink)}
                 onConversations={() =>

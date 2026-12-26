@@ -274,6 +274,24 @@ const disabledInternalProject: ChatLinkRow = {
   },
 };
 
+const specifiqueProject: ChatLinkRow = {
+  ...project,
+  id: "project-specifique",
+  label: "Lien spécifique",
+  type: "specifique",
+  identificationMode: "contact",
+  appUserId: "app-user-a",
+  url: "https://example.test/l/specific",
+  aiProviderId: null,
+};
+
+const specifiqueLegacyProject: ChatLinkRow = {
+  ...specifiqueProject,
+  id: "project-specifique-legacy",
+  label: "Lien spécifique legacy",
+  url: null,
+};
+
 const readerCaps = {
   canCreate: false,
   canUpdate: false,
@@ -384,6 +402,7 @@ describe("Espace projets — permissions fines lecteur / admin", () => {
     const disabledInternalCard = cardByHeading(disabledInternalProject.label);
     const disabledInternalPanel = disabledInternalCard.querySelector(".action-menu-panel");
     expect(disabledInternalPanel?.textContent).not.toContain("Ouvrir le projet");
+    expect(disabledInternalPanel?.textContent).not.toContain("Générer le lien");
     expect(disabledInternalPanel?.textContent).toContain("Copier le lien");
 
     const draftCard = cardByHeading(draft.label);
@@ -433,6 +452,7 @@ describe("Espace projets — permissions fines lecteur / admin", () => {
     const disabledInternalCard = cardByHeading(disabledInternalProject.label);
     await click("Consulter", disabledInternalCard);
     expect(dialog().textContent).not.toContain("Aperçu");
+    expect(dialog().textContent).not.toContain("Régénérer le lien");
     expect(dialog().textContent).not.toContain("Modifier");
     expect(navigation.push).not.toHaveBeenCalledWith(`/assistants/${disabledInternalProject.id}`);
     await act(async () => closeDialog());
@@ -491,12 +511,91 @@ describe("Espace projets — permissions fines lecteur / admin", () => {
     expect(dialog().textContent).toContain("Régénérer le lien");
     await act(async () => closeDialog());
 
-    const disabledInternalCard = cardByHeading(disabledInternalProject.label);
-    const disabledInternalPanel = disabledInternalCard.querySelector(".action-menu-panel");
-    expect(disabledInternalPanel?.textContent).toContain("Ouvrir le projet");
-    await click("Analytique", disabledInternalCard);
+    const activeInternalCard = cardByHeading(internalProject.label);
+    const activeInternalPanel = activeInternalCard.querySelector(".action-menu-panel");
+    expect(
+      activeInternalPanel?.querySelector(`a[href="/assistants/${internalProject.id}"]`),
+    ).not.toBeNull();
+    await click("Analytique", activeInternalCard);
     expect(dialog().textContent).toContain("Aperçu");
     await click("Aperçu", dialog());
-    expect(navigation.push).toHaveBeenLastCalledWith(`/assistants/${disabledInternalProject.id}`);
+    expect(navigation.push).toHaveBeenLastCalledWith(`/assistants/${internalProject.id}`);
+    await act(async () => closeDialog());
+
+    const disabledInternalCard = cardByHeading(disabledInternalProject.label);
+    const disabledInternalPanel = disabledInternalCard.querySelector(".action-menu-panel");
+    expect(disabledInternalPanel?.textContent).not.toContain("Ouvrir le projet");
+    expect(disabledInternalPanel?.textContent).not.toContain("Générer le lien");
+    await click("Analytique", disabledInternalCard);
+    expect(dialog().textContent).not.toContain("Aperçu");
+    expect(dialog().textContent).not.toContain("Régénérer le lien");
+    await act(async () => closeDialog());
+  });
+
+  it("lien spécifique : URL publique conservée, legacy régénérable, interne désactivé sans ouverture", async () => {
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+    await render({
+      ...readerCaps,
+      initialLinks: [
+        specifiqueProject,
+        specifiqueLegacyProject,
+        disabledInternalProject,
+        internalProject,
+      ],
+      initialDrafts: [],
+    });
+
+    const specifiqueCard = cardByHeading(specifiqueProject.label);
+    const specifiquePanel = specifiqueCard.querySelector(".action-menu-panel");
+    expect(specifiquePanel?.querySelector(`a[href="${specifiqueProject.url}"]`)).not.toBeNull();
+    expect(specifiquePanel?.querySelector(`a[href^="/assistants/"]`)).toBeNull();
+    await click("Consulter", specifiqueCard);
+    expect(dialog().textContent).toContain("Aperçu");
+    await click("Aperçu", dialog());
+    expect(openSpy).toHaveBeenCalledWith(specifiqueProject.url, "_blank", "noopener,noreferrer");
+    await act(async () => closeDialog());
+
+    const legacyCard = cardByHeading(specifiqueLegacyProject.label);
+    const legacyPanel = legacyCard.querySelector(".action-menu-panel");
+    expect(legacyPanel?.textContent).not.toContain("Générer le lien");
+    expect(legacyPanel?.textContent).not.toContain("Ouvrir le projet");
+    await click("Consulter", legacyCard);
+    expect(dialog().textContent).not.toContain("Régénérer le lien");
+    expect(dialog().textContent).not.toContain("Aperçu");
+    await act(async () => closeDialog());
+
+    await render({
+      initialLinks: [specifiqueProject, specifiqueLegacyProject, disabledInternalProject],
+    });
+    const adminLegacyCard = cardByHeading(specifiqueLegacyProject.label);
+    const adminLegacyPanel = adminLegacyCard.querySelector(".action-menu-panel");
+    expect(adminLegacyPanel?.textContent).toContain("Générer le lien");
+    await click("Analytique", adminLegacyCard);
+    expect(dialog().textContent).toContain("Régénérer le lien");
+    await act(async () => closeDialog());
+
+    const adminSpecifiqueCard = cardByHeading(specifiqueProject.label);
+    const adminSpecifiquePanel = adminSpecifiqueCard.querySelector(".action-menu-panel");
+    expect(
+      adminSpecifiquePanel?.querySelector(`a[href="${specifiqueProject.url}"]`),
+    ).not.toBeNull();
+    await click("Analytique", adminSpecifiqueCard);
+    await click("Aperçu", dialog());
+    expect(openSpy).toHaveBeenLastCalledWith(
+      specifiqueProject.url,
+      "_blank",
+      "noopener,noreferrer",
+    );
+    await act(async () => closeDialog());
+
+    const adminDisabledInternalCard = cardByHeading(disabledInternalProject.label);
+    const adminDisabledInternalPanel =
+      adminDisabledInternalCard.querySelector(".action-menu-panel");
+    expect(adminDisabledInternalPanel?.textContent).not.toContain("Ouvrir le projet");
+    expect(adminDisabledInternalPanel?.textContent).not.toContain("Générer le lien");
+    await click("Analytique", adminDisabledInternalCard);
+    expect(dialog().textContent).not.toContain("Aperçu");
+    expect(dialog().textContent).not.toContain("Régénérer le lien");
+    await act(async () => closeDialog());
   });
 });

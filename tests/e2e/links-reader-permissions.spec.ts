@@ -499,15 +499,21 @@ test("admin et marketeur : toutes leurs fonctionnalités restent disponibles", a
       has: page.getByRole("heading", { name: disabledInternalLabel, exact: true }),
     });
     const disabledInternalMenu = await openProjectMenu(disabledInternalCard);
-    await expect(disabledInternalMenu.getByText("Ouvrir le projet", { exact: true })).toBeVisible();
+    await expect(disabledInternalMenu.getByText("Ouvrir le projet", { exact: true })).toHaveCount(
+      0,
+    );
+    await expect(disabledInternalMenu.getByText("Générer le lien", { exact: true })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await disabledInternalCard.locator("summary.chatbot-card-menu-trigger").click();
     const disabledInternalPanel = disabledInternalCard.locator(".action-menu-panel");
     await disabledInternalPanel.getByRole("button", { name: "Analytique", exact: true }).click();
     const disabledInternalAnalysis = page.getByRole("dialog");
     await expect(disabledInternalAnalysis).toBeVisible();
-    await disabledInternalAnalysis.getByRole("button", { name: "Aperçu", exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/assistants/${disabledInternalLinkId}$`));
+    await expect(
+      disabledInternalAnalysis.getByRole("button", { name: "Aperçu", exact: true }),
+    ).toHaveCount(0);
+    await expect(disabledInternalAnalysis.getByText(/Régénérer/)).toHaveCount(0);
+    await page.keyboard.press("Escape");
     await page.goto("/liens");
 
     // Selection mode stays available for authorized roles.
