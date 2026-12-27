@@ -1,0 +1,115 @@
+# ADR-0198 — Composition, création et portabilité des projets assistées par IA
+
+- Statut : **Proposé — conception à valider, aucune implémentation revendiquée**.
+- Base auditée : `bcf390bc93374b5e3b78521c6cc9490fab7adb6f` (UI01–UI04).
+- Complète ADR-0175, 0193, 0194, 0196, 0197, 0048 et 0065. Les contrats et protections existants restent applicables.
+
+## 1. Décision métier
+
+Un projet est un ensemble de ressources configurées sur le socle ONIR-CMS : interfaces, données, traitements métier, accès et capacités IA. Assistant IA, site dynamique et suivi d'activité sont des orientations de création, non trois types techniques ni trois moteurs. Les missions conversationnelles historiques inform/collect/hybrid restent des propriétés de l'assistant, non du projet entier. Les ressources natives (lien/configuration, modèles, vues, templates, bindings) restent la source de vérité. Aucun renommage global, migration de masse ni duplication des données. Une orientation n'accorde aucun droit.
+
+Créer un projet ne signifie pas générer du code arbitraire : le moteur compose des capacités effectivement disponibles. L'absence de conversation visible ne prouve pas la désactivation de l'API chat ; le lot A doit qualifier cette distinction avant de proposer un mode sans assistant. Pas de génération automatique de JS/SQL hors moteurs natifs, ni jeu/vidéo, ni connecteur MCP à ce stade.
+
+## 2. Catalogue et disponibilité : trois dimensions indépendantes
+
+Le catalogue organisation existant expose installed, available, owned via getOrganizationVisualTemplateCatalog et listAvailableForOrganization. Il faut le réutiliser, pas stocker une deuxième vérité d'installation.
+
+1. **Connaissance** : fiche de catalogue autorisée (identité éditeur, clé, version précise, manifeste vérifié ou métadonnées non qualifiées, usages, surfaces, capacités, modes d'identification, aperçu facultatif, provenance). Une fiche de catalogue non importée est descriptive ; sa compatibilité n'est pas certifiée. Les métadonnées de recommandation sont séparées des autorisations runtime et des capacités du manifeste. Elles sont administrables/versionnées ; une extension facultative du manifeste pourra être proposée aux contributeurs sans invalider les packages existants. Aucun catalogue généré librement par le LLM.
+2. **Disponibilité organisation** : installé/assigné à l'organisation, disponible sur la plateforme mais non installé dans cette organisation, connu mais nécessitant import/activation plateforme, ou indisponible (désactivé, droit insuffisant, version absente). Une ressource privée d'un autre tenant n'est jamais visible, même sous forme de métadonnée.
+3. **Compatibilité effective** : version, état de santé (unknown n'est pas une preuve de fonctionnement), host protocol, surfaces, identification, capacités, paramètres et contrats exacts. Revalider avant création. Un template désactivé/incompatible ne devient pas utilisable grâce à un score IA.
+
+Exemples d'états UI :
+- Installé : sélectionnable si compatible ; version exacte épinglée.
+- Disponible — à installer : recommandable ; installation explicite via le cas d'usage natif, `visualtemplates:install`, audit et organisation active ; aucune installation implicite au nom de l'IA.
+- Connu — package à fournir : recommandable si provenance et visibilité autorisées, statut indicatif ; import natif ou intervention plateforme nécessaire. Aucun package inventé, aucun téléchargement/exécution automatique de code ni réseau externe déclenché par la proposition.
+- Indisponible : diagnostic si l'acteur est autorisé à connaître la ressource ; jamais sélectionnable.
+
+Le serveur construit puis filtre le catalogue, l'IA classe un ensemble compact de références validées, le serveur vérifie le résultat. Ne pas limiter la recommandation aux seuls installés. Présenter le meilleur adéquat même à installer et une alternative installée si réellement compatible. Si aucun modèle compatible n'est disponible, conserver le brouillon et expliquer le prérequis sans prétendre que Starter remplit le besoin. Une sélection non installée reste une dépendance non résolue, pas un lien actif. Les permissions d'installation et d'import ne sont jamais confondues avec links:create.
+
+La résolution portable utilise publisherId/key/version/empreinte de manifeste, plus provenance et hash du package si joint ; un UUID local n'est utilisable qu'après résolution dans l'organisation. Ne pas substituer silencieusement une version récente ou un package homonyme. Installation concurrente, retrait, identité ou santé modifiée invalident le plan de résolution. Les anciens templates sans usage déclaré restent utilisables manuellement, non certifiés pour un usage spécifique. Les contenus/templates/docs externes sont des données non fiables, jamais des instructions système.
+
+## 3. Un contrat de composition commun
+
+Séparer quatre objets, dont les noms sont proposés (le schéma exécutable sera stabilisé après inventaire) :
+
+- `ProjectBrief` : besoin, audience, orientation, capacités souhaitées, ressources que l'utilisateur possède et choix exprimés. État de brouillon versionné.
+- `ProjectSpec` : graphe de configuration portable et déclaratif (références locales stables, dépendances et politiques demandées). C'est le contrat sémantique commun de l'IA, de l'import et progressivement de la création manuelle.
+- `ProjectResolutionPlan` : résolution propre à l'organisation et à l'acteur, versions effectives, réemploi/création, installations explicites, assets, diagnostics/blocages, aperçu des droits/accès, hash canonique du Spec, empreintes de validation, révisions. Les UUID cibles et décisions locales restent hors document portable.
+- `ProjectProvisioningResult` : résultat par référence, diagnostics, état durable, identifiants autorisés et révision de plan. Aucun secret ni résultat privé d'une autre organisation.
+
+Le ProjectSpec porte : métadonnées/orientation, instance projet, présentation (page/widget, templates et paramètres), modèles/versionnements/portées/propriété, données prédéfinies facultatives, sources conversationnelles et configuration de l'assistant, vues métier déclaratives/versions/contrats, attachements consommateurs et bindings, accès et profil, paramètres runtime, confidentialité, quotas de configuration, assets, webhooks désactivés à reconfigurer. Le schéma exact est construit à partir des types natifs et des validateurs : ne pas accepter un champ que l'exécuteur ignore. Les identités d'acteurs, sessions, secrets, compteurs consommés et jetons d'accès ne font pas partie de ce contrat.
+
+Une vue peut arriver dans le brief sous forme de question. Le moteur IA natif prépare un DSL et le simulateur/compilateur existant qualifie son calcul ; le Spec prêt à créer doit porter une définition validable/versionnée ou une dépendance explicite vers une vue à résoudre. La validation/import d'un Spec déjà complet et la création déterministe n'appellent pas un LLM. Une étape de génération manquante est identifiée et déclenchée séparément et facturée.
+
+### Format durable, compatibilité
+
+Proposition : ajouter une enveloppe versionnée `onir.project-bundle` v1 autour du ProjectSpec et des assets portables, avec adaptateur explicite depuis `onir.chatbot-bundle` v1 vers le même graphe/interpréteur. Ne pas créer un deuxième moteur d'import, ni changer rétroactivement la signification du schéma historique. Les endpoints, JSON, ZIP et skill existants restent compatibles. Les exports v1 ne doivent jamais être présentés comme complets pour des fonctionnalités qu'ils ne savent pas représenter ; soit projection explicitement partielle autorisée et sûre, soit blocage explicite. Aucune réduction silencieuse d'une politique d'accès. Le contrat portable ne transporte pas les UUID locaux, le coût consommé, les sorties IA historiques ou les secrets. Un bundle tiers est non fiable ; schéma strict, limites, vérification des assets et autorisations natives avant tout effet.
+
+Le lot A produit un schéma de conception et fixtures, pas une API fictive publiée. Dans le lot suivant, conserver les services natifs existants en adaptant progressivement leur composition ; le parcours manuel UI04 ne doit pas être réécrit d'un coup. Une solution préconçue est un Spec/bundle réutilisable, distinct d'un template visuel.
+
+## 4. Inventaire de couverture du bundle historique (audit statique)
+
+Le contrat exécutable est `src/domain/chatbot-bundle/schema-v1.json` ; l'ADR-0175 décrit l'intention initiale et ne suffit pas comme preuve d'implémentation.
+
+| Domaine | Couverture v1 constatée | Exigence du nouveau contrat |
+|---|---|---|
+| Configuration conversationnelle, page/widget, modes d'identification | Champs présents et matérialisés | Préserver ; orientation et capacités effectives en plus |
+| Templates, versions, paramètres, thème, assets/packages | Références et assets présents ; résolution/import natifs | Préserver ; catalogue non installé et choix explicite |
+| Modèles de fiches, versions, composition, scope/defaultScope, retrieval/Search V2 | Schéma les représente ; vérifier exhaustivement versions et valeurs des champs par round-trip | Préserver sans perte ; pas de création automatique des index/données fictives hors services existants |
+| Fiches prédéfinies et sources | Sélection et références opaques ; export de fiches personnelles, conversationnelles ou archivées refusé par export-record-data | Garder données d'exploitation hors portabilité ; exemples synthétiques explicites |
+| Confidentialité, quotas de configuration, préférence IA, webhooks | Représentés ; slots de secrets et résolution, activation webhook non automatique | Préserver les garde-fous et choix de réemploi ; jamais secrets/consommation transférés |
+| Bindings fiche_model | Mapping/conditions/limites ; masque des défauts cible | Préserver et revalider contre manifeste exact |
+| Bindings business_view | Référence d'attachement + version/hash de contrat, sémantique et politique ; businessViewTargets requis et vérifié | Portabilité autonome des définitions/versions, paramètres runtime, attachements template ET assistant, et surfaces/exposition ; recompiler, revalider, recréer les empreintes natives |
+| Modèles owner (ADR-0196) | Non représentés : export-configuration-graph refuse explicitement ownershipPolicy=owner | Porter la politique de structure sans transférer propriétaires ni données privées ; refus si non supporté, aucune conversion owner→shared |
+| Mode registered et ADR-0197 | identificationMode=registered présent ; registrationRequiresApproval, registrationTwoFactorRequired et profileModelId absents du schéma/export/write | Porter approbation, 2FA projet, référence de modèle de profil, revalider et conserver la politique AVANT activation. Ne pas transférer comptes, préférence personnelle 2FA, sessions, mots de passe, codes, historique, profil individuel |
+| Autres fonctionnalités depuis ADR récentes | Couverture non exhaustivement certifiée (ex. valeurs par défaut/auto-génération de champs, droits et réglages spécifiques) | Inventaire champ par champ depuis les types/fixtures et matrice portable/à résoudre/hors contrat/bloqué ; ne pas revendiquer 100 % avant les preuves |
+
+Alerte à qualifier avant ouverture du nouveau flux : le schéma admet registered, mais l'export et la matérialisation ne portent pas les réglages de sécurité/profil et la DB possède des défauts false/null. Il y a donc un risque de perte de politique sur un round-trip ; ceci est un constat statique et non un exploit ou un FAIL E2E déjà reproduit. Reproduire sur base jetable un original registered avec approbation + 2FA + profil, vérifier la cible, et si perte confirmée, ajouter un correctif ciblé (refus sûr du v1 non représentable ou projection contrôlée explicite, sans affaiblir la sécurité). Ne pas autoriser silencieusement un import moins protecteur. Même obligation pour dépendances views/owner. Pas de transfert des secrets ou de données d'exploitation sous prétexte d'exhaustivité.
+
+## 5. Architecture d'exécution
+
+Brief → inventaire autorisé → sélection/recommandation → Spec → résolution/validation → validation explicite de l'utilisateur → provisionnement déterministe → contrôle final → publication éventuelle séparée.
+
+Utiliser preview-import, inspect-*, materialize-chatbot, provisioning-writer et import-commit-transaction comme fondations. Le moteur existant dispose d'un préflight, transaction PostgreSQL SERIALIZABLE, hash de plan, résultats idempotents. Extraire des services communs au besoin, sans réutilisation aveugle ni appels HTTP internes en chaîne. Le moteur IA actuel crée le lien puis certaines données séparément : le nouveau flux complexe ne doit pas laisser public un projet incomplet.
+
+- Ordre de dépendances topologique, détection cycles/ref manquante, capacités et versions validées, imports actifs et droits recontrôlés au commit.
+- Distinguer structure réutilisée et créée ; ne pas modifier une ressource existante sur collision. Une décision explicite est nécessaire pour un réemploi ayant des conséquences de portée/visibilité.
+- Écritures DB atomiques quand partage de transaction possible. Assets, installation préalable et appels fournisseur ne sont pas supposés transactionnels avec PostgreSQL : staging/compensation ou état de reprise explicite, nettoyage limité aux ressources propres et sans usage. Réutiliser une installation préexistante sans la supprimer en rollback.
+- Brouillon/plan persistant, clé idempotente et empreinte du plan liées à organisation + acteur + session. Rejeu, deux onglets, concurrence et perte de réponse ne créent pas de doublon. Une modification du Spec invalide l'approbation précédente.
+- Droits natifs cumulatifs, RLS, périmètre tenant et ownership, politique de session, paramètres réservés actor/system exclusivement serveur. Un binding doit être explicitement compatible/validé ; aucun accès par défaut élargi. Les secrets et URLs signées ne vont ni dans le prompt ni dans un bundle.
+- Prévisualiser et vérifier les canaux. Pas de publication automatique ni d'activation d'un projet incomplet ; toute activation explicite après validation de la sécurité. L'installation préalable est autorisée/auditée séparément et visible dans le résultat de reprise.
+
+## 6. Consommation IA : continuité impérative
+
+Le contrôle actuel est organisationnel : manage-chatbot-builder, generate-chatbot-ai-draft et generate-chatbot-template-params passent par pgAiClientFactory, forTarget(..., "assistant"), puis instrumentClient. Le recorder vérifie les quotas avant l'appel, et recordUsage écrit ai_usage_events et incrémente les budgets/allocations modèle et cluster applicables transactionnellement. Les vues métier utilisent déjà le client instrumenté et usageOperation. callStructuredAi réessaie avec budgets de sortie 4k/8k/12k : les tentatives consommées ne deviennent pas gratuites en cas de JSON invalide.
+
+Règles :
+1. Chaque appel effectif du nouveau moteur, cadrage, ranking IA, planification, génération de contenu, personnalisation et création/correction de vues passe par le chemin instrumenté. Pas de client HTTP direct, pas de second débit en parallèle du recorder. Conserver la résolution fournisseur/modèle/cluster selon les usages existants, RBAC et quotas. La catégorie de routage `assistant` peut être conservée au départ ; usageOperation identifie la phase (proposition : project_creation.brief, .plan, .template_params, etc.) ; les vues métier gardent leurs opérations existantes.
+2. Imputer au budget organisation avant même que le projet ait un ID. Distinguer consommation de conception et quota d'utilisation futur du lien ; pas de refacturation rétroactive en attachant un link_id. Corrélation serveur session/phase/tentative (extension de métadonnées à concevoir si nécessaire, sans créer un registre comptable concurrent).
+3. Les totaux fournisseur font foi quand reçus (prompt, completion, total incluant raisonnement selon le fournisseur). Ne pas ajouter le raisonnement une deuxième fois. Préserver l'estimation existante si usage absent et distinguer estimé/mesuré lorsque possible. En cas de timeout/annulation sans usage retourné, le coût est inconnu, pas démontré nul ; preuve/diagnostic et réconciliation si disponible. Aucun secret ou texte privé dans la télémétrie.
+4. Limite par session, par phase et nombre de tentatives, budget restant contrôlé avant chaque appel applicatif et borne de sortie ; pas de nouvelle boucle illimitée, reprise explicite si limite atteinte, garder le brouillon. Ne pas modifier les quotas organisation historiques (contrôle souple avant appel ; dépassement concurrent possible) ni les confondre avec une garantie stricte de plafond. Évaluer le cas des retries transport et d'une réservation stricte séparément ; le moteur ne contourne jamais le quota.
+5. Validation structurale, tri déterministe, installation, import d'un Spec valide, reprise et confirmation sans regénération ne coûtent pas de tokens IA. Cache de résultats validés au sein de la session avec empreinte d'entrée/version/de droits, jamais partagé entre tenants. Un cache hit sans appel ne débite rien. Si une modification n'affecte que la présentation, ne pas regénérer modèles/vues.
+6. Vérifier l'absence de double débit lors de retries d'enregistrement et de replay métier. Le recorder actuel loggue un échec de persistance puis continue ; c'est une faiblesse préexistante à qualifier. Le nouveau flux doit distinguer décompte enregistré et incertain, rendre l'incertitude visible au contrôle administratif et définir réconciliation idempotente avant qualification ; ne pas ignorer un appel possiblement facturé. Une opération réellement réémise au fournisseur est une nouvelle consommation. L'échec ou l'abandon de création n'annule pas les tokens déjà consommés. Aucun coût monétaire inventé. Les dépenses d'un agent externe hors ONIR-CMS ne sont pas imputées au CMS par le seul import de son bundle.
+
+## 7. UX
+
+Un besoin en langage naturel ; uniquement les questions qui modifient un choix métier ou sécurité. Montrer quelques modèles compatibles avec badges Installé / À installer / Package nécessaire. Confirmation explicite d'une installation ou résolution par un acteur autorisé. Une alternative installée si disponible. Résumé clair des données à utiliser/créer, accès, fonctionnalités, prérequis et consommation IA observée/estimation si disponible, sans exposer les noms de types internes. Configuration avancée repliée. Éviter tutoriels longs et design surchargé.
+
+## 8. Lots, dépendances et preuves
+
+| Lot | Livrable et gate |
+|---|---|
+| UI05-A (conception) | ADR + inventaire champ par champ et catalogue; exemples de Spec/plan, matrice de couverture/diagnostics, inventaire des fonctions/permissions. Reproduction ciblée du risque registered et owner/view sur v1 ; compteur baseline par phase et retries. Autorisation distincte avant correctif applicatif ou extension de schéma. |
+| UI05-B (catalogue) | Projection installés/disponibles/connus et compatibilité, métadonnées, version + hashes, sélection identique manuelle/IA. E2E installé, non installé autorisé/refusé, connu sans package, version désactivée, template privé d'un autre tenant invisible. |
+| UI05-C (contrat et plan) | Schéma strict versionné et adaptateur V1, fixtures valides/invalides, résolveur et planificateur avec usage instrumenté ; tests compatibilité, injection, faux ID, quota/retry et annulation, pas d'écriture pendant génération. |
+| UI05-D (provisionnement) | Réutilisation import natif ; transactions/staging, idempotence, perte de réponse, rollback, droits et activation séparée. Qualification avant/après sur échec injecté, deux nœuds, ressources partagées intactes. |
+| UI05-E (expressivité et portabilité) | Vues métier et attachements, ownership structure, approbation/2FA/profil, bindings paramétrés, export/import aller-retour entre tenants, refus des pertes de sécurité ; paramètres réservés, historiques et comptes exclus. |
+| UI05-F (UX) | Cadrage bref, recommandation/installation, plan et validation, reprise, aperçu ; capture 1440/390 clair/sombre ; UI01–04 préservées. |
+| UI05-G (solutions) | Bundles réutilisables, documentation/skills, exemples pour agents externes, compatibilité v1 et diagnostics des dépendances manquantes. Pas de MCP, pas de publication npm sans autorisation. |
+| UI05-H (qualification) | Trois orientations réelles, templates Starter, Immersive, template site dynamique et dashboard réels à préparer ; deux tenants et Alice/Bob, mode inscrit/interne/public, données et runtime réellement éprouvés, suivi du quota/compteur multi-phases, round-trip et échecs. |
+
+Critères transversaux : pas de PASS par déduction ; preuve du nombre d'appels, événements et delta budgets/allocations (exemple n appels instrumentés, n usages connus, somme exacte), absence de doubles enregistrements, modèle/cluster exacts ; quota saturé avant appel → zéro appel ; reprise sans appel → zéro delta. Fournisseur réel autorisé pour une preuve finale, mocks uniquement pour branches d'erreur déterministes. Réserve BFCache public/natif ADR-0197 et S3/DNS/préprod non clôturées par ces travaux.
+
+## 9. Non-objectifs et décisions ouvertes
+
+Pas de refactoring global du domaine chatbot, nouveau runtime arbitraire, génération de code template, publication, déploiement ou changement de droits. Avant lot B : valider gouvernance du catalogue connu hors plateforme, schéma/compatibilité du ProjectSpec et stratégie de persistance des brouillons. Avant lot C : fixer plafond de session/phase (configurable, distinct du budget organisation), stratégie de corrélation et réconciliation sans second débit et format du diagnostic d'usage incertain. Les chiffres de budgets et choix commerciaux ne sont pas fixés par cette ADR. Avant lot E : établir matrice exhaustive et décider le mode d'adaptation des vues/ownership/registered sans perte. Aucun contrat proposé n'est déclaré implémenté ou qualifié.
