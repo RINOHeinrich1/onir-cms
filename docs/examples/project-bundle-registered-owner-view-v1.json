@@ -1,0 +1,653 @@
+{
+  "format": "onir.project-bundle",
+  "formatVersion": 1,
+  "spec": {
+    "specVersion": 1,
+    "metadata": {
+      "name": "Hôtel Horizon — composition fictive de suivi",
+      "description": "Assistant hybride de présentation et collecte de demandes. Toutes les données sont fictives.",
+      "language": "fr"
+    },
+    "project": {
+      "label": "Hôtel Horizon (démo)",
+      "type": "standard",
+      "expiresAt": null,
+      "activationRequested": false,
+      "userStateEnabled": false,
+      "quotas": {
+        "maxFiches": null,
+        "maxTokens": null,
+        "tokenResetMode": "manual",
+        "tokenResetDays": null
+      },
+      "ai": {
+        "mode": "preferred",
+        "preset": "deepseek",
+        "model": "deepseek-flash",
+        "required": false
+      },
+      "channels": {
+        "page": {
+          "enabled": true,
+          "identificationMode": "registered",
+          "templateRef": "starter-ui",
+          "privacyRef": "privacy-demo",
+          "theme": {},
+          "params": {
+            "chat_title": "Hôtel Horizon — démo",
+            "welcome_title": "Bienvenue à Hôtel Horizon",
+            "welcome_message": "Découvrez nos chambres fictives ou préparez une demande de réservation."
+          },
+          "widgetConfig": {}
+        },
+        "widget": {
+          "enabled": false,
+          "identificationMode": "anonymous",
+          "templateRef": null,
+          "privacyRef": null,
+          "theme": {},
+          "params": {},
+          "widgetConfig": {}
+        }
+      },
+      "config": {
+        "mission": "hybrid",
+        "behaviorMode": "expert",
+        "collectionMode": "ai",
+        "systemPrompt": "Tu es le concierge de démonstration de l’hôtel fictif Horizon. Réponds dans la langue du visiteur. Présente uniquement les informations fournies et précise que les tarifs et disponibilités sont fictifs. Recueille les demandes de réservation sans confirmer de réservation réelle. Ne demande aucune donnée bancaire.",
+        "simple": {
+          "role": "Concierge",
+          "objective": "Informer et collecter une demande",
+          "language": {
+            "mode": "auto"
+          },
+          "tone": "Professionnel et chaleureux",
+          "guardrails": [],
+          "extraInstructions": ""
+        },
+        "replyMaxTokens": 400,
+        "fallback": {
+          "enabled": true,
+          "intro": "Notre assistant est indisponible.",
+          "questions": [
+            {
+              "id": "demo",
+              "label": "Est-ce un véritable hôtel ?",
+              "answer": "Non, il s’agit d’une démonstration fictive."
+            }
+          ],
+          "showCollectionForm": true
+        },
+        "fiches": [
+          {
+            "key": "reservation-demo",
+            "label": "Demande de réservation",
+            "description": "Demande de réservation non confirmée",
+            "intent": "Recueillir une demande de réservation",
+            "fields": [
+              {
+                "name": "nom",
+                "label": "Nom",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "email",
+                "label": "Email",
+                "type": "email",
+                "required": true
+              },
+              {
+                "name": "arrivee",
+                "label": "Date arrivée",
+                "type": "date",
+                "required": true
+              },
+              {
+                "name": "depart",
+                "label": "Date départ",
+                "type": "date",
+                "required": true
+              },
+              {
+                "name": "chambre",
+                "label": "Chambre souhaitée",
+                "type": "text",
+                "required": true
+              }
+            ],
+            "statuses": [
+              {
+                "key": "nouvelle",
+                "label": "Nouvelle",
+                "order": 0,
+                "isDefault": true,
+                "archivedAt": null
+              }
+            ],
+            "renderTemplate": "# Demande de réservation\n{{nom}} — {{email}}\n{{arrivee}} au {{depart}}\n{{chambre}}",
+            "instructions": "Demander les informations manquantes. Ne jamais annoncer une réservation confirmée.",
+            "sourceModelRef": "reservation-demo",
+            "sourceModelVersionRef": "reservation-demo-v1"
+          }
+        ],
+        "informationSources": {
+          "dataSources": {
+            "models": {
+              "chambre-demo": {
+                "enabled": true,
+                "mode": "selected",
+                "recordRefs": ["chambre-standard", "chambre-suite"],
+                "fieldUsage": {
+                  "nom": "context_and_source",
+                  "prix": "context_and_source",
+                  "description": "context_and_source"
+                }
+              }
+            }
+          }
+        }
+      },
+      "orientation": "business-monitoring",
+      "registration": {
+        "kind": "explicit",
+        "approvalRequired": true,
+        "twoFactorRequired": true,
+        "profileModelRef": "profil-client"
+      },
+      "legacySources": {
+        "kind": "explicit",
+        "flags": {
+          "connaissances": true,
+          "phototheque": false,
+          "lien": false
+        },
+        "fiches": {
+          "enabled": false,
+          "modelRefs": [],
+          "statusMode": "all",
+          "fixedStatusKeys": [],
+          "sortMode": "relevance",
+          "label": "Fiches",
+          "usageHint": "",
+          "matchMode": "strict"
+        },
+        "connaissances": {
+          "enabled": true,
+          "selection": {
+            "mode": "selected",
+            "refs": ["faq"]
+          },
+          "maxEntries": 10
+        },
+        "medias": {
+          "enabled": false,
+          "types": ["photo"],
+          "selection": {
+            "mode": "selected",
+            "refs": []
+          },
+          "access": "on_demand",
+          "maxResults": 3
+        },
+        "modelSources": null
+      }
+    },
+    "dependencies": {
+      "templates": [
+        {
+          "ref": "starter-ui",
+          "publisherId": "onirtech",
+          "key": "starter",
+          "version": "1.8.2"
+        }
+      ],
+      "models": [
+        {
+          "ref": "chambre-demo",
+          "definition": {
+            "key": "chambre-demo",
+            "label": "Chambre de démonstration",
+            "description": "Tarifs fictifs et descriptifs des chambres",
+            "intent": "Présenter les chambres",
+            "fields": [
+              {
+                "name": "nom",
+                "label": "Nom",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "prix",
+                "label": "Prix par nuit",
+                "type": "number",
+                "unit": "Ar",
+                "required": true
+              },
+              {
+                "name": "description",
+                "label": "Description",
+                "type": "textarea",
+                "required": true
+              }
+            ],
+            "statuses": [],
+            "renderTemplate": "# {{nom}}\n{{description}}\nPrix : {{prix}} Ar",
+            "instructions": "Présenter les tarifs comme des exemples fictifs.",
+            "retrieval": {
+              "mode": "index",
+              "indexFields": [
+                {
+                  "name": "nom"
+                },
+                {
+                  "name": "prix"
+                },
+                {
+                  "name": "description"
+                }
+              ],
+              "maxCandidates": 40,
+              "maxResults": 5
+            }
+          },
+          "scope": {
+            "mode": "restricted",
+            "links": ["self"]
+          },
+          "defaultScope": {
+            "mode": "restricted",
+            "links": ["self"]
+          },
+          "ownershipPolicy": "shared"
+        },
+        {
+          "ref": "reservation-demo",
+          "definition": {
+            "key": "reservation-demo",
+            "label": "Demande de réservation",
+            "description": "Demande de réservation non confirmée",
+            "intent": "Recueillir une demande de réservation",
+            "fields": [
+              {
+                "name": "nom",
+                "label": "Nom",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "email",
+                "label": "Email",
+                "type": "email",
+                "required": true
+              },
+              {
+                "name": "arrivee",
+                "label": "Date arrivée",
+                "type": "date",
+                "required": true,
+                "defaultPolicy": {
+                  "kind": "today"
+                },
+                "applyOn": "create"
+              },
+              {
+                "name": "depart",
+                "label": "Date départ",
+                "type": "date",
+                "required": true
+              },
+              {
+                "name": "chambre",
+                "label": "Chambre souhaitée",
+                "type": "text",
+                "required": true
+              }
+            ],
+            "statuses": [
+              {
+                "key": "nouvelle",
+                "label": "Nouvelle",
+                "order": 0,
+                "isDefault": true,
+                "archivedAt": null
+              }
+            ],
+            "renderTemplate": "# Demande de réservation\n{{nom}} — {{email}}\n{{arrivee}} au {{depart}}\n{{chambre}}",
+            "instructions": "Demander les informations manquantes. Ne jamais annoncer une réservation confirmée.",
+            "retrieval": {
+              "mode": "index",
+              "indexFields": [
+                {
+                  "name": "nom"
+                },
+                {
+                  "name": "email"
+                },
+                {
+                  "name": "arrivee"
+                },
+                {
+                  "name": "depart"
+                },
+                {
+                  "name": "chambre"
+                }
+              ],
+              "maxCandidates": 40,
+              "maxResults": 5
+            }
+          },
+          "scope": {
+            "mode": "restricted",
+            "links": ["self"]
+          },
+          "defaultScope": {
+            "mode": "restricted",
+            "links": ["self"]
+          },
+          "ownershipPolicy": "owner"
+        },
+        {
+          "ref": "profil-client",
+          "definition": {
+            "key": "profil-client",
+            "label": "Profil client",
+            "description": "Schéma de profil fictif, aucune donnée personnelle prédéfinie.",
+            "intent": "Identifier les informations du compte inscrit.",
+            "fields": [
+              {
+                "name": "nom",
+                "label": "Nom",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "telephone",
+                "label": "Téléphone",
+                "type": "text",
+                "required": false
+              }
+            ],
+            "statuses": [],
+            "renderTemplate": "{{nom}}",
+            "instructions": ""
+          },
+          "scope": {
+            "mode": "restricted",
+            "links": ["self"]
+          },
+          "defaultScope": {
+            "mode": "none"
+          },
+          "ownershipPolicy": "shared"
+        }
+      ],
+      "modelVersions": [
+        {
+          "ref": "reservation-demo-v1",
+          "modelRef": "reservation-demo",
+          "sourceVersion": 1,
+          "definition": {
+            "key": "reservation-demo",
+            "label": "Demande de réservation",
+            "description": "Demande de réservation non confirmée",
+            "intent": "Recueillir une demande de réservation",
+            "fields": [
+              {
+                "name": "nom",
+                "label": "Nom",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "email",
+                "label": "Email",
+                "type": "email",
+                "required": true
+              },
+              {
+                "name": "arrivee",
+                "label": "Date arrivée",
+                "type": "date",
+                "required": true
+              },
+              {
+                "name": "depart",
+                "label": "Date départ",
+                "type": "date",
+                "required": true
+              },
+              {
+                "name": "chambre",
+                "label": "Chambre souhaitée",
+                "type": "text",
+                "required": true
+              }
+            ],
+            "statuses": [
+              {
+                "key": "nouvelle",
+                "label": "Nouvelle",
+                "order": 0,
+                "isDefault": true,
+                "archivedAt": null
+              }
+            ],
+            "renderTemplate": "# Demande de réservation\n{{nom}} — {{email}}\n{{arrivee}} au {{depart}}\n{{chambre}}",
+            "instructions": "Demander les informations manquantes. Ne jamais annoncer une réservation confirmée.",
+            "retrieval": {
+              "mode": "search_v2",
+              "indexFields": [
+                {
+                  "name": "nom"
+                }
+              ],
+              "plannerTimeoutMs": 20000,
+              "plannerMaxTokens": 4096
+            }
+          },
+          "retrievalState": "declared"
+        }
+      ],
+      "privacyPolicies": [
+        {
+          "ref": "privacy-demo",
+          "titre": "Consentement de démonstration",
+          "texte": "Ce chatbot est une démonstration fictive. Utilisez uniquement des données inventées. N’envoyez pas de données personnelles réelles.",
+          "lien": "",
+          "actif": true
+        }
+      ],
+      "assets": [],
+      "recordReferences": [],
+      "secrets": [
+        {
+          "ref": "reservation-token",
+          "label": "Jeton du service de test des réservations"
+        }
+      ],
+      "sourceResources": [
+        {
+          "ref": "faq",
+          "kind": "connaissance"
+        }
+      ]
+    },
+    "records": [
+      {
+        "ref": "chambre-standard",
+        "modelRef": "chambre-demo",
+        "data": {
+          "nom": "Chambre Standard",
+          "prix": 180000,
+          "description": "Chambre fictive pour deux personnes."
+        },
+        "scope": {
+          "mode": "restricted",
+          "links": ["self"]
+        },
+        "archivee": false
+      },
+      {
+        "ref": "chambre-suite",
+        "modelRef": "chambre-demo",
+        "data": {
+          "nom": "Suite Horizon",
+          "prix": 320000,
+          "description": "Suite fictive avec terrasse."
+        },
+        "scope": {
+          "mode": "restricted",
+          "links": ["self"]
+        },
+        "archivee": false
+      }
+    ],
+    "bindings": [
+      {
+        "surface": "page",
+        "templateRef": "starter-ui",
+        "contractKey": "dashboard",
+        "mode": "business_view",
+        "attachmentRef": "reservation-attachment"
+      }
+    ],
+    "webhooks": [
+      {
+        "ref": "reservation-validation",
+        "ficheKey": "reservation-demo",
+        "name": "Transmission de réservation de test",
+        "description": "Exemple inactif ; remplacer la destination et fournir le secret avant activation.",
+        "enabledRequested": false,
+        "httpMethod": "POST",
+        "url": "https://example.invalid/reservations",
+        "queryParams": [],
+        "headers": [
+          {
+            "name": "Accept",
+            "value": "application/json",
+            "secret": false
+          }
+        ],
+        "bodyMode": "json",
+        "bodyTemplate": "",
+        "fieldMappings": [
+          {
+            "source": "field",
+            "field": "nom",
+            "target": "nom",
+            "required": true,
+            "fileMode": "signed_url"
+          },
+          {
+            "source": "field",
+            "field": "email",
+            "target": "email",
+            "required": true,
+            "fileMode": "signed_url"
+          },
+          {
+            "source": "field",
+            "field": "arrivee",
+            "target": "arrivee",
+            "required": true,
+            "fileMode": "signed_url"
+          },
+          {
+            "source": "field",
+            "field": "depart",
+            "target": "depart",
+            "required": true,
+            "fileMode": "signed_url"
+          },
+          {
+            "source": "field",
+            "field": "chambre",
+            "target": "chambre",
+            "required": true,
+            "fileMode": "signed_url"
+          }
+        ],
+        "triggers": [
+          {
+            "eventType": "fiche.validated",
+            "fieldKey": null,
+            "fieldKeys": null
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "tokenRef": "reservation-token"
+        },
+        "timeoutMs": 10000,
+        "maxAttempts": 3,
+        "retryBackoffMs": 30000,
+        "followRedirects": false,
+        "tlsVerify": true,
+        "allowInsecureHttp": false,
+        "allowPrivateNetwork": false
+      }
+    ],
+    "businessViews": [
+      {
+        "ref": "reservation-count",
+        "title": "Mes réservations",
+        "question": "Combien de réservations ?",
+        "scope": [
+          {
+            "modelRef": "reservation-demo",
+            "modelVersionRef": "reservation-demo-v1"
+          }
+        ],
+        "parameterContractVersion": 2,
+        "plan": {
+          "dslVersion": 1,
+          "kind": "plan",
+          "plan": {
+            "source": {
+              "modelId": "model:reservation-demo"
+            },
+            "metrics": [
+              {
+                "alias": "total",
+                "op": "count"
+              }
+            ],
+            "parameters": [
+              {
+                "name": "appUserId",
+                "type": "string",
+                "allowedSources": ["actor"]
+              }
+            ]
+          },
+          "testVariables": {}
+        },
+        "visualization": {
+          "version": 1,
+          "kind": "metric",
+          "value": "total"
+        }
+      }
+    ],
+    "attachments": [
+      {
+        "ref": "reservation-attachment",
+        "kind": "declared",
+        "viewRef": "reservation-count",
+        "enabled": true,
+        "surfaces": ["page", "chat"],
+        "parameterBindings": [
+          {
+            "parameter": "appUserId",
+            "source": "actor"
+          }
+        ],
+        "runtimeDefaults": {},
+        "exposedColumns": ["total"],
+        "cacheTtlSeconds": 30
+      }
+    ]
+  }
+}

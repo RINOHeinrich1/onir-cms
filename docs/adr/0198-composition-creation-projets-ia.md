@@ -47,6 +47,23 @@ Proposition : ajouter une enveloppe versionnée `onir.project-bundle` v1 autour 
 
 Le lot A produit un schéma de conception et fixtures, pas une API fictive publiée. Dans le lot suivant, conserver les services natifs existants en adaptant progressivement leur composition ; le parcours manuel UI04 ne doit pas être réécrit d'un coup. Une solution préconçue est un Spec/bundle réutilisable, distinct d'un template visuel.
 
+### 3.1. UI05-B1 — première implémentation du contrat commun
+
+Après l’audit UI05-A et le refus fail-closed UI05-A1 (base `135c13f6`), le
+contrat est anticipé avant la qualification du catalogue et du moteur IA.
+Le schéma versionné exécutable, son parseur et l’adaptateur V1 sont introduits
+hors parcours ; aucune route ne sait provisionner ce nouveau format.
+Le parseur retourne uniquement invalide ou `requires_resolution`, avec
+diagnostics explicites. Le V1 registered demeure refusé ; les politiques
+perdues par le format historique restent inconnues et bloquantes, jamais
+recréées par défaut. Les états d’installation appartiennent au résolveur
+autorisé, et la consommation IA demeure inchangée.
+
+Voir [Contrat commun v1](../project-bundle-contract-v1.md) pour le schéma,
+les exemples, la couverture et les limites. Ce sous-lot ne clôture ni
+le catalogue UI05-B ni le résolveur/planificateur UI05-C ni les livrables
+de provisioning/portabilité UI05-D/E.
+
 ## 4. Inventaire de couverture du bundle historique (audit statique)
 
 Le contrat exécutable est `src/domain/chatbot-bundle/schema-v1.json` ; l'ADR-0175 décrit l'intention initiale et ne suffit pas comme preuve d'implémentation.
@@ -103,6 +120,7 @@ Un besoin en langage naturel ; uniquement les questions qui modifient un choix m
 | Lot | Livrable et gate |
 |---|---|
 | UI05-A (conception) | ADR + inventaire champ par champ et catalogue; exemples de Spec/plan, matrice de couverture/diagnostics, inventaire des fonctions/permissions. Reproduction ciblée du risque registered et owner/view sur v1 ; compteur baseline par phase et retries. Autorisation distincte avant correctif applicatif ou extension de schéma. |
+| UI05-B1 (socle contractuel anticipé) | Schéma strict, adaptateur V1, fixtures et tests purs ; statut requires_resolution uniquement. Aucun provisioner ni API. |
 | UI05-B (catalogue) | Projection installés/disponibles/connus et compatibilité, métadonnées, version + hashes, sélection identique manuelle/IA. E2E installé, non installé autorisé/refusé, connu sans package, version désactivée, template privé d'un autre tenant invisible. |
 | UI05-C (contrat et plan) | Schéma strict versionné et adaptateur V1, fixtures valides/invalides, résolveur et planificateur avec usage instrumenté ; tests compatibilité, injection, faux ID, quota/retry et annulation, pas d'écriture pendant génération. |
 | UI05-D (provisionnement) | Réutilisation import natif ; transactions/staging, idempotence, perte de réponse, rollback, droits et activation séparée. Qualification avant/après sur échec injecté, deux nœuds, ressources partagées intactes. |

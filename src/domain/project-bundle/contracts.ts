@@ -1,0 +1,189 @@
+import type { BusinessViewPlan } from "@/domain/business-views/dsl";
+import type {
+  AttachmentParameterBinding,
+  BusinessViewSurface,
+} from "@/domain/business-views/runtime-attachment";
+import type { VisualizationSpec } from "@/domain/business-views/visualization";
+
+export type ProjectOrientation = "assistant" | "website" | "business-monitoring" | null;
+export type ProjectReference = string;
+export type ProjectDiagnostic = Readonly<{ code: string; path: string }>;
+export type ProjectResolutionDiagnostic = ProjectDiagnostic &
+  Readonly<{ kind: "blocking" | "resolution_required" }>;
+
+type JsonObject = Readonly<Record<string, unknown>>;
+type Ref = JsonObject & { ref: ProjectReference };
+
+export type ProjectBrief = Readonly<{
+  briefVersion: 1;
+  name: string;
+  objective: string;
+  audience: string;
+  orientation: ProjectOrientation;
+  requestedCapabilities: readonly string[];
+  existingResourceRefs: readonly ProjectReference[];
+  preferredTemplate?: Readonly<{ publisherId: string; key: string; version?: string }>;
+}>;
+
+export type RegistrationPolicy =
+  | { kind: "legacy_unknown" }
+  | {
+      kind: "explicit";
+      approvalRequired: boolean;
+      twoFactorRequired: boolean;
+      profileModelRef: ProjectReference | null;
+    };
+
+export type ProjectBusinessView = Readonly<{
+  ref: ProjectReference;
+  title: string;
+  question: string;
+  scope: readonly { modelRef: ProjectReference; modelVersionRef: ProjectReference }[];
+  parameterContractVersion: number;
+  plan: BusinessViewPlan;
+  visualization: VisualizationSpec | null;
+}>;
+export type ExternalViewAttachment = Readonly<{
+  ref: ProjectReference;
+  kind: "external";
+  contractVersion: number;
+  contractHash: string;
+  semanticHash: string;
+  policyHash: string;
+}>;
+export type DeclaredViewAttachment = Readonly<{
+  ref: ProjectReference;
+  kind: "declared";
+  viewRef: ProjectReference;
+  enabled: boolean;
+  surfaces: readonly BusinessViewSurface[];
+  parameterBindings: readonly AttachmentParameterBinding[];
+  runtimeDefaults: JsonObject;
+  exposedColumns: readonly string[];
+  cacheTtlSeconds: number;
+}>;
+export type ProjectAttachment = ExternalViewAttachment | DeclaredViewAttachment;
+
+type Channel = JsonObject & {
+  identificationMode: string;
+  enabled: boolean;
+  templateRef: string | null;
+};
+type Model = Ref & {
+  definition: JsonObject & { key: string };
+  ownershipPolicy: "shared" | "owner" | "legacy_unknown";
+};
+type Version = Ref & {
+  modelRef: ProjectReference;
+  definition: JsonObject;
+  retrievalState: "declared" | "legacy_unknown";
+};
+type Binding = JsonObject & {
+  mode: string;
+  surface: "page" | "widget";
+  templateRef: ProjectReference;
+  contractKey: string;
+  attachmentRef?: ProjectReference;
+};
+type Selection = { mode: "all" | "selected"; refs: readonly ProjectReference[] };
+type ModelSelection = {
+  enabled: boolean;
+  mode: "all" | "selected";
+  recordRefs: readonly ProjectReference[];
+};
+type LegacySources =
+  | { kind: "legacy_unknown" }
+  | {
+      kind: "explicit";
+      flags: { connaissances: boolean; phototheque: boolean; lien: boolean };
+      fiches: JsonObject & { modelRefs: readonly ProjectReference[] };
+      connaissances: { enabled: boolean; selection: Selection; maxEntries: number };
+      medias: JsonObject & { selection: Selection };
+      modelSources: null | Record<"connaissances" | "photos" | "liens", ModelSelection>;
+    };
+
+/** Read-only portable graph. Inherited JSON subtrees are governed by the
+ * composed schema and existing semantic validators, not free-form extensions. */
+export type ProjectSpec = Readonly<{
+  specVersion: 1;
+  metadata: JsonObject & { name: string };
+  project: JsonObject & {
+    label: string;
+    type: "standard" | "specifique";
+    orientation: ProjectOrientation;
+    activationRequested: boolean;
+    channels: Record<"page" | "widget", Channel>;
+    registration: RegistrationPolicy;
+    legacySources: LegacySources;
+  };
+  dependencies: Readonly<{
+    templates: readonly Ref[];
+    models: readonly Model[];
+    modelVersions: readonly Version[];
+    privacyPolicies: readonly Ref[];
+    assets: readonly Ref[];
+    recordReferences: readonly (Ref & { modelRef: ProjectReference })[];
+    secrets: readonly Ref[];
+    sourceResources: readonly (Ref & { kind: "connaissance" | "media" })[];
+  }>;
+  records: readonly (Ref & { modelRef: ProjectReference })[];
+  bindings: readonly Binding[];
+  webhooks: readonly Ref[];
+  exportReport?: JsonObject;
+  businessViews: readonly ProjectBusinessView[];
+  attachments: readonly ProjectAttachment[];
+}>;
+
+export type ProjectBundle = Readonly<{
+  format: "onir.project-bundle";
+  formatVersion: 1;
+  spec: ProjectSpec;
+}>;
+
+/** Server-only contracts for later lots. Not accepted by the portable parser.
+ * Readiness may only be produced by an authorized resolver (not by an LLM). */
+/** Server-derived facts, never portable properties asserted by an IA or a bundle. */
+export type ProjectTemplateResolution = Readonly<{
+  ref: ProjectReference;
+  knowledge: "verified_manifest" | "descriptive_only" | "unresolved";
+  availability: "installed" | "available" | "known_without_package" | "unavailable" | "unresolved";
+  compatibility: "compatible" | "incompatible" | "unknown";
+  effectiveVersion: string | null;
+  manifestSha256: string | null;
+  installationAllowed: boolean;
+}>;
+
+type ResolutionBase = Readonly<{
+  resolutionVersion: 1;
+  specHash: string;
+  revision: number;
+  organizationId: string;
+  actorId: string;
+  diagnostics: readonly ProjectResolutionDiagnostic[];
+  templates: readonly ProjectTemplateResolution[];
+}>;
+export type ProjectResolutionPlan = ResolutionBase &
+  (
+    | { status: "blocked" | "choices_required" }
+    | {
+        status: "ready";
+        planHash: string;
+        expiresAt: string;
+        dependencies: readonly {
+          ref: ProjectReference;
+          kind: string;
+          operation: "reuse" | "create" | "install";
+          targetId: string | null;
+          fingerprint: string;
+        }[];
+      }
+  );
+export type ProjectProvisioningResult = Readonly<{
+  resultVersion: 1;
+  specHash: string;
+  planHash: string;
+  revision: number;
+  status: "created_inactive" | "replayed" | "rejected";
+  resources: readonly { kind: string; ref: ProjectReference; targetId: string }[];
+  diagnostics: readonly ProjectDiagnostic[];
+}>;
