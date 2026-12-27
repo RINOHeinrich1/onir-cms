@@ -2,6 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { UiSelect } from "@/components/ui/UiSelect";
+import {
+  REGISTERED_BUNDLE_V1_CODE,
+  REGISTERED_BUNDLE_V1_MESSAGE,
+} from "@/domain/chatbot-bundle/registered-v1";
 
 export function BundleExportPage({
   linkId,
@@ -127,7 +131,17 @@ export function BundleExportPage({
       });
       if (!response.ok) {
         setError(true);
-        setMessage(`Export impossible (HTTP ${response.status}).`);
+        const diagnostic: unknown = await response.json().catch(() => null);
+        const registeredUnsupported =
+          diagnostic !== null &&
+          typeof diagnostic === "object" &&
+          "code" in diagnostic &&
+          diagnostic.code === REGISTERED_BUNDLE_V1_CODE;
+        setMessage(
+          registeredUnsupported
+            ? REGISTERED_BUNDLE_V1_MESSAGE
+            : `Export impossible (HTTP ${response.status}).`,
+        );
         return;
       }
       const blob = await response.blob();

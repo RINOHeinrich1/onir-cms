@@ -2,6 +2,11 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { AppError, ForbiddenError, ValidationError } from "@/application/errors";
 import { deliverChatbotExport } from "@/application/use-cases/chatbot-bundle/deliver-export";
+import { RegisteredBundleV1Error } from "@/application/use-cases/chatbot-bundle/registered-v1-error";
+import {
+  REGISTERED_BUNDLE_V1_CODE,
+  REGISTERED_BUNDLE_V1_MESSAGE,
+} from "@/domain/chatbot-bundle/registered-v1";
 import { withBundleExportPermit } from "@/infrastructure/chatbot-bundle/export-permit";
 import { exportChatbotSnapshot } from "@/infrastructure/chatbot-bundle/export-snapshot";
 import { recordBundleExportAudit } from "@/infrastructure/db/chatbot-bundle-audit-repository";
@@ -110,7 +115,9 @@ export async function POST(
     // content-free correlation in the service log.
     process.stderr.write(`[bundle-export] ${correlationId} status=${status}\n`);
     return NextResponse.json(
-      { error: messages[status] ?? "Export impossible" },
+      error instanceof RegisteredBundleV1Error
+        ? { error: REGISTERED_BUNDLE_V1_MESSAGE, code: REGISTERED_BUNDLE_V1_CODE }
+        : { error: messages[status] ?? "Export impossible" },
       { status, headers },
     );
   }

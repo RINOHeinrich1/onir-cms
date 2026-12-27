@@ -7,6 +7,7 @@ import type {
   VisualTemplateVersion,
 } from "@/application/ports/visual-template-repository";
 import type { WebhookEndpointRepository } from "@/application/ports/webhook-endpoint-repository";
+import { registeredBundleV1Issues } from "@/domain/chatbot-bundle/registered-v1";
 import type { AiProvider } from "@/domain/entities/ai-provider";
 import {
   type ChatLink,
@@ -22,6 +23,8 @@ import {
   presentationAssetProjection,
   rejectKnownLocalResource,
 } from "./export-presentation-assets";
+
+import { RegisteredBundleV1Error } from "./registered-v1-error";
 
 // B02.B1: internal projection of a trusted link read in the same snapshot as
 // B02.A. Never accept an entity, repository result or these options from a
@@ -213,6 +216,16 @@ export async function exportLinkDependencies(
   // Native IDs/versions are intentionally not returned with the portable data.
   // B02.B2 resolves effective bindings in the same trusted read snapshot.
   const channels = channelsForLink(link);
+  // Disabled channels can be re-enabled later. Also reject stored account
+  // policies on a different identification mode rather than losing them.
+  if (
+    registeredBundleV1Issues(channels).length > 0 ||
+    link.identificationMode === "registered" ||
+    link.registrationRequiresApproval === true ||
+    link.registrationTwoFactorRequired === true ||
+    link.profileModelId != null
+  )
+    throw new RegisteredBundleV1Error();
   const assetProjection = presentationAssetProjection(
     organizationId,
     options.includeAssets === true ? readers.presentationAssets : undefined,

@@ -21,6 +21,7 @@ import type {
 import { exportTemplateBindings } from "@/application/use-cases/chatbot-bundle/export-template-bindings";
 import {
   type ChatLink,
+  channelsForLink,
   DEFAULT_CHAT_LINK_QUOTA,
   emptyChatLinkChannel,
 } from "@/domain/entities/chat";
@@ -268,6 +269,38 @@ function validateProjection(result: Awaited<ReturnType<typeof exportLinkDependen
   expect(parseBundle(JSON.stringify(bundle)).ok).toBe(true);
 }
 describe("B02.B1 — link dependencies", () => {
+  it.each(["page", "widget", "legacy", "approval", "2fa", "profile"] as const)(
+    "UI05-A1 refuses a nonportable registered policy (%s) before dependency reads",
+    async (kind) => {
+      const f = fixture();
+      const link = { ...f.link };
+      if (kind === "page" || kind === "widget") {
+        const channels = channelsForLink(link);
+        link.channels = {
+          ...channels,
+          [kind]: { ...channels[kind], enabled: false, identificationMode: "registered" },
+        };
+      } else if (kind === "legacy") {
+        delete link.channels;
+        link.identificationMode = "registered";
+      } else if (kind === "approval") link.registrationRequiresApproval = true;
+      else if (kind === "2fa") link.registrationTwoFactorRequired = true;
+      else link.profileModelId = "profile-internal";
+      const unexpected = () => {
+        throw new Error("Unexpected dependency read");
+      };
+      const readers = new Proxy(f.readers, { get: unexpected });
+      await expect(exportLinkDependencies(readers, admin, link, options)).rejects.toMatchObject({
+        status: 400,
+        code: "registered_bundle_v1_unsupported",
+      });
+      // Same gate when the export requests an archive package.
+      await expect(
+        exportLinkDependencies(readers, admin, link, { ...options, includeTemplatePackages: true }),
+      ).rejects.toMatchObject({ status: 400, code: "registered_bundle_v1_unsupported" });
+    },
+  );
+
   it("preserves two channels, exact template, privacy, quota and preference; no internal identifiers", async () => {
     const f = fixture();
     const out = await exportLinkDependencies(f.readers, admin, f.link, options);

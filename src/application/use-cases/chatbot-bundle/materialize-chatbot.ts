@@ -11,6 +11,7 @@ import {
 } from "@/application/use-cases/links/link-ai-assignment";
 import { resolveLinkChannels } from "@/application/use-cases/links/link-channels";
 import { parseLabel, parseLinkQuotas } from "@/application/use-cases/links/link-fields";
+import { registeredBundleV1Issues } from "@/domain/chatbot-bundle/registered-v1";
 import { listSourceFieldPaths } from "@/domain/conversation-source-fields";
 import { legacyChannelFields, parseLinkSources } from "@/domain/entities/chat";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
@@ -32,6 +33,8 @@ import type {
   materializeStructuralDependencies,
   StructuralImportMapping,
 } from "./materialize-structural-dependencies";
+
+import { RegisteredBundleV1Error } from "./registered-v1-error";
 
 type Prepared = Awaited<ReturnType<typeof materializeStructuralDependencies>>;
 export type PhysicalAsset = {
@@ -178,6 +181,7 @@ export async function materializeChatbot(
     throw new ValidationError("Ressources physiques non matérialisées");
   const doc = composed.document as Document; // exact B01-validated, renamed document
   const chatbot = doc.chatbot;
+  if (registeredBundleV1Issues(chatbot.channels).length > 0) throw new RegisteredBundleV1Error();
   if (chatbot.type !== "standard") return unresolved();
   const actualModels = new Map<string, FicheCollecte>();
   for (const [ref, target] of mapping.models) {

@@ -1,5 +1,6 @@
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { ValidationError } from "@/application/errors";
+import { registeredBundleV1Issues } from "@/domain/chatbot-bundle/registered-v1";
 import { canonicalBundleJson, type TemplateDependency } from "./inspect-structural-dependencies";
 import {
   type AutomationInspection,
@@ -232,6 +233,21 @@ export async function composeChatbotImport(
         readyToImport: false,
         status: "invalid",
         issues: parsed.issues.map(({ code, path }) => ({ code, path: publicDiagnosticPath(path) })),
+      },
+    };
+  // The trusted parser has validated the V1 shape. An old document cannot
+  // prove its original registered policies, even if a channel is disabled.
+  const registeredIssues = registeredBundleV1Issues(
+    (parsed.bundle as { chatbot: { channels: Parameters<typeof registeredBundleV1Issues>[0] } })
+      .chatbot.channels,
+  );
+  if (registeredIssues.length > 0)
+    return {
+      preview: {
+        ok: false,
+        readyToImport: false,
+        status: "invalid",
+        issues: registeredIssues,
       },
     };
   const { renameModels, ...bindingOptions } = input.bindingOptions;

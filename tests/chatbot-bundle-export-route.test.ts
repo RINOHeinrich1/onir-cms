@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/links/[id]/export/route";
 import type { Actor } from "@/application/actor";
 import { UnauthorizedError } from "@/application/errors";
+import { RegisteredBundleV1Error } from "@/application/use-cases/chatbot-bundle/registered-v1-error";
 
 const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(),
@@ -92,6 +93,31 @@ describe("Protected bundle download route", () => {
     );
     expect(res.headers.get("cache-control")).toContain("no-store");
   });
+
+  it.each(["json", "archive"] as const)(
+    "UI05-A1 returns a safe explicit %s refusal",
+    async (transport) => {
+      mocks.snapshot.mockRejectedValue(new RegisteredBundleV1Error());
+      const res = await POST(
+        request(
+          JSON.stringify({
+            acknowledgeSensitiveContent: true,
+            includeWebhooks: false,
+            transport,
+          }),
+        ),
+        ctx,
+      );
+      expect(res.status).toBe(400);
+      expect(res.headers.get("content-disposition")).toBeNull();
+      expect(res.headers.get("cache-control")).toContain("no-store");
+      expect(await res.json()).toMatchObject({ code: "registered_bundle_v1_unsupported" });
+      expect(mocks.audit).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ outcome: "denied", status: 400 }),
+      );
+    },
+  );
   it("requires a session", async () => {
     mocks.requireUser.mockRejectedValue(new UnauthorizedError());
     const res = await POST(request(body), ctx);

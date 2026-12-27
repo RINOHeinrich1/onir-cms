@@ -7,6 +7,10 @@ import type {
 } from "@/application/use-cases/chatbot-bundle/preview-import";
 import { UiSelect } from "@/components/ui/UiSelect";
 import {
+  REGISTERED_BUNDLE_V1_CODE,
+  REGISTERED_BUNDLE_V1_MESSAGE,
+} from "@/domain/chatbot-bundle/registered-v1";
+import {
   type ArchiveMode,
   archiveCommitMetadata,
   archiveHeaders,
@@ -899,7 +903,9 @@ export function BundleImportPage({ canImportData }: { canImportData: boolean }) 
                     <ul>
                       {displayed.issues.map((issue) => (
                         <li key={`${issue.code}:${issue.path}`}>
-                          {issue.code} — {issue.path || "/"}
+                          {issue.code === REGISTERED_BUNDLE_V1_CODE
+                            ? REGISTERED_BUNDLE_V1_MESSAGE
+                            : `${issue.code} — ${issue.path || "/"}`}
                         </li>
                       ))}
                     </ul>

@@ -368,6 +368,138 @@ afterAll(async () => {
 });
 
 describe("B04.C commit and idempotency PostgreSQL", () => {
+  it("UI05-A1 refuses registered exports and a signed V1 commit without any new resources", async () => {
+    const sourceOrg = await makeOrganization(pool, "Registered V1 guard");
+    const id = await makeUser(pool, "registered-v1-guard@example.test");
+    await addMembership(pool, sourceOrg, id);
+    const who: Actor = { id, organizationId: sourceOrg, role: "admin", isSuperAdmin: false };
+    const tokenHash = randomUUID().replaceAll("-", "") + randomUUID().replaceAll("-", "");
+    const row = await pool.query<{ id: string }>(
+      "INSERT INTO sessions (token_hash, user_id, active_organization_id, expires_at) VALUES ($1, $2, $3, now() + interval '1 hour') RETURNING id",
+      [tokenHash, id, sourceOrg],
+    );
+    const session = {
+      id: row.rows[0]?.id ?? "",
+      tokenHash,
+      userId: id,
+      activeOrganizationId: sourceOrg,
+      expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      createdAt: new Date().toISOString(),
+    };
+    const original = manifest();
+    const ordinary = await previewChatbotSnapshot(pool, who, previewRequest(original));
+    if (!ordinary.ok || ordinary.status !== "ready") throw new Error("Ordinary preview invalid");
+    const source = await commitBundleImport(
+      pool,
+      who,
+      session,
+      parseCommitImportInput({
+        ...previewRequest(original),
+        planHash: ordinary.planHash,
+        confirmation: issuePreviewReceipt(sessionSecret(), {
+          actor: who,
+          sessionId: session.id,
+          planHash: ordinary.planHash,
+        }),
+        idempotencyKey: randomUUID(),
+        secretValues: [],
+      }),
+      randomUUID(),
+    );
+    const model = await pool.query<{ id: string }>(
+      "SELECT id FROM fiche_collectes WHERE organization_id=$1 AND key='commit-model'",
+      [sourceOrg],
+    );
+    expect(model.rowCount).toBe(1);
+    const profileId = model.rows[0]?.id;
+    if (!profileId) throw new Error("Missing profile model");
+    await pool.query(
+      "UPDATE chat_links SET identification_mode='registered', registration_requires_approval=true, registration_two_factor_required=true, profile_model_id=$2 WHERE id=$1",
+      [source.linkId, profileId],
+    );
+    await pool.query(
+      "UPDATE chat_link_channels SET identification_mode='registered' WHERE link_id=$1 AND channel='page'",
+      [source.linkId],
+    );
+    for (const transport of ["json", "archive"] as const) {
+      await expect(
+        exportChatbotSnapshot(
+          pool,
+          who,
+          source.linkId,
+          {
+            acknowledgeSensitiveContent: true,
+            includeWebhooks: false,
+            transport,
+          },
+          () => {
+            throw new Error("Unexpected storage");
+          },
+        ),
+      ).rejects.toMatchObject({ status: 400, code: "registered_bundle_v1_unsupported" });
+    }
+    const readCounts = async () =>
+      (
+        await pool.query(
+          `SELECT
+        (SELECT count(*)::int FROM chat_links WHERE organization_id=$1) AS links,
+        (SELECT count(*)::int FROM fiche_collectes WHERE organization_id=$1) AS models,
+        (SELECT count(*)::int FROM chatbot_bundle_import_results WHERE organization_id=$1) AS results`,
+          [sourceOrg],
+        )
+      ).rows[0];
+    const counts = await readCounts();
+    const legacy = manifest();
+    legacy.chatbot.channels.page.identificationMode = "registered";
+    const legacyModel = legacy.dependencies.models[0];
+    if (!legacyModel) throw new Error("Invalid fixture");
+    legacyModel.ref = "must-not-create";
+    legacyModel.definition = { ...definition, key: "must-not-create" };
+    const request = previewRequest(legacy);
+    expect(parseBundle(request.bundle).ok).toBe(true);
+    expect(await previewChatbotSnapshot(pool, who, request)).toEqual({
+      ok: false,
+      readyToImport: false,
+      status: "invalid",
+      issues: [
+        {
+          code: "registered_bundle_v1_unsupported",
+          path: "/chatbot/channels/page/identificationMode",
+        },
+      ],
+    });
+    // Valid server signature, not a client-invented proof. The commit must
+    // recompose the V1 document rather than trust any earlier receipt.
+    const planHash = "a".repeat(64);
+    const input = parseCommitImportInput({
+      ...request,
+      planHash,
+      confirmation: issuePreviewReceipt(sessionSecret(), {
+        actor: who,
+        sessionId: session.id,
+        planHash,
+      }),
+      idempotencyKey: randomUUID(),
+      secretValues: [],
+    });
+    await expect(commitBundleImport(pool, who, session, input, randomUUID())).rejects.toMatchObject(
+      {
+        status: 409,
+      },
+    );
+    expect(await readCounts()).toEqual(counts);
+    const security = await pool.query(
+      "SELECT identification_mode, registration_requires_approval, registration_two_factor_required, profile_model_id, actif FROM chat_links WHERE id=$1",
+      [source.linkId],
+    );
+    expect(security.rows[0]).toEqual({
+      identification_mode: "registered",
+      registration_requires_approval: true,
+      registration_two_factor_required: true,
+      profile_model_id: profileId,
+      actif: false,
+    });
+  });
   it("commits once, then replays the exact result without new business writes", async () => {
     const key = randomUUID();
     const input = await makeCommitRequest(key);

@@ -1249,6 +1249,39 @@ describe("B03.D composed preview", () => {
       ).then((result) => result.preview);
     return { ...f, run };
   }
+
+  it.each([
+    ["page", true],
+    ["page", false],
+    ["widget", false],
+  ] as const)(
+    "UI05-A1 blocks registered V1 %s (enabled=%s) in JSON and archive previews",
+    async (surface, enabled) => {
+      const f = previewFixture();
+      const channel = f.bundle.chatbot.channels[surface];
+      channel.identificationMode = "registered";
+      channel.enabled = enabled;
+      const expected = {
+        ok: false,
+        readyToImport: false,
+        status: "invalid",
+        issues: [
+          {
+            code: "registered_bundle_v1_unsupported",
+            path: `/chatbot/channels/${surface}/identificationMode`,
+          },
+        ],
+      };
+      expect(parseBundle(JSON.stringify(f.bundle)).ok).toBe(true);
+      expect(await f.run()).toEqual(expected);
+      expect(
+        await f.run({}, {}, { ...actor, role: "admin" }, inherit, {
+          digest: "a".repeat(64),
+          supplied: new Map(),
+        }),
+      ).toEqual(expected);
+    },
+  );
   it("binds an internal archive digest without authorizing physical import", async () => {
     const f = previewFixture();
     const data = { omitRecordRefs: ["chambre-standard", "chambre-suite"] };
