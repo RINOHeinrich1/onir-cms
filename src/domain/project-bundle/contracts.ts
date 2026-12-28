@@ -80,15 +80,25 @@ export type ProjectTemplateDependency = Ref & {
   manifestSha256?: string;
   packageAssetRef?: string;
 };
+export type ProjectModelDefinition = JsonObject & {
+  key: string;
+  label: string;
+  fields: readonly import("@/domain/entities/chat-template").TemplateField[];
+  statuses: readonly import("@/domain/entities/fiche-status").FicheStatusDefinition[];
+};
+export type ProjectScope = {
+  mode: "global" | "restricted" | "none" | "inherit";
+  links?: readonly "self"[];
+};
 type Model = Ref & {
-  definition: JsonObject & { key: string };
+  definition: ProjectModelDefinition;
   ownershipPolicy: "shared" | "owner" | "legacy_unknown";
   scope: { mode: "global" | "restricted"; links?: readonly "self"[] };
   defaultScope: { mode: "global" | "restricted" | "none"; links?: readonly "self"[] };
 };
 type Version = Ref & {
   modelRef: ProjectReference;
-  definition: JsonObject;
+  definition: ProjectModelDefinition;
   retrievalState: "declared" | "legacy_unknown";
 };
 type Binding = JsonObject & {
@@ -103,6 +113,19 @@ type ModelSelection = {
   enabled: boolean;
   mode: "all" | "selected";
   recordRefs: readonly ProjectReference[];
+};
+type UnifiedSource = {
+  enabled: boolean;
+  mode: "all" | "selected";
+  recordRefs?: readonly ProjectReference[];
+  fieldUsage: Readonly<Record<string, import("@/domain/entities/chatbot-information").FieldUsage>>;
+};
+export type ProjectRecordSnapshot = JsonObject & {
+  key: string;
+  fields: readonly import("@/domain/entities/chat-template").TemplateField[];
+  sourceModelRef?: ProjectReference;
+  sourceModelVersionRef?: ProjectReference;
+  subFiches?: readonly ProjectRecordSnapshot[];
 };
 type LegacySources =
   | { kind: "legacy_unknown" }
@@ -131,6 +154,10 @@ export type ProjectSpec = Readonly<{
     channels: Record<"page" | "widget", Channel>;
     registration: RegistrationPolicy;
     legacySources: LegacySources;
+    config: JsonObject & {
+      fiches: readonly ProjectRecordSnapshot[];
+      informationSources: { dataSources: { models: Readonly<Record<string, UnifiedSource>> } };
+    };
   };
   dependencies: Readonly<{
     templates: readonly ProjectTemplateDependency[];
@@ -147,7 +174,13 @@ export type ProjectSpec = Readonly<{
     secrets: readonly Ref[];
     sourceResources: readonly (Ref & { kind: "connaissance" | "media" })[];
   }>;
-  records: readonly (Ref & { modelRef: ProjectReference })[];
+  records: readonly (Ref & {
+    modelRef: ProjectReference;
+    modelVersionRef?: ProjectReference;
+    scope: ProjectScope;
+    archivee?: boolean;
+    definitionSnapshot?: ProjectRecordSnapshot;
+  })[];
   bindings: readonly Binding[];
   webhooks: readonly Ref[];
   exportReport?: JsonObject;
@@ -220,10 +253,21 @@ export type ProjectTemplatePreview = ProjectTemplateResolution &
       state: "checked" | "pending" | "incompatible";
     }[];
   }>;
+export type ProjectRetrievalPreview = Readonly<{
+  mode: import("@/domain/fiche-retrieval").FicheRetrievalMode | null;
+  state: "declared" | "default_review" | "normalization_review" | "blocked";
+}>;
 export type ProjectModelPreview = Readonly<{
   ref: ProjectReference;
   availability: "absent" | "present" | "unresolved";
   decision: "create_candidate" | "reuse_review" | "collision" | "blocked";
+  policy: {
+    ownership: "shared" | "owner" | "legacy_unknown";
+    scope: ProjectScope;
+    defaultScope: ProjectScope;
+    access: "new_scope_review" | "reuse_global_review" | "reuse_acl_review" | "unresolved";
+    retrieval: ProjectRetrievalPreview;
+  };
   versions: readonly {
     ref: ProjectReference;
     state: "structural_match" | "missing" | "ambiguous" | "pending";
@@ -246,6 +290,32 @@ export type ProjectAccessPreview = Readonly<{
   privacy: readonly ProjectPrivacyPreview[];
 }>;
 
+/** C2-B: declared source intent, never a query result or authorization to bind data. */
+export type ProjectSourcesPreview = Readonly<{
+  runtime: "unified";
+  legacy: "preserved_review" | "legacy_unknown";
+  models: readonly {
+    ref: ProjectReference;
+    enabled: boolean;
+    mode: "all" | "selected";
+    recordRefs: readonly ProjectReference[];
+    state: "disabled" | "empty" | "review" | "blocked";
+    contextPaths: readonly string[];
+    publicPaths: readonly string[];
+    searchableFields: readonly string[];
+    retrieval: ProjectRetrievalPreview;
+  }[];
+  records: readonly {
+    ref: ProjectReference;
+    modelRef: ProjectReference;
+    state: "create_review" | "archive_review" | "mapping_required" | "blocked";
+  }[];
+  resources: readonly {
+    ref: ProjectReference;
+    kind: "connaissance" | "media";
+    state: "mapping_required";
+  }[];
+}>;
 export type ProjectResolutionPreview = Readonly<
   ResolutionBase & {
     stage: "dependency_preview";
@@ -255,5 +325,6 @@ export type ProjectResolutionPreview = Readonly<
     templates: readonly ProjectTemplatePreview[];
     models: readonly ProjectModelPreview[];
     access: ProjectAccessPreview;
+    sources: ProjectSourcesPreview;
   }
 >;

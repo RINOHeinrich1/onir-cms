@@ -2,17 +2,16 @@ import { type Actor, actorCan } from "@/application/actor";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
 import { canonicalBundleJson } from "@/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
 import { type FicheCollecte, validateFicheCollecte } from "@/domain/entities/fiche-collecte";
-import type {
-  ProjectModelPreview,
-  ProjectResolutionDiagnostic,
-  ProjectSpec,
-} from "@/domain/project-bundle/contracts";
+import type { ProjectModelPreview, ProjectSpec } from "@/domain/project-bundle/contracts";
 
-type AddDiagnostic = (
-  code: string,
-  path: string,
-  kind?: ProjectResolutionDiagnostic["kind"],
-) => void;
+import {
+  type AddDiagnostic,
+  inspectModelComposition,
+  inspectRetrieval,
+  scopeConsistent,
+  scopeVisible,
+} from "./preview-model-policy";
+
 const shape = (v: Readonly<Record<string, unknown>>) => ({
   key: v.key,
   label: v.label,
@@ -39,6 +38,8 @@ export async function previewModels(input: {
   const result: ProjectModelPreview[] = [];
   const observations: unknown[] = [];
   const localTargets = new Map<string, FicheCollecte>();
+  const compositionBlocked = inspectModelComposition(spec, diagnostic);
+  const retrievals = new Map<string, ReturnType<typeof inspectRetrieval>>();
   const canWrite =
     actorCan(actor, "fiches_collecte:create") && actorCan(actor, "fiches_collecte:update");
   for (const [i, m] of spec.dependencies.models.entries()) {
@@ -50,10 +51,39 @@ export async function previewModels(input: {
       ref: string;
       state: "structural_match" | "pending" | "missing" | "ambiguous";
     }[] = versions.map(({ v }) => ({ ref: v.ref, state: "pending" }));
+    const retrieval = inspectRetrieval(m.definition, `${path}/definition/retrieval`, diagnostic);
+    retrievals.set(m.ref, retrieval);
+    let access: ProjectModelPreview["policy"]["access"] = "unresolved";
     const add = (
       availability: ProjectModelPreview["availability"],
       decision: ProjectModelPreview["decision"],
-    ) => result.push({ ref: m.ref, availability, decision, versions: versionStates });
+    ) =>
+      result.push({
+        ref: m.ref,
+        availability,
+        decision,
+        versions: versionStates,
+        policy: {
+          ownership: m.ownershipPolicy,
+          scope: m.scope,
+          defaultScope: m.defaultScope,
+          access,
+          retrieval: retrieval.preview,
+        },
+      });
+    if (!scopeConsistent(m.scope) || !scopeConsistent(m.defaultScope)) {
+      diagnostic("model_scope_inconsistent", path, "blocking");
+      add("unresolved", "blocked");
+      continue;
+    }
+    if (m.scope.mode === "restricted" && !scopeVisible(m.scope))
+      diagnostic("model_scope_self_missing", `${path}/scope`);
+    if (m.defaultScope.mode === "restricted" && !scopeVisible(m.defaultScope))
+      diagnostic("model_default_scope_self_missing", `${path}/defaultScope`);
+    if (compositionBlocked.has(m.ref) || retrieval.preview.state === "blocked") {
+      add("unresolved", "blocked");
+      continue;
+    }
     if (m.ownershipPolicy === "legacy_unknown") {
       diagnostic("model_ownership_unresolved", path, "blocking");
       add("unresolved", "blocked");
@@ -78,7 +108,15 @@ export async function previewModels(input: {
         ...v.definition,
         ownershipPolicy: m.ownershipPolicy,
       });
-      if (!checked.ok) {
+      const historical =
+        v.retrievalState === "declared" && v.definition.retrieval !== undefined
+          ? inspectRetrieval(
+              v.definition,
+              `/spec/dependencies/modelVersions/${index}/definition/retrieval`,
+              diagnostic,
+            )
+          : undefined;
+      if (!checked.ok || historical?.preview.state === "blocked") {
         diagnostic(
           "model_version_definition_invalid",
           `/spec/dependencies/modelVersions/${index}`,
@@ -96,11 +134,15 @@ export async function previewModels(input: {
     // the Spec. A normalization that changes semantics must be reviewed.
     if (!same(shape(validated.value), shape(m.definition)))
       diagnostic("model_normalization_review_required", path);
-    if (m.definition.retrieval !== undefined)
-      diagnostic("model_retrieval_native_validation_required", path);
     const existing = await input.models.findByKey(organizationId, m.definition.key);
     if (!existing) {
       observations.push({ index: i, absent: true });
+      if (canWrite) {
+        access = "new_scope_review";
+        diagnostic("model_creation_scope_confirmation_required", `${path}/scope`);
+        if (m.scope.mode === "global" || m.defaultScope.mode === "global")
+          diagnostic("model_global_exposure_confirmation_required", path);
+      }
       diagnostic(
         canWrite ? "model_create_review_required" : "model_write_forbidden",
         path,
@@ -145,6 +187,13 @@ export async function previewModels(input: {
     }
     // Even exact global models may contain live data. Never assume consent.
     diagnostic("model_reuse_exposure_review_required", path);
+    if (observed.scope === "restricted" || observed.defaultScope === "restricted") {
+      access = "reuse_acl_review";
+      diagnostic("model_reuse_self_acl_resolution_required", path);
+    } else {
+      access = "reuse_global_review";
+      diagnostic("model_reuse_scope_confirmation_required", path);
+    }
     if (versions.length) {
       const history = await input.models.listVersions(organizationId, existing.id);
       // The historical repository does not store independently pinned retrieval.
@@ -194,5 +243,5 @@ export async function previewModels(input: {
     }
     add("present", "reuse_review");
   }
-  return { models: result, observations, localTargets };
+  return { models: result, observations, localTargets, retrievals };
 }

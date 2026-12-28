@@ -13,6 +13,7 @@ import type { ProjectContractValidation } from "@/infrastructure/project-bundle/
 import { previewAccess } from "./preview-access";
 import { previewModels } from "./preview-models";
 import { previewPrivacy } from "./preview-privacy";
+import { previewSources } from "./preview-sources";
 import { previewTemplates } from "./preview-templates";
 
 export type ProjectPreviewReaders = {
@@ -24,6 +25,7 @@ export type ProjectPreviewDependencies = {
   parse: (text: string) => ProjectContractValidation;
   snapshot: <T>(org: string, read: (readers: ProjectPreviewReaders) => Promise<T>) => Promise<T>;
   ownershipEnabled: boolean;
+  searchPilotEnabled?: (organizationId: string) => boolean;
 };
 export type ProjectPreviewResult =
   | { ok: false; issues: readonly ProjectDiagnostic[] }
@@ -49,7 +51,10 @@ export async function previewProjectResolution(
     d.templates.length > 20 ||
     d.models.length > 20 ||
     d.modelVersions.length > 100 ||
-    d.privacyPolicies.length > 20
+    d.privacyPolicies.length > 20 ||
+    spec.records.length > 500 ||
+    d.recordReferences.length > 2000 ||
+    d.sourceResources.length > 2000
   )
     return {
       ok: false,
@@ -110,17 +115,22 @@ export async function previewProjectResolution(
       diagnostic,
     });
 
+    const sources = previewSources({
+      spec,
+      actor,
+      models: models.models,
+      retrievals: models.retrievals,
+      searchPilotEnabled: deps.searchPilotEnabled?.(organizationId) === true,
+      diagnostic,
+    });
+
     // Complete accounting of unresolved areas: this preview is deliberately
     // not a native functional validation, commit receipt, or provisioning plan.
     if (d.assets.length)
       diagnostic("asset_bytes_verification_required", "/spec/dependencies/assets");
-    if (d.recordReferences.length)
-      diagnostic("record_target_resolution_required", "/spec/dependencies/recordReferences");
-    if (d.sourceResources.length)
-      diagnostic("source_target_resolution_required", "/spec/dependencies/sourceResources");
     if (d.secrets.length)
       diagnostic("secret_slots_resolution_required", "/spec/dependencies/secrets");
-    if (spec.records.length) diagnostic("record_native_validation_required", "/spec/records");
+    if (spec.records.length) diagnostic("record_native_materialization_required", "/spec/records");
     if (spec.bindings.length)
       diagnostic("binding_native_publication_validation_required", "/spec/bindings");
     if (spec.businessViews.length)
@@ -147,6 +157,7 @@ export async function previewProjectResolution(
       templates: templates.templates,
       models: models.models,
       access: { ...access.access, privacy: privacy.privacy },
+      sources,
     };
     // A deterministic observation fingerprint, not a MAC or a ready-plan hash.
     // Future commit must re-read authoritative facts and issue its own receipt.

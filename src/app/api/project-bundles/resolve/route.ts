@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { searchV2PilotEnabled } from "@/application/use-cases/chat/search-v2-turn";
 import { previewProjectResolution } from "@/application/use-cases/project-bundle/preview-resolution";
 import { withBundleReadSnapshot } from "@/infrastructure/chatbot-bundle/read-snapshot";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
@@ -22,6 +23,12 @@ export async function POST(request: Request): Promise<NextResponse> {
       {
         parse: parseProjectBundle,
         ownershipEnabled: process.env.ONIR_FICHE_OWNERSHIP === "true",
+        searchPilotEnabled: (org) =>
+          searchV2PilotEnabled(
+            org,
+            process.env.ONIR_SEARCH_V2_ENABLED,
+            process.env.ONIR_SEARCH_V2_ORGANIZATIONS,
+          ),
         snapshot: (org, read) =>
           withBundleReadSnapshot(getPool(), org, (db) =>
             read({

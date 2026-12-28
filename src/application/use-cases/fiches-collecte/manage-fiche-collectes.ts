@@ -9,15 +9,17 @@ import type {
   FicheCollecteRepository,
   FicheCollecteVersion,
 } from "@/application/ports/fiche-collecte-repository";
-import { parseRetrieval } from "@/application/use-cases/fiches/retrieval/model-retrieval";
+import {
+  parseRetrieval,
+  unsupportedRetrievalFieldsForPersistence,
+} from "@/application/use-cases/fiches/retrieval/model-retrieval";
 import type { FicheDefinition } from "@/domain/entities/chatbot-config";
 import {
   type FicheCollecte,
   type FicheCollecteInput,
   validateFicheCollecte,
 } from "@/domain/entities/fiche-collecte";
-import { type FicheRetrievalConfig, isIndexableFicheField } from "@/domain/fiche-retrieval";
-import { isSearchFieldType } from "@/domain/search-v2/search-operators";
+import type { FicheRetrievalConfig } from "@/domain/fiche-retrieval";
 
 export type ManageFicheCollectesDependencies = {
   fiches: FicheCollecteRepository;
@@ -283,16 +285,7 @@ export async function updateFicheRetrieval(
   if (parsed === null) {
     throw new ValidationError("Stratégie de récupération invalide");
   }
-  const indexable = new Set(
-    current.fields
-      .filter((field) =>
-        parsed.mode === "search_v2"
-          ? isSearchFieldType(field.type)
-          : isIndexableFicheField(field.type),
-      )
-      .map((field) => field.name),
-  );
-  const unsupported = parsed.indexFields.filter((field) => !indexable.has(field.name));
+  const unsupported = unsupportedRetrievalFieldsForPersistence(parsed, current.fields);
   if (unsupported.length > 0) {
     throw new ValidationError(
       `Champs d’index inconnus ou non indexables : ${unsupported.map((field) => field.name).join(", ")}`,

@@ -6,6 +6,7 @@ import {
   FICHE_RETRIEVAL_MODES,
   type FicheIndexField,
   type FicheRetrievalConfig,
+  isIndexableFicheField,
   normalizeSearchV2PlannerMaxTokens,
   normalizeSearchV2PlannerTimeoutMs,
 } from "@/domain/fiche-retrieval";
@@ -62,6 +63,24 @@ export function parseRetrieval(value: unknown): FicheRetrievalConfig | null {
         }
       : {}),
   };
+}
+
+/** Same supported field types as the native retrieval settings write path.
+ * Keep this separate from V2/V3/V4 runtime validation. */
+export function unsupportedRetrievalFieldsForPersistence(
+  retrieval: FicheRetrievalConfig,
+  fields: readonly FicheCollecte["fields"][number][],
+): FicheIndexField[] {
+  const indexable = new Set(
+    fields
+      .filter((field) =>
+        retrieval.mode === "search_v2"
+          ? isSearchFieldType(field.type)
+          : isIndexableFicheField(field.type),
+      )
+      .map((field) => field.name),
+  );
+  return retrieval.indexFields.filter((field) => !indexable.has(field.name));
 }
 
 export function searchV2FieldsValid(

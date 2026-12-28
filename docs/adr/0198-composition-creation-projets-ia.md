@@ -254,3 +254,83 @@ snapshot et son empreinte ne réservent ni le profil ni une politique :
 une future confirmation devra recontrôler concurrence et droits. Toujours
 stage=dependency_preview, readyToProvision=false, jamais planHash.
 Les lots B/C/D, le compteur IA et la qualification finale restent ouverts.
+
+### UI05-C2-B — Modèles, propriété, sources et sélections (préflight)
+
+Ce lot prolonge C2-A et le snapshot C1 sur la même route authentifiée.
+Il ne matérialise aucun ID local de fiche/donnée et n'exécute aucune recherche.
+
+- Le modèle portable distingue propriété (shared/owner/legacy_unknown),
+  portée et portée par défaut. Les modes incompatibles avec leurs liens
+  sont bloqués. restricted sans self ne devient jamais global. Une
+  création reste candidate et son éventuelle exposition globale exige
+  confirmation. Même si la structure d'un modèle local est identique,
+  réutiliser sa portée globale exige un examen d'exposition ; une portée
+  restreinte nécessite une résolution explicite du nouveau self et des ACL.
+  Aucune modification des ACL existantes, aucune duplication de comptes
+  ou de données. Le futur provisioner doit recontrôler les droits et
+  décider explicitement de la portée de chaque ressource.
+- Le modèle owner est racine (règle native et SQL ADR-0196) ; aucun
+  sous-modèle individuel dans une définition courante/historique ou un
+  snapshot. Le champ système owner_id ne devient pas un champ collecté.
+  Les collectes individuelles et les sources owner activées exigent une
+  page registered (sans widget actif) ; le futur runtime doit toujours
+  vérifier l'identité de l'acteur de l'application. Aucun mapping statique
+  de fiches owner, aucun export/recréation de ces lignes privées. Le mode
+  all d'une source owner ne signifie jamais toutes les fiches du tenant.
+- Retrieval : précontrôle avec le parseur natif, les types de champs
+  autorisés par la persistance et, pour V2/V3/V4, ceux du lecteur runtime.
+  Aucun remplacement silencieux d'un mode avancé ; les valeurs
+  normalisées et les index implicites exigent une revue. Une définition
+  d'index legacy vide peut utiliser l'index natif généré : l'aperçu le
+  signale au lieu de prétendre conserver un index vide. L'historique
+  sans retrieval indépendant vérifiable demeure non résolu, même si
+  sa structure est identique et son numéro correspond. La composition
+  de snapshots et leur référence source doivent rester cohérentes.
+- Le chat actuel utilise exclusivement les sources unifiées
+  config.informationSources.dataSources. C2-B décrit pour chaque source
+  son activation, mode all/selected, références portables et les champs
+  autorisés pour contexte/restitution d'après la politique native
+  (un enfant n'a jamais plus de droits que son parent). Une sélection
+  vide ou un index sans champs autorisés reste vide. Ces chemins ne
+  constituent pas une autorisation d'accès ou de publication effective.
+  Les collisions de modèle nécessitent un choix ; pas de substitution
+  implicite par clé ni de publication de données. Les sélections de
+  fiches livrées archivées, non visibles ou non portables sont bloquées.
+- Les sources Search V2/V3/V4 actives avec une sélection exploitable
+  nécessitent une surface publique et le pilote activé pour l'organisation
+  par le serveur (mêmes flags que le chat, jamais une valeur du bundle).
+  Le lecteur avancé natif est single-claim par tour : plusieurs sources
+  avancées exploitables exigent une décision de composition avant
+  qualification. Ce contrôle n'est pas une preuve de fonctionnement
+  du fournisseur, de la pertinence des résultats, du standalone,
+  ni de l'exécution effective du runtime.
+- Une fiche livrée est candidate à création explicitement confirmée
+  (droit links:import_data, politique et version, choix exposition et
+  archive). Une référence de fiche externe ne porte qu'une référence
+  opaque et un modèle ; elle exige un mapping local et une réutilisation
+  de modèle autorisée. Même une référence de forme UUID n'est jamais
+  utilisée comme identifiant de base. Aucune lecture des fiches, données,
+  comptes ou contenu privé. Pas d'heuristique par email/nom/clé de fiche.
+  Les futures décisions de mapping doivent être séparées du bundle,
+  validées en snapshot tenant et recontrôlées au provisioning.
+- Les anciens flags, fiches, connaissances, médias et modelSources
+  restent distincts : validation de forme native, références/types et
+  portées, revues de statuts fixes (aucune conversion vers les sources
+  unifiées), pas de fallback. Une sourceResource de type connaissance
+  ou media est un emplacement à résoudre explicitement ; le contrat ne
+  contient aucun identifiant local de cible. Legacy inconnu reste
+  bloquant ; il ne se transforme pas en une sélection all ou activée.
+
+La réponse conserve les décisions C1 et l'accès C2-A, ajoute policy aux
+modèles et sources (intentions de sélection, états et dépendances de données).
+Les observations ACL existantes participent à previewHash sans exposer
+leurs identifiants. Une référence opaque déjà présente dans le Spec peut
+être rendue au demandeur telle quelle, jamais résolue comme un ID.
+Toujours readyToProvision=false et aucun planHash. Les compteurs, données,
+sources et droits sont inchangés. Les choix explicites de mapping,
+matérialisation, vues/attachements/bindings (C2-C), secrets/assets/routing
+(C2-D), plan autorisant, provisioning et moteur IA restent à traiter.
+Aucune migration, publication ou modification des parcours existants ;
+le seul partage avec la persistance native de retrieval est l'extraction
+du contrôle déjà existant des types de champs, sans changer son comportement.

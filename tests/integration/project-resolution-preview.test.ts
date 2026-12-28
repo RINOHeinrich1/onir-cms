@@ -24,10 +24,11 @@ function guard() {
     !["localhost", "127.0.0.1", "[::1]"].includes(u.hostname) ||
     !(
       (u.pathname === "/onir_ui05c1_test" && process.env.ONIR_UI05C1_ALLOW_RESET === "1") ||
-      (u.pathname === "/onir_ui05c2a_test" && process.env.ONIR_UI05C2A_ALLOW_RESET === "1")
+      (u.pathname === "/onir_ui05c2a_test" && process.env.ONIR_UI05C2A_ALLOW_RESET === "1") ||
+      (u.pathname === "/onir_ui05c2b_test" && process.env.ONIR_UI05C2B_ALLOW_RESET === "1")
     )
   )
-    throw Error("UI05-C1/C2-A requires explicitly authorized disposable local database");
+    throw Error("UI05-C1/C2-A/C2-B requires explicitly authorized disposable local database");
 }
 // Startup role is the actual runtime role, not a simulation of RLS predicates.
 function runtimePool() {
