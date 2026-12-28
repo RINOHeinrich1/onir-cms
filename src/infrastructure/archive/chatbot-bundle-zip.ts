@@ -18,11 +18,15 @@ export const TEMPLATE_ZIP_LIMITS = {
   path: 240,
   depth: 8,
 } as const;
-type ZipProfile = "chatbot" | "template";
+type ZipProfile = "chatbot" | "project" | "template";
 const limitsFor = (profile: ZipProfile) =>
-  profile === "chatbot" ? CHATBOT_ZIP_LIMITS : TEMPLATE_ZIP_LIMITS;
+  profile === "template" ? TEMPLATE_ZIP_LIMITS : CHATBOT_ZIP_LIMITS;
 const manifestFor = (profile: ZipProfile) =>
-  profile === "chatbot" ? "chatbot.json" : "onirtech.template.json";
+  profile === "chatbot"
+    ? "chatbot.json"
+    : profile === "project"
+      ? "project.json"
+      : "onirtech.template.json";
 const LOCAL = 0x04034b50;
 const CENTRAL = 0x02014b50;
 const END = 0x06054b50;
@@ -49,7 +53,7 @@ function checkPath(path: string, profile: ZipProfile): void {
   if (
     path.length > limits.path ||
     parts.length > limits.depth ||
-    (profile === "chatbot" &&
+    (profile !== "template" &&
       (parts.length < 2 || (parts[0] !== "assets" && parts[0] !== "templates"))) ||
     parts.some(
       (p) =>
@@ -283,4 +287,12 @@ export function writeBundleTemplateZip(files: ReadonlyMap<string, Buffer>): Buff
 }
 export function readBundleTemplateZip(data: Buffer): Map<string, Buffer> {
   return readZip(data, "template");
+}
+
+/** Same bounded transport, independent manifest. Never accepts chatbot.json. */
+export function readProjectZip(data: Buffer): Map<string, Buffer> {
+  return readZip(data, "project");
+}
+export function writeProjectZip(files: ReadonlyMap<string, Buffer>): Buffer {
+  return writeZip(files, "project");
 }

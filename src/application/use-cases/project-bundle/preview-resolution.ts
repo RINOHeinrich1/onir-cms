@@ -9,7 +9,14 @@ import type {
   BindingDefaultFact,
   ProjectBindingPreviewReader,
 } from "@/application/ports/project-binding-preview-reader";
-import type { ProjectOperationalPreviewReader } from "@/application/ports/project-operational-preview-reader";
+import type {
+  ProjectAiObservation,
+  ProjectOperationalPreviewReader,
+} from "@/application/ports/project-operational-preview-reader";
+import type {
+  ProjectPackageEvidence,
+  ProjectPackageEvidenceReader,
+} from "@/application/ports/project-package-evidence-reader";
 import type { ProjectTemplateCatalogReader } from "@/application/ports/project-template-catalog-repository";
 import { canonicalBundleJson } from "@/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
 import type { Confidentialite } from "@/domain/entities/confidentialite";
@@ -35,6 +42,7 @@ export type ProjectPreviewReaders = {
   catalogue: ProjectTemplateCatalogReader;
   bindings?: ProjectBindingPreviewReader;
   operational?: ProjectOperationalPreviewReader;
+  packageEvidence?: ProjectPackageEvidenceReader;
   access: ProjectAccessPreviewReader;
   models: Pick<FicheCollecteRepository, "findByKey" | "listVersions">;
 };
@@ -42,6 +50,7 @@ export type ProjectPreviewDependencies = {
   parse: (text: string) => ProjectContractValidation;
   snapshot: <T>(org: string, read: (readers: ProjectPreviewReaders) => Promise<T>) => Promise<T>;
   ownershipEnabled: boolean;
+  observeOperationalEvidence?: boolean;
   customFileExtensions?: string;
   chatViewsEnabled?: boolean;
   searchPilotEnabled?: (organizationId: string) => boolean;
@@ -54,6 +63,13 @@ export type ProjectStructuralFacts = {
   versions: ReadonlyMap<string, FicheCollecteVersion>;
   privacy: ReadonlyMap<string, Confidentialite>;
   bindingDefaults: readonly BindingDefaultFact[] | null;
+  operational?: {
+    capacity: { maxChatbots: number | null; chatbotsCount: number } | null;
+    ai: ProjectAiObservation | undefined;
+    storage: { max: string | null; used: string } | null | undefined;
+    packages: ReadonlyMap<string, ProjectPackageEvidence | null>;
+    assetUses: readonly { ref: string; path: string }[];
+  };
 };
 export type ProjectPreviewResult =
   | { ok: false; issues: readonly ProjectDiagnostic[] }
@@ -259,6 +275,35 @@ export async function inspectProjectResolutionForPlanner(
         }),
       )
       .digest("hex")}`;
+    // B3-only reads share the same RLS snapshot. Do not change the previous
+    // preview/basis hash; B3 binds these additional facts in its own hash.
+    const packages = new Map<string, ProjectPackageEvidence | null>();
+    let storage: { max: string | null; used: string } | null | undefined;
+    if (deps.observeOperationalEvidence) {
+      storage = await readers.operational?.storageUsage?.(organizationId);
+      // A project has at most two channel templates. Other declared templates
+      // remain unresolved, not implicitly read/imported. Bound byte inspection.
+      const channelRefs = new Set([
+        spec.project.channels.page.templateRef,
+        spec.project.channels.widget.templateRef,
+      ]);
+      for (const [ref, row] of templates.structuralTargets) {
+        const candidate = templates.templates.find((t) => t.ref === ref);
+        if (
+          !channelRefs.has(ref) ||
+          candidate?.compatibility === "incompatible" ||
+          !(
+            candidate?.availability === "installed" ||
+            (candidate?.availability === "available" && candidate.installationAllowed)
+          )
+        )
+          continue;
+        packages.set(
+          ref,
+          readers.packageEvidence ? await readers.packageEvidence(organizationId, row) : null,
+        );
+      }
+    }
     return {
       ok: true,
       preview: { ...facts, previewHash },
@@ -269,6 +314,17 @@ export async function inspectProjectResolutionForPlanner(
         versions: models.versionTargets,
         privacy: privacy.targets,
         bindingDefaults: bindings.defaults,
+        ...(deps.observeOperationalEvidence
+          ? {
+              operational: {
+                capacity: operational.observations.capacity,
+                ai: operational.aiFact,
+                storage,
+                packages,
+                assetUses: parsed.assetUses,
+              },
+            }
+          : {}),
       },
     };
   });

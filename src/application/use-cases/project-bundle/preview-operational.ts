@@ -114,7 +114,7 @@ async function previewAi(input: {
       : "ai_creation_route_unqualified",
     path,
   );
-  return { ai, fingerprint: observation.fingerprint };
+  return { ai, fingerprint: observation.fingerprint, observation };
 }
 
 export async function previewOperational(input: {
@@ -185,5 +185,6 @@ export async function previewOperational(input: {
   return {
     operational,
     observations: { capacity: capacityFact ?? null, routing: routing.fingerprint },
+    aiFact: "observation" in routing ? routing.observation : undefined,
   };
 }

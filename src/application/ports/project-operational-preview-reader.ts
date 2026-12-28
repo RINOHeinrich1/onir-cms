@@ -8,11 +8,15 @@ export type ProjectAiObservation = {
   assistant: ProjectAiRoutePreview;
   /** Internal observation fingerprint only, not a local assignment or receipt. */
   fingerprint: string;
+  /** Trusted exact direct target, never returned by a public route. */
+  directTarget?: { providerId: string; model: string };
+  responseTarget?: { providerId: string; model: string };
 };
 export type ProjectOperationalPreviewReader = {
   capacity(
     organizationId: string,
   ): Promise<{ maxChatbots: number | null; chatbotsCount: number } | null>;
   checkStorageMinimum(organizationId: string, declaredNonPackageBytes: number): Promise<void>;
+  storageUsage?(organizationId: string): Promise<{ max: string | null; used: string } | null>;
   observeAi(organizationId: string, preference: ProjectAiPreference): Promise<ProjectAiObservation>;
 };

@@ -717,3 +717,94 @@ n'est jamais une autorisation de lire une fiche locale.
   native et atomique. Aucune activation, aucun appel IA ni débit,
   migration, modification des droits/RLS, Skill/SDK, publication
   ou déploiement.
+
+### UI05-C3-B3 — Preuves opérationnelles des candidats
+
+Base : d92791d7. Une métadonnée de catalogue, un SHA déclaré, un slot
+de secret ou un modèle IA visible ne prouvent pas qu'un candidat est
+utilisable. B3 termine la **vérification des candidats opérationnels**,
+sans créer de deuxième moteur d'importation ni de provisioning.
+
+- POST `/api/project-bundles/plan/operational`, mêmes droits
+  (`links:create`, `project:read/write`), enveloppe JSON stricte
+  `{bundle,choices,basisHash?}`, mêmes protections de tenant et 400/409,
+  réponse no-store. Recompose C1–B2, ajoute
+  `{operationalVersion:1,stage:"operational_resolution",status,
+  readyToProvision:false,basisHash,draftHash,structuralHash,
+  functionalHash,operationalHash,items}`. Projection publique explicite :
+  refs portables, états, codes, actions, empreintes de comparaison ;
+  aucun ID natif, stockage interne, secret, valeur métier, SQL, reçu ou
+  autorisation de commit. Les anciens endpoints gardent leur projection
+  et leurs empreintes ; les nouvelles observations sont liées à
+  operationalHash, pas à une preuve signée.
+- ZIP projet : profil borné du codec natif, manifeste `project.json`
+  (pas `chatbot.json`), chemins `assets/` ou `templates/` selon
+  type, inventaire exact, UTF-8 strict, CRC, tailles, SHA256, aucune
+  extraction ni téléchargement externe. Le transport binaire natif
+  (4 octets BE longueur JSON, JSON choices/basisHash, ZIP) est soumis
+  au flag existant `BUNDLE_ARCHIVE_IMPORT_ENABLED=1`, à ses protections
+  d'en-têtes et au permis PostgreSQL borné (un par tenant, deux globaux).
+  Aucun secret dans les métadonnées. JSON seul ne valide aucun fichier
+  fourni ; tous les fichiers non-package de l'archive sont requis.
+- Templates : pour les deux surfaces au plus, la version exacte
+  visible, saine, assignée ou installable est relue via le lecteur
+  natif de package (mêmes contraintes de portée, chemin, tailles,
+  inventaire, intégrité des entrées/Skills). Réutilisation des mêmes
+  faits privés dans le snapshot RLS ; aucune assignation écrite.
+  Un candidat local non vérifié physiquement reste en résolution.
+  Une archive entrante est validée séparément ; si elle accompagne un
+  package exact local, le manifeste normalisé et l'inventaire de toutes
+  les autres entrées doivent correspondre. La compression ou la
+  sérialisation JSON brute peuvent différer. Un réemploi local explicitement
+  choisi sans ZIP entrant atteste les octets locaux, **pas** l'identité
+  octet-à-octet du ZIP source. Une archive valide inconnue ne donne ni
+  trust officiel, ni installation implicite, ni nouveau template :
+  un package non catalogué doit encore être importé par le parcours
+  autorisé ou faire l'objet d'une future résolution explicite.
+- Assets : vérification réelle taille/SHA, MIME natif (formats opaques
+  seulement selon l'autorisation native), consommateur sélectionné
+  vérifié par B1/B2 et C2, comptage logique une fois par ref utilisée ;
+  aucune écriture, aucun lien signé, pas de déduplication inter-tenant.
+  Le dépôt des octets est une preuve de transport, pas le consentement
+  final de création. Un fichier manquant, invalide ou un consommateur
+  non résolu reste en échec/résolution ; la fiche/paramètre n'est
+  jamais matérialisé. C3-C devra lier les références et preuves de
+  contenu au reçu et C3-D revérifier les octets reçus.
+- Webhooks : recalcul du mapping natif sur les snapshots des modèles
+  effectivement sélectionnés, configuration B2 vérifiée, règles
+  statiques C2-D préservées. Aucun endpoint consulté, DNS, envoi,
+  déchiffrement ou secret lu. Seul le candidat **désactivé** est
+  accepté ; la demande d'activation n'est pas une activation.
+  Les slots utilisés par ces candidats ont l'état
+  `value_required_at_commit` : la déclaration est cohérente mais la
+  valeur n'a pas été fournie ni testée. Les slots inutilisés ou les
+  cibles externes restent en résolution. La valeur doit être fournie
+  hors bundle à la future transaction sécurisée, validée et chiffrée
+  par le moteur natif ; une activation séparée doit conserver ses
+  validations réseau et métier.
+- IA : le grant direct unique est un fait privé ; aucun membre de
+  cluster n'est converti en grant direct. Un défaut d'usage response
+  différent (modèle/cluster) ne peut pas être écrasé implicitement par
+  une préférence ; il reste en résolution. L'héritage d'une route
+  configurée vérifiée autorise seulement un candidat de routage.
+  L'assistant organisationnel reste une capacité distincte, non une
+  préférence projet. Aucun fournisseur construit/contacté, aucune
+  lecture des credentials/budgets/allocations/événements, aucun reset,
+  aucune consommation de tokens. Le fonctionnement du fournisseur,
+  les droits et quotas effectifs seront vérifiés dans leurs circuits
+  natifs ultérieurs ; pas de garantie de disponibilité IA.
+- Capacité : observation du nombre de projets et du maximum natif,
+  sans réservation. Stockage : agrégat logique natif RLS, comparaison
+  entière exacte des octets réellement vérifiés à la limite observée,
+  uniquement borne inférieure (fiches owner invisibles possibles).
+  Aucune allocation : les contrôles autoritatifs/concurrents et le
+  stockage réel sont à refaire au provisioning, jamais déduits de B3.
+- `candidates_checked` n'est pas un statut ready. Les slots à fournir
+  au commit sont explicitement différés ; toute autre décision
+  non résolue (mapping externe, ACL, normalisation, import de package
+  inconnu, etc.) conserve resolution_required ou blocked. C3-C doit
+  reconstruire toutes les décisions et observations, ne jamais
+  accepter un operationalHash comme autorité, puis produire un reçu
+  borné et signé après confirmation explicite ; C3-D doit revérifier
+  les invariants et réaliser la transaction inactive avec compensation
+  des ressources. Aucun de ces lots n'est implémenté par B3.

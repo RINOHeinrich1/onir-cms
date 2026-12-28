@@ -4,7 +4,7 @@ import type { ProjectOperationalPreviewReader } from "@/application/ports/projec
 import { canonicalBundleJson } from "@/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
 import type { ProjectAiRoutePreview } from "@/domain/project-bundle/contracts";
 import { pgChatbotBundleCapacityReader } from "./chatbot-bundle-capacity-reader";
-import { pgStorageQuotaRepository } from "./storage-quota-repository";
+import { pgStorageQuotaRepository, readStorageUsage } from "./storage-quota-repository";
 
 type DefaultFact = {
   usage: "response" | "assistant";
@@ -14,7 +14,7 @@ type DefaultFact = {
   clusterId: string | null;
   stamp: string;
 };
-type ModelFact = { stamp: string };
+type ModelFact = { stamp: string; providerId?: string; model?: string };
 
 /** A deliberately narrow read-only projection of the native direct grants
  * and configured usage defaults. No factory/credentials, no usage quota
@@ -78,6 +78,7 @@ export function pgProjectOperationalPreviewReader(
   }
   return {
     capacity: (org) => capacity.read(org),
+    storageUsage: (org) => readStorageUsage(db, org),
     checkStorageMinimum: (org, bytes) => storage.assertCanStore(org, bytes),
     async observeAi(org, preference) {
       // Native model grants allow direct models even when owned by platform.
@@ -86,7 +87,7 @@ export function pgProjectOperationalPreviewReader(
         preference.mode === "preferred"
           ? (
               await db.query<ModelFact>(
-                `SELECT jsonb_build_array(p.id,p.updated_at,m.model_id,m.updated_at)::text AS stamp
+                `SELECT jsonb_build_array(p.id,p.updated_at,m.model_id,m.updated_at)::text AS stamp, p.id AS "providerId", m.model_id AS model
            FROM ai_providers p JOIN ai_provider_models m ON m.provider_id=p.id
            WHERE p.preset=$2 AND m.model_id=$3 AND ($4::text IS NULL OR p.label=$4)
              AND p.archived_at IS NULL AND m.enabled
@@ -118,7 +119,22 @@ export function pgProjectOperationalPreviewReader(
         org,
         defaults.find((d) => d.usage === "assistant"),
       );
+      const candidate = candidates.length === 1 ? candidates[0] : undefined;
+      const responseDefault = defaults.find((d) => d.usage === "response");
       return {
+        ...(candidate?.providerId && candidate.model
+          ? { directTarget: { providerId: candidate.providerId, model: candidate.model } }
+          : {}),
+        ...(responseDefault?.providerId &&
+        responseDefault.model &&
+        response.public.state === "review"
+          ? {
+              responseTarget: {
+                providerId: responseDefault.providerId,
+                model: responseDefault.model,
+              },
+            }
+          : {}),
         exact:
           preference.mode === "inherit"
             ? "not_requested"
@@ -132,7 +148,7 @@ export function pgProjectOperationalPreviewReader(
         fingerprint: createHash("sha256")
           .update(
             canonicalBundleJson({
-              candidates,
+              candidates: candidates.map(({ stamp }) => ({ stamp })),
               response: response.stamp,
               assistant: assistant.stamp,
             }),

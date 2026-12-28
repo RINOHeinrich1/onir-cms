@@ -7,13 +7,19 @@ import { pgProjectAccessPreviewReader } from "@/infrastructure/db/project-access
 import { pgProjectBindingPreviewReader } from "@/infrastructure/db/project-binding-preview-reader";
 import { pgProjectOperationalPreviewReader } from "@/infrastructure/db/project-operational-preview-reader";
 import { pgProjectTemplateCatalogReader } from "@/infrastructure/db/project-template-catalog-repository";
+import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
+import { mediaStorage } from "@/infrastructure/storage";
+import { projectPackageEvidenceReader } from "./package-evidence";
 import { parseProjectBundle } from "./parse-project-bundle";
 
 /** Single read-only composition for both the C2 preview and C3-A draft.
  * No provisioner, storage, IA client or credential reader exposed. */
-export function projectPreviewDependencies(): ProjectPreviewDependencies {
+export function projectPreviewDependencies(
+  observeOperationalEvidence = false,
+): ProjectPreviewDependencies {
   return {
     parse: parseProjectBundle,
+    observeOperationalEvidence,
     chatViewsEnabled: process.env.ONIR_BUSINESS_VIEW_CHAT === "true",
     customFileExtensions: process.env.ONIR_CUSTOM_FILE_EXTENSIONS ?? "",
     ownershipEnabled: process.env.ONIR_FICHE_OWNERSHIP === "true",
@@ -30,6 +36,13 @@ export function projectPreviewDependencies(): ProjectPreviewDependencies {
           access: pgProjectAccessPreviewReader(db),
           bindings: pgProjectBindingPreviewReader(db),
           operational: pgProjectOperationalPreviewReader(db),
+          ...(observeOperationalEvidence
+            ? {
+                packageEvidence: projectPackageEvidenceReader(pgVisualTemplateRepository(db), {
+                  read: (key) => mediaStorage(org).read(key),
+                }),
+              }
+            : {}),
           models: pgFicheCollecteRepository(db, { bypassCache: true }),
         }),
       ),
