@@ -64,11 +64,20 @@ export function businessViewOutputColumns(plan: unknown): string[] {
     env.plan !== null && typeof env.plan === "object" && !Array.isArray(env.plan)
       ? (env.plan as Record<string, unknown>)
       : env;
-  const items = [
-    ...(Array.isArray(body.select) ? body.select : []),
-    ...(Array.isArray(body.metrics) ? body.metrics : []),
-  ] as { alias?: string }[];
-  return items.map((item) => item.alias).filter((v): v is string => typeof v === "string");
+  // The compiler emits groupBy field names followed by metric aliases for
+  // aggregate plans (not select aliases). Keep the attachment gate aligned.
+  const groups = Array.isArray(body.groupBy) ? body.groupBy : [];
+  const metrics = Array.isArray(body.metrics) ? body.metrics : [];
+  const items =
+    groups.length || metrics.length
+      ? [
+          ...groups.map((item) => ({ alias: item?.kind === "field" ? item.field : undefined })),
+          ...metrics,
+        ]
+      : Array.isArray(body.select)
+        ? body.select
+        : [];
+  return items.map((item) => item?.alias).filter((v): v is string => typeof v === "string");
 }
 
 export function validateAttachmentConfiguration(input: {

@@ -153,3 +153,17 @@ export function inspectModelComposition(spec: ProjectSpec, diagnostic: AddDiagno
   }
   return blocked;
 }
+
+/** The owner gate considers the entire catalog, not just the FROM model. */
+export function ownerSurfaceAllowed(
+  spec: ProjectSpec,
+  surface: "page" | "widget" | "chat",
+): boolean {
+  return (
+    surface !== "widget" &&
+    spec.project.channels.page.identificationMode === "registered" &&
+    spec.project.registration.kind === "explicit" &&
+    spec.project.registration.profileModelRef !== null &&
+    !spec.project.channels.widget.enabled
+  );
+}

@@ -316,6 +316,32 @@ export type ProjectSourcesPreview = Readonly<{
     state: "mapping_required";
   }[];
 }>;
+/** C2-C shape-only compilation. No executable SQL, values, local target IDs
+ * or authorized attachment/binding fingerprints are returned. */
+export type ProjectViewPreview = Readonly<{
+  ref: ProjectReference;
+  state: "compiled_review" | "mapping_required" | "blocked";
+  ownerScoped: boolean;
+  columns: readonly { key: string; type: string }[];
+  visualization: "none" | "shape_checked" | "pending" | "blocked";
+}>;
+export type ProjectAttachmentPreview = Readonly<{
+  ref: ProjectReference;
+  kind: "declared" | "external";
+  state: "review" | "disabled" | "mapping_required" | "blocked";
+}>;
+export type ProjectBindingPreview = Readonly<{
+  surface: "page" | "widget";
+  templateRef: ProjectReference;
+  contractKey: string;
+  mode: string;
+  state: "review" | "unbound_review" | "mask_default_review" | "mapping_required" | "blocked";
+}>;
+export type ProjectViewGraphPreview = Readonly<{
+  views: readonly ProjectViewPreview[];
+  attachments: readonly ProjectAttachmentPreview[];
+  bindings: readonly ProjectBindingPreview[];
+}>;
 export type ProjectResolutionPreview = Readonly<
   ResolutionBase & {
     stage: "dependency_preview";
@@ -326,5 +352,6 @@ export type ProjectResolutionPreview = Readonly<
     models: readonly ProjectModelPreview[];
     access: ProjectAccessPreview;
     sources: ProjectSourcesPreview;
+    viewGraph: ProjectViewGraphPreview;
   }
 >;

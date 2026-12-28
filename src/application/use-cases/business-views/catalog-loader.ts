@@ -80,6 +80,22 @@ export async function loadBusinessViewCatalog(
   const selected = allModels.filter((model) => resolved.modelIds.includes(model.id));
   if (selected.length === 0)
     throw new Error("Modèles de fiches introuvables dans cette organisation.");
+  return {
+    catalog: buildBusinessViewCatalog(organizationId, selected),
+    modelIds: resolved.modelIds,
+    projectIds: resolved.projectIds,
+  };
+}
+
+/** Same semantic projection for native loading and portable preflight.
+ * Caller resolves the allowed models; no I/O and no data values. */
+export function buildBusinessViewCatalog(
+  organizationId: string,
+  selected: readonly Pick<
+    import("@/domain/entities/fiche-collecte").FicheCollecte,
+    "id" | "version" | "label" | "fields" | "ownershipPolicy"
+  >[],
+): Catalog {
   const models = selected.map((model) => {
     const fields: SemanticField[] = [];
     for (const field of model.fields) {
@@ -134,9 +150,5 @@ export async function loadBusinessViewCatalog(
       fields,
     };
   });
-  return {
-    catalog: { organizationId, maxLimit: 1000, models, relations: [] },
-    modelIds: resolved.modelIds,
-    projectIds: resolved.projectIds,
-  };
+  return { organizationId, maxLimit: 1000, models, relations: [] };
 }

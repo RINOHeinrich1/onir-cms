@@ -334,3 +334,78 @@ matérialisation, vues/attachements/bindings (C2-C), secrets/assets/routing
 Aucune migration, publication ou modification des parcours existants ;
 le seul partage avec la persistance native de retrieval est l'extraction
 du contrôle déjà existant des types de champs, sans changer son comportement.
+
+### UI05-C2-C — Vues métier, attachements et bindings (préflight)
+
+Même aperçu non autorisant, mêmes ressources natives. Le résolveur n'exécute
+aucun calcul, ne requête ni les fiches ni les vues/attachements d'un autre
+projet et ne publie rien. viewGraph expose des états, les colonnes/types
+issus du compilateur et les références portables, jamais un SQL, les valeurs
+des paramètres, des identifiants locaux ou des empreintes de publication.
+
+- Le catalogue sémantique est extrait du chargeur natif sans changement de
+  comportement : mêmes types, opérateurs, métadonnée owner_id et limites.
+  Compilation SQL **en mémoire uniquement** avec identités portables
+  synthétiques et versions de simulation, jamais utilisables par un
+  exécuteur. Version historique différente de la structure courante,
+  collision ou référence non résolue → choix/mapping requis ; pas de
+  substitution. Le contrat source est une provenance, pas la version validée
+  de la cible. Une vue déclarée n'est pas réutilisée par similarité de titre.
+  Les variables de test ordinaires ne sont pas des valeurs par défaut ; pour
+  les paramètres réservés, le préflight utilise un contexte serveur
+  synthétique déterministe, ni la session ni les identifiants du demandeur.
+  Une contrainte de test incompatible avec cet échantillon reste à vérifier.
+- Correction native ciblée : les alias de sortie d'un plan agrégé comprennent
+  ses champs groupBy puis ses métriques. Le contrôle des colonnes exposées
+  omettait les premiers : preuve rouge sur la base, test correctif et
+  compilation réelle de la forme groupement + métrique. Aucun changement de
+  SQL, du moteur DSL, des schémas de paramètres ou des autorisations runtime.
+- Les visualisations sont vérifiées avec le validateur natif sur colonnes et
+  types compilés et une cardinalité hypothétique adaptée au type ; aucune
+  donnée simulée n'est présentée comme résultat. Cardinalité, pertinence,
+  données, exécution et revalidation sur les IDs réels restent obligatoires.
+- Attachements : validation native des surfaces, bindings de paramètres,
+  valeurs par défaut, colonnes et TTL ; unicité par vue/projet. Les vues
+  owner exigent registered sur page/chat et aucune surface widget active ;
+  le contrôle porte sur l'ensemble du catalogue, y compris les modèles non
+  utilisés dans le SELECT. L'exécution native conserve son contrôle de
+  session et son contournement du cache pour owner. Les attachements
+  désactivés ne sont jamais présentés comme publiables. Chat ON uniquement
+  quand ONIR_BUSINESS_VIEW_CHAT=true, possibilité de surface publique et
+  paramètres disponibles à vérifier ; pas d'activation de feature flag.
+- Les paramètres consommateurs sont évalués via sources serveur et
+  résolveur de paramètres natifs sur échantillons, sans fournir
+  actor/system depuis runtime/template/assistant. Un template n'est pas
+  autorisé à fournir un paramètre qui n'existe pas dans la vue ou n'est pas
+  lié à runtime ; types scalaires vérifiés. Les sources réservées doivent
+  être réellement disponibles selon la surface (pas actorId dans le
+  template/chat, conversationId seulement chat, appUserId registered).
+  Paramètres dynamiques, contraintes, valeurs explicites null, résultat et
+  schéma de données doivent encore être vérifiés au runtime ; un test
+  DSL ne devient jamais un fallback. Aucun résultat de test ou valeur
+  résolue n'est retourné par cet aperçu.
+- Binding fiche_model : projection de références modèles/sous-modèles vers
+  identités synthétiques, compilateurs natifs mapping/conditions, contrôle
+  d'ownership et d'exposition. Aucun listing ou lecture de fiches, aucun
+  chargement de ressources ou de liens signés. Sous-modèle owner interdit.
+  Binding business_view : fournisseur et contrat du manifeste exact,
+  attachement déclaré compatible, surface et paramètres ; publication
+  reste à effectuer sur une nouvelle vue et un attachement de ce projet,
+  avec empreintes natives calculées alors. Une déclaration externe issue
+  de V1 ne représente qu'une politique/hash portable, pas une autorisation :
+  elle exige un mapping/recréation explicite lié au nouveau projet.
+- Les défauts publiés des templates du tenant sont observés par **version
+  réellement résolue** dans le même snapshot RLS, uniquement métadonnées
+  (identité/révision et empreinte interne). Pas de lecture des définitions,
+  mappings, fiches, données ou attachements existants. Un binding omis ou
+  unbound ne doit jamais adopter un défaut implicitement : pour fiche_model
+  proposer un masque explicite (droits natifs de publication requis) ; pour
+  business_view le publisher natif ne sait pas masquer/désactiver un défaut
+  de template, donc blocage si défaut présent sans override déclaré.
+  L'empreinte change si le défaut propre à l'organisation change. Les
+  empreintes des défauts ne sont pas retournées. Aucun nouvel accès,
+  modification de publication ou résolution locale par UUID opaque.
+- readyToProvision=false, aucun planHash, aucune installation, création,
+  consommation IA, accès aux résultats, migration, changement RBAC/RLS,
+  publication SDK ou déploiement. C2-D reste séparé : webhooks, secrets,
+  assets, routing et consolidation ; le provisioning demeure ultérieur.

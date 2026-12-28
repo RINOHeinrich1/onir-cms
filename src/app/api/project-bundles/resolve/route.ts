@@ -5,6 +5,7 @@ import { withBundleReadSnapshot } from "@/infrastructure/chatbot-bundle/read-sna
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { getPool } from "@/infrastructure/db/pool";
 import { pgProjectAccessPreviewReader } from "@/infrastructure/db/project-access-preview-reader";
+import { pgProjectBindingPreviewReader } from "@/infrastructure/db/project-binding-preview-reader";
 import { pgProjectTemplateCatalogReader } from "@/infrastructure/db/project-template-catalog-repository";
 import { parseProjectBundle } from "@/infrastructure/project-bundle/parse-project-bundle";
 import { errorResponse } from "../../_lib/errors";
@@ -22,6 +23,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     const result = await previewProjectResolution(
       {
         parse: parseProjectBundle,
+        chatViewsEnabled: process.env.ONIR_BUSINESS_VIEW_CHAT === "true",
         ownershipEnabled: process.env.ONIR_FICHE_OWNERSHIP === "true",
         searchPilotEnabled: (org) =>
           searchV2PilotEnabled(
@@ -34,6 +36,7 @@ export async function POST(request: Request): Promise<NextResponse> {
             read({
               catalogue: pgProjectTemplateCatalogReader(db),
               access: pgProjectAccessPreviewReader(db),
+              bindings: pgProjectBindingPreviewReader(db),
               models: pgFicheCollecteRepository(db, { bypassCache: true }),
             }),
           ),

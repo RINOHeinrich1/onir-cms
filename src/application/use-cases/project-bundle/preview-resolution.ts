@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { type Actor, actorCan, assertCan, organizationOf } from "@/application/actor";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
 import type { ProjectAccessPreviewReader } from "@/application/ports/project-access-preview-reader";
+import type { ProjectBindingPreviewReader } from "@/application/ports/project-binding-preview-reader";
 import type { ProjectTemplateCatalogReader } from "@/application/ports/project-template-catalog-repository";
 import { canonicalBundleJson } from "@/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
 import type {
@@ -11,13 +12,16 @@ import type {
 } from "@/domain/project-bundle/contracts";
 import type { ProjectContractValidation } from "@/infrastructure/project-bundle/parse-project-bundle";
 import { previewAccess } from "./preview-access";
+import { previewBindings } from "./preview-bindings";
 import { previewModels } from "./preview-models";
 import { previewPrivacy } from "./preview-privacy";
 import { previewSources } from "./preview-sources";
 import { previewTemplates } from "./preview-templates";
+import { previewViews } from "./preview-views";
 
 export type ProjectPreviewReaders = {
   catalogue: ProjectTemplateCatalogReader;
+  bindings?: ProjectBindingPreviewReader;
   access: ProjectAccessPreviewReader;
   models: Pick<FicheCollecteRepository, "findByKey" | "listVersions">;
 };
@@ -25,6 +29,7 @@ export type ProjectPreviewDependencies = {
   parse: (text: string) => ProjectContractValidation;
   snapshot: <T>(org: string, read: (readers: ProjectPreviewReaders) => Promise<T>) => Promise<T>;
   ownershipEnabled: boolean;
+  chatViewsEnabled?: boolean;
   searchPilotEnabled?: (organizationId: string) => boolean;
 };
 export type ProjectPreviewResult =
@@ -48,6 +53,9 @@ export async function previewProjectResolution(
   const d = spec.dependencies;
   // Retain bounded native structural inspection limits.
   if (
+    spec.bindings.length > 40 ||
+    spec.businessViews.length > 100 ||
+    spec.attachments.length > 200 ||
     d.templates.length > 20 ||
     d.models.length > 20 ||
     d.modelVersions.length > 100 ||
@@ -124,6 +132,24 @@ export async function previewProjectResolution(
       diagnostic,
     });
 
+    const graph = previewViews({
+      spec,
+      models: models.models,
+      organizationId,
+      chatViewsEnabled: deps.chatViewsEnabled === true,
+      diagnostic,
+    });
+    const bindings = await previewBindings({
+      spec,
+      actor,
+      organizationId,
+      models: models.models,
+      graph,
+      templates: templates.templates,
+      targets: templates.targets,
+      ...(readers.bindings ? { reader: readers.bindings } : {}),
+      diagnostic,
+    });
     // Complete accounting of unresolved areas: this preview is deliberately
     // not a native functional validation, commit receipt, or provisioning plan.
     if (d.assets.length)
@@ -131,6 +157,7 @@ export async function previewProjectResolution(
     if (d.secrets.length)
       diagnostic("secret_slots_resolution_required", "/spec/dependencies/secrets");
     if (spec.records.length) diagnostic("record_native_materialization_required", "/spec/records");
+    // Final native recompilation/publication on real targets is still pending.
     if (spec.bindings.length)
       diagnostic("binding_native_publication_validation_required", "/spec/bindings");
     if (spec.businessViews.length)
@@ -158,6 +185,7 @@ export async function previewProjectResolution(
       models: models.models,
       access: { ...access.access, privacy: privacy.privacy },
       sources,
+      viewGraph: { ...graph, bindings: bindings.bindings },
     };
     // A deterministic observation fingerprint, not a MAC or a ready-plan hash.
     // Future commit must re-read authoritative facts and issue its own receipt.
@@ -169,6 +197,7 @@ export async function previewProjectResolution(
           modelObservations: models.observations,
           accessObservations: access.observations,
           privacyObservations: privacy.observations,
+          bindingObservations: bindings.observations,
         }),
       )
       .digest("hex")}`;
