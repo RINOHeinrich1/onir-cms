@@ -22,6 +22,7 @@ import {
   type StructuralInspection,
   type StructuralInspectionReaders,
 } from "./inspect-structural-dependencies";
+import { privacyValue, validPrivacyLink } from "./portable-privacy";
 import type { BundleIssue } from "./validate-bundle";
 
 // B03.B1: server-side inspection only. Same trusted tenant snapshot as B03.A.
@@ -152,27 +153,6 @@ function options(value: unknown) {
 function same(a: unknown, b: unknown) {
   return canonicalBundleJson(a) === canonicalBundleJson(b);
 }
-function privacyValue(value: ConfidentialiteInput): ConfidentialiteInput {
-  return { titre: value.titre, texte: value.texte, lien: value.lien, actif: value.actif };
-}
-function validPrivacyLink(value: string): boolean {
-  if (value === "") return true;
-  if (
-    [...value].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127) ||
-    value.includes("\\")
-  )
-    return false;
-  try {
-    rejectKnownLocalResource(value);
-    if (value.startsWith("/") && !value.startsWith("//")) return true;
-    const url = new URL(value);
-    return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password;
-  } catch (error) {
-    if (error instanceof ValidationError || error instanceof TypeError) return false;
-    throw error;
-  }
-}
-
 /** Replace markers ONLY for a throwaway native shape validation. Never return
  * the synthetic URLs or treat them as resolved assets. B03.C must supply bytes
  * and B04 must validate the real local values again before persistence. */

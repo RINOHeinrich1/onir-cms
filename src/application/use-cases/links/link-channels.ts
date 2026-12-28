@@ -76,6 +76,54 @@ async function templateSchema(
   return found?.manifest.params ?? [];
 }
 
+/** Native channel identity rules, shared with the portable read-only preview.
+ * The legacy form may normalize a specific widget; portable callers compare
+ * the result to the declared value rather than silently changing the policy. */
+export function resolveChannelIdentification(
+  type: ChatLinkType,
+  channel: ChatLinkSurface,
+  value: unknown,
+  explicit: boolean,
+): ActiveLinkIdentificationMode {
+  let identificationMode = parseIdentificationMode(value);
+  if (type === "specifique") {
+    if (channel === "page" && identificationMode !== "contact") {
+      throw new ValidationError(
+        "Un lien spécifique utilise l’utilisateur rattaché : le mode anonyme est indisponible",
+      );
+    }
+    identificationMode = "contact";
+  }
+  if (channel === "widget" && type === "standard") {
+    if (explicit && value !== "anonymous") {
+      throw new ValidationError("Un widget standard ne peut pas utiliser le formulaire de contact");
+    }
+    identificationMode = "anonymous";
+  }
+  return identificationMode;
+}
+
+export function assertChannelPrivacy(channel: ChatLinkSurface, id: string | null): void {
+  if (channel === "widget" && id !== null) {
+    throw new ValidationError("Un widget ne peut pas porter de politique de confidentialité");
+  }
+}
+
+export function assertChannelCombination(
+  type: ChatLinkType,
+  pageMode: string,
+  widgetEnabled: boolean,
+): void {
+  if (pageMode === "internal") {
+    if (type !== "standard") {
+      throw new ValidationError("Un assistant interne doit être un lien standard");
+    }
+    if (widgetEnabled) {
+      throw new ValidationError("Un assistant interne ne peut pas être diffusé en widget");
+    }
+  }
+}
+
 async function resolveChannel(
   input: ResolveLinkChannelsInput,
   channel: ChatLinkSurface,
@@ -85,35 +133,18 @@ async function resolveChannel(
 ): Promise<ChatLinkChannel> {
   const enabled = enabledFor(channel, raw, existing, legacySurface);
 
-  let identificationMode: ActiveLinkIdentificationMode = parseIdentificationMode(
-    raw !== null && has(raw, "identificationMode")
-      ? raw.identificationMode
-      : existing?.identificationMode,
+  const explicitIdentification = raw !== null && has(raw, "identificationMode");
+  const identificationMode = resolveChannelIdentification(
+    input.type,
+    channel,
+    explicitIdentification ? raw.identificationMode : existing?.identificationMode,
+    explicitIdentification,
   );
-  if (input.type === "specifique") {
-    if (channel === "page" && identificationMode !== "contact") {
-      throw new ValidationError(
-        "Un lien spécifique utilise l’utilisateur rattaché : le mode anonyme est indisponible",
-      );
-    }
-    identificationMode = "contact";
-  }
-  if (channel === "widget" && input.type === "standard") {
-    if (raw !== null && has(raw, "identificationMode") && raw.identificationMode !== "anonymous") {
-      throw new ValidationError("Un widget standard ne peut pas utiliser le formulaire de contact");
-    }
-    identificationMode = "anonymous";
-  }
 
   let confidentialiteId: string | null = existing?.confidentialiteId ?? null;
   if (channel === "widget") {
-    if (
-      raw !== null &&
-      has(raw, "confidentialiteId") &&
-      stringOrNull(raw.confidentialiteId) !== null
-    ) {
-      throw new ValidationError("Un widget ne peut pas porter de politique de confidentialité");
-    }
+    if (raw !== null && has(raw, "confidentialiteId"))
+      assertChannelPrivacy(channel, stringOrNull(raw.confidentialiteId));
     confidentialiteId = null;
   } else if (raw !== null && has(raw, "confidentialiteId")) {
     confidentialiteId = stringOrNull(raw.confidentialiteId);
@@ -236,13 +267,6 @@ export async function resolveLinkChannels(
     existing?.widget,
     legacySurface,
   );
-  if (page.identificationMode === "internal") {
-    if (input.type !== "standard") {
-      throw new ValidationError("Un assistant interne doit être un lien standard");
-    }
-    if (widget.enabled) {
-      throw new ValidationError("Un assistant interne ne peut pas être diffusé en widget");
-    }
-  }
+  assertChannelCombination(input.type, page.identificationMode, widget.enabled);
   return { page, widget };
 }

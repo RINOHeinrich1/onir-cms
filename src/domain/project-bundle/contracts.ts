@@ -71,6 +71,7 @@ type Channel = JsonObject & {
   params: JsonObject;
   privacyRef: string | null;
   widgetConfig: JsonObject;
+  theme: JsonObject;
 };
 export type ProjectTemplateDependency = Ref & {
   publisherId: string;
@@ -124,6 +125,9 @@ export type ProjectSpec = Readonly<{
     type: "standard" | "specifique";
     orientation: ProjectOrientation;
     activationRequested: boolean;
+    expiresAt: string | null;
+    quotas: JsonObject;
+    userStateEnabled: boolean;
     channels: Record<"page" | "widget", Channel>;
     registration: RegistrationPolicy;
     legacySources: LegacySources;
@@ -132,7 +136,12 @@ export type ProjectSpec = Readonly<{
     templates: readonly ProjectTemplateDependency[];
     models: readonly Model[];
     modelVersions: readonly Version[];
-    privacyPolicies: readonly Ref[];
+    privacyPolicies: readonly (Ref & {
+      titre: string;
+      texte: string;
+      lien: string;
+      actif: boolean;
+    })[];
     assets: readonly Ref[];
     recordReferences: readonly (Ref & { modelRef: ProjectReference })[];
     secrets: readonly Ref[];
@@ -220,6 +229,23 @@ export type ProjectModelPreview = Readonly<{
     state: "structural_match" | "missing" | "ambiguous" | "pending";
   }[];
 }>;
+/** C2-A observes native access-policy checks, not a persisted access configuration.
+ * Never contains existing link/profile IDs or the text of a local privacy policy. */
+export type ProjectPrivacyPreview = Readonly<{
+  ref: ProjectReference;
+  state: "create_candidate" | "reuse_review" | "collision" | "blocked" | "link_review";
+}>;
+export type ProjectAccessPreview = Readonly<{
+  nativeFields: "checked" | "review" | "blocked";
+  channelPolicy: "checked" | "blocked";
+  registration: RegistrationPolicy;
+  profile: {
+    ref: ProjectReference | null;
+    state: "none" | "create_candidate" | "reuse_review" | "collision" | "occupied" | "blocked";
+  };
+  privacy: readonly ProjectPrivacyPreview[];
+}>;
+
 export type ProjectResolutionPreview = Readonly<
   ResolutionBase & {
     stage: "dependency_preview";
@@ -228,5 +254,6 @@ export type ProjectResolutionPreview = Readonly<
     previewHash: string;
     templates: readonly ProjectTemplatePreview[];
     models: readonly ProjectModelPreview[];
+    access: ProjectAccessPreview;
   }
 >;

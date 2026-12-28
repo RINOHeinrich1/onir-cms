@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { type Actor, actorCan, assertCan, organizationOf } from "@/application/actor";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
+import type { ProjectAccessPreviewReader } from "@/application/ports/project-access-preview-reader";
 import type { ProjectTemplateCatalogReader } from "@/application/ports/project-template-catalog-repository";
 import { canonicalBundleJson } from "@/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
 import type {
@@ -9,11 +10,14 @@ import type {
   ProjectResolutionPreview,
 } from "@/domain/project-bundle/contracts";
 import type { ProjectContractValidation } from "@/infrastructure/project-bundle/parse-project-bundle";
+import { previewAccess } from "./preview-access";
 import { previewModels } from "./preview-models";
+import { previewPrivacy } from "./preview-privacy";
 import { previewTemplates } from "./preview-templates";
 
 export type ProjectPreviewReaders = {
   catalogue: ProjectTemplateCatalogReader;
+  access: ProjectAccessPreviewReader;
   models: Pick<FicheCollecteRepository, "findByKey" | "listVersions">;
 };
 export type ProjectPreviewDependencies = {
@@ -41,13 +45,19 @@ export async function previewProjectResolution(
   const { spec } = parsed.bundle;
   const d = spec.dependencies;
   // Retain bounded native structural inspection limits.
-  if (d.templates.length > 20 || d.models.length > 20 || d.modelVersions.length > 100)
+  if (
+    d.templates.length > 20 ||
+    d.models.length > 20 ||
+    d.modelVersions.length > 100 ||
+    d.privacyPolicies.length > 20
+  )
     return {
       ok: false,
       issues: [{ code: "resolution_dependency_limit", path: "/spec/dependencies" }],
     };
   if (d.templates.length) assertCan(actor, "visualtemplates:list");
   if (d.models.length) assertCan(actor, "fiches_collecte:read");
+  if (d.privacyPolicies.length) assertCan(actor, "confidentialites:read");
   return deps.snapshot(organizationId, async (readers) => {
     const diagnostics: ProjectResolutionDiagnostic[] = parsed.diagnostics.filter(
       (item) =>
@@ -84,10 +94,24 @@ export async function previewProjectResolution(
       diagnostic,
     });
 
+    const access = await previewAccess({
+      spec,
+      organizationId,
+      models: models.models,
+      localTargets: models.localTargets,
+      reader: readers.access,
+      diagnostic,
+    });
+    const privacy = await previewPrivacy({
+      spec,
+      actor,
+      organizationId,
+      reader: readers.access.privacy,
+      diagnostic,
+    });
+
     // Complete accounting of unresolved areas: this preview is deliberately
     // not a native functional validation, commit receipt, or provisioning plan.
-    if (d.privacyPolicies.length)
-      diagnostic("privacy_resolution_required", "/spec/dependencies/privacyPolicies");
     if (d.assets.length)
       diagnostic("asset_bytes_verification_required", "/spec/dependencies/assets");
     if (d.recordReferences.length)
@@ -104,13 +128,9 @@ export async function previewProjectResolution(
     if (spec.attachments.length)
       diagnostic("attachment_native_policy_validation_required", "/spec/attachments");
     if (spec.webhooks.length) diagnostic("webhook_native_validation_required", "/spec/webhooks");
-    if (
-      spec.project.registration.kind === "explicit" &&
-      (spec.project.registration.profileModelRef !== null ||
-        Object.values(spec.project.channels).some((c) => c.identificationMode === "registered"))
-    )
-      diagnostic("registered_native_policy_validation_required", "/spec/project/registration");
-    diagnostic("project_native_configuration_validation_required", "/spec/project");
+    // B1 already calls the native persistence parser on a portable projection.
+    // Actual model/source IDs and the full materialized config remain unverified.
+    diagnostic("project_configuration_materialization_required", "/spec/project/config");
     diagnostic("ai_routing_resolution_required", "/spec/project/ai");
     diagnostic("provisioning_not_implemented", "/spec");
 
@@ -126,6 +146,7 @@ export async function previewProjectResolution(
       diagnostics,
       templates: templates.templates,
       models: models.models,
+      access: { ...access.access, privacy: privacy.privacy },
     };
     // A deterministic observation fingerprint, not a MAC or a ready-plan hash.
     // Future commit must re-read authoritative facts and issue its own receipt.
@@ -135,6 +156,8 @@ export async function previewProjectResolution(
           facts,
           templateObservations: templates.observations,
           modelObservations: models.observations,
+          accessObservations: access.observations,
+          privacyObservations: privacy.observations,
         }),
       )
       .digest("hex")}`;

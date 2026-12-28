@@ -204,3 +204,53 @@ planificateur IA. Le prochain lot de résolution native ne doit pas déclarer
 un projet prêt tant que ces dépendances fonctionnelles et politiques n'ont
 pas été validées. Pas de changement du parcours existant, de publication npm,
 ni de qualification préproduction dans C1.
+
+### UI05-C2-A — Configuration native, accès et confidentialité (préflight)
+
+C2 est subdivisé : A configuration et accès ; B propriété, modèles et sources ;
+C vues métier, attachements et bindings ; D webhooks, secrets, assets, routing
+et consolidation. C2-A étend le même aperçu C1 sans créer de projet, installer
+de package, appeler un fournisseur IA ou introduire de nouvelle migration.
+
+- Réutilisation des validateurs natifs de libellé, expiration (date future),
+  quotas et combinaisons de canaux. Une normalisation qui modifierait
+  l'intention portable reste à confirmer ; elle n'est pas appliquée au Spec.
+  Contrôle de l'identification même sur canal dormant, interdiction du widget
+  sans manifeste compatible, du widget avec assistant interne actif selon
+  la règle native, et de la confidentialité sur widget. Les références
+  locales connues dans le thème sont refusées. La publication/activation
+  et la matérialisation complète des paramètres restent à confirmer.
+- Le mode registered conserve explicitement approbation, 2FA et référence
+  de modèle de profil, même si le canal est dormant. Une politique historique
+  inconnue ne devient jamais false. Le profil nécessite une propriété shared
+  et respecte l'exclusivité ADR-0140 : une structure identique déjà affectée
+  à un autre projet n'est pas réutilisable telle quelle, même si celui-ci
+  est inactif. Proposition de création, réutilisation à confirmer, collision
+  et occupation sont distinctes. Aucun transfert, conversion owner/shared,
+  ajout d'ACL ou duplication de données/comptes n'est effectué.
+- Pour cette exclusivité, le lecteur dédié exécute seulement SELECT EXISTS
+  sur chat_links avec organization_id et profile_model_id, dans le snapshot
+  tenant. Ne pas utiliser la liste native des projets dont la lecture peut
+  réinitialiser une période de quota expirée. Aucun identifiant local de
+  projet/modèle, compte, session ou contenu de fiche n'est remis au client.
+- Confidentialité : validation native et contrainte d'URL portable héritée
+  du bundle V1 (aucune récupération réseau). Une référence null reste null,
+  sans sélection d'une politique locale par défaut. Une politique active
+  identique est candidate à réutilisation explicite ; l'absence est candidate
+  à création selon les droits ; un conflit de contenu/état bloque et ne
+  modifie pas la politique locale. Un lien relatif exige une décision
+  explicite ; aucune politique inactive ne peut être rattachée. Lecture
+  limitée au tenant et soumise à confidentialites:read.
+- La règle native d'exposition des statuts des fiches de recherche est
+  contrôlée pour les sources legacy explicitement déclarées ; la sélection
+  et les ACL des sources sont à traiter en B. La validation des modèles et
+  manifests C1 reste en place.
+
+La sortie ajoute access (nativeFields, channelPolicy, registration, profile,
+privacy) ; checked ne signifie pas que les assets, le package, les droits
+sur les données ou le provisioning sont validés. Les observations locales
+sont incluses dans previewHash sans exposer leurs valeurs privées. Le
+snapshot et son empreinte ne réservent ni le profil ni une politique :
+une future confirmation devra recontrôler concurrence et droits. Toujours
+stage=dependency_preview, readyToProvision=false, jamais planHash.
+Les lots B/C/D, le compteur IA et la qualification finale restent ouverts.

@@ -1,5 +1,7 @@
+import { ValidationError } from "@/application/errors";
 import { rejectKnownLocalResource } from "@/application/use-cases/chatbot-bundle/export-presentation-assets";
 import { canonicalBundleJson } from "@/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
+import { assertWidgetManifest } from "@/application/use-cases/links/widget-link";
 import type {
   TemplateIdentificationMode,
   TemplateManifest,
@@ -234,6 +236,15 @@ export function previewTemplates(input: {
       });
       let bad = facts[0]?.compatibility === "incompatible" || facts.length !== 1;
       if (bad) diagnostic("template_channel_incompatible", channelPath, "blocking");
+      if (surface === "widget") {
+        try {
+          assertWidgetManifest(manifest);
+        } catch (error) {
+          if (!(error instanceof ValidationError)) throw error;
+          bad = true;
+          diagnostic("template_widget_manifest_incompatible", channelPath, "blocking");
+        }
+      }
       const params = checkParams(manifest, c.params);
       if (params === "incompatible") {
         bad = true;

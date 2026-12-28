@@ -139,7 +139,7 @@ export class FicheSearchToolConfigError extends Error {
  * Sur un lien public, seul `hidden_fixed` est permis.
  */
 export function searchToolConfigViolation(
-  channels: ChatLinkChannels,
+  channels: Parameters<typeof isPublicChatLink>[0],
   config: FicheSearchToolConfig,
 ): string | null {
   if (!config.enabled) return null;

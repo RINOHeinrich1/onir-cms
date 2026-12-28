@@ -5,6 +5,7 @@ import type {
   ChatLinkSurface,
   ChatLinkType,
 } from "@/domain/entities/chat";
+import type { TemplateManifest } from "@/domain/entities/visual-template";
 import {
   type ChatLinkWidgetConfig,
   resolveWidgetPosition,
@@ -25,6 +26,18 @@ export type WidgetTemplateInfo = {
   display: WidgetDisplay;
   widgetConfig: ChatLinkWidgetConfig;
 };
+
+/** Native widget surface/capability invariant, independent of local assignment. */
+export function assertWidgetManifest(manifest: TemplateManifest) {
+  const widget = manifest.ui.widget;
+  if (widget === undefined) {
+    throw new ValidationError("Ce template ne déclare pas la surface widget (ui.widget manquant)");
+  }
+  if (!manifest.capabilities.includes("messages")) {
+    throw new ValidationError("Un template widget doit déclarer la capacité messages");
+  }
+  return widget;
+}
 
 /**
  * Vérifie qu'un lien peut être servi en widget (ADR-0040) et résout la position
@@ -56,14 +69,7 @@ export async function validateWidgetLink(
   if (version === null) {
     throw new ValidationError("Version de template visuel introuvable");
   }
-  const widget = version.manifest.ui.widget;
-  if (widget === undefined) {
-    throw new ValidationError("Ce template ne déclare pas la surface widget (ui.widget manquant)");
-  }
-  if (!version.manifest.capabilities.includes("messages")) {
-    throw new ValidationError("Un template widget doit déclarer la capacité messages");
-  }
-
+  const widget = assertWidgetManifest(version.manifest);
   const requestedPosition = input.widgetConfig.position;
   if (
     requestedPosition !== undefined &&

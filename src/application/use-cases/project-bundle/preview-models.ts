@@ -1,7 +1,7 @@
 import { type Actor, actorCan } from "@/application/actor";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
 import { canonicalBundleJson } from "@/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
-import { validateFicheCollecte } from "@/domain/entities/fiche-collecte";
+import { type FicheCollecte, validateFicheCollecte } from "@/domain/entities/fiche-collecte";
 import type {
   ProjectModelPreview,
   ProjectResolutionDiagnostic,
@@ -38,6 +38,7 @@ export async function previewModels(input: {
   const { spec, actor, organizationId, diagnostic } = input;
   const result: ProjectModelPreview[] = [];
   const observations: unknown[] = [];
+  const localTargets = new Map<string, FicheCollecte>();
   const canWrite =
     actorCan(actor, "fiches_collecte:create") && actorCan(actor, "fiches_collecte:update");
   for (const [i, m] of spec.dependencies.models.entries()) {
@@ -113,6 +114,7 @@ export async function previewModels(input: {
       add("unresolved", "blocked");
       continue;
     }
+    localTargets.set(m.ref, existing);
     const observed = {
       index: i,
       id: existing.id,
@@ -192,5 +194,5 @@ export async function previewModels(input: {
     }
     add("present", "reuse_review");
   }
-  return { models: result, observations };
+  return { models: result, observations, localTargets };
 }

@@ -3,6 +3,7 @@ import { previewProjectResolution } from "@/application/use-cases/project-bundle
 import { withBundleReadSnapshot } from "@/infrastructure/chatbot-bundle/read-snapshot";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { getPool } from "@/infrastructure/db/pool";
+import { pgProjectAccessPreviewReader } from "@/infrastructure/db/project-access-preview-reader";
 import { pgProjectTemplateCatalogReader } from "@/infrastructure/db/project-template-catalog-repository";
 import { parseProjectBundle } from "@/infrastructure/project-bundle/parse-project-bundle";
 import { errorResponse } from "../../_lib/errors";
@@ -25,6 +26,7 @@ export async function POST(request: Request): Promise<NextResponse> {
           withBundleReadSnapshot(getPool(), org, (db) =>
             read({
               catalogue: pgProjectTemplateCatalogReader(db),
+              access: pgProjectAccessPreviewReader(db),
               models: pgFicheCollecteRepository(db, { bypassCache: true }),
             }),
           ),
