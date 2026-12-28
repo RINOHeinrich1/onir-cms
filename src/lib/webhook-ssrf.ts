@@ -83,7 +83,7 @@ export function isPrivateWebhookAddress(address: string): boolean {
   return true;
 }
 
-function hostnameBlocked(hostname: string): boolean {
+export function hostnameBlocked(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/\.$/, "");
   return (
     BLOCKED_HOSTNAMES.has(host) ||

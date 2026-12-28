@@ -18,7 +18,8 @@ beforeAll(async () => {
     !["127.0.0.1", "localhost", "[::1]"].includes(u.hostname) ||
     !(
       (u.pathname === "/onir_ui05c2b_test" && process.env.ONIR_UI05C2B_ALLOW_RESET === "1") ||
-      (u.pathname === "/onir_ui05c2c_test" && process.env.ONIR_UI05C2C_ALLOW_RESET === "1")
+      (u.pathname === "/onir_ui05c2c_test" && process.env.ONIR_UI05C2C_ALLOW_RESET === "1") ||
+      (u.pathname === "/onir_ui05c2d_test" && process.env.ONIR_UI05C2D_ALLOW_RESET === "1")
     )
   )
     throw Error("Base locale jetable C2-B requise");

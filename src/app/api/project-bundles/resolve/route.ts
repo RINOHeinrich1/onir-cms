@@ -6,6 +6,7 @@ import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-re
 import { getPool } from "@/infrastructure/db/pool";
 import { pgProjectAccessPreviewReader } from "@/infrastructure/db/project-access-preview-reader";
 import { pgProjectBindingPreviewReader } from "@/infrastructure/db/project-binding-preview-reader";
+import { pgProjectOperationalPreviewReader } from "@/infrastructure/db/project-operational-preview-reader";
 import { pgProjectTemplateCatalogReader } from "@/infrastructure/db/project-template-catalog-repository";
 import { parseProjectBundle } from "@/infrastructure/project-bundle/parse-project-bundle";
 import { errorResponse } from "../../_lib/errors";
@@ -24,6 +25,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       {
         parse: parseProjectBundle,
         chatViewsEnabled: process.env.ONIR_BUSINESS_VIEW_CHAT === "true",
+        customFileExtensions: process.env.ONIR_CUSTOM_FILE_EXTENSIONS ?? "",
         ownershipEnabled: process.env.ONIR_FICHE_OWNERSHIP === "true",
         searchPilotEnabled: (org) =>
           searchV2PilotEnabled(
@@ -37,6 +39,7 @@ export async function POST(request: Request): Promise<NextResponse> {
               catalogue: pgProjectTemplateCatalogReader(db),
               access: pgProjectAccessPreviewReader(db),
               bindings: pgProjectBindingPreviewReader(db),
+              operational: pgProjectOperationalPreviewReader(db),
               models: pgFicheCollecteRepository(db, { bypassCache: true }),
             }),
           ),

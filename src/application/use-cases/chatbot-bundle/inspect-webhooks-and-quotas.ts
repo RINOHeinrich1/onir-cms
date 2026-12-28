@@ -2,15 +2,19 @@ import { type Actor, actorCan, organizationOf } from "@/application/actor";
 import { StorageQuotaExceededError, ValidationError } from "@/application/errors";
 import type { StorageQuotaRepository } from "@/application/ports/storage-quota-repository";
 import { parseLinkQuotas } from "@/application/use-cases/links/link-fields";
-import { assertMappingsForDefinition } from "@/application/use-cases/webhooks/parse-webhook-config";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
-import { missingRequiredMappings } from "@/domain/webhook-trigger-contract";
 import {
   type AssetInputMode,
   type AssetInspection,
   type AssetInspectionReaders,
   inspectAssets,
 } from "./inspect-assets";
+import {
+  assertPortableWebhookMappings,
+  hasLiteralHttpValues,
+  portableWebhookNetworkAllowed,
+  sensitiveLiteral,
+} from "./portable-webhook-policy";
 import { inspectPortableWebhookShape, type PortableWebhook } from "./portable-webhook-shape";
 import type { BundleIssue } from "./validate-bundle";
 
@@ -71,49 +75,6 @@ function options(value: unknown) {
   const review = refs("reviewWebhookRefs");
   if (omit.some((ref) => review.includes(ref))) return invalid();
   return { omit, review };
-}
-
-// No detection can prove that arbitrary text contains no secret. Review all
-// nonempty literal HTTP values; clearly credential-like values require slots.
-const sensitiveName =
-  /authorization|cookie|token|secret|password|passwd|api[-_]?key|credential|signature/i;
-function sensitiveLiteral(h: PortableWebhook): boolean {
-  const obviousCredential =
-    /(?:\bBearer\s+[A-Za-z0-9._~+/-]{8,}|["'](?:password|client[_-]?secret|api[_-]?key|access[_-]?token)["']\s*:\s*["'][^"']+["'])/i;
-  const values = [
-    h.bodyTemplate,
-    ...h.headers.map((entry) => entry.value),
-    ...h.queryParams.map((entry) => entry.value),
-  ];
-  if (values.some((value) => typeof value === "string" && obviousCredential.test(value)))
-    return true;
-  return (
-    [...h.headers, ...h.queryParams].some(
-      (entry) =>
-        entry.secret !== true &&
-        typeof entry.name === "string" &&
-        sensitiveName.test(entry.name) &&
-        typeof entry.value === "string" &&
-        entry.value !== "",
-    ) ||
-    [h.url, h.auth.tokenUrl].some((value) => {
-      if (typeof value !== "string") return false;
-      const url = new URL(value); // Native shape parser has already validated it.
-      return [...url.searchParams.keys()].some((key) => sensitiveName.test(key));
-    })
-  );
-}
-function hasLiteralHttpValues(h: PortableWebhook): boolean {
-  return [
-    h.url,
-    h.bodyTemplate,
-    h.auth.tokenUrl,
-    h.auth.username,
-    h.auth.clientId,
-    h.auth.scope,
-    ...h.headers.map((entry) => entry.value),
-    ...h.queryParams.map((entry) => entry.value),
-  ].some((value) => typeof value === "string" && value !== "");
 }
 
 /** B03.C3: internal dry-run only. No values for secrets are accepted here.
@@ -189,35 +150,14 @@ export async function inspectWebhooksAndQuotas(
         decide("blocked", "webhook_fiche_missing");
         continue;
       }
-      for (const snapshot of definitions) {
-        const definition = { ...snapshot, systemPrompt: "" };
-        assertMappingsForDefinition(native.fieldMappings, definition);
-        for (const trigger of native.triggers) {
-          const fields = [
-            ...(trigger.fieldKey === null ? [] : [trigger.fieldKey]),
-            ...(trigger.fieldKeys ?? []),
-          ];
-          if (fields.some((name) => !definition.fields.some((field) => field.name === name)))
-            throw new ValidationError("Champ de déclencheur absent");
-        }
-        if (missingRequiredMappings(native.triggers, native.fieldMappings, definition).length > 0)
-          throw new ValidationError("Mapping requis non garanti");
-      }
+      assertPortableWebhookMappings(native, definitions);
       if (sensitiveLiteral(h)) {
         decide("blocked", "webhook_sensitive_literal_requires_slot");
         continue;
       }
       // V1 import does not grant network exceptions. Explicitly correct or omit
       // these endpoints; native activation/send must still recheck SSRF/TLS.
-      if (
-        native.allowPrivateNetwork ||
-        native.allowInsecureHttp ||
-        !native.tlsVerify ||
-        native.followRedirects ||
-        new URL(native.url).protocol !== "https:" ||
-        (native.auth.type === "oauth2_client_credentials" &&
-          new URL(native.auth.tokenUrl).protocol !== "https:")
-      ) {
+      if (!portableWebhookNetworkAllowed(native)) {
         decide("blocked", "webhook_network_policy_requires_resolution");
         continue;
       }

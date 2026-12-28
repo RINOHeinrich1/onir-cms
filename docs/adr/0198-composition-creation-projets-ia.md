@@ -409,3 +409,67 @@ des paramètres, des identifiants locaux ou des empreintes de publication.
   consommation IA, accès aux résultats, migration, changement RBAC/RLS,
   publication SDK ou déploiement. C2-D reste séparé : webhooks, secrets,
   assets, routing et consolidation ; le provisioning demeure ultérieur.
+
+### UI05-C2-D — Dépendances opérationnelles et fin du préflight C2
+
+Le même aperçu JSON enrichit `operational` (assets, webhooks, secrets,
+ai, capacity, storage). Il ne constitue toujours pas un plan applicable.
+Les références sont portables ; les ressources réelles seront sélectionnées
+et vérifiées dans la future résolution autorisante. Aucun identifiant local
+de fournisseur, de cluster, de package ou de secret n'est renvoyé.
+
+- Assets : réutilisation des positions typées et des règles natives V1
+  de tailles, formats, extensions de l'instance et droits. Le poids déclaré
+  d'une ressource utilisée n'est compté qu'une fois par ref, sans présumer
+  une déduplication de contenu. Les déclarations inutilisées nécessitent une
+  décision. Limites ZIP natives et budget séparé des packages ; le ZIP
+  déclaré ne prouve ni ses octets, ni son manifeste, ni sa taille décompressée.
+  Une version de catalogue exacte non déclarée incompatible peut être
+  candidate à réutilisation après revue, jamais installée automatiquement.
+  Autrement il faut les octets et le droit d'upload, distinct du droit
+  d'installation. Les chemins de transport ne sont jamais ouverts ; aucune
+  recherche par digest, téléchargement, stockage ou vérification physique.
+- Webhooks : validation de forme et des mappings/déclencheurs natifs sur
+  tous les modèles ciblés ; droits natifs distincts de création du projet.
+  Les littéraux sensibles doivent devenir des slots ; tous les littéraux
+  HTTP et la portée globale restent à examiner. Refus des adresses
+  manifestement privées, des liens signés/locaux, des règles réseau non
+  sûres (HTTP, redirection, TLS non vérifié, réseau privé). Les slots
+  ne sont ni des identifiants de coffre ni des secrets ; les valeurs
+  devront être fournies localement, jamais via le bundle ou l'IA. Aucun
+  DNS, appel, test webhook, lecture de valeurs, déchiffrement ou livraison.
+  `enabledRequested` est une intention séparée : une création future
+  ne peut se faire que désactivée, puis activation explicitement autorisée
+  après résolution native complète, revue de l'exposition owner et du réseau.
+  Les contrôles DNS/TLS/SSRF réels restent ceux de l'émetteur natif.
+- IA : le choix du modèle de réponse du projet est distinct de la route
+  `assistant` de l'organisation (création assistée). Le préflight interroge
+  une projection sans secret des modèles directement accessibles et des
+  defaults serveur response/assistant. Un grant de cluster ne donne pas
+  de droit direct sur ses membres (ADR-0077). Préférence requise indisponible
+  = blocage, optionnelle = choix explicite d'alternative ; plusieurs candidats
+  = choix, aucun fallback silencieux. Une préférence pouvant supplanter le
+  défaut d'usage response exige une revue. Héritage non configuré reste non
+  qualifié, même si une variable d'environnement pourrait être utilisée
+  au runtime. Aucun test de fournisseur, aucune vérification de disponibilité
+  réelle réseau, de clé API ou de solde, aucune lecture de budgets/allocations
+  qui pourrait réinitialiser une période. Les routes extraction/selection/
+  summary et l'ensemble des usages natifs devront être traités explicitement
+  au raccordement final ; pas de qualification globale de l'IA par cet aperçu.
+- Capacité : lecture native des compteurs de projets, quota de stockage
+  observé via l'agrégat natif RLS. Uniquement les tailles déclarées/visibles,
+  jamais le contenu des fiches ; l'agrégat peut sous-estimer des métadonnées
+  owner non visibles dans ce snapshot. `minimum_review` n'est donc pas
+  un accord de quota. Réestimer les octets effectivement présents, les
+  données owner, l'expansion des packages et les limites dans le futur
+  provisioning, avec contrôle de concurrence. Aucune réservation.
+- Les observations internes du routage et de capacité contribuent à
+  l'empreinte informative sans exposer de détails privés. La modification
+  d'un droit natif peut changer la décision ; aucun hash n'autorise une
+  écriture. Toutes les réserves de C1/C2-A/B/C restent valides.
+  `readyToProvision=false`, pas de `planHash`, zéro création,
+  installation, activation, envoi réseau ou consommation IA. Aucune migration,
+  modification de RBAC/RLS, Skill ou SDK. Le lot ultérieur devra traiter
+  l'établissement d'un plan résolu explicite, sa revalidation et son
+  application ; C2-D ne fournit ni provisioner, ni nouveau moteur IA,
+  ni import complet du contrat commun.

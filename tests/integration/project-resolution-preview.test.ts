@@ -26,7 +26,8 @@ function guard() {
       (u.pathname === "/onir_ui05c1_test" && process.env.ONIR_UI05C1_ALLOW_RESET === "1") ||
       (u.pathname === "/onir_ui05c2a_test" && process.env.ONIR_UI05C2A_ALLOW_RESET === "1") ||
       (u.pathname === "/onir_ui05c2b_test" && process.env.ONIR_UI05C2B_ALLOW_RESET === "1") ||
-      (u.pathname === "/onir_ui05c2c_test" && process.env.ONIR_UI05C2C_ALLOW_RESET === "1")
+      (u.pathname === "/onir_ui05c2c_test" && process.env.ONIR_UI05C2C_ALLOW_RESET === "1") ||
+      (u.pathname === "/onir_ui05c2d_test" && process.env.ONIR_UI05C2D_ALLOW_RESET === "1")
     )
   )
     throw Error("UI05-C1/C2-A/C2-B requires explicitly authorized disposable local database");

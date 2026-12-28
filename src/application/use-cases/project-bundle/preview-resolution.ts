@@ -3,6 +3,7 @@ import { type Actor, actorCan, assertCan, organizationOf } from "@/application/a
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
 import type { ProjectAccessPreviewReader } from "@/application/ports/project-access-preview-reader";
 import type { ProjectBindingPreviewReader } from "@/application/ports/project-binding-preview-reader";
+import type { ProjectOperationalPreviewReader } from "@/application/ports/project-operational-preview-reader";
 import type { ProjectTemplateCatalogReader } from "@/application/ports/project-template-catalog-repository";
 import { canonicalBundleJson } from "@/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
 import type {
@@ -14,6 +15,7 @@ import type { ProjectContractValidation } from "@/infrastructure/project-bundle/
 import { previewAccess } from "./preview-access";
 import { previewBindings } from "./preview-bindings";
 import { previewModels } from "./preview-models";
+import { previewOperational } from "./preview-operational";
 import { previewPrivacy } from "./preview-privacy";
 import { previewSources } from "./preview-sources";
 import { previewTemplates } from "./preview-templates";
@@ -22,6 +24,7 @@ import { previewViews } from "./preview-views";
 export type ProjectPreviewReaders = {
   catalogue: ProjectTemplateCatalogReader;
   bindings?: ProjectBindingPreviewReader;
+  operational?: ProjectOperationalPreviewReader;
   access: ProjectAccessPreviewReader;
   models: Pick<FicheCollecteRepository, "findByKey" | "listVersions">;
 };
@@ -29,6 +32,7 @@ export type ProjectPreviewDependencies = {
   parse: (text: string) => ProjectContractValidation;
   snapshot: <T>(org: string, read: (readers: ProjectPreviewReaders) => Promise<T>) => Promise<T>;
   ownershipEnabled: boolean;
+  customFileExtensions?: string;
   chatViewsEnabled?: boolean;
   searchPilotEnabled?: (organizationId: string) => boolean;
 };
@@ -62,7 +66,9 @@ export async function previewProjectResolution(
     d.privacyPolicies.length > 20 ||
     spec.records.length > 500 ||
     d.recordReferences.length > 2000 ||
-    d.sourceResources.length > 2000
+    d.sourceResources.length > 2000 ||
+    spec.webhooks.length > 20 ||
+    d.secrets.length > 2000
   )
     return {
       ok: false,
@@ -150,6 +156,18 @@ export async function previewProjectResolution(
       ...(readers.bindings ? { reader: readers.bindings } : {}),
       diagnostic,
     });
+    const operational = await previewOperational({
+      spec,
+      assetUses: parsed.assetUses,
+      actor,
+      organizationId,
+      models: models.models,
+      templates: templates.templates,
+      sources,
+      customFileExtensions: deps.customFileExtensions ?? "",
+      ...(readers.operational ? { reader: readers.operational } : {}),
+      diagnostic,
+    });
     // Complete accounting of unresolved areas: this preview is deliberately
     // not a native functional validation, commit receipt, or provisioning plan.
     if (d.assets.length)
@@ -186,6 +204,7 @@ export async function previewProjectResolution(
       access: { ...access.access, privacy: privacy.privacy },
       sources,
       viewGraph: { ...graph, bindings: bindings.bindings },
+      operational: operational.operational,
     };
     // A deterministic observation fingerprint, not a MAC or a ready-plan hash.
     // Future commit must re-read authoritative facts and issue its own receipt.
@@ -198,6 +217,7 @@ export async function previewProjectResolution(
           accessObservations: access.observations,
           privacyObservations: privacy.observations,
           bindingObservations: bindings.observations,
+          operationalObservations: operational.observations,
         }),
       )
       .digest("hex")}`;

@@ -4,6 +4,8 @@ import type {
   BusinessViewSurface,
 } from "@/domain/business-views/runtime-attachment";
 import type { VisualizationSpec } from "@/domain/business-views/visualization";
+import type { PortableAssetDeclaration } from "@/domain/chatbot-bundle/portable-asset";
+import type { AiProviderPreset } from "@/domain/entities/ai-provider";
 
 export type ProjectOrientation = "assistant" | "website" | "business-monitoring" | null;
 export type ProjectReference = string;
@@ -138,6 +140,24 @@ type LegacySources =
       modelSources: null | Record<"connaissances" | "photos" | "liens", ModelSelection>;
     };
 
+export type ProjectAiPreference =
+  | { mode: "inherit" }
+  | {
+      mode: "preferred";
+      preset: AiProviderPreset;
+      model: string;
+      providerLabel?: string;
+      required: boolean;
+    };
+export type ProjectWebhook = Ref &
+  JsonObject & {
+    ficheKey: string | null;
+    enabledRequested: boolean;
+    auth: Record<string, unknown>;
+    headers: Record<string, unknown>[];
+    queryParams: Record<string, unknown>[];
+  };
+
 /** Read-only portable graph. Inherited JSON subtrees are governed by the
  * composed schema and existing semantic validators, not free-form extensions. */
 export type ProjectSpec = Readonly<{
@@ -150,6 +170,7 @@ export type ProjectSpec = Readonly<{
     activationRequested: boolean;
     expiresAt: string | null;
     quotas: JsonObject;
+    ai: ProjectAiPreference;
     userStateEnabled: boolean;
     channels: Record<"page" | "widget", Channel>;
     registration: RegistrationPolicy;
@@ -169,7 +190,7 @@ export type ProjectSpec = Readonly<{
       lien: string;
       actif: boolean;
     })[];
-    assets: readonly Ref[];
+    assets: readonly PortableAssetDeclaration[];
     recordReferences: readonly (Ref & { modelRef: ProjectReference })[];
     secrets: readonly Ref[];
     sourceResources: readonly (Ref & { kind: "connaissance" | "media" })[];
@@ -182,7 +203,7 @@ export type ProjectSpec = Readonly<{
     definitionSnapshot?: ProjectRecordSnapshot;
   })[];
   bindings: readonly Binding[];
-  webhooks: readonly Ref[];
+  webhooks: readonly ProjectWebhook[];
   exportReport?: JsonObject;
   businessViews: readonly ProjectBusinessView[];
   attachments: readonly ProjectAttachment[];
@@ -342,6 +363,58 @@ export type ProjectViewGraphPreview = Readonly<{
   attachments: readonly ProjectAttachmentPreview[];
   bindings: readonly ProjectBindingPreview[];
 }>;
+/** C2-D: only declarations and authorized metadata, never bytes, credentials,
+ * local target IDs, provider/cluster internals, or executable instructions. */
+export type ProjectAssetPreview = Readonly<{
+  ref: ProjectReference;
+  kind: PortableAssetDeclaration["kind"];
+  state:
+    | "bytes_required"
+    | "package_reuse_review"
+    | "package_upload_review"
+    | "unused_review"
+    | "blocked";
+  uses: readonly string[];
+}>;
+export type ProjectWebhookPreview = Readonly<{
+  ref: ProjectReference;
+  enabledRequested: boolean;
+  activation: "disabled_only";
+  state: "review" | "secrets_required" | "mapping_required" | "blocked";
+}>;
+export type ProjectSecretPreview = Readonly<{
+  ref: ProjectReference;
+  state: "value_required" | "unused_review" | "blocked";
+  uses: readonly { webhookRef: ProjectReference; path: string }[];
+}>;
+export type ProjectAiRoutePreview = Readonly<{
+  source: "usage_model" | "usage_cluster" | "organization_model" | "unconfigured" | "unobserved";
+  state: "review" | "unavailable" | "mapping_required";
+}>;
+export type ProjectAiPreview = Readonly<{
+  preference: "inherit" | "required" | "optional";
+  state:
+    | "inherit_review"
+    | "exact_review"
+    | "choice_required"
+    | "alternative_review"
+    | "blocked"
+    | "mapping_required";
+  response: ProjectAiRoutePreview;
+  assistant: ProjectAiRoutePreview;
+}>;
+export type ProjectOperationalPreview = Readonly<{
+  assets: readonly ProjectAssetPreview[];
+  webhooks: readonly ProjectWebhookPreview[];
+  secrets: readonly ProjectSecretPreview[];
+  ai: ProjectAiPreview;
+  capacity: "review" | "blocked" | "unobserved";
+  storage: {
+    state: "minimum_review" | "blocked" | "unobserved" | "not_required";
+    declaredNonPackageBytes: number;
+    packagesRequireReview: boolean;
+  };
+}>;
 export type ProjectResolutionPreview = Readonly<
   ResolutionBase & {
     stage: "dependency_preview";
@@ -353,5 +426,6 @@ export type ProjectResolutionPreview = Readonly<
     access: ProjectAccessPreview;
     sources: ProjectSourcesPreview;
     viewGraph: ProjectViewGraphPreview;
+    operational: ProjectOperationalPreview;
   }
 >;

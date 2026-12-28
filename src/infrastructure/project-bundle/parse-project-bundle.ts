@@ -5,6 +5,7 @@ import { publicDiagnosticPathForSchema } from "@/application/use-cases/chatbot-b
 import {
   BUNDLE_LIMITS,
   collectPortableAssetUses,
+  type PortableAssetUse,
 } from "@/application/use-cases/chatbot-bundle/validate-bundle";
 import {
   parseRetrieval,
@@ -41,6 +42,8 @@ export type ProjectContractValidation =
       bundle: ProjectBundle;
       specHash: string;
       diagnostics: readonly ProjectResolutionDiagnostic[];
+      /** Internal typed positions, not returned directly in API diagnostics. */
+      assetUses: readonly PortableAssetUse[];
     };
 
 const ajv = new Ajv2020({
@@ -106,7 +109,7 @@ export function parseProjectBundle(text: string): ProjectContractValidation {
       );
     // The only assertion is immediately after validation of the pinned schema.
     const bundle = raw as ProjectBundle;
-    const { issues, diagnostics } = validateGraph(bundle.spec);
+    const { issues, diagnostics, assetUses } = validateGraph(bundle.spec);
     if (issues.length) return { ok: false, issues };
     return {
       ok: true,
@@ -114,6 +117,7 @@ export function parseProjectBundle(text: string): ProjectContractValidation {
       bundle,
       specHash: `sha256:${createHash("sha256").update(canonicalJson(bundle.spec)).digest("hex")}`,
       diagnostics,
+      assetUses,
     };
   } catch {
     return fail("project_contract_validation_failed");
@@ -347,7 +351,7 @@ function validateGraph(spec: ProjectSpec) {
       if (!attachment.surfaces.includes(binding.surface)) add("attachment_surface_mismatch", path);
     }
   }
-  return { issues, diagnostics };
+  return { issues, diagnostics, assetUses: legacyChecks.uses };
 }
 
 /** V1 adapter, not an import route. Validate V1 first; keep A1 fail-closed.

@@ -10,7 +10,7 @@ export const CHATBOT_ZIP_LIMITS = {
   path: 240,
   depth: 8,
 } as const;
-const TEMPLATE_ZIP_LIMITS = {
+export const TEMPLATE_ZIP_LIMITS = {
   compressed: 21 * MiB, // 20 MiB of content + bounded STORE headers
   expanded: 20 * MiB,
   entries: 500,

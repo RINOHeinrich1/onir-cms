@@ -1,33 +1,20 @@
 import { type Actor, actorCan } from "@/application/actor";
 import { ValidationError } from "@/application/errors";
-import {
-  TEMPLATE_PARAM_IMAGE_MAX_BYTES,
-  TEMPLATE_PARAM_IMAGE_MIME_TYPES,
-} from "@/application/use-cases/template-params/manage-template-param-assets";
-import { FICHE_RESOURCE_MAX_BYTES } from "@/domain/fiche-resource";
+import type { PortableAssetDeclaration } from "@/domain/chatbot-bundle/portable-asset";
 import { detectFileMime } from "@/domain/file-format-inspection";
-import {
-  customFileExtensionAllowed,
-  customFileExtensionFromName,
-  isFileMime,
-  OPAQUE_FILE_MIME,
-} from "@/domain/file-formats";
 import {
   inspectRecords,
   type RecordInspection,
   type RecordInspectionReaders,
 } from "./inspect-records";
+import {
+  PORTABLE_ASSET_LIMITS,
+  portableAssetFormatIssue,
+  portableAssetSizeValid,
+} from "./portable-asset-policy";
 import { type BundleIssue, collectPortableAssetUses } from "./validate-bundle";
 
-type Asset = {
-  ref: string;
-  kind: "template_package" | "template_param" | "fiche_resource";
-  fileName: string;
-  mime: string;
-  sizeBytes: number;
-  sha256: string;
-  customExtension?: string;
-};
+type Asset = PortableAssetDeclaration;
 type Bundle = {
   dependencies: { assets: Asset[]; templates: { ref: string }[] };
   records?: { ref: string }[];
@@ -57,9 +44,11 @@ export type AssetInspection =
       channelsWithVerifiedAssets: ("page" | "widget")[];
     };
 
-const MAX_PRESENTATION_BYTES = 32 * 1024 * 1024;
-const MAX_RECORD_BYTES = 64 * 1024 * 1024;
-const MAX_PER_KIND = 100;
+const {
+  presentationBytes: MAX_PRESENTATION_BYTES,
+  recordBytes: MAX_RECORD_BYTES,
+  perKind: MAX_PER_KIND,
+} = PORTABLE_ASSET_LIMITS;
 
 export type AssetInputMode = "explicit" | "verified_archive";
 
@@ -175,12 +164,7 @@ export async function inspectAssets(
       decide("blocked", "asset_permission_denied");
       continue;
     }
-    const maxBytes = presentation ? TEMPLATE_PARAM_IMAGE_MAX_BYTES : FICHE_RESOURCE_MAX_BYTES;
-    if (
-      !Number.isSafeInteger(asset.sizeBytes) ||
-      asset.sizeBytes <= 0 ||
-      asset.sizeBytes > maxBytes
-    ) {
+    if (!portableAssetSizeValid(asset)) {
       decide("blocked", "asset_size_invalid");
       continue;
     }
@@ -201,22 +185,9 @@ export async function inspectAssets(
       decide("blocked", "asset_budget_exceeded");
       continue;
     }
-    if (asset.customExtension !== undefined) {
-      if (
-        presentation ||
-        asset.mime !== OPAQUE_FILE_MIME ||
-        customFileExtensionFromName(asset.fileName) !== asset.customExtension ||
-        !customFileExtensionAllowed(asset.customExtension, readers.customFileExtensions ?? "")
-      ) {
-        decide("blocked", "asset_custom_format_forbidden");
-        continue;
-      }
-    } else if (
-      presentation
-        ? !TEMPLATE_PARAM_IMAGE_MIME_TYPES.some((mime) => mime === asset.mime)
-        : !isFileMime(asset.mime)
-    ) {
-      decide("blocked", "asset_mime_invalid");
+    const formatIssue = portableAssetFormatIssue(asset, readers.customFileExtensions ?? "");
+    if (formatIssue) {
+      decide("blocked", formatIssue);
       continue;
     }
     const bytes = supplied.get(asset.ref);
