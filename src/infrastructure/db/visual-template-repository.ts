@@ -17,6 +17,7 @@ import type {
   TemplateTrustLevel,
   TemplateVersionHealth,
 } from "@/domain/entities/visual-template";
+import { getPlatformPool } from "./pool";
 
 type TemplateRow = {
   id: string;
@@ -325,13 +326,26 @@ export function pgVisualTemplateRepository(
     },
 
     async assignToAllOrganizations(templateId, source = "platform_default"): Promise<void> {
+      // The runtime role is under tenant RLS on organizations: it cannot see
+      // every tenant to preinstall a new platform template. Enumerate tenants
+      // through the dedicated platform connection (super-admin action), then
+      // write assignments with the runtime connection as before.
+      const platform = getPlatformPool();
+      let organizationIds: string[];
+      try {
+        const { rows } = await platform.query<{ id: string }>("SELECT id FROM organizations");
+        organizationIds = rows.map((row) => row.id);
+      } finally {
+        await platform.end();
+      }
+      if (organizationIds.length === 0) return;
       await pool.query(
         `INSERT INTO organization_visual_templates
            (organization_id, template_id, installed_by, installed_at, source)
          SELECT id, $1, NULL, now(), $2
-           FROM organizations
+           FROM unnest($3::uuid[]) AS id
          ON CONFLICT DO NOTHING`,
-        [templateId, source],
+        [templateId, source, organizationIds],
       );
     },
 
