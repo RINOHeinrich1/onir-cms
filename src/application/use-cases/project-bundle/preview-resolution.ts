@@ -10,6 +10,7 @@ import type {
   ProjectDiagnostic,
   ProjectResolutionDiagnostic,
   ProjectResolutionPreview,
+  ProjectSpec,
 } from "@/domain/project-bundle/contracts";
 import type { ProjectContractValidation } from "@/infrastructure/project-bundle/parse-project-bundle";
 import { previewAccess } from "./preview-access";
@@ -40,13 +41,27 @@ export type ProjectPreviewResult =
   | { ok: false; issues: readonly ProjectDiagnostic[] }
   | { ok: true; preview: ProjectResolutionPreview };
 
-/** Read-only use case. The JSON is parsed server-side; identities and rights
- * come from actor. No install/provision/AI dependencies are available here. */
+/** Public C1/C2 result: never return the parsed portable document. */
 export async function previewProjectResolution(
   deps: ProjectPreviewDependencies,
   actor: Actor,
   text: string,
 ): Promise<ProjectPreviewResult> {
+  const inspected = await inspectProjectResolutionForPlanner(deps, actor, text);
+  return inspected.ok ? { ok: true, preview: inspected.preview } : inspected;
+}
+
+/** Internal read-only projection of the SAME snapshot + parsed Spec. Never
+ * serialize this result directly: the Spec may contain unapproved literals.
+ * The caller cannot inject either a parsed Spec or a preview. */
+export async function inspectProjectResolutionForPlanner(
+  deps: ProjectPreviewDependencies,
+  actor: Actor,
+  text: string,
+): Promise<
+  | { ok: false; issues: readonly ProjectDiagnostic[] }
+  | { ok: true; preview: ProjectResolutionPreview; spec: ProjectSpec }
+> {
   assertCan(actor, "links:create");
   assertCan(actor, "project:read");
   assertCan(actor, "project:write");
@@ -221,6 +236,6 @@ export async function previewProjectResolution(
         }),
       )
       .digest("hex")}`;
-    return { ok: true, preview: { ...facts, previewHash } };
+    return { ok: true, preview: { ...facts, previewHash }, spec };
   });
 }

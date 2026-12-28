@@ -473,3 +473,84 @@ de fournisseur, de cluster, de package ou de secret n'est renvoyé.
   l'établissement d'un plan résolu explicite, sa revalidation et son
   application ; C2-D ne fournit ni provisioner, ni nouveau moteur IA,
   ni import complet du contrat commun.
+
+### UI05-C3-A — Contrat de décisions locales et brouillon déterministe
+
+Base C2-D : f4f0f3ed. C3 est subdivisé : A (intentions explicites), B
+(résolution et contrôles natifs des cibles réelles), C (plan confirmé,
+revalidation et reçu signé). A ne délivre pas de plan autorisant l'écriture.
+Le type distinct `ProjectDecisionDraft` ne se substitue pas au futur
+`ProjectResolutionPlan` prêt à provisionner. Le format portable v1 reste
+strictement inchangé. Les actions locales ne font pas partie du Spec ni
+de la réponse générée par l'IA.
+
+- `POST /api/project-bundles/plan` : enveloppe JSON stricte à trois
+  propriétés possibles `bundle`, `choices` (tableau obligatoire), et
+  `basisHash` (obligatoire si choix non vides). Taille totale 5 Mio,
+  mêmes bornes de complexité du bundle que B1 ; 10 000 choix maximum.
+  Acteur/organisation/rôle viennent de la session ; mêmes droits et même
+  snapshot PostgreSQL en lecture seule que `/resolve`. Aucune observation
+  ni identité cible fournie par le client. Le parseur C2 valide toujours
+  le bundle. Le résultat comprend l'aperçu C2 inchangé et `draft`,
+  jamais le document interne, un secret, un ID local de dépendance,
+  un résultat métier ou un exécuteur. Cache-Control no-store.
+- Décisions distinguées par sujet typé et clé stable (hash canonique de
+  la nature + ref portable, et surface/contrat pour bindings). Ne jamais
+  confondre deux objets portant la même ref dans deux types de dépendance.
+  Les sujets sont dans un ordre déterministe de présentation, pas un ordre
+  d'exécution ou un graphe matériel ; les relations restent dans le Spec
+  lié à son empreinte. C3-B reconstituera le graphe réel.
+- `automatic` : intention structurelle sans choix supplémentaire (création
+  inactive, politique d'accès intacte, historique candidat d'un modèle
+  nouveau, source désactivée/sélection vide, attachement désactivé,
+  binding réellement non lié). Aucune autorisation de création.
+  `choice_required` : intention de création/réemploi/installation,
+  publication/masque, exposition des sources ou réponse IA à décider,
+  uniquement proposée sur les états C2 pertinents. `selected` enregistre
+  une intention offerte, pas la validation d'une ressource. Une seule
+  option candidate peut être présentée comme une décision groupable, jamais
+  implicitement cochée. La confirmation UX de ces intentions n'est
+  pas encore le reçu du plan confirmé.
+- `resolution_required` : ambiguïtés et mappings, références opaques,
+  collision modèle/version manquante d'un modèle existant, template connu
+  sans package, santé inconnue, assets à fournir/vérifier, secrets,
+  préférence IA indisponible optionnelle ou multiple, capacité/stockage
+  à recontrôler. Aucun choix arbitraire de valeur/cible, remplacement,
+  suppression, activation, affaiblissement de politique ou omission dans
+  C3-A. Réutilisation de package exact conditionnée à une intention de
+  template candidate ; compatibilité éventuellement en attente des octets,
+  jamais preuve native. Les états C2 `blocked` et diagnostics bloquants
+  dominent tout le brouillon. Une observation locale peut présenter les
+  intentions des autres ressources mais aucune soumission de choix non
+  vide n'est acceptée tant que le brouillon est bloqué.
+- Les politiques d'accès (dont registered, approbation, 2FA/profil), les
+  données, limites et paramètres du Spec ne sont jamais modifiés par des
+  choix. Projet et webhooks seulement candidats à une création respective
+  inactive/désactivée ; demande d'activation conservée mais traitée hors
+  provisioning. L'IA de réponse est distincte de l'IA de création : seule
+  la préférence de réponse exacte ou l'héritage explicitement observé
+  peuvent être proposés. Les autres usages et leur comptage sont ultérieurs.
+- `basisHash` couvre le Spec hashé, l'empreinte C2 fraîche, le contexte
+  acteur/rôle/organisation, les propositions et les politiques d'activation.
+  Recalcul serveur à chaque requête, même sans choix. Un changement entraîne
+  HTTP 409 `decision_basis_changed` sans report silencieux des intentions.
+  Le futur UI pourra proposer une revue groupée après actualisation.
+  Les choix forment une soumission **complète** (pas un patch fusionné) :
+  refus des doublons, sujets inconnus, actions non offertes, actions sur
+  des sujets automatiques ou non résolus ; 400. Une soumission vide
+  sous le même basis réinitialise les intentions. L'ordre des choix en
+  entrée n'affecte pas le `draftHash` canonique ; ordre des propositions
+  conservé. Un hash est informatif et falsifiable par construction,
+  ni jeton de session, ni reçu, ni réservation. Le brouillon est stateless,
+  la persistance/reprise dans l'UI n'est pas introduite dans A.
+- Tous les diagnostics C2 sont restituées sans suppression, même après
+  choix complet. Statuts uniquement blocked/choices_required/
+  resolution_required ; jamais ready, `readyToProvision=false` sur les
+  deux projections, aucun planHash, proof, expiresAt. Le quota de stockage
+  reste un minimum non autorisant et le budget IA n'est pas consulté ou
+  réinitialisé. C3-B devra résoudre les cibles, permissions, versions,
+  octets, mappings, compilation et réserves natives ; C3-C réutilisera
+  le principe natif du reçu borné à la session, avec séparation de domaine
+  par rapport à V1 et revalidation. Aucune migration, écriture métier,
+  installation, accès réseau, consommation IA, modification du Skill/SDK,
+  publication npm ou déploiement.
