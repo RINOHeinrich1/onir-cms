@@ -1,5 +1,8 @@
 import { type Actor, actorCan } from "@/application/actor";
-import type { ProjectBindingPreviewReader } from "@/application/ports/project-binding-preview-reader";
+import type {
+  BindingDefaultFact,
+  ProjectBindingPreviewReader,
+} from "@/application/ports/project-binding-preview-reader";
 import { rejectKnownLocalResource } from "@/application/use-cases/chatbot-bundle/export-presentation-assets";
 import type { TemplateDataContract } from "@/domain/data-contracts";
 import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
@@ -15,7 +18,7 @@ import { compileTemplateFicheConditions } from "@/domain/template-fiche-conditio
 import { compileFicheMapping } from "@/domain/template-fiche-mapping";
 import { type AddDiagnostic, ownerSurfaceAllowed } from "./preview-model-policy";
 import { inspectViewConsumer } from "./preview-view-consumers";
-import { portableCurrentModel } from "./preview-views";
+import { type CurrentModelResolver, portableCurrentModel } from "./preview-views";
 
 type Target = { manifest: TemplateManifest; versionId: string };
 type Binding = ProjectSpec["bindings"][number];
@@ -32,12 +35,15 @@ function compilePortableFiche(input: {
   organizationId: string;
   binding: Binding;
   contract: TemplateDataContract;
+  resolveCurrentModel?: CurrentModelResolver;
 }): "review" | "mapping_required" | "blocked" {
   const { spec, models, organizationId, binding, contract } = input;
   const used = new Map<string, FicheCollecte>();
   function model(ref: unknown, version: unknown, root: boolean) {
     if (typeof ref !== "string" || typeof version !== "string") throw Error("model ref");
-    const result = portableCurrentModel(spec, models, ref, version, organizationId);
+    const result = input.resolveCurrentModel
+      ? input.resolveCurrentModel(ref, version)
+      : portableCurrentModel(spec, models, ref, version, organizationId);
     if (result.state === "mapping_required") throw new MappingPending();
     if (result.state !== "checked") throw Error("model unavailable");
     if (
@@ -94,6 +100,8 @@ export async function previewBindings(input: {
   templates: readonly ProjectTemplatePreview[];
   targets: ReadonlyMap<string, Target>;
   reader?: ProjectBindingPreviewReader;
+  capturedDefaults?: readonly BindingDefaultFact[] | null;
+  resolveCurrentModel?: CurrentModelResolver;
   diagnostic: AddDiagnostic;
 }) {
   const { spec, actor, organizationId, models, graph, templates, targets, reader, diagnostic } =
@@ -105,7 +113,12 @@ export async function previewBindings(input: {
   // Only actual resolved package IDs. Never use portable attachment or model
   // refs to query DB. Read defaults once in the same RLS snapshot.
   const versionIds = [...new Set([...targets.values()].map((x) => x.versionId))];
-  const defaults = canRead && reader ? await reader.listDefaults(organizationId, versionIds) : null;
+  const defaults =
+    input.capturedDefaults !== undefined
+      ? input.capturedDefaults
+      : canRead && reader
+        ? await reader.listDefaults(organizationId, versionIds)
+        : null;
   const seen = new Set<number>();
   for (const surface of ["page", "widget"] as const) {
     const templateRef = spec.project.channels[surface].templateRef;
@@ -191,7 +204,14 @@ export async function previewBindings(input: {
         continue;
       }
       if (mode === "fiche_model" && binding) {
-        const state = compilePortableFiche({ spec, models, organizationId, binding, contract });
+        const state = compilePortableFiche({
+          spec,
+          models,
+          organizationId,
+          binding,
+          contract,
+          ...(input.resolveCurrentModel ? { resolveCurrentModel: input.resolveCurrentModel } : {}),
+        });
         if (state === "blocked") block("binding_fiche_compile_failed");
         else
           review(
@@ -259,5 +279,5 @@ export async function previewBindings(input: {
         state: "blocked",
       });
     }
-  return { bindings, observations: observed };
+  return { bindings, observations: observed, defaults };
 }

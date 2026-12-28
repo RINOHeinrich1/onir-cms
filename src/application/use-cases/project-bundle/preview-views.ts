@@ -113,11 +113,49 @@ function syntheticTests(
   return tests;
 }
 
+/** Optional trusted resolver for later functional compilation. */
+export type CurrentModelResolver = (
+  ref: string,
+  versionRef: string,
+) => ReturnType<typeof portableCurrentModel>;
+
+/** Only DSL source/field references are remapped. Literal values, parameters,
+ * and other strings (even if equal to a model ref) are never rewritten. */
+function nativePlan(view: ProjectSpec["businessViews"][number], ids: ReadonlyMap<string, string>) {
+  const plan = view.plan.plan;
+  function fields(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(fields);
+    if (!value || typeof value !== "object") return value;
+    const node = value as Record<string, unknown>;
+    if (node.kind === "literal") return node;
+    if (node.kind === "field" && typeof node.modelId === "string")
+      return { ...node, modelId: ids.get(node.modelId) ?? node.modelId };
+    return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, fields(v)]));
+  }
+  return {
+    ...view.plan,
+    plan: {
+      ...plan,
+      source: { modelId: ids.get(plan.source.modelId) ?? plan.source.modelId },
+      ...(plan.select === undefined ? {} : { select: fields(plan.select) as typeof plan.select }),
+      ...(plan.where === undefined ? {} : { where: fields(plan.where) as typeof plan.where }),
+      ...(plan.groupBy === undefined
+        ? {}
+        : { groupBy: fields(plan.groupBy) as typeof plan.groupBy }),
+      ...(plan.metrics === undefined
+        ? {}
+        : { metrics: fields(plan.metrics) as typeof plan.metrics }),
+      ...(plan.having === undefined ? {} : { having: fields(plan.having) as typeof plan.having }),
+    },
+  };
+}
+
 export function previewViews(input: {
   spec: ProjectSpec;
   models: readonly ProjectModelPreview[];
   organizationId: string;
   chatViewsEnabled: boolean;
+  resolveCurrentModel?: CurrentModelResolver;
   diagnostic: AddDiagnostic;
 }) {
   const { spec, models, organizationId, diagnostic } = input;
@@ -129,7 +167,9 @@ export function previewViews(input: {
         spec.dependencies.models.find((m) => m.ref === s.modelRef)?.ownershipPolicy === "owner",
     );
     const scoped = view.scope.map((s) =>
-      portableCurrentModel(spec, models, s.modelRef, s.modelVersionRef, organizationId),
+      input.resolveCurrentModel
+        ? input.resolveCurrentModel(s.modelRef, s.modelVersionRef)
+        : portableCurrentModel(spec, models, s.modelRef, s.modelVersionRef, organizationId),
     );
     let state: ProjectViewPreview["state"] = "compiled_review";
     let columns: ProjectViewPreview["columns"] = [];
@@ -152,8 +192,19 @@ export function previewViews(input: {
         organizationId,
         scoped.flatMap((x) => (x.state === "checked" ? [x.model] : [])),
       );
+      const ids = new Map(
+        scoped.flatMap((x, i) => {
+          const dep = spec.dependencies.models.find((m) => m.ref === view.scope[i]?.modelRef);
+          return x.state === "checked" && dep
+            ? [[`model:${dep.definition.key}`, x.model.id] as const]
+            : [];
+        }),
+      );
       const compiled = compileBusinessViewPlan({
-        plan: { ...view.plan, testVariables: tests },
+        plan: {
+          ...(input.resolveCurrentModel ? nativePlan(view, ids) : view.plan),
+          testVariables: tests,
+        },
         catalog,
         organizationId,
       });

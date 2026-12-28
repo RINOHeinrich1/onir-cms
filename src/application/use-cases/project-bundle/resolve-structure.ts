@@ -16,7 +16,7 @@ import type { ProjectPreviewDependencies } from "./preview-resolution";
 
 /** These identities are NEVER a public API result nor a writable plan. New
  * resources use symbolic refs; no UUID/version is invented or reserved. */
-type StructuralTarget =
+export type StructuralTarget =
   | {
       kind: "template";
       operation: "reuse" | "install";
@@ -449,5 +449,13 @@ export async function inspectProjectStructure(
     }),
     items: ordered,
   };
-  return { ok: true as const, preview, draft, structure, spec, structuralTargets };
+  return {
+    ok: true as const,
+    preview,
+    draft,
+    structure,
+    spec,
+    structuralTargets,
+    structuralFacts: facts,
+  };
 }

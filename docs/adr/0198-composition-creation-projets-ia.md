@@ -637,3 +637,83 @@ prévoit ni persistance, ni exécution, ni migration.
   et le provisioner devront tout reconstituer dans leur contexte de
   sécurité. Aucun accès aux données métier, aux secrets ou au réseau
   supplémentaire, aucun débit IA, aucun changement de RBAC/RLS ou SDK.
+
+### UI05-C3-B2 — Résolution des candidats fonctionnels
+
+Base C3-B1 : b0f6244c. Une identité structurelle ne suffit pas à
+rendre un projet fonctionnel : la version historique d'une fiche
+n'est pas nécessairement la version active du catalogue de calcul,
+un binding n'est pas une publication et un identifiant portable
+n'est jamais une autorisation de lire une fiche locale.
+
+- POST `/api/project-bundles/plan/functional` : même enveloppe stricte
+  `{bundle,choices,basisHash?}`, mêmes droits/400/409/no-store.
+  Réponse publique `{ok:true,preview,draft,structure,functional}`.
+  Le serveur recompose C2/C3-A/B1 depuis un seul snapshot RLS. Les
+  métadonnées des defaults de binding, déjà lues et empreintées par
+  C2-C, restent privées et sont réutilisées sans seconde lecture.
+  `/resolve`, `/plan`, `/plan/structure` restent inchangés.
+- Projection `functionalVersion:1`, stage functional_resolution,
+  éléments de décision corrélés aux clés C3-A (configuration :
+  élément automatique distinct). Empreinte functionalHash séparée,
+  dépendant de structuralHash, des états/codes et de leur ordre
+  canonique ; elle n'est ni une preuve, ni un reçu, ni un hash de
+  commit. Statuts blocked/choices_required/resolution_required/
+  candidates_checked. Ce dernier atteste seulement des candidats
+  structurels et fonctionnels de ce lot, pas des décisions
+  opérationnelles B3. Un projet spécifique sans rattachement local
+  d’utilisateur, ou des champs projet à normaliser, restent en revue.
+  Toujours readyToProvision=false ; aucun
+  planHash, proof, expiresAt, ID cible, SQL ou valeur métier ajouté.
+- Fiches livrées : validation native des données et statuts sur la
+  définition exacte sélectionnée (courante, historique ou snapshot
+  exporté avec origine résolue), composition via le résolveur natif
+  sur un adaptateur en mémoire. Les marqueurs d'assets sont projetés
+  en URL inerte, validation de forme uniquement. Une normalisation
+  qui changerait les valeurs, même un trim/une omission, reste en
+  revue ; aucune réécriture silencieuse, aucune lecture de fiches
+  existantes. Les fiches archivées et refs externes restent en
+  attente d'une décision/mapping explicites, pas de consentement
+  inventé. Un snapshot sans origine reste sans origine.
+- Sources unifiées : cible courante sélectionnée, références de
+  fiches livrées vérifiées et sélectionnées, projection avec clés
+  natives et refs de lignes symboliques. Validation native des
+  chemins/politiques, sans élargir selected vide vers all, ni
+  réactiver une source désactivée, ni lever un plafond de champ
+  parent. La configuration doit repasser la validation native
+  avec cette projection. Les sources historiques sont préservées
+  comme intentions, pas réactivées ni substituées au runtime
+  unifié. Les refs de connaissances/médias, sélecteurs historiques
+  globaux sans inventaire défini et modèles de sources legacy
+  non résolus restent en revue, sans lookup externe.
+- Vues métier : recompilation native des plans sur les identités
+  courantes exactes des modèles sélectionnés ; substitution des
+  seules références DSL source/champ, jamais des valeurs de
+  test, littérales ou paramètres. Une version historique identique
+  en définition mais distincte en identité de version ne peut
+  servir de version courante. Sur les nouveaux modèles, identités
+  et version de simulation restent symboliques (pas d'UUID ou
+  numéro réservé) et recompile obligatoire sur les cibles finales.
+  Protection owner/registered, paramètres actor/system uniquement
+  issus du serveur de simulation, colonnes et visualisation
+  vérifiées comme en C2-C. Aucun SQL métier exécuté ; aucune
+  cardinalité, donnée ou publication revendiquée.
+- Attachements et bindings : vue sélectionnée et compilée, politique
+  native et consommateur chat vérifiés, désactivation préservée.
+  Mapping fiche/conditions compilés sur les cibles courantes et
+  contrat du manifeste exact ; binding business_view exige
+  attachement sélectionné et actif, paramètres et contrat natifs.
+  Default fiche global non adopté : masque candidat explicite.
+  Default business_view non masquable demeure bloquant ; un lien
+  laissé unbound ne doit pas hériter d'un nouvel attachement.
+  Les publications et tests runtime sur des ressources créées
+  restent à faire ; attachements externes sans mapping restent
+  non résolus.
+- B2 n'ajoute pas les opérations de mapping externe/extension ACL
+  aux choix C3-A. Ces décisions devront être explicites avant
+  un plan autorisant leur matérialisation, ou le Spec devra être
+  adapté. B3 traitera octets, intégrations, secrets, routes IA
+  et capacité ; C3-C le reçu et la revalidation ; D l'écriture
+  native et atomique. Aucune activation, aucun appel IA ni débit,
+  migration, modification des droits/RLS, Skill/SDK, publication
+  ou déploiement.

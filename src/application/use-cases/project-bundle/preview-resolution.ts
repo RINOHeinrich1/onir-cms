@@ -5,7 +5,10 @@ import type {
   FicheCollecteVersion,
 } from "@/application/ports/fiche-collecte-repository";
 import type { ProjectAccessPreviewReader } from "@/application/ports/project-access-preview-reader";
-import type { ProjectBindingPreviewReader } from "@/application/ports/project-binding-preview-reader";
+import type {
+  BindingDefaultFact,
+  ProjectBindingPreviewReader,
+} from "@/application/ports/project-binding-preview-reader";
 import type { ProjectOperationalPreviewReader } from "@/application/ports/project-operational-preview-reader";
 import type { ProjectTemplateCatalogReader } from "@/application/ports/project-template-catalog-repository";
 import { canonicalBundleJson } from "@/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
@@ -50,6 +53,7 @@ export type ProjectStructuralFacts = {
   models: ReadonlyMap<string, FicheCollecte>;
   versions: ReadonlyMap<string, FicheCollecteVersion>;
   privacy: ReadonlyMap<string, Confidentialite>;
+  bindingDefaults: readonly BindingDefaultFact[] | null;
 };
 export type ProjectPreviewResult =
   | { ok: false; issues: readonly ProjectDiagnostic[] }
@@ -264,6 +268,7 @@ export async function inspectProjectResolutionForPlanner(
         models: models.localTargets,
         versions: models.versionTargets,
         privacy: privacy.targets,
+        bindingDefaults: bindings.defaults,
       },
     };
   });
