@@ -68,10 +68,22 @@ type Channel = JsonObject & {
   identificationMode: string;
   enabled: boolean;
   templateRef: string | null;
+  params: JsonObject;
+  privacyRef: string | null;
+  widgetConfig: JsonObject;
+};
+export type ProjectTemplateDependency = Ref & {
+  publisherId: string;
+  key: string;
+  version: string;
+  manifestSha256?: string;
+  packageAssetRef?: string;
 };
 type Model = Ref & {
   definition: JsonObject & { key: string };
   ownershipPolicy: "shared" | "owner" | "legacy_unknown";
+  scope: { mode: "global" | "restricted"; links?: readonly "self"[] };
+  defaultScope: { mode: "global" | "restricted" | "none"; links?: readonly "self"[] };
 };
 type Version = Ref & {
   modelRef: ProjectReference;
@@ -117,7 +129,7 @@ export type ProjectSpec = Readonly<{
     legacySources: LegacySources;
   };
   dependencies: Readonly<{
-    templates: readonly Ref[];
+    templates: readonly ProjectTemplateDependency[];
     models: readonly Model[];
     modelVersions: readonly Version[];
     privacyPolicies: readonly Ref[];
@@ -187,3 +199,34 @@ export type ProjectProvisioningResult = Readonly<{
   resources: readonly { kind: string; ref: ProjectReference; targetId: string }[];
   diagnostics: readonly ProjectDiagnostic[];
 }>;
+
+/** C1 is a fresh, read-only observation; not a persistent plan/receipt and not
+ * consumable by any commit/provisioning route. No local target IDs in output. */
+export type ProjectTemplatePreview = ProjectTemplateResolution &
+  Readonly<{
+    origin: "platform" | "organization" | null;
+    catalogRevision: number | null;
+    channels: readonly {
+      surface: "page" | "widget";
+      state: "checked" | "pending" | "incompatible";
+    }[];
+  }>;
+export type ProjectModelPreview = Readonly<{
+  ref: ProjectReference;
+  availability: "absent" | "present" | "unresolved";
+  decision: "create_candidate" | "reuse_review" | "collision" | "blocked";
+  versions: readonly {
+    ref: ProjectReference;
+    state: "structural_match" | "missing" | "ambiguous" | "pending";
+  }[];
+}>;
+export type ProjectResolutionPreview = Readonly<
+  ResolutionBase & {
+    stage: "dependency_preview";
+    status: "blocked" | "choices_required";
+    readyToProvision: false;
+    previewHash: string;
+    templates: readonly ProjectTemplatePreview[];
+    models: readonly ProjectModelPreview[];
+  }
+>;

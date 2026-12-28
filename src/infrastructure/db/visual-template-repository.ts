@@ -333,6 +333,15 @@ export function pgVisualTemplateRepository(
       const platform = getPlatformPool();
       let organizationIds: string[];
       try {
+        // PLATFORM_DATABASE_URL may fall back to DATABASE_URL. Never treat a
+        // tenant-filtered read (even zero rows) as a successful global install.
+        const permission = await platform.query<{ filtered: boolean }>(
+          "SELECT row_security_active('public.organizations'::regclass) AS filtered",
+        );
+        if (permission.rows[0]?.filtered !== false)
+          throw new Error(
+            "Platform template assignment requires an unfiltered organizations reader",
+          );
         const { rows } = await platform.query<{ id: string }>("SELECT id FROM organizations");
         organizationIds = rows.map((row) => row.id);
       } finally {

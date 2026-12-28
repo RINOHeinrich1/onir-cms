@@ -209,7 +209,7 @@ export function parseCatalogCriteria(raw: unknown): CatalogCriteria | null {
 /** Stored manifests are normalized by import (dataContracts, not raw data).
  * Revalidate their shape for the recommendation projection only; NEVER rewrite
  * the stored document or its digest. Older invalid shapes remain manual-only. */
-function manifestOf(row: ImportedCatalogVersion): TemplateManifest | null {
+export function validatedCatalogManifest(row: ImportedCatalogVersion): TemplateManifest | null {
   if (!record(row.manifest)) return null;
   const source = row.manifest;
   if (
@@ -274,7 +274,7 @@ export function projectTemplateCatalog(input: {
     (row) => row.ownerOrganizationId === null || row.ownerOrganizationId === input.organizationId,
   );
   const entries: ProjectTemplateCatalogEntry[] = versions.map((row) => {
-    const manifest = manifestOf(row);
+    const manifest = validatedCatalogManifest(row);
     const technical = manifest ? technicalOf(manifest) : null;
     const diagnostics: string[] = [];
     if (!manifest || !technical) diagnostics.push("manifest_invalid");

@@ -148,3 +148,59 @@ et permissions ; santé inconnue ou critères absents ne permettent pas la
 sélection. Le précontrôle n'est pas le résolveur final et ne consomme aucun token.
 Voir [contrat et API](../project-template-catalog.md). Aucun changement du moteur
 IA, de la sécurité bundle V1, des parcours manuels ou des compteurs.
+
+### UI05-C1 — Aperçu déterministe des dépendances (avant plan exécutable)
+
+Implémentation limitée à une pré-résolution en lecture seule, commune au futur
+import de projet et au futur moteur IA. Entrée HTTP authentifiée :
+`POST /api/project-bundles/resolve`, JSON `onir.project-bundle` v1 (pas le bundle
+chatbot historique ; l'adaptateur B1 reste distinct), 5 Mio maximum.
+L'organisation et l'acteur proviennent exclusivement de la session. Droits
+natifs de création/lecture et lecture des ressources requis ; l'installation
+reste une permission indépendante. Aucun endpoint d'installation, d'appel IA
+ou de provisioning n'est appelé par ce flux.
+
+- Catalogue : identité exacte éditeur/clé/version, empreinte facultative
+  pour lever une ambiguïté de package réel. Jamais de remplacement silencieux
+  par une autre version. Un descripteur connu sans package reste une dépendance
+  non résolue ; indisponibilité, santé et compatibilité sont indépendantes.
+  Les capacités descriptives (généraliste ou spécialisé) ne sont pas des
+  restrictions métier : seuls les contrats techniques vérifiés servent à
+  ce préflight. Paramètres déclarés, surfaces, modes d'identification,
+  position du widget et existence/provider du binding sont contrôlés contre
+  le manifeste exact, y compris pour les canaux dormants. Une compatibilité
+  positive est limitée à ce périmètre ; elle ne valide ni les octets du package
+  ni la publication effective des données.
+- Modèles : validation native de la définition, lecture par clé dans le
+  tenant, comparaison structure/politique/retrieval et versions historiques.
+  Un doublon structurel n'est pas une autorisation de réutilisation de données.
+  Une collision exige une décision ; aucun changement de portée, aucune
+  conversion owner/shared, aucun rapprochement par numéro de version étranger.
+  Un historique sans retrieval vérifiable demeure à résoudre.
+- Inventaire dans la même transaction PostgreSQL REPEATABLE READ READ ONLY,
+  contexte tenant transactionnel, sans cache modèle. Les valeurs locales de
+  rattachement ne sont pas remises au client. Les assets ne sont pas récupérés
+  ni téléchargés ; une référence à un asset n'est pas la preuve de ses octets.
+- Sortie `ProjectResolutionPreview` stateless (revision 1, jamais une révision
+  persistante), `stage=dependency_preview`, `readyToProvision=false`, statut
+  `blocked` ou `choices_required`. `previewHash` est une empreinte déterministe
+  des observations liées à l'acteur et au tenant, pas un MAC, une preuve de
+  consentement, un reçu de commit ni un `planHash`. Un futur commit devra
+  relire les faits et produire son propre reçu périssable. Réponse no-store.
+- Résolution des sources, privacy, secrets, ressources, validation du plan
+  DSL/attachements/paramètres réservés, schéma registered/profil, validation
+  native complète de configuration et de routing IA, puis provisioning sont
+  encore à réaliser. Diagnostics explicites ; C1 ne produit **jamais**
+  de plan prêt. A1 (refus registered bundle historique) reste en vigueur.
+
+Le garde de l'assignation initiale des templates plateforme refuse désormais
+une connexion dont les lectures organisations sont filtrées par RLS (y compris
+fallback de configuration au rôle runtime) ; l'import utilise sa compensation
+existante. Aucun changement de privilège ou de politique RLS.
+
+Ce lot sans IA n'implémente ni budget par phase/session, ni corrélation de
+consommation : les décisions de comptage de §9 restent à arrêter avant le
+planificateur IA. Le prochain lot de résolution native ne doit pas déclarer
+un projet prêt tant que ces dépendances fonctionnelles et politiques n'ont
+pas été validées. Pas de changement du parcours existant, de publication npm,
+ni de qualification préproduction dans C1.

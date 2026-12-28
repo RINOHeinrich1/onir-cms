@@ -1,0 +1,143 @@
+import { createHash } from "node:crypto";
+import { type Actor, actorCan, assertCan, organizationOf } from "@/application/actor";
+import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
+import type { ProjectTemplateCatalogReader } from "@/application/ports/project-template-catalog-repository";
+import { canonicalBundleJson } from "@/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
+import type {
+  ProjectDiagnostic,
+  ProjectResolutionDiagnostic,
+  ProjectResolutionPreview,
+} from "@/domain/project-bundle/contracts";
+import type { ProjectContractValidation } from "@/infrastructure/project-bundle/parse-project-bundle";
+import { previewModels } from "./preview-models";
+import { previewTemplates } from "./preview-templates";
+
+export type ProjectPreviewReaders = {
+  catalogue: ProjectTemplateCatalogReader;
+  models: Pick<FicheCollecteRepository, "findByKey" | "listVersions">;
+};
+export type ProjectPreviewDependencies = {
+  parse: (text: string) => ProjectContractValidation;
+  snapshot: <T>(org: string, read: (readers: ProjectPreviewReaders) => Promise<T>) => Promise<T>;
+  ownershipEnabled: boolean;
+};
+export type ProjectPreviewResult =
+  | { ok: false; issues: readonly ProjectDiagnostic[] }
+  | { ok: true; preview: ProjectResolutionPreview };
+
+/** Read-only use case. The JSON is parsed server-side; identities and rights
+ * come from actor. No install/provision/AI dependencies are available here. */
+export async function previewProjectResolution(
+  deps: ProjectPreviewDependencies,
+  actor: Actor,
+  text: string,
+): Promise<ProjectPreviewResult> {
+  assertCan(actor, "links:create");
+  assertCan(actor, "project:read");
+  assertCan(actor, "project:write");
+  const organizationId = organizationOf(actor);
+  const parsed = deps.parse(text);
+  if (!parsed.ok) return { ok: false, issues: parsed.issues };
+  const { spec } = parsed.bundle;
+  const d = spec.dependencies;
+  // Retain bounded native structural inspection limits.
+  if (d.templates.length > 20 || d.models.length > 20 || d.modelVersions.length > 100)
+    return {
+      ok: false,
+      issues: [{ code: "resolution_dependency_limit", path: "/spec/dependencies" }],
+    };
+  if (d.templates.length) assertCan(actor, "visualtemplates:list");
+  if (d.models.length) assertCan(actor, "fiches_collecte:read");
+  return deps.snapshot(organizationId, async (readers) => {
+    const diagnostics: ProjectResolutionDiagnostic[] = parsed.diagnostics.filter(
+      (item) =>
+        item.code !== "authorization_and_resolution_required" &&
+        item.code !== "template_catalog_resolution_required",
+    );
+    const diagnostic = (
+      code: string,
+      path: string,
+      kind: ProjectResolutionDiagnostic["kind"] = "resolution_required",
+    ) => {
+      if (!diagnostics.some((d) => d.code === code && d.path === path && d.kind === kind))
+        diagnostics.push({ code, path, kind });
+    };
+    // Both inventories and all version reads are one snapshot in production.
+    const imported = d.templates.length
+      ? await readers.catalogue.listVisibleVersions(organizationId)
+      : [];
+    const known = d.templates.length ? await readers.catalogue.listKnownRevisions() : [];
+    const templates = previewTemplates({
+      spec,
+      organizationId,
+      canInstall: actorCan(actor, "visualtemplates:install"),
+      imported,
+      known,
+      diagnostic,
+    });
+    const models = await previewModels({
+      spec,
+      actor,
+      organizationId,
+      ownershipEnabled: deps.ownershipEnabled,
+      models: readers.models,
+      diagnostic,
+    });
+
+    // Complete accounting of unresolved areas: this preview is deliberately
+    // not a native functional validation, commit receipt, or provisioning plan.
+    if (d.privacyPolicies.length)
+      diagnostic("privacy_resolution_required", "/spec/dependencies/privacyPolicies");
+    if (d.assets.length)
+      diagnostic("asset_bytes_verification_required", "/spec/dependencies/assets");
+    if (d.recordReferences.length)
+      diagnostic("record_target_resolution_required", "/spec/dependencies/recordReferences");
+    if (d.sourceResources.length)
+      diagnostic("source_target_resolution_required", "/spec/dependencies/sourceResources");
+    if (d.secrets.length)
+      diagnostic("secret_slots_resolution_required", "/spec/dependencies/secrets");
+    if (spec.records.length) diagnostic("record_native_validation_required", "/spec/records");
+    if (spec.bindings.length)
+      diagnostic("binding_native_publication_validation_required", "/spec/bindings");
+    if (spec.businessViews.length)
+      diagnostic("view_native_compilation_required", "/spec/businessViews");
+    if (spec.attachments.length)
+      diagnostic("attachment_native_policy_validation_required", "/spec/attachments");
+    if (spec.webhooks.length) diagnostic("webhook_native_validation_required", "/spec/webhooks");
+    if (
+      spec.project.registration.kind === "explicit" &&
+      (spec.project.registration.profileModelRef !== null ||
+        Object.values(spec.project.channels).some((c) => c.identificationMode === "registered"))
+    )
+      diagnostic("registered_native_policy_validation_required", "/spec/project/registration");
+    diagnostic("project_native_configuration_validation_required", "/spec/project");
+    diagnostic("ai_routing_resolution_required", "/spec/project/ai");
+    diagnostic("provisioning_not_implemented", "/spec");
+
+    const facts: Omit<ProjectResolutionPreview, "previewHash"> = {
+      resolutionVersion: 1,
+      stage: "dependency_preview",
+      readyToProvision: false,
+      status: diagnostics.some((d) => d.kind === "blocking") ? "blocked" : "choices_required",
+      specHash: parsed.specHash,
+      revision: 1,
+      organizationId,
+      actorId: actor.id,
+      diagnostics,
+      templates: templates.templates,
+      models: models.models,
+    };
+    // A deterministic observation fingerprint, not a MAC or a ready-plan hash.
+    // Future commit must re-read authoritative facts and issue its own receipt.
+    const previewHash = `sha256:${createHash("sha256")
+      .update(
+        canonicalBundleJson({
+          facts,
+          templateObservations: templates.observations,
+          modelObservations: models.observations,
+        }),
+      )
+      .digest("hex")}`;
+    return { ok: true, preview: { ...facts, previewHash } };
+  });
+}
