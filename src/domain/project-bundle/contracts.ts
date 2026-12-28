@@ -100,6 +100,7 @@ type Model = Ref & {
 };
 type Version = Ref & {
   modelRef: ProjectReference;
+  sourceVersion?: number;
   definition: ProjectModelDefinition;
   retrievalState: "declared" | "legacy_unknown";
 };

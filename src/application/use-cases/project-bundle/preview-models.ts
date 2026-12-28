@@ -1,5 +1,8 @@
 import { type Actor, actorCan } from "@/application/actor";
-import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
+import type {
+  FicheCollecteRepository,
+  FicheCollecteVersion,
+} from "@/application/ports/fiche-collecte-repository";
 import { canonicalBundleJson } from "@/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
 import { type FicheCollecte, validateFicheCollecte } from "@/domain/entities/fiche-collecte";
 import type { ProjectModelPreview, ProjectSpec } from "@/domain/project-bundle/contracts";
@@ -12,7 +15,7 @@ import {
   scopeVisible,
 } from "./preview-model-policy";
 
-const shape = (v: Readonly<Record<string, unknown>>) => ({
+export const modelDefinitionShape = (v: Readonly<Record<string, unknown>>) => ({
   key: v.key,
   label: v.label,
   description: v.description,
@@ -38,6 +41,7 @@ export async function previewModels(input: {
   const result: ProjectModelPreview[] = [];
   const observations: unknown[] = [];
   const localTargets = new Map<string, FicheCollecte>();
+  const versionTargets = new Map<string, FicheCollecteVersion>();
   const compositionBlocked = inspectModelComposition(spec, diagnostic);
   const retrievals = new Map<string, ReturnType<typeof inspectRetrieval>>();
   const canWrite =
@@ -132,7 +136,7 @@ export async function previewModels(input: {
     }
     // Use the native normalized definition only for validation, not to replace
     // the Spec. A normalization that changes semantics must be reviewed.
-    if (!same(shape(validated.value), shape(m.definition)))
+    if (!same(modelDefinitionShape(validated.value), modelDefinitionShape(m.definition)))
       diagnostic("model_normalization_review_required", path);
     const existing = await input.models.findByKey(organizationId, m.definition.key);
     if (!existing) {
@@ -162,7 +166,7 @@ export async function previewModels(input: {
       id: existing.id,
       version: existing.version,
       updatedAt: existing.updatedAt,
-      definition: shape(existing),
+      definition: modelDefinitionShape(existing),
       retrieval: existing.retrieval ?? null,
       ownership: existing.ownershipPolicy ?? "shared",
       scope: existing.scopeMode ?? "global",
@@ -178,7 +182,7 @@ export async function previewModels(input: {
       observed.scope === m.scope.mode &&
       observed.defaultScope === m.defaultScope.mode;
     const structureMatches =
-      same(observed.definition, shape(m.definition)) &&
+      same(observed.definition, modelDefinitionShape(m.definition)) &&
       same(observed.retrieval, m.definition.retrieval ?? null);
     if (!policyMatches || !structureMatches) {
       diagnostic(!policyMatches ? "model_policy_collision" : "model_definition_collision", path);
@@ -212,7 +216,7 @@ export async function previewModels(input: {
               row.ficheCollecteId === existing.id &&
               Number.isSafeInteger(row.version) &&
               row.version > 0 &&
-              same(shape(row), shape(v.definition)),
+              same(modelDefinitionShape(row), modelDefinitionShape(v.definition)),
           );
           observations.push({
             index,
@@ -222,7 +226,7 @@ export async function previewModels(input: {
                 id: row.id,
                 version: row.version,
                 createdAt: row.createdAt,
-                definition: shape(row),
+                definition: modelDefinitionShape(row),
               }))
               .sort((a, b) => a.version - b.version),
           });
@@ -238,10 +242,14 @@ export async function previewModels(input: {
               state === "missing" ? "model_version_missing" : "model_version_ambiguous",
               vPath,
             );
-          else diagnostic("model_version_reuse_review_required", vPath);
+          else {
+            const match = matches[0];
+            if (match) versionTargets.set(v.ref, match);
+            diagnostic("model_version_reuse_review_required", vPath);
+          }
         }
     }
     add("present", "reuse_review");
   }
-  return { models: result, observations, localTargets, retrievals };
+  return { models: result, observations, localTargets, retrievals, versionTargets };
 }

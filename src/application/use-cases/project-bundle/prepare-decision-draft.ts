@@ -2,6 +2,7 @@ import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import type {
   ProjectDiagnostic,
   ProjectResolutionPreview,
+  ProjectSpec,
 } from "@/domain/project-bundle/contracts";
 import type { ProjectDecision, ProjectDecisionDraft } from "@/domain/project-bundle/decision-draft";
 import { parseProjectDecisionRequest } from "@/infrastructure/project-bundle/parse-project-decision-request";
@@ -9,6 +10,7 @@ import { decisionDigest, decisionProposals } from "./decision-proposals";
 import {
   inspectProjectResolutionForPlanner,
   type ProjectPreviewDependencies,
+  type ProjectStructuralFacts,
 } from "./preview-resolution";
 
 export type ProjectDecisionResult =
@@ -22,6 +24,23 @@ export async function prepareProjectDecisionDraft(
   actor: Actor,
   text: string,
 ): Promise<ProjectDecisionResult> {
+  const result = await inspectProjectDecisionDraft(deps, actor, text);
+  return result.ok ? { ok: true, preview: result.preview, draft: result.draft } : result;
+}
+
+type DecisionInspection =
+  | Extract<ProjectDecisionResult, { ok: false }>
+  | (Extract<ProjectDecisionResult, { ok: true }> & {
+      spec: ProjectSpec;
+      structuralFacts: ProjectStructuralFacts;
+    });
+
+/** Internal composition entry point; no second snapshot, no submitted facts. */
+export async function inspectProjectDecisionDraft(
+  deps: ProjectPreviewDependencies,
+  actor: Actor,
+  text: string,
+): Promise<DecisionInspection> {
   assertCan(actor, "links:create");
   assertCan(actor, "project:read");
   assertCan(actor, "project:write");
@@ -97,6 +116,5 @@ export async function prepareProjectDecisionDraft(
     decisions,
     activation,
   };
-  // Return public C2 diagnostics unchanged, never the internal parsed Spec.
-  return { ok: true, preview, draft };
+  return { ok: true, preview, draft, spec, structuralFacts: observed.structuralFacts };
 }

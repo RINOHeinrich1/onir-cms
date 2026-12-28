@@ -5,7 +5,7 @@ import {
   privacyValue,
   validPrivacyLink,
 } from "@/application/use-cases/chatbot-bundle/portable-privacy";
-import { validateConfidentialite } from "@/domain/entities/confidentialite";
+import { type Confidentialite, validateConfidentialite } from "@/domain/entities/confidentialite";
 import type {
   ProjectPrivacyPreview,
   ProjectResolutionDiagnostic,
@@ -28,6 +28,7 @@ export async function previewPrivacy(input: {
   const { spec, actor, organizationId, reader, diagnostic } = input;
   const result: ProjectPrivacyPreview[] = [];
   const observations: unknown[] = [];
+  const targets = new Map<string, Confidentialite>();
   const titles = new Map<string, number>();
   for (const p of spec.dependencies.privacyPolicies) {
     const title = p.titre.trim().toLowerCase();
@@ -88,8 +89,9 @@ export async function previewPrivacy(input: {
       add("collision");
       continue;
     }
+    targets.set(p.ref, existing);
     diagnostic("privacy_reuse_confirmation_required", path);
     add("reuse_review");
   }
-  return { privacy: result, observations };
+  return { privacy: result, observations, targets };
 }

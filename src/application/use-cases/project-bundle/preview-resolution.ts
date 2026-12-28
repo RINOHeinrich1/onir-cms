@@ -1,17 +1,23 @@
 import { createHash } from "node:crypto";
 import { type Actor, actorCan, assertCan, organizationOf } from "@/application/actor";
-import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
+import type {
+  FicheCollecteRepository,
+  FicheCollecteVersion,
+} from "@/application/ports/fiche-collecte-repository";
 import type { ProjectAccessPreviewReader } from "@/application/ports/project-access-preview-reader";
 import type { ProjectBindingPreviewReader } from "@/application/ports/project-binding-preview-reader";
 import type { ProjectOperationalPreviewReader } from "@/application/ports/project-operational-preview-reader";
 import type { ProjectTemplateCatalogReader } from "@/application/ports/project-template-catalog-repository";
 import { canonicalBundleJson } from "@/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
+import type { Confidentialite } from "@/domain/entities/confidentialite";
+import type { FicheCollecte } from "@/domain/entities/fiche-collecte";
 import type {
   ProjectDiagnostic,
   ProjectResolutionDiagnostic,
   ProjectResolutionPreview,
   ProjectSpec,
 } from "@/domain/project-bundle/contracts";
+import type { ImportedCatalogVersion } from "@/domain/project-template-catalog";
 import type { ProjectContractValidation } from "@/infrastructure/project-bundle/parse-project-bundle";
 import { previewAccess } from "./preview-access";
 import { previewBindings } from "./preview-bindings";
@@ -37,6 +43,14 @@ export type ProjectPreviewDependencies = {
   chatViewsEnabled?: boolean;
   searchPilotEnabled?: (organizationId: string) => boolean;
 };
+/** Private identities captured by the same RLS snapshot as the C2 facts.
+ * Never serialize these maps or accept them from an HTTP request. */
+export type ProjectStructuralFacts = {
+  templates: ReadonlyMap<string, ImportedCatalogVersion>;
+  models: ReadonlyMap<string, FicheCollecte>;
+  versions: ReadonlyMap<string, FicheCollecteVersion>;
+  privacy: ReadonlyMap<string, Confidentialite>;
+};
 export type ProjectPreviewResult =
   | { ok: false; issues: readonly ProjectDiagnostic[] }
   | { ok: true; preview: ProjectResolutionPreview };
@@ -60,7 +74,12 @@ export async function inspectProjectResolutionForPlanner(
   text: string,
 ): Promise<
   | { ok: false; issues: readonly ProjectDiagnostic[] }
-  | { ok: true; preview: ProjectResolutionPreview; spec: ProjectSpec }
+  | {
+      ok: true;
+      preview: ProjectResolutionPreview;
+      spec: ProjectSpec;
+      structuralFacts: ProjectStructuralFacts;
+    }
 > {
   assertCan(actor, "links:create");
   assertCan(actor, "project:read");
@@ -236,6 +255,16 @@ export async function inspectProjectResolutionForPlanner(
         }),
       )
       .digest("hex")}`;
-    return { ok: true, preview: { ...facts, previewHash }, spec };
+    return {
+      ok: true,
+      preview: { ...facts, previewHash },
+      spec,
+      structuralFacts: {
+        templates: templates.structuralTargets,
+        models: models.localTargets,
+        versions: models.versionTargets,
+        privacy: privacy.targets,
+      },
+    };
   });
 }

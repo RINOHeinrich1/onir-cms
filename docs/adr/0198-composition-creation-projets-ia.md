@@ -554,3 +554,86 @@ de la réponse générée par l'IA.
   par rapport à V1 et revalidation. Aucune migration, écriture métier,
   installation, accès réseau, consommation IA, modification du Skill/SDK,
   publication npm ou déploiement.
+
+### UI05-C3-B1 — Identification des cibles structurelles
+
+Base C3-A : f2816ee5. C3-B distingue B1 (structure), B2 (données et
+graphe fonctionnel), B3 (octets, intégrations, secrets, IA et capacités
+réelles). C3-C reste le seul futur lot autorisant un plan signé ; D
+matérialisera transactionnellement le même contrat portable. B1 ne
+prévoit ni persistance, ni exécution, ni migration.
+
+- Nouvelle projection POST `/api/project-bundles/plan/structure`. Même
+  enveloppe stricte `{bundle,choices,basisHash?}`, mêmes droits et mêmes
+  refus 400/409 que C3-A. Recompose le brouillon depuis UN snapshot
+  serveur RLS, sans accepter de preview, cible native ou hash structurel
+  client. `/resolve` et `/plan` conservent leurs formes et diagnostics ;
+  les empreintes des templates incluent désormais aussi l'identité
+  d'assignation, propriétaire et métadonnées entry/integrity/protocole.
+  Un ancien basis concernant ces cibles doit donc être rafraîchi.
+- Réponse publique `{ok:true,preview,draft,structure}` avec
+  `structureVersion:1`, `stage:"structural_resolution"`, empreintes
+  basis/draft/structural et éléments corrélés aux clés de décision C3-A.
+  `targets_identified` signifie uniquement que les cinq familles
+  structurelles sont identifiées ; les décisions fonctionnelles et
+  opérationnelles peuvent encore être manquantes. Les autres statuts
+  sont blocked/choices_required/resolution_required. Les éléments
+  identifiés distinguent existing_target, installation_candidate,
+  creation_candidate et profile_assignment_candidate. Aucun ready,
+  aucun planHash/reçu, readyToProvision=false systématique.
+  Les identités locales et le Spec restent internes. Aucun UUID de
+  création ni numéro historique futur inventé ou réservé.
+- Le serveur épingle, si explicitement sélectionné, le template de même
+  éditeur/clé/version/manifeste, visible dans l'organisation, activé et
+  sain. Réemploi installé et demande future d'installation restent
+  distincts ; droit visualtemplates:install obligatoire pour cette
+  dernière. Le catalogue descriptif sans package, une ambiguïté ou
+  santé inconnue ne donne aucune cible. L'identification est celle des
+  métadonnées vérifiées (pas preuve de présence des octets). Assets de
+  paramètres, package et contrôle physique restent B3.
+- Un modèle nouveau conserve clé, propriété, scope et defaultScope
+  déclarés (self uniquement symbolique, aucune extension d'un modèle
+  local). Normalisation ou retrieval par défaut non explicitement
+  représentés restent en revue ; l'utilisateur devra préciser sa
+  déclaration. Un modèle existant doit être structurellement identique,
+  même politique et retrieval, avec version courante exacte. Aucune
+  écriture de sa définition, histoire, propriété ou ACL. Un réemploi
+  C3-A ne constitue PAS un consentement à étendre le modèle ou le scope
+  par défaut : les réemplois restreints restent
+  model_existing_acl_decision_required jusqu'à une décision explicite
+  dédiée ou une autre spécification. Aucun contournement par le profil.
+  La création future ne doit pas appeler le writer V1 en supposant qu'il
+  conserve un scope global : ce writer force un confinement restreint.
+  Les enfants explicites doivent également avoir une cible ou un
+  candidat identifié.
+- Une version historique est résolue par correspondance unique de
+  définition et parent exact. Le numéro exporté n'est jamais un numéro
+  local autorisant un lookup. On conserve l'ID de ligne/numéro/horodatage
+  réel en interne ; une version nouvelle reste symbolique. Absence,
+  ambiguïté, alias de deux refs vers une même version, incohérence avec
+  le parent ou retrieval historique non représentable ne sont jamais
+  corrigés par un choix arbitraire. Le repository historique ne stocke
+  pas de retrieval indépendant ; `model_version_definition_only`
+  signifie précisément une définition seulement, pas une preuve de
+  retrieval historique. Si le Spec en déclare un explicitement, même
+  pour un nouveau modèle, la résolution demeure incomplète. Aucun
+  ajout à l'histoire d'un modèle réemployé.
+- Confidentialité : exactitude native et identité locale seulement,
+  aucune substitution par titre, modification de texte ou réactivation.
+  Politique nouvelle identifiée par intention, sans ID. Le reader
+  natif de confidentialité est filtré par organisation (et vérification
+  d'organisation dans C2), sans introduire de nouvelle RLS. Profil :
+  choix distinct, modèle shared et cible structurelle identifiée,
+  absence d'affectation dans cette organisation, y compris projet
+  inactif. Préservation stricte de registered/approbation/2FA, y compris
+  canaux dormants. L'exclusivité devra être reverrouillée/revalidée
+  au commit ; aucune création ni réservation de profil en B1.
+- `structuralHash` sépare son domaine et couvre le draft frais (lui-même
+  lié à l'acteur, rôle, organisation et Spec) ainsi que la projection
+  et les cibles privées canoniques. Ordre des choix non autoritaire.
+  Il reste un hash comparatif, ni MAC, ni reçu, ni capacité, ni
+  autorisation. Aucune route d'écriture. B2/B3 doivent vérifier le
+  graphe de consommation et les autres dépendances réelles ; C3-C
+  et le provisioner devront tout reconstituer dans leur contexte de
+  sécurité. Aucun accès aux données métier, aux secrets ou au réseau
+  supplémentaire, aucun débit IA, aucun changement de RBAC/RLS ou SDK.

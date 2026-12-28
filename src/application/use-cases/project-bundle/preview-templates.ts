@@ -103,6 +103,8 @@ export function previewTemplates(input: {
   const result: ProjectTemplatePreview[] = [];
   const observations: unknown[] = [];
   const targets = new Map<string, { manifest: TemplateManifest; versionId: string }>();
+  // Internal identity only; an available package is not an installation.
+  const structuralTargets = new Map<string, ImportedCatalogVersion>();
   for (const [i, dep] of spec.dependencies.templates.entries()) {
     const path = `/spec/dependencies/templates/${i}`;
     const matching = entries.filter(
@@ -299,8 +301,10 @@ export function previewTemplates(input: {
             : "checked",
       });
     }
-    if (manifest && row && !incompatible)
+    if (manifest && row && !incompatible) {
       targets.set(dep.ref, { manifest, versionId: row.versionId });
+      structuralTargets.set(dep.ref, row);
+    }
     result.push({
       ...preflight,
       compatibility: incompatible ? "incompatible" : pending ? "unknown" : "compatible",
@@ -318,6 +322,9 @@ export function previewTemplates(input: {
         candidate.healthStatus,
         candidate.compatibility,
       ],
+      rowIdentity: row
+        ? [row.ownerOrganizationId, row.assigned, row.entry, row.integrity, row.hostProtocol]
+        : null,
       channels,
       manifest: manifest ? canonicalBundleJson(manifest) : null,
     });
@@ -331,5 +338,5 @@ export function previewTemplates(input: {
         "blocking",
       );
   }
-  return { templates: result, observations, targets };
+  return { templates: result, observations, targets, structuralTargets };
 }
