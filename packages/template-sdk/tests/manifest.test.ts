@@ -79,6 +79,23 @@ describe("defineManifest", () => {
     expect(manifest.network).toEqual(["api.onirtech.mg"]);
   });
 
+  it("conserve les métadonnées facultatives de recommandation et identification", () => {
+    const recommendation = {
+      scope: "generalist" as const,
+      orientations: ["assistant", "website"] as const,
+      keywords: ["Catalogue"],
+    };
+    const identificationModes = ["anonymous", "registered"] as const;
+    const manifest = defineManifest({ ...INPUT, recommendation, identificationModes });
+    expect(manifest.recommendation).toEqual(recommendation);
+    expect(manifest.identificationModes).toEqual(identificationModes);
+    expect(Object.isFrozen(manifest.recommendation?.keywords)).toBe(true);
+    expect(Object.isFrozen(recommendation.keywords)).toBe(false);
+    expect(Object.isFrozen(identificationModes)).toBe(false);
+    expect(defineManifest(INPUT)).not.toHaveProperty("recommendation");
+    expect(defineManifest(INPUT)).not.toHaveProperty("identificationModes");
+  });
+
   it("conserve le contrat editor", () => {
     const manifest = defineManifest({
       ...INPUT,

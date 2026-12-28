@@ -7,6 +7,10 @@
 import { type TemplateDataContract, validateTemplateDataBlock } from "@/domain/data-contracts";
 import { type TemplateEditorManifest, validateTemplateEditorBlock } from "@/domain/template-editor";
 import { type TemplateParamSchema, validateTemplateParamSchema } from "@/domain/template-params";
+import {
+  type TemplateRecommendation,
+  validateTemplateRecommendation,
+} from "@/domain/template-recommendation";
 import { type TemplateAiSkillRef, validateTemplateAiSkillRefs } from "@/domain/template-skill";
 import {
   DEFAULT_WIDGET_DISPLAY,
@@ -110,6 +114,8 @@ export type TemplateManifest = {
     widget?: TemplateWidgetSurface;
   };
   capabilities: TemplateCapability[];
+  /** Indications descriptives facultatives ; aucun droit ou capacité runtime. */
+  recommendation?: TemplateRecommendation;
   /** Interfaces d'identification supportées ; absent = modes legacy. */
   identificationModes?: TemplateIdentificationMode[];
   network: string[];
@@ -385,6 +391,9 @@ export function validateTemplateManifest(
     add("network", "network doit être une liste de domaines (vide par défaut)");
   }
 
+  const recommendation = validateTemplateRecommendation(src.recommendation);
+  if (!recommendation.ok) errors.push(...recommendation.errors);
+
   const aiSkills = validateTemplateAiSkillRefs(src.aiSkills);
   if (!aiSkills.ok) {
     for (const error of aiSkills.errors) add(error.field, error.message);
@@ -444,6 +453,9 @@ export function validateTemplateManifest(
         ...(widget === undefined ? {} : { widget }),
       },
       capabilities: capabilities as TemplateCapability[],
+      ...(recommendation.ok && recommendation.value !== undefined
+        ? { recommendation: recommendation.value }
+        : {}),
       identificationModes,
       network: network as string[],
       params: params.ok ? params.value : [],

@@ -619,6 +619,20 @@ export default function TemplateDocsPage() {
         </li>
       </ul>
 
+      <h3>Recommandation (facultative, ADR-0198)</h3>
+      <p>
+        Le bloc <code>recommendation</code> décrit les orientations, usages et publics du template.
+        Un template généraliste (<code>generalist</code>) peut servir plusieurs besoins avec des
+        paramètres différents ; un template spécialisé (<code>specialized</code>) précise au moins
+        un usage ou secteur. Ces métadonnées ne remplacent jamais les capacités, les paramètres, les
+        modes d&apos;identification ni les contrats de données du manifeste. Un descripteur connu
+        sans package ne constitue pas un template installé.
+      </p>
+      <Code>{`"recommendation": {
+  "scope": "generalist",
+  "orientations": ["assistant", "website", "business-monitoring"]
+}`}</Code>
+
       <h2>6. Capacités</h2>
       <p>
         Une donnée n&apos;est fournie que si la capacité est <strong>déclarée</strong> dans le

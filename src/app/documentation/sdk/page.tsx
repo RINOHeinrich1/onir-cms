@@ -563,6 +563,24 @@ export default function SdkDocsPage() {
         <li>Une capacité non déclarée ⇒ la donnée correspondante est absente/ vide.</li>
       </ul>
 
+      <h3>Recommandation de templates (ADR-0198)</h3>
+      <p>
+        Privilégiez un template généraliste et configurable. Le bloc facultatif{" "}
+        <code>recommendation</code> décrit les usages possibles sans accorder de capacité ni
+        restreindre le secteur. Une spécialisation peut être déclarée avec au moins un usage ou
+        secteur. Les manifestes existants restent valides sans ce bloc.
+      </p>
+      <Code>{`"recommendation": {
+  "scope": "generalist",
+  "orientations": ["assistant", "website", "business-monitoring"],
+  "useCases": ["Catalogue produits", "Espace client"]
+}`}</Code>
+      <p>
+        Le helper typé du dépôt prend en charge ce bloc. Vérifiez la version npm du SDK utilisée :
+        avec un ancien SDK, ajoutez-le au manifeste JSON final avant validate/pack. La présence de
+        métadonnées ne signifie pas que le package est installé ni compatible.
+      </p>
+
       <h2 id="interface">5. Construire l&apos;interface</h2>
       <StepIO
         command="—"

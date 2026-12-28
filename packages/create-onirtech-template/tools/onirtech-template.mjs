@@ -199,6 +199,32 @@ function checkData(m) {
   return errors;
 }
 
+// Optional discovery metadata; mirror the CMS validation. Never grants capability.
+function checkRecommendation(r) {
+  if (r === undefined) return [];
+  if (r === null || typeof r !== "object" || Array.isArray(r)) return ["recommendation : objet attendu"];
+  const errors = [];
+  const textKeys = ["useCases", "industries", "audiences", "keywords"];
+  const fields = new Set(["scope", "orientations", ...textKeys]);
+  if (Object.keys(r).some(key => !fields.has(key))) errors.push("recommendation.fields : propriété inconnue");
+  if (!["generalist", "specialized"].includes(r.scope)) errors.push("recommendation.scope : generalist ou specialized attendu");
+  const allowed = ["assistant", "website", "business-monitoring"];
+  if (r.orientations !== undefined && (!Array.isArray(r.orientations) || r.orientations.length > allowed.length ||
+    !r.orientations.every(v => allowed.includes(v)) || new Set(r.orientations).size !== r.orientations.length)) {
+    errors.push("recommendation.orientations : orientations valides et distinctes attendues");
+  }
+  for (const key of textKeys) {
+    const values = r[key];
+    if (values !== undefined && (!Array.isArray(values) || values.length > 12 ||
+      !values.every(v => typeof v === "string" && v.length > 0 && v.length <= 120 && v.trim() === v &&
+        !Array.from(v).some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)) ||
+      new Set(values.map(v => v.toLowerCase())).size !== values.length)) errors.push(`recommendation.${key} : liste invalide`);
+  }
+  if (r.scope === "specialized" && !(Array.isArray(r.useCases) && r.useCases.length || Array.isArray(r.industries) && r.industries.length))
+    errors.push("recommendation.scope : préciser un usage ou secteur");
+  return errors;
+}
+
 function checkManifest(m, entryBuf) {
   const errors = [];
   if (m.schemaVersion !== 1) errors.push("schemaVersion doit valoir 1");
@@ -206,6 +232,7 @@ function checkManifest(m, entryBuf) {
   if (m.compatibility?.hostProtocol !== HOST_PROTOCOL) errors.push(`hostProtocol ≠ ${HOST_PROTOCOL}`);
   errors.push(...checkParams(m.params));
   errors.push(...checkData(m));
+  errors.push(...checkRecommendation(m.recommendation));
   if (m.publisher?.trustLevel === "community" && m.ui?.mode === "web-component") {
     errors.push("un template community ne peut pas utiliser ui.mode web-component (→ iframe)");
   }

@@ -134,3 +134,17 @@ Critères transversaux : pas de PASS par déduction ; preuve du nombre d'appels,
 ## 9. Non-objectifs et décisions ouvertes
 
 Pas de refactoring global du domaine chatbot, nouveau runtime arbitraire, génération de code template, publication, déploiement ou changement de droits. Avant lot B : valider gouvernance du catalogue connu hors plateforme, schéma/compatibilité du ProjectSpec et stratégie de persistance des brouillons. Avant lot C : fixer plafond de session/phase (configurable, distinct du budget organisation), stratégie de corrélation et réconciliation sans second débit et format du diagnostic d'usage incertain. Les chiffres de budgets et choix commerciaux ne sont pas fixés par cette ADR. Avant lot E : établir matrice exhaustive et décider le mode d'adaptation des vues/ownership/registered sans perte. Aucun contrat proposé n'est déclaré implémenté ou qualifié.
+
+### UI05-B2 — référentiel de recommandation et précontrôle
+
+Décision : garder le format manifeste v1, ajouter le bloc facultatif
+`recommendation` (généraliste multi-usages par défaut de conception, spécialisation
+explicite possible ; absence de métadonnées jamais assimilée à une certification).
+Les libellés ne sont ni capacités, ni restrictions métier ni droits. La migration
+0179 fournit un registre public plateforme append-only pour les versions connues
+sans package. Les imports/assignations existants restent les sources de vérité
+locales. Les entrées séparément décrivent connaissance/disponibilité/compatibilité
+et permissions ; santé inconnue ou critères absents ne permettent pas la
+sélection. Le précontrôle n'est pas le résolveur final et ne consomme aucun token.
+Voir [contrat et API](../project-template-catalog.md). Aucun changement du moteur
+IA, de la sécurité bundle V1, des parcours manuels ou des compteurs.

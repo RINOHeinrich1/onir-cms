@@ -8,9 +8,11 @@ export { defineTemplate } from "./define-template.js";
 export type { HChild, HProps } from "./h.js";
 export { h } from "./h.js";
 export type {
+  TemplateIdentificationMode,
   TemplateManifestInput,
   TemplateManifestOutput,
   TemplateManifestParamInput,
+  TemplateRecommendation,
 } from "./manifest.js";
 export { defineManifest } from "./manifest.js";
 export { hasCapability, param } from "./params.js";

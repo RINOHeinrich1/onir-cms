@@ -49,6 +49,22 @@ export type TemplateManifestParamInput =
       maxItems?: number;
     });
 
+/** Metadata for discovery, never an authorization or a runtime capability. */
+export type TemplateRecommendation = {
+  scope: "generalist" | "specialized";
+  orientations?: readonly ("assistant" | "website" | "business-monitoring")[];
+  useCases?: readonly string[];
+  industries?: readonly string[];
+  audiences?: readonly string[];
+  keywords?: readonly string[];
+};
+export type TemplateIdentificationMode =
+  | "contact"
+  | "anonymous"
+  | "otp"
+  | "internal"
+  | "registered";
+
 /** Entrée de `defineManifest` (valeurs fixes non incluses). */
 export type TemplateManifestInput = {
   id: string;
@@ -69,6 +85,8 @@ export type TemplateManifestInput = {
     };
   };
   capabilities: readonly TemplateCapability[];
+  recommendation?: TemplateRecommendation;
+  identificationModes?: readonly TemplateIdentificationMode[];
   network?: readonly string[];
   params?: readonly TemplateManifestParamInput[];
   /** Zones et bindings du mode d’inspection (ADR-0105). */
@@ -95,6 +113,8 @@ export type TemplateManifestOutput = {
     widget?: TemplateWidgetSurface;
   };
   capabilities: readonly TemplateCapability[];
+  recommendation?: TemplateRecommendation;
+  identificationModes?: readonly TemplateIdentificationMode[];
   network: readonly string[];
   params: TemplateParamSchema[];
   editor?: TemplateEditorManifest;
@@ -202,6 +222,16 @@ export function defineManifest(input: TemplateManifestInput): TemplateManifestOu
           }),
     },
     capabilities: [...input.capabilities],
+    ...(input.recommendation === undefined
+      ? {}
+      : {
+          recommendation: JSON.parse(
+            JSON.stringify(input.recommendation),
+          ) as TemplateRecommendation,
+        }),
+    ...(input.identificationModes === undefined
+      ? {}
+      : { identificationModes: [...input.identificationModes] }),
     network: [...(input.network ?? [])],
     params: (input.params ?? []).map(toParamSchema),
     ...(input.editor === undefined

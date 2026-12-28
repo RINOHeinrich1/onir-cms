@@ -98,6 +98,31 @@ Le template **n'accède jamais** à la base ni aux API métier : c'est l'hôte q
 Le transport change (Web Component pour `official`/`verified`, iframe sandboxée
 pour `community`) mais **le contrat logique est identique**.
 
+## Recommandation de templates (ADR-0198)
+
+Le bloc facultatif `recommendation` du manifeste v1 décrit des usages, pas des
+capacités ni des droits. Préférer un template généraliste, personnalisable :
+
+```json
+"recommendation": {
+  "scope": "generalist",
+  "orientations": ["assistant", "website", "business-monitoring"],
+  "useCases": ["Catalogue produits", "Espace client"]
+}
+```
+
+`specialized` est possible avec au moins un usage ou secteur (`industries`).
+`audiences`, `keywords`, `industries`, `useCases` et les orientations sont
+facultatifs ; listes textuelles de 12 libellés distincts maximum, 120 caractères
+par libellé. Ne jamais inventer une capacité à partir d'un libellé ; déclarer
+les fonctionnalités effectivement implémentées dans `capabilities`,
+`identificationModes`, `params` et `data.contracts`. Un ancien manifeste sans
+ce bloc reste valide ; aucune installation ni compatibilité n'en est déduite.
+Le nouveau helper typé existe dans la version source du SDK du dépôt ; il ne
+présume pas une publication npm. Avec une version précédente, ajouter le bloc
+au JSON final avant validate/pack si nécessaire. Un template connu sans
+package ne peut pas être sélectionné comme template installé.
+
 ## Template de référence
 
 `template/` est un template **complet et fonctionnel** (formulaire d'identification,
