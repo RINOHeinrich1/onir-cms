@@ -26,4 +26,9 @@ export interface ProjectFramingStore {
   ): Promise<ProjectFramingResult>;
   fail(key: ProjectFramingStoreKey, failureCode: string): Promise<void>;
   find(key: ProjectFramingStoreKey): Promise<ProjectFramingResult | null>;
+  findCompletedBySession(
+    organizationId: string,
+    actorId: string,
+    sessionId: string,
+  ): Promise<Readonly<{ requestHash: string; result: ProjectFramingResult }> | null>;
 }

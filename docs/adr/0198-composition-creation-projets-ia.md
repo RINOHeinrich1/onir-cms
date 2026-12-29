@@ -1400,3 +1400,81 @@ sans créer de deuxième moteur d'importation ni de provisioning.
   prêt) ; 18 recommandations incompatibles sans masquer l'option installée
   compatible ; régression D1/D2. Réserves D3 inchangées (PUT distant tardif
   après nettoyage, monopolisation des candidats du worker).
+
+### UI05-D3 — génération du ProjectSpec (internal engine)
+
+- Entrées serveur : cadrage D2 persisté (`project_brief_framings`, lu par
+  `inspect` ou dernier complété de la session/acteur/organisation — jamais
+  fourni par le client), confirmations explicites (`answers` pour chaque
+  question ouverte, `assumptions` acceptées, décisions `security`
+  approbation/2FA si `registered`/profil), et template sélectionné confirmé
+  (identité éditeur/clé/version exacte). Un cadrage absent/refusé, des
+  confirmations incomplètes ou une sélection non confirmée produisent un
+  résultat `blocked` explicite sans appel IA. Le template est revérifié côté
+  serveur : permission, visibilité tenant, disponibilité (installé ou
+  disponible avec droit d'installation), version désactivée/santé, package
+  vérifié, manifeste revalidé (`validatedCatalogManifest`), contrats/params,
+  et cohérence avec le cadrage (staleness si la technique du template a changé).
+- Composition : un seul appel IA structuré par défaut (phase
+  `project_creation.spec`, `executeProjectAiAttempt`, `singleAttempt`,
+  réservation durable `project_spec_generations` migration 0187, identités D1
+  déterministes, concurrence = un seul appel, reprise sans double appel/débit,
+  perte de réponse COMMIT résolue par canonical persisté, retries bornés 1–3
+  uniquement sur sorties invalides/échecs à consommation connue). Le brouillon
+  IA strict (`spec-generation.ts`) n'est pas un second contrat portable : il
+  est assemblé dans l'unique contrat `onir.project-bundle` v1 (`ProjectSpec`).
+  Sont générés : métadonnées/project config/canaux, template épinglé avec
+  `manifestSha256`, paramètres template validés par schéma natif
+  (`validateTemplateParamValues`/`resolveTemplateParams`, clés inconnues
+  refusées), modèles validés `validateFicheCollecte` + retrieval index/Search V2
+  validé (`parseRetrieval`/`searchV2FieldsValid`, version déclarée), sources
+  `informationSources.dataSources.models` (fieldUsage limité aux champs réels),
+  fiches de collecte de configuration pour mission collect/hybrid, vues métier
+  DSL déclaratives (source `model:<key>`, pas de joins/SQL/UUID), attachements
+  et bindings `business_view` uniquement sur contrats déclarés du template
+  sélectionné, registration explicite avec profil `shared` requis pour
+  registered/owner, approbation/2FA confirmées, confidentialité optionnelle
+  active, legacy sources explicitement désactivées, `activationRequested=false`,
+  aucun secret/webhook/record réel/asset inventé, aucun code arbitraire. Les
+  modèles owner sont conservés owner (jamais rétrogradés shared) et exigent une
+  page registered + profil shared. Aucun template Starter n'est imposé.
+- Validation/résolution : le bundle assemblé passe `parseProjectBundle`
+  (schéma + validateurs sémantiques/ACL/DSL/attachements) puis
+  `previewProjectResolution` C1–C3. Le résultat distingue
+  `specValid=true` (`status=spec_valid`) de `resolved=false` /
+  `readyToProvision=false`, expose `resolutionStatus` (`blocked` ou
+  `choices_required`), `previewHash`, `specHash` et les diagnostics natifs
+  (dépendances manquantes, mappings de modèles/vues, incompatibilités, décisions
+  restantes) sans les masquer. Un brouillon DSL invalide, une référence
+  modèle/contrat/paramètre inventée ou une sortie non conforme est rejeté avant
+  persistance (aucune création métier, installation ou activation).
+- Tests PostgreSQL réel (`project-spec-generation-d3.test.ts`), pool runtime
+  `onir_app` NOBYPASSRLS vérifié, fournisseur HTTP déterministe : assistant
+  interne/public, site dynamique avec données/vue DSL/attachement/binding,
+  suivi d'activité avec vue métier, hybride représentable, registered/owner
+  (approbation/2FA/profil shared/confidentialité conservés, confirmations
+  manquantes bloquantes), template inconnu/incompatible/désactivé/sans droit
+  d'installation, permissions insuffisantes, cadrage absent/refusé, DSL
+  invalide, références inventées, isolation tenant/session, concurrence
+  (1 appel), reprise/réservation interrompue, perte de réponse COMMIT,
+  consommation cumulée des tentatives, zéro création métier/installation/
+  activation. Non-régression D1/D2 et suite unitaire complète.
+- Qualification DeepSeek réelle locale autorisée (données synthétiques, aucune
+  écriture préprod, aucune clé dans logs/archives) : cadrage D2 obtenu par
+  fournisseur local déterministe, puis bascule de la route `assistant` vers
+  DeepSeek réel pour LA génération D3. Appel final qualifié : `deepseek-flash`,
+  `prompt=1231`, `completion=1325`, total provider `2556` tokens mesurés,
+  `measured/recorded`, budget/allocation = `2556`, bundle parse/validé,
+  rejeu `replayed=true` sans second appel HTTP ni débit. Calibration comprise :
+  7 appels réels D3 au total (6 calibration + 1 final), complétion cumulée
+  observée `14413` tokens (prompts des appels de calibration antérieurs non
+  journalisés après reset DB ; appels 3 et final prompts 1211+1231=2442
+  connus), soit au moins `16855` tokens observés ; clé absente des preuves.
+- Limites assumées D3 : générateur de brouillon ProjectSpec interne (pas
+  d'endpoint public, pas de générateur UI/D4), pas d'assets physiques/webhooks/
+  secrets/records métier inventés, vues métier nécessitant les mappings natifs
+  signalés par les résolveurs, templates disponibles nécessitant une
+  installation explicite ultérieure (aucune installation automatique), aucun
+  plan/reçu de provisioning ni activation. Réserves S3 conservées : PUT
+  distant tardif après nettoyage et monopolisation des candidats du worker de
+  récupération.

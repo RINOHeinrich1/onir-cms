@@ -17,7 +17,7 @@ type FramingRow = {
 
 const FAILURE_CODE = /^[a-z0-9_.:-]{1,80}$/;
 
-function normalizeStoredResult(raw: unknown): ProjectFramingResult | null {
+export function normalizeStoredFramingResult(raw: unknown): ProjectFramingResult | null {
   if (raw === null || typeof raw !== "object") return null;
   const result = raw as ProjectFramingResult;
   if (result.version !== 1 || typeof result.status !== "string") return null;
@@ -49,7 +49,7 @@ function reservationFromRow(row: FramingRow): ProjectFramingReservation | null {
       attemptIds: [...row.attempt_ids],
     };
   if (row.state === "failed") return { state: "failed", failureCode: row.failure_code };
-  const result = normalizeStoredResult(row.result);
+  const result = normalizeStoredFramingResult(row.result);
   return result === null ? null : { state: "completed", result };
 }
 
@@ -141,7 +141,7 @@ export function pgProjectFramingStore(pool: Pool): ProjectFramingStore {
           ],
         );
         if (updated.rows[0] !== undefined) {
-          const normalized = normalizeStoredResult(updated.rows[0].result);
+          const normalized = normalizeStoredFramingResult(updated.rows[0].result);
           if (normalized !== null) return normalized;
         }
         const row = await selectRow(client, key);
@@ -165,6 +165,24 @@ export function pgProjectFramingStore(pool: Pool): ProjectFramingStore {
     async find(key) {
       const reservation = await this.inspect(key);
       return reservation?.state === "completed" ? reservation.result : null;
+    },
+    async findCompletedBySession(organizationId, actorId, sessionId) {
+      return withOrgTx(organizationId, async (client) => {
+        const row = await client.query<{
+          request_hash: string;
+          result: unknown;
+        }>(
+          `SELECT request_hash, result FROM project_brief_framings
+            WHERE organization_id=$1 AND actor_id=$2 AND session_id=$3
+              AND state='completed' AND result IS NOT NULL
+            ORDER BY created_at DESC LIMIT 1`,
+          [organizationId, actorId, sessionId],
+        );
+        const found = row.rows[0];
+        if (found === undefined) return null;
+        const result = normalizeStoredFramingResult(found.result);
+        return result === null ? null : { requestHash: found.request_hash, result };
+      });
     },
   };
 }

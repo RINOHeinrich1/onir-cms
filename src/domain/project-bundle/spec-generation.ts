@@ -1,0 +1,760 @@
+import {
+  parseRetrieval,
+  searchV2FieldsValid,
+} from "@/application/use-cases/fiches/retrieval/model-retrieval";
+import type { BusinessViewPlan } from "@/domain/business-views/dsl";
+import type {
+  AttachmentParameterBinding,
+  BusinessViewSurface,
+} from "@/domain/business-views/runtime-attachment";
+import type { VisualizationSpec } from "@/domain/business-views/visualization";
+import type { TemplateField } from "@/domain/entities/chat-template";
+import type { FieldUsage } from "@/domain/entities/chatbot-information";
+import { validateFicheCollecte } from "@/domain/entities/fiche-collecte";
+import type { FicheStatusDefinition } from "@/domain/entities/fiche-status";
+import type { ProjectBundle, ProjectResolutionDiagnostic } from "@/domain/project-bundle/contracts";
+import {
+  type TemplateParamSchema,
+  type TemplateParamValues,
+  validateTemplateParamValues,
+} from "@/domain/template-params";
+
+export type ProjectSpecDraftModel = Readonly<{
+  key: string;
+  label: string;
+  description: string;
+  intent: string;
+  fields: TemplateField[];
+  statuses: FicheStatusDefinition[];
+  renderTemplate: string;
+  instructions: string;
+  ownershipPolicy: "shared" | "owner";
+  role: "profile" | null;
+  retrieval?: unknown;
+}>;
+
+export type ProjectSpecDraftAttachment = Readonly<{
+  enabled: boolean;
+  surfaces: readonly BusinessViewSurface[];
+  parameterBindings: readonly AttachmentParameterBinding[];
+  runtimeDefaults: Readonly<Record<string, unknown>>;
+  exposedColumns: readonly string[];
+  cacheTtlSeconds: number;
+}>;
+
+export type ProjectSpecDraftView = Readonly<{
+  key: string;
+  title: string;
+  question: string;
+  modelKey: string;
+  parameterContractVersion: number;
+  plan: BusinessViewPlan;
+  visualization: VisualizationSpec | null;
+  binding: null | Readonly<{
+    contractKey: string;
+    surface: "page" | "widget";
+    attachment: ProjectSpecDraftAttachment;
+  }>;
+}>;
+
+export type ProjectSpecDraftSource = Readonly<{
+  modelKey: string;
+  enabled: boolean;
+  mode: "all" | "selected";
+  recordRefs: readonly string[];
+  fieldUsage: Readonly<Record<string, FieldUsage>>;
+}>;
+
+export type ProjectSpecGenerationDraft = Readonly<{
+  metadata: Readonly<{ name: string; description: string; language: string }>;
+  project: Readonly<{
+    label: string;
+    mission: "collect" | "inform" | "hybrid";
+    behaviorMode: "guided" | "expert";
+    collectionMode: "ai" | "semi_heuristic";
+    systemPrompt: string;
+    simple: Readonly<{
+      role: string;
+      objective: string;
+      language: Readonly<{ mode: "auto" } | { mode: "fixed"; value: string }>;
+      tone: string;
+      guardrails: readonly string[];
+      extraInstructions: string;
+    }>;
+    replyMaxTokens: number;
+    fallback: Readonly<{
+      enabled: boolean;
+      intro: string;
+      questions: readonly Readonly<{ id: string; label: string; answer: string }>[];
+      showCollectionForm: boolean;
+    }>;
+    privacy: Readonly<{ titre: string; texte: string; lien: string }> | null;
+    templateParams: TemplateParamValues;
+  }>;
+  models: readonly ProjectSpecDraftModel[];
+  sources: readonly ProjectSpecDraftSource[];
+  views: readonly ProjectSpecDraftView[];
+}>;
+
+export type ProjectSpecGenerationAttemptUsage = Readonly<{
+  attemptId: string;
+  attemptNumber: number;
+  usageQuality: "measured" | "estimated" | "unknown";
+  totalTokens: number;
+  accountingState: "recorded" | "reconciled" | "uncertain";
+}>;
+
+export type ProjectSpecGenerationAiProvenance = Readonly<{
+  attemptId: string;
+  attemptNumber: number;
+  providerId: string | null;
+  model: string;
+  clusterId: string | null;
+  usageQuality: "measured" | "estimated" | "unknown";
+  totalTokens: number;
+  unknownAttempts: number;
+  attemptCount: number;
+  attempts: readonly ProjectSpecGenerationAttemptUsage[];
+}>;
+
+export type ProjectSpecGenerationResult = Readonly<{
+  version: 1;
+  status: "blocked" | "spec_valid";
+  specValid: boolean;
+  resolved: false;
+  readyToProvision: false;
+  generationHash: string | null;
+  framingRequestHash: string | null;
+  selectedTemplate: Readonly<{
+    publisherId: string;
+    key: string;
+    version: string;
+    manifestSha256: string | null;
+  }>;
+  specHash: string | null;
+  bundle: ProjectBundle | null;
+  resolutionStatus: "blocked" | "choices_required" | null;
+  previewHash: string | null;
+  diagnostics: readonly ProjectResolutionDiagnostic[];
+  ai: ProjectSpecGenerationAiProvenance | null;
+  replayed: boolean;
+}>;
+
+export type ProjectSpecGenerationDraftContext = Readonly<{
+  templateContracts: readonly Readonly<{
+    key: string;
+    version: number;
+    provider: "fiche_model" | "business_view";
+  }>[];
+  templateParams: readonly TemplateParamSchema[];
+}>;
+
+type Obj = Record<string, unknown>;
+const isRecord = (value: unknown): value is Obj =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const exactKeys = (value: Obj, allowed: readonly string[], required: readonly string[]) =>
+  Object.keys(value).every((key) => allowed.includes(key)) &&
+  required.every((key) => Object.hasOwn(value, key));
+const text = (value: unknown, max = 4_000): string | null => {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed === "" || trimmed.length > max) return null;
+  if (Array.from(trimmed).some((c) => c.charCodeAt(0) < 32 && c !== "\n" && c !== "\t"))
+    return null;
+  return trimmed;
+};
+const KEY = /^[a-z][a-z0-9-]{0,79}$/;
+const FIELD_USAGE: readonly FieldUsage[] = ["excluded", "context", "context_and_source"];
+const SURFACES: readonly BusinessViewSurface[] = ["page", "widget", "chat"];
+const BINDING_SOURCES = ["system", "actor", "runtime", "template", "assistant"] as const;
+
+function containsModelIdOtherThan(value: unknown, expected: string): boolean {
+  if (Array.isArray(value)) return value.some((item) => containsModelIdOtherThan(item, expected));
+  if (!isRecord(value)) return false;
+  if (value.kind === "field" && value.modelId !== undefined && value.modelId !== expected)
+    return true;
+  return Object.values(value).some((child) => containsModelIdOtherThan(child, expected));
+}
+
+function parseViewPlan(
+  raw: unknown,
+  modelKey: string,
+  add: (code: string) => void,
+): BusinessViewPlan | null {
+  if (
+    !isRecord(raw) ||
+    !exactKeys(
+      raw,
+      ["dslVersion", "kind", "plan", "testVariables", "runtimeDefaults"],
+      ["dslVersion", "kind", "plan", "testVariables"],
+    )
+  ) {
+    add("view.plan");
+    return null;
+  }
+  if (raw.dslVersion !== 1 || raw.kind !== "plan" || !isRecord(raw.plan)) {
+    add("view.plan");
+    return null;
+  }
+  if (raw.testVariables !== undefined && !isRecord(raw.testVariables)) {
+    add("view.plan");
+    return null;
+  }
+  if (raw.runtimeDefaults !== undefined && !isRecord(raw.runtimeDefaults)) {
+    add("view.plan");
+    return null;
+  }
+  const plan = raw.plan;
+  const source = plan.source;
+  const expectedModel = `model:${modelKey}`;
+  if (!isRecord(source) || source.modelId !== expectedModel) {
+    add("view.source");
+    return null;
+  }
+  if (Array.isArray(plan.joins) && plan.joins.length > 0) {
+    add("view.joins");
+    return null;
+  }
+  if (containsModelIdOtherThan(plan, expectedModel)) {
+    add("view.model_ref");
+    return null;
+  }
+  return raw as unknown as BusinessViewPlan;
+}
+
+/**
+ * Contrat strict de sortie IA de génération D3 (brouillon sémantique interne).
+ * Le contrat portable final reste exclusivement onir.project-bundle v1,
+ * validé par parseProjectBundle + résolveurs natifs. Toute clé inconnue,
+ * référence modèle/contrat inventée, capacité ou paramètre non supporté est
+ * refusée avant assemblage.
+ */
+export function parseProjectSpecGenerationDraft(
+  raw: unknown,
+  context: ProjectSpecGenerationDraftContext,
+): { ok: true; value: ProjectSpecGenerationDraft } | { ok: false; errors: string[] } {
+  const errors: string[] = [];
+  const add = (code: string): void => {
+    if (errors.length < 32 && !errors.includes(code)) errors.push(code);
+  };
+  if (
+    !isRecord(raw) ||
+    !exactKeys(
+      raw,
+      ["metadata", "project", "models", "sources", "views"],
+      ["metadata", "project", "models", "sources", "views"],
+    )
+  ) {
+    return { ok: false, errors: ["draft.object"] };
+  }
+
+  // metadata
+  let metadata: ProjectSpecGenerationDraft["metadata"] | null = null;
+  if (
+    isRecord(raw.metadata) &&
+    exactKeys(
+      raw.metadata,
+      ["name", "description", "language"],
+      ["name", "description", "language"],
+    )
+  ) {
+    const name = text(raw.metadata.name, 160);
+    const description = text(raw.metadata.description, 1_000);
+    const language = text(raw.metadata.language, 20);
+    if (name && description && language) metadata = { name, description, language };
+    else add("metadata.invalid");
+  } else add("metadata.object");
+
+  // project
+  let project: ProjectSpecGenerationDraft["project"] | null = null;
+  if (
+    !isRecord(raw.project) ||
+    !exactKeys(
+      raw.project,
+      [
+        "label",
+        "mission",
+        "behaviorMode",
+        "collectionMode",
+        "systemPrompt",
+        "simple",
+        "replyMaxTokens",
+        "fallback",
+        "privacy",
+        "templateParams",
+      ],
+      [
+        "label",
+        "mission",
+        "behaviorMode",
+        "collectionMode",
+        "systemPrompt",
+        "simple",
+        "replyMaxTokens",
+        "fallback",
+      ],
+    )
+  ) {
+    add("project.object");
+  } else {
+    const p = raw.project;
+    const label = text(p.label, 160);
+    if (label === null) add("project.label");
+    if (p.mission !== "collect" && p.mission !== "inform" && p.mission !== "hybrid")
+      add("project.mission");
+    if (p.behaviorMode !== "guided" && p.behaviorMode !== "expert") add("project.behaviorMode");
+    if (p.collectionMode !== "ai" && p.collectionMode !== "semi_heuristic")
+      add("project.collectionMode");
+    const systemPrompt = text(p.systemPrompt, 4_000);
+    if (systemPrompt === null) add("project.systemPrompt");
+    if (
+      !Number.isInteger(p.replyMaxTokens) ||
+      (p.replyMaxTokens as number) < 100 ||
+      (p.replyMaxTokens as number) > 2_000
+    )
+      add("project.replyMaxTokens");
+
+    let simple: ProjectSpecGenerationDraft["project"]["simple"] | null = null;
+    if (
+      isRecord(p.simple) &&
+      exactKeys(
+        p.simple,
+        ["role", "objective", "language", "tone", "guardrails", "extraInstructions"],
+        ["role", "objective", "language", "tone", "guardrails", "extraInstructions"],
+      )
+    ) {
+      const role = typeof p.simple.role === "string" ? p.simple.role.slice(0, 200) : null;
+      const objective = text(p.simple.objective, 2_000);
+      const tone = typeof p.simple.tone === "string" ? p.simple.tone.slice(0, 200) : null;
+      const languageRaw = p.simple.language;
+      const language =
+        isRecord(languageRaw) && languageRaw.mode === "auto"
+          ? ({ mode: "auto" } as const)
+          : isRecord(languageRaw) &&
+              languageRaw.mode === "fixed" &&
+              typeof languageRaw.value === "string" &&
+              languageRaw.value.trim() !== "" &&
+              languageRaw.value.length <= 80
+            ? ({ mode: "fixed", value: languageRaw.value.trim() } as const)
+            : null;
+      const guardrails = Array.isArray(p.simple.guardrails)
+        ? p.simple.guardrails.map((value) => text(value, 500))
+        : null;
+      const extra =
+        typeof p.simple.extraInstructions === "string" && p.simple.extraInstructions.length <= 4_000
+          ? p.simple.extraInstructions
+          : null;
+      if (
+        role === null ||
+        objective === null ||
+        tone === null ||
+        language === null ||
+        guardrails === null ||
+        guardrails.some((value) => value === null) ||
+        extra === null
+      )
+        add("project.simple");
+      else
+        simple = {
+          role,
+          objective,
+          tone,
+          language,
+          guardrails: guardrails as string[],
+          extraInstructions: extra,
+        };
+    } else add("project.simple");
+
+    let fallback: ProjectSpecGenerationDraft["project"]["fallback"] | null = null;
+    if (
+      isRecord(p.fallback) &&
+      exactKeys(
+        p.fallback,
+        ["enabled", "intro", "questions", "showCollectionForm"],
+        ["enabled", "intro", "questions", "showCollectionForm"],
+      ) &&
+      typeof p.fallback.enabled === "boolean" &&
+      typeof p.fallback.showCollectionForm === "boolean" &&
+      typeof p.fallback.intro === "string" &&
+      p.fallback.intro.length <= 500 &&
+      Array.isArray(p.fallback.questions) &&
+      p.fallback.questions.length <= 20
+    ) {
+      const questions: { id: string; label: string; answer: string }[] = [];
+      let valid = true;
+      for (const item of p.fallback.questions) {
+        if (
+          !isRecord(item) ||
+          !exactKeys(item, ["id", "label", "answer"], ["id", "label", "answer"]) ||
+          typeof item.id !== "string" ||
+          !/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(item.id) ||
+          text(item.label, 120) === null ||
+          text(item.answer, 4_000) === null
+        ) {
+          valid = false;
+          break;
+        }
+        questions.push({
+          id: item.id,
+          label: item.label as string,
+          answer: item.answer as string,
+        });
+      }
+      if (valid)
+        fallback = {
+          enabled: p.fallback.enabled,
+          intro: p.fallback.intro,
+          questions,
+          showCollectionForm: p.fallback.showCollectionForm,
+        };
+      else add("project.fallback");
+    } else add("project.fallback");
+
+    let privacy: ProjectSpecGenerationDraft["project"]["privacy"] = null;
+    if (p.privacy !== null && p.privacy !== undefined) {
+      if (
+        isRecord(p.privacy) &&
+        exactKeys(p.privacy, ["titre", "texte", "lien"], ["titre", "texte", "lien"])
+      ) {
+        const titre = text(p.privacy.titre, 200);
+        const texte = text(p.privacy.texte, 4_000);
+        const lien =
+          typeof p.privacy.lien === "string" && p.privacy.lien.length <= 2_000
+            ? p.privacy.lien
+            : null;
+        if (titre && texte && lien !== null) privacy = { titre, texte, lien };
+        else add("project.privacy");
+      } else add("project.privacy");
+    }
+
+    let templateParams: TemplateParamValues = {};
+    if (p.templateParams !== undefined) {
+      if (!isRecord(p.templateParams)) add("project.templateParams");
+      else {
+        const allowed = new Set(context.templateParams.map((param) => param.key));
+        if (Object.keys(p.templateParams).some((key) => !allowed.has(key)))
+          add("project.templateParams.unknown");
+        const validation = validateTemplateParamValues(
+          [...context.templateParams],
+          p.templateParams as TemplateParamValues,
+        );
+        if (validation.length > 0) add("project.templateParams.invalid");
+        templateParams = p.templateParams as TemplateParamValues;
+      }
+    }
+    if (
+      label !== null &&
+      systemPrompt !== null &&
+      simple !== null &&
+      fallback !== null &&
+      Number.isInteger(p.replyMaxTokens) &&
+      (p.mission === "collect" || p.mission === "inform" || p.mission === "hybrid") &&
+      (p.behaviorMode === "guided" || p.behaviorMode === "expert") &&
+      (p.collectionMode === "ai" || p.collectionMode === "semi_heuristic")
+    )
+      project = {
+        label,
+        mission: p.mission,
+        behaviorMode: p.behaviorMode,
+        collectionMode: p.collectionMode,
+        systemPrompt,
+        simple,
+        replyMaxTokens: p.replyMaxTokens as number,
+        fallback,
+        privacy,
+        templateParams,
+      };
+  }
+
+  // models
+  const models: ProjectSpecDraftModel[] = [];
+  const modelKeys = new Map<string, ProjectSpecDraftModel>();
+  if (!Array.isArray(raw.models) || raw.models.length > 12) add("models.list");
+  else {
+    for (const item of raw.models) {
+      if (
+        !isRecord(item) ||
+        !exactKeys(
+          item,
+          [
+            "key",
+            "label",
+            "description",
+            "intent",
+            "fields",
+            "statuses",
+            "renderTemplate",
+            "instructions",
+            "ownershipPolicy",
+            "role",
+            "retrieval",
+          ],
+          [
+            "key",
+            "label",
+            "description",
+            "intent",
+            "fields",
+            "renderTemplate",
+            "instructions",
+            "ownershipPolicy",
+          ],
+        ) ||
+        typeof item.key !== "string" ||
+        !KEY.test(item.key) ||
+        modelKeys.has(item.key) ||
+        (item.ownershipPolicy !== "shared" && item.ownershipPolicy !== "owner") ||
+        (item.role !== undefined && item.role !== null && item.role !== "profile")
+      ) {
+        add("models.item");
+        continue;
+      }
+      const validated = validateFicheCollecte({
+        key: item.key,
+        label: item.label,
+        description: item.description,
+        intent: item.intent,
+        fields: item.fields,
+        statuses: item.statuses ?? [],
+        renderTemplate: item.renderTemplate,
+        instructions: item.instructions,
+        ownershipPolicy: item.ownershipPolicy,
+      });
+      if (!validated.ok) {
+        add("models.definition");
+        continue;
+      }
+      if (item.retrieval !== undefined) {
+        if (!isRecord(item.retrieval) || !Array.isArray(item.retrieval.indexFields)) {
+          add("models.retrieval");
+          continue;
+        }
+        const rawRetrieval = item.retrieval as { mode: unknown; indexFields: { name: unknown }[] };
+        const retrieval = parseRetrieval(rawRetrieval);
+        const names = rawRetrieval.indexFields.map((entry) => entry.name);
+        if (
+          (!retrieval &&
+            !(rawRetrieval.mode !== "search_v2" && rawRetrieval.indexFields.length === 0)) ||
+          (retrieval && !searchV2FieldsValid(retrieval, validated.value.fields)) ||
+          new Set(names).size !== names.length ||
+          names.some((name) => !validated.value.fields.some((field) => field.name === name))
+        ) {
+          add("models.retrieval");
+          continue;
+        }
+      }
+      const model: ProjectSpecDraftModel = {
+        key: item.key,
+        label: validated.value.label,
+        description: validated.value.description,
+        intent: validated.value.intent,
+        fields: validated.value.fields,
+        statuses: validated.value.statuses ?? [],
+        renderTemplate: validated.value.renderTemplate,
+        instructions: validated.value.instructions,
+        ownershipPolicy: item.ownershipPolicy,
+        role: item.role === "profile" ? "profile" : null,
+        ...(item.retrieval === undefined ? {} : { retrieval: item.retrieval }),
+      };
+      models.push(model);
+      modelKeys.set(model.key, model);
+    }
+  }
+  if (models.filter((model) => model.role === "profile").length > 1) add("models.profile");
+  for (const model of models)
+    if (model.role === "profile" && model.ownershipPolicy !== "shared") add("models.profile");
+
+  // sources
+  const sources: ProjectSpecDraftSource[] = [];
+  if (!Array.isArray(raw.sources) || raw.sources.length > 40) add("sources.list");
+  else {
+    const seen = new Set<string>();
+    for (const item of raw.sources) {
+      if (
+        !isRecord(item) ||
+        !exactKeys(
+          item,
+          ["modelKey", "enabled", "mode", "fieldUsage", "recordRefs"],
+          ["modelKey", "enabled", "mode", "fieldUsage"],
+        ) ||
+        typeof item.modelKey !== "string" ||
+        seen.has(item.modelKey) ||
+        typeof item.enabled !== "boolean" ||
+        (item.mode !== "all" && item.mode !== "selected") ||
+        !isRecord(item.fieldUsage)
+      ) {
+        add("sources.item");
+        continue;
+      }
+      const model = modelKeys.get(item.modelKey);
+      if (!model) {
+        add("sources.model");
+        continue;
+      }
+      const fieldNames = new Set(model.fields.map((field) => field.name));
+      const fieldUsage: Record<string, FieldUsage> = {};
+      let valid = true;
+      for (const [field, usage] of Object.entries(item.fieldUsage)) {
+        if (!fieldNames.has(field) || !FIELD_USAGE.includes(usage as FieldUsage)) {
+          valid = false;
+          break;
+        }
+        fieldUsage[field] = usage as FieldUsage;
+      }
+      const recordRefs = item.recordRefs ?? [];
+      if (!Array.isArray(recordRefs) || recordRefs.length !== 0) valid = false;
+      if (!valid) {
+        add("sources.item");
+        continue;
+      }
+      seen.add(item.modelKey);
+      sources.push({
+        modelKey: item.modelKey,
+        enabled: item.enabled,
+        mode: item.mode,
+        recordRefs: [],
+        fieldUsage,
+      });
+    }
+  }
+
+  // views + bindings
+  const views: ProjectSpecDraftView[] = [];
+  if (!Array.isArray(raw.views) || raw.views.length > 20) add("views.list");
+  else {
+    const seen = new Set<string>();
+    for (const item of raw.views) {
+      if (
+        !isRecord(item) ||
+        !exactKeys(
+          item,
+          [
+            "key",
+            "title",
+            "question",
+            "modelKey",
+            "plan",
+            "visualization",
+            "parameterContractVersion",
+            "binding",
+          ],
+          ["key", "title", "question", "modelKey", "plan"],
+        ) ||
+        typeof item.key !== "string" ||
+        !KEY.test(item.key) ||
+        seen.has(item.key) ||
+        typeof item.modelKey !== "string" ||
+        !modelKeys.has(item.modelKey)
+      ) {
+        add("views.item");
+        continue;
+      }
+      const title = text(item.title, 4_000);
+      const question = text(item.question, 4_000);
+      if (title === null || question === null) {
+        add("views.item");
+        continue;
+      }
+      const plan = parseViewPlan(item.plan, item.modelKey, add);
+      if (plan === null) continue;
+      const parameterContractVersion =
+        item.parameterContractVersion === undefined ? 1 : item.parameterContractVersion;
+      if (!Number.isInteger(parameterContractVersion) || (parameterContractVersion as number) < 1) {
+        add("views.parameterContractVersion");
+        continue;
+      }
+      let binding: ProjectSpecDraftView["binding"] = null;
+      if (item.binding !== null && item.binding !== undefined) {
+        const rawBinding = item.binding;
+        if (
+          !isRecord(rawBinding) ||
+          !exactKeys(
+            rawBinding,
+            ["contractKey", "surface", "attachment"],
+            ["contractKey", "surface", "attachment"],
+          ) ||
+          typeof rawBinding.contractKey !== "string" ||
+          (rawBinding.surface !== "page" && rawBinding.surface !== "widget") ||
+          !context.templateContracts.some(
+            (contract) =>
+              contract.key === rawBinding.contractKey && contract.provider === "business_view",
+          ) ||
+          !isRecord(rawBinding.attachment)
+        ) {
+          add("views.binding");
+          continue;
+        }
+        const a = rawBinding.attachment;
+        if (
+          !exactKeys(
+            a,
+            [
+              "enabled",
+              "surfaces",
+              "parameterBindings",
+              "runtimeDefaults",
+              "exposedColumns",
+              "cacheTtlSeconds",
+            ],
+            [
+              "enabled",
+              "surfaces",
+              "parameterBindings",
+              "runtimeDefaults",
+              "exposedColumns",
+              "cacheTtlSeconds",
+            ],
+          ) ||
+          typeof a.enabled !== "boolean" ||
+          !Array.isArray(a.surfaces) ||
+          a.surfaces.length === 0 ||
+          a.surfaces.some((surface) => !SURFACES.includes(surface as BusinessViewSurface)) ||
+          !Array.isArray(a.parameterBindings) ||
+          a.parameterBindings.some(
+            (b) =>
+              !isRecord(b) ||
+              !exactKeys(b, ["parameter", "source"], ["parameter", "source"]) ||
+              typeof b.parameter !== "string" ||
+              !BINDING_SOURCES.includes(b.source as (typeof BINDING_SOURCES)[number]),
+          ) ||
+          !isRecord(a.runtimeDefaults) ||
+          !Array.isArray(a.exposedColumns) ||
+          a.exposedColumns.length === 0 ||
+          a.exposedColumns.some((column) => text(column, 256) === null) ||
+          !Number.isInteger(a.cacheTtlSeconds) ||
+          (a.cacheTtlSeconds as number) < 0
+        ) {
+          add("views.binding.attachment");
+          continue;
+        }
+        binding = {
+          contractKey: rawBinding.contractKey as string,
+          surface: rawBinding.surface as "page" | "widget",
+          attachment: {
+            enabled: a.enabled,
+            surfaces: a.surfaces as BusinessViewSurface[],
+            parameterBindings: a.parameterBindings as AttachmentParameterBinding[],
+            runtimeDefaults: a.runtimeDefaults as Record<string, unknown>,
+            exposedColumns: a.exposedColumns as string[],
+            cacheTtlSeconds: a.cacheTtlSeconds as number,
+          },
+        };
+      }
+      seen.add(item.key);
+      views.push({
+        key: item.key,
+        title,
+        question,
+        modelKey: item.modelKey,
+        parameterContractVersion: parameterContractVersion as number,
+        plan,
+        visualization: (item.visualization ?? null) as VisualizationSpec | null,
+        binding,
+      });
+    }
+  }
+
+  if (errors.length > 0 || metadata === null || project === null)
+    return { ok: false, errors: errors.length > 0 ? errors : ["draft.invalid"] };
+  return { ok: true, value: { metadata, project, models, sources, views } };
+}
