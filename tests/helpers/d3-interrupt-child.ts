@@ -3,6 +3,7 @@ import { Pool } from "pg";
 import type { Actor } from "@/application/actor";
 import type { Session } from "@/application/ports/session-repository";
 import { commitFinalProjectPlan } from "@/infrastructure/project-bundle/commit-final-plan";
+import { mediaStorage } from "@/infrastructure/storage";
 import { diskMediaStorage } from "@/infrastructure/storage/disk-media-storage";
 
 async function main() {
@@ -15,8 +16,9 @@ async function main() {
     session: Session;
     rawInput: unknown;
     supplied: { ref: string; data: string }[];
+    storageKind?: "disk" | "s3";
   };
-  const base = diskMediaStorage(config.mediaDir);
+  const base = config.storageKind === "s3" ? mediaStorage() : diskMediaStorage(config.mediaDir);
   let killed = false;
   const storage = {
     ...base,

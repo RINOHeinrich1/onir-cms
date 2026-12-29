@@ -1091,3 +1091,33 @@ sans créer de deuxième moteur d'importation ni de provisioning.
   mauvaise destination sans suppression ni passage `cleaned` puis reprise ;
   SIGKILL réel suivi d'une récupération automatique par le worker existant.
   S3 reste BLOCKED (aucune cible locale/MinIO exécutée).
+
+##### Qualification S3 locale C3-D3 — SeaweedFS 4.50
+
+- La mention précédente « S3 BLOCKED » est levée pour le périmètre qualifié :
+  le driver S3 natif d'ONIR-CMS (`s3MediaStorage` / `mediaStorage()` avec
+  `STORAGE_DRIVER=s3`) a été exécuté réellement contre une instance SeaweedFS
+  locale jetable **4.50** (`chrislusf/seaweedfs:4.50`, même version majeure/
+  digest que le service SeaweedFS utilisé par la préproduction), avec sa
+  passerelle S3 native, un bucket dédié et des identifiants locaux temporaires.
+  Aucun accès en écriture à la préproduction, aucun déploiement.
+- Qualification exécutée (`tests/integration/project-final-commit-d3-s3.test.ts`,
+  6 scénarios, garde loopback + bucket dédié + base jetable) : import réel
+  d'assets fiche et paramètre template dans S3 avec vérification SHA-256 via
+  `GetObject` et le driver natif ; rollback PostgreSQL sur échec d'audit avec
+  suppression compensatoire des objets distants ; PUT S3 au résultat incertain
+  (écriture distante réussie puis erreur) nettoyé sans orphelin ; SIGKILL réel
+  pendant la phase PUT S3 puis récupération automatique par le worker existant
+  sans appel manuel à la fonction de recovery et sans orphelin ; absence de
+  suppression après COMMIT réussi (y compris réponse COMMIT perdue, rejeu
+  idempotent et passage du worker) ; concurrence sur le même plan avec un seul
+  commit survivant et exactement les objets du projet gagnant ; isolation
+  tenant A/B/C sur les clés `orgs/<organisation>/…` et les ressources fiche ;
+  destination incorrecte bloquant nettoyage/suppression puis reprise après
+  rétablissement de `storage_location_id`. Les tests D3 existants sont réutilisés
+  via les mêmes fixtures/scénarios et le helper d'interruption partagé
+  (`d3-interrupt-child.ts`, mode `s3`). Aucune anomalie de production n'a été
+  démontrée : aucun code de production n'a été modifié pour cette qualification.
+- Limite de qualification : ce PASS couvre SeaweedFS 4.50 local avec le driver
+  S3 `@aws-sdk/client-s3` en `forcePathStyle` ; il ne constitue pas une
+  qualification générique d'AWS S3 ou d'un autre fournisseur S3 non exécuté.
