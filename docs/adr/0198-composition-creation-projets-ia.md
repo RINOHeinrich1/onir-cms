@@ -1121,3 +1121,77 @@ sans créer de deuxième moteur d'importation ni de provisioning.
 - Limite de qualification : ce PASS couvre SeaweedFS 4.50 local avec le driver
   S3 `@aws-sdk/client-s3` en `forcePathStyle` ; il ne constitue pas une
   qualification générique d'AWS S3 ou d'un autre fournisseur S3 non exécuté.
+
+### UI05-D1 — contrat d'exécution IA comptabilisée (composition de projets)
+
+- Service commun : `executeProjectAiAttempt` / `reconcileProjectAiAttempt`
+  (`application/use-cases/ai/execute-project-ai-attempt.ts`), utilisable par les
+  futures phases de composition, avec point d'entrée pool
+  `executeProjectAiAttemptWithPool` (`infrastructure/ai/project-ai-execution.ts`).
+  Il réutilise `pgAiClientFactory`, `instrumentClient`, le recorder
+  organisationnel (`createOrganizationAiUsageRecorder`), les quotas natifs et
+  les tables existantes `ai_usage_events` / `organization_ai_budgets` /
+  `organization_ai_allocations`. Aucun second registre comptable : migration
+  `0183_project_ai_usage_accounting.sql` étend uniquement `ai_usage_events`
+  (corrélation, qualité, état, raison expurgée, dates).
+- Corrélation serveur obligatoire : `actor.id`/`actor.organizationId`,
+  `sessionId`, `phase` (métier, ex. `project_creation.brief`), `attemptKey`
+  idempotent (UUID serveur ; généré si absent) et `attempt_number` séquentiel
+  par organisation/session/phase. Aucune entrée de prompt, de secret, de contenu
+  utilisateur ni de clé fournisseur n'est persistée en télémétrie ; les erreurs
+  sont réduites à des codes courts (`timeout`, `invalid_json`,
+  `accounting_failed`, `in_flight`…).
+- Cycle d'une tentative : avant tout HTTP, la ligne `ai_usage_events` est
+  inscrite durablement en `usage_quality='unknown'`, `accounting_state='uncertain'`
+  (raison `in_flight`), tokens à 0. Un crash laisse donc l'incertitude
+  persistée. Le quota organisationnel natif (budget + allocations, contrôle
+  souple) est vérifié avant création de la tentative et du client. L'appel
+  utilise `singleAttempt: true` : un seul envoi HTTP, aucun retry transport ni
+  compatibilité `max_tokens`. Une réémission explicite doit fournir une nouvelle
+  `attemptKey` (nouvel `attempt_number`, nouvelle consommation) ; la même
+  `attemptKey` ne rappelle jamais le fournisseur et ne débite rien.
+- Qualité d'usage : `measured` quand les trois totaux fournisseur sont présents
+  (le total fournisseur fait foi, y compris raisonnement, sans double ajout),
+  `estimated` sinon (estimation locale existante `openai-client`), `unknown`
+  quand aucun usage n'est reçu (timeout, annulation, JSON HTTP invalide,
+  réponse vide sans usage, interruption). Les tokens inconnus sont persistés à
+  0 et ne débitent pas ; ils restent visibles (`accounting_state='uncertain'`,
+  `listUncertainProjectAiAttempts`).
+- Finalisation/réconciliation : `finalizeAttempt` et `reconcileAttempt`
+  verrouillent la ligne de tentative et mettent à jour tokens/qualité/état
+  puis budget et allocations (modèle + cluster) dans la même transaction
+  PostgreSQL ; le delta est calculé par différence avec l'ancien total, donc
+  rejouer la finalisation ou la réconciliation (même usage, ou COMMIT dont la
+  réponse est perdue) ne produit aucun double débit. Un échec DB rollback
+  l'ensemble et laisse la tentative `uncertain`. `reconcileProjectAiAttempt`
+  n'appelle jamais de fournisseur IA ; `unknown` reste sans débit tant qu'une
+  consommation mesurée/estimée n'est pas fournie. Une tentative déjà
+  `recorded`/`reconciled` renvoie `already_recorded` au rejeu ; une tentative
+  `uncertain` renvoie `uncertain` sans appel.
+- Limites configurables (distinctes des quotas organisationnels) : session
+  (`maxAttempts`, `maxTotalTokens`) et phase (`maxAttempts`, `maxTotalTokens`,
+  `maxOutputTokens`) avec défauts et surcharges par appel/dépendances
+  (`resolveProjectAiExecutionLimits`). Avant chaque appel : plafonds de
+  tentatives session/phase, budget restant session/phase (refus si épuisé) et
+  borne de sortie `maxTokens` transmise au fournisseur = minimum(demande,
+  `maxOutputTokens` phase, reste session, reste phase). Un plafond atteint
+  lève `AiQuotaExceededError` avant tout nouvel appel et sans nouvelle tentative.
+- Réserves finales D3 rappelées au contrat : la qualification S3 est limitée à
+  SeaweedFS 4.50 local réellement exécuté (AWS S3/autres fournisseurs non
+  qualifiés, BLOCKED) ; la récupération physique est un service interne
+  raccordé au worker existant sans endpoint public ; les packages inconnus et
+  les sources legacy non représentables restent refusés ; aucune activation,
+  aucun appel IA de provisioning, aucune publication ni déploiement. D1
+  n'implémente ni générateur `ProjectSpec`, ni UI, ni endpoint public IA.
+- Tests (`tests/integration/project-ai-execution-d1.test.ts`, PostgreSQL réel
+  + fournisseur HTTP déterministe local) : usage mesuré (avec raisonnement non
+  ajouté), estimé, timeout, JSON HTTP invalide ; singleAttempt 503 sans retry
+  puis réémission avec tentative distincte et débit distinct ; même tentative
+  sans nouvel appel/débit ; échec du recorder avec rollback puis réconciliation
+  idempotente ; perte de réponse COMMIT avec réconciliation sans double débit ;
+  tentative interrompue reprise/réconciliée sans appel ; plafonds session,
+  phase, tokens et sortie ; quota natif atteint sans appel ; isolation
+  inter-organisations ; totaux exacts journal = budget = allocations
+  modèle/cluster. Aucune qualification fournisseur réel externe n'a été
+  exécutée (pas d'accès autorisé fourni) ; le fournisseur déterministe local
+  sert uniquement aux branches d'erreur.

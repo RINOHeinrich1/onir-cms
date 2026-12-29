@@ -35,6 +35,7 @@ export type OrganizationAiAllocation = {
 
 export type OrganizationAiUsageEvent = {
   organizationId: string;
+  usageQuality?: "measured" | "estimated" | "unknown";
   providerId: string | null;
   providerLabel: string;
   model: string;

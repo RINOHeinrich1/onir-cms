@@ -31,6 +31,8 @@ export type AiMessage = {
 };
 
 /** Usage facturé par le fournisseur (tokens d'entrée et de sortie). */
+export type AiTokenUsageQuality = "measured" | "estimated" | "unknown";
+
 export type AiTokenUsage = {
   promptTokens: number;
   completionTokens: number;
@@ -54,6 +56,8 @@ export type AiCompletionInput = {
   toolChoice?: "auto" | "none";
   /** Remonte l'usage réel (ADR-0048) ; jamais exposé au client. */
   onUsage?: (usage: AiTokenUsage) => void | Promise<void>;
+  /** Qualifie l'usage (fournisseur complet = measured, estimation locale = estimated). */
+  onUsageMeta?: (quality: AiTokenUsageQuality) => void | Promise<void>;
   /** Sous-opération métier (ex. knowledge_selection) pour le journal ADR-0065. */
   usageOperation?: string;
   /** Annulation de la requête HTTP/IA par l’appelant. */

@@ -103,7 +103,10 @@ function periodExpired(budget: BudgetRow, now: Date): boolean {
   return end.getTime() <= now.getTime();
 }
 
-async function resetExpiredBudget(client: PoolClient, organizationId: string): Promise<void> {
+export async function resetExpiredOrganizationAiBudget(
+  client: PoolClient,
+  organizationId: string,
+): Promise<void> {
   const { rows } = await client.query<BudgetRow>(
     `SELECT organization_id, max_tokens, tokens_used, max_messages, messages_used, message_limit_policy, token_reset_mode,
             token_reset_days, token_period_started_at
@@ -129,11 +132,51 @@ async function resetExpiredBudget(client: PoolClient, organizationId: string): P
   );
 }
 
+export type OrganizationAiUsageDelta = {
+  organizationId: string;
+  providerId: string | null;
+  model: string;
+  clusterId: string | null;
+  deltaTokens: number;
+};
+
+/** Applique un delta de tokens autandé au budget et aux allocations natives
+ * (même transaction que l'écriture du journal appelant). */
+export async function applyOrganizationAiUsageDelta(
+  client: PoolClient,
+  input: OrganizationAiUsageDelta,
+): Promise<void> {
+  if (input.deltaTokens === 0) return;
+  await client.query(
+    `UPDATE organization_ai_budgets
+        SET tokens_used = tokens_used + $2, updated_at = now()
+      WHERE organization_id = $1`,
+    [input.organizationId, input.deltaTokens],
+  );
+  if (input.clusterId !== null) {
+    await client.query(
+      `UPDATE organization_ai_allocations
+          SET tokens_used = tokens_used + $3, updated_at = now()
+        WHERE organization_id = $1 AND target_kind = 'cluster' AND cluster_id = $2`,
+      [input.organizationId, input.clusterId, input.deltaTokens],
+    );
+  }
+  if (input.providerId !== null) {
+    await client.query(
+      `UPDATE organization_ai_allocations
+          SET tokens_used = tokens_used + $4, updated_at = now()
+        WHERE organization_id = $1 AND target_kind = 'model'
+          AND provider_id = $2 AND model = $3`,
+      [input.organizationId, input.providerId, input.model, input.deltaTokens],
+    );
+  }
+}
+
 async function readStateWithClient(
   client: PoolClient,
   organizationId: string,
 ): Promise<OrganizationAiQuotaState> {
-  await resetExpiredBudget(client, organizationId);
+  await resetExpiredOrganizationAiBudget(client, organizationId);
   const [budgetRows, allocationRows] = await Promise.all([
     client.query<BudgetRow>(
       `SELECT organization_id, max_tokens, tokens_used, max_messages, messages_used, message_limit_policy, token_reset_mode,
@@ -221,7 +264,7 @@ export function pgOrganizationAiQuotaRepository(pool: Pool): OrganizationAiQuota
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      await resetExpiredBudget(client, organizationId);
+      await resetExpiredOrganizationAiBudget(client, organizationId);
       const budgetRows = await client.query<BudgetRow>(
         `SELECT organization_id, max_tokens, tokens_used, max_messages, messages_used, message_limit_policy, token_reset_mode,
                 token_reset_days, token_period_started_at
@@ -321,13 +364,13 @@ export function pgOrganizationAiQuotaRepository(pool: Pool): OrganizationAiQuota
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
-        await resetExpiredBudget(client, event.organizationId);
+        await resetExpiredOrganizationAiBudget(client, event.organizationId);
         await client.query(
           `INSERT INTO ai_usage_events
              (organization_id, provider_id, provider_label, model, cluster_id,
               usage, link_id, conversation_id, user_id,
-              prompt_tokens, completion_tokens, total_tokens)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+              prompt_tokens, completion_tokens, total_tokens, usage_quality)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
           [
             event.organizationId,
             event.providerId,
@@ -341,31 +384,16 @@ export function pgOrganizationAiQuotaRepository(pool: Pool): OrganizationAiQuota
             promptTokens,
             completionTokens,
             totalTokens,
+            event.usageQuality ?? "measured",
           ],
         );
-        await client.query(
-          `UPDATE organization_ai_budgets
-              SET tokens_used = tokens_used + $2, updated_at = now()
-            WHERE organization_id = $1`,
-          [event.organizationId, totalTokens],
-        );
-        if (event.clusterId !== null) {
-          await client.query(
-            `UPDATE organization_ai_allocations
-                SET tokens_used = tokens_used + $3, updated_at = now()
-              WHERE organization_id = $1 AND target_kind = 'cluster' AND cluster_id = $2`,
-            [event.organizationId, event.clusterId, totalTokens],
-          );
-        }
-        if (event.providerId !== null) {
-          await client.query(
-            `UPDATE organization_ai_allocations
-                SET tokens_used = tokens_used + $4, updated_at = now()
-              WHERE organization_id = $1 AND target_kind = 'model'
-                AND provider_id = $2 AND model = $3`,
-            [event.organizationId, event.providerId, event.model, totalTokens],
-          );
-        }
+        await applyOrganizationAiUsageDelta(client, {
+          organizationId: event.organizationId,
+          providerId: event.providerId,
+          model: event.model,
+          clusterId: event.clusterId,
+          deltaTokens: totalTokens,
+        });
         await client.query("COMMIT");
       } catch (error) {
         await client.query("ROLLBACK");
@@ -493,7 +521,7 @@ export function pgOrganizationAiQuotaRepository(pool: Pool): OrganizationAiQuota
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
-        await resetExpiredBudget(client, organizationId);
+        await resetExpiredOrganizationAiBudget(client, organizationId);
         const { rows } = await client.query<BudgetRow>(
           `SELECT organization_id, max_tokens, tokens_used, max_messages, messages_used, message_limit_policy,
                   token_reset_mode, token_reset_days, token_period_started_at

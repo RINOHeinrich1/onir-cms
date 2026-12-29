@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 import { AiNotConfiguredError, AiProviderUnavailableError } from "@/application/errors";
-import type { AiClient } from "@/application/ports/ai-client";
+import type { AiClient, AiTokenUsageQuality } from "@/application/ports/ai-client";
 import type {
   AiClientFactory,
   AiTargetRef,
@@ -156,40 +156,54 @@ export function createAiClientFactory(deps: AiClientFactoryDependencies): AiClie
       model: resolved.model,
       clusterId: resolved.clusterId ?? null,
     };
-    const forwardedUsage =
-      (input: import("@/application/ports/ai-client").AiCompletionInput) =>
-      async (usage: import("@/application/ports/ai-client").AiTokenUsage) => {
-        try {
-          await recorder.record({
-            ...context,
-            usage: input.usageOperation ?? operation ?? "other",
-            ...usage,
-          });
-        } catch (error) {
-          console.error("[ia] usage organisation non enregistré", error);
-        }
-        await input.onUsage?.(usage);
-      };
+    const withRecording = <T>(
+      input: import("@/application/ports/ai-client").AiCompletionInput,
+      call: (patched: import("@/application/ports/ai-client").AiCompletionInput) => Promise<T>,
+    ): Promise<T> => {
+      let quality: AiTokenUsageQuality | undefined;
+      return call({
+        ...input,
+        onUsage: async (usage) => {
+          try {
+            await recorder.record({
+              ...context,
+              usage: input.usageOperation ?? operation ?? "other",
+              ...usage,
+              ...(quality === undefined ? {} : { usageQuality: quality }),
+            });
+          } catch (error) {
+            console.error("[ia] usage organisation non enregistré", error);
+          }
+          await input.onUsage?.(usage);
+        },
+        onUsageMeta: (value) => {
+          quality = value;
+        },
+      });
+    };
 
     const wrapped: AiClient = {
       capabilities: client.capabilities ?? resolved.capabilities,
       async complete(input) {
         await recorder.assertCanCall(context);
         if (input.singleAttempt) input.signal?.throwIfAborted();
-        return client.complete({ ...input, onUsage: forwardedUsage(input) });
+        return withRecording(input, (patched) => client.complete(patched));
       },
     };
     if (client.completeWithTools !== undefined) {
       wrapped.completeWithTools = async (input) => {
         await recorder.assertCanCall(context);
         if (input.singleAttempt) input.signal?.throwIfAborted();
-        return (
-          client.completeWithTools?.({ ...input, onUsage: forwardedUsage(input) }) ?? {
-            content: "",
-            toolCalls: [],
-            finishReason: null,
-          }
-        );
+        return withRecording(input, async (patched) => {
+          const completion = await client.completeWithTools?.(patched);
+          return (
+            completion ?? {
+              content: "",
+              toolCalls: [],
+              finishReason: null,
+            }
+          );
+        });
       };
     }
     return wrapped;
@@ -249,6 +263,7 @@ export function createAiClientFactory(deps: AiClientFactoryDependencies): AiClie
               singleAttempt: input.singleAttempt === true,
               capabilities: resolved.capabilities,
               onUsage: input.onUsage,
+              onUsageMeta: input.onUsageMeta,
               onFinishReason: input.onFinishReason,
               ...(input.signal === undefined ? {} : { signal: input.signal }),
             });
@@ -269,6 +284,7 @@ export function createAiClientFactory(deps: AiClientFactoryDependencies): AiClie
               ...(input.toolChoice === undefined ? {} : { toolChoice: input.toolChoice }),
               capabilities: resolved.capabilities,
               onUsage: input.onUsage,
+              onUsageMeta: input.onUsageMeta,
               onFinishReason: input.onFinishReason,
               ...(input.signal === undefined ? {} : { signal: input.signal }),
             });
@@ -317,6 +333,7 @@ export function createAiClientFactory(deps: AiClientFactoryDependencies): AiClie
             singleAttempt: input.singleAttempt === true,
             capabilities: resolved.capabilities,
             onUsage: input.onUsage,
+            onUsageMeta: input.onUsageMeta,
             onFinishReason: input.onFinishReason,
             ...(input.signal === undefined ? {} : { signal: input.signal }),
           });
@@ -337,6 +354,7 @@ export function createAiClientFactory(deps: AiClientFactoryDependencies): AiClie
             ...(input.toolChoice === undefined ? {} : { toolChoice: input.toolChoice }),
             capabilities: resolved.capabilities,
             onUsage: input.onUsage,
+            onUsageMeta: input.onUsageMeta,
             onFinishReason: input.onFinishReason,
             ...(input.signal === undefined ? {} : { signal: input.signal }),
           });
@@ -479,14 +497,22 @@ export function createAiClientFactory(deps: AiClientFactoryDependencies): AiClie
   };
 }
 
+export type PgAiClientFactoryOptions = {
+  /** Recorder alternatif (ex. tentative projet) ; le recorder organisationnel reste la référence de quota. */
+  usageRecorder?: AiUsageRecorder;
+};
+
 /** Factory PostgreSQL liée à un pool. */
-export function pgAiClientFactory(pool: Pool): AiClientFactory {
+export function pgAiClientFactory(
+  pool: Pool,
+  options: PgAiClientFactoryOptions = {},
+): AiClientFactory {
   const quotas = pgOrganizationAiQuotaRepository(pool);
   return createAiClientFactory({
     providers: pgAiProviderRepository(pool),
     models: pgAiProviderModelRepository(pool),
     usage: pgAiUsageRepository(pool),
-    usageRecorder: createOrganizationAiUsageRecorder({ quotas }),
+    usageRecorder: options.usageRecorder ?? createOrganizationAiUsageRecorder({ quotas }),
     rateLimiter: getAiRateLimiter(),
   });
 }

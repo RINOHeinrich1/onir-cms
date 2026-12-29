@@ -6,6 +6,7 @@
 import type {
   AiMessage,
   AiTokenUsage,
+  AiTokenUsageQuality,
   AiToolCall,
   AiToolCompletion,
   AiToolDefinition,
@@ -36,6 +37,7 @@ export type ProviderChatInput = {
   toolChoice?: "auto" | "none" | undefined;
   capabilities?: AiCapabilities | undefined;
   onUsage?: ((usage: AiTokenUsage) => void | Promise<void>) | undefined;
+  onUsageMeta?: ((quality: AiTokenUsageQuality) => void | Promise<void>) | undefined;
   onFinishReason?: ((reason: string | null) => void) | undefined;
   signal?: AbortSignal | undefined;
 };
@@ -217,12 +219,31 @@ async function reportUsage(
   completionText: string,
 ): Promise<{ completionTokens: number }> {
   const promptText = input.messages.map((message) => message.content).join("\n");
+  const usage = json.usage;
+  const measured =
+    typeof usage?.prompt_tokens === "number" &&
+    Number.isFinite(usage.prompt_tokens) &&
+    typeof usage?.completion_tokens === "number" &&
+    Number.isFinite(usage.completion_tokens) &&
+    typeof usage?.total_tokens === "number" &&
+    Number.isFinite(usage.total_tokens);
   const promptTokens =
-    json.usage?.prompt_tokens ?? (promptText === "" ? 0 : Math.ceil(promptText.length / 4));
+    typeof usage?.prompt_tokens === "number" && Number.isFinite(usage.prompt_tokens)
+      ? usage.prompt_tokens
+      : promptText === ""
+        ? 0
+        : Math.ceil(promptText.length / 4);
   const completionTokens =
-    json.usage?.completion_tokens ??
-    (completionText === "" ? 0 : Math.ceil(completionText.length / 4));
-  const totalTokens = json.usage?.total_tokens ?? promptTokens + completionTokens;
+    typeof usage?.completion_tokens === "number" && Number.isFinite(usage.completion_tokens)
+      ? usage.completion_tokens
+      : completionText === ""
+        ? 0
+        : Math.ceil(completionText.length / 4);
+  const totalTokens =
+    typeof usage?.total_tokens === "number" && Number.isFinite(usage.total_tokens)
+      ? usage.total_tokens
+      : promptTokens + completionTokens;
+  await input.onUsageMeta?.(measured ? "measured" : "estimated");
   await input.onUsage?.({ promptTokens, completionTokens, totalTokens });
   return { completionTokens };
 }
