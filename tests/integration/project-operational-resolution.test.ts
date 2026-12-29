@@ -25,8 +25,10 @@ beforeAll(async () => {
   const u = new URL(testDatabaseUrl());
   if (
     !["localhost", "127.0.0.1", "[::1]"].includes(u.hostname) ||
-    u.pathname !== "/onir_ui05c3b3_test" ||
-    process.env.ONIR_UI05C3B3_ALLOW_RESET !== "1"
+    !(
+      (u.pathname === "/onir_ui05c3b3_test" && process.env.ONIR_UI05C3B3_ALLOW_RESET === "1") ||
+      (u.pathname === "/onir_ui05c3c_test" && process.env.ONIR_UI05C3C_ALLOW_RESET === "1")
+    )
   )
     throw Error("Base locale jetable C3-B3 requise");
   owner = await setupDb();

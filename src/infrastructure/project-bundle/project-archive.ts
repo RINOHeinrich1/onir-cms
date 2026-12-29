@@ -49,3 +49,22 @@ export function readProjectArchive(archive: Buffer, metadata: Record<string, unk
     supplied,
   };
 }
+
+/** Final-stage metadata adds only a comparison fingerprint. Native ZIP
+ * integrity and strict metadata rules continue to govern earlier stages. */
+export function readFinalProjectArchive(archive: Buffer, metadata: Record<string, unknown>) {
+  const { confirmPlanHash, ...decision } = metadata;
+  if (
+    Object.hasOwn(metadata, "confirmPlanHash") &&
+    (typeof confirmPlanHash !== "string" || !/^sha256:[a-f0-9]{64}$/.test(confirmPlanHash))
+  )
+    invalid();
+  const result = readProjectArchive(archive, decision);
+  return {
+    ...result,
+    text:
+      confirmPlanHash === undefined
+        ? result.text
+        : JSON.stringify({ ...JSON.parse(result.text), confirmPlanHash }),
+  };
+}

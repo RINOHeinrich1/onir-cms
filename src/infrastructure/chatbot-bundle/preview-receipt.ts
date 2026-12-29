@@ -2,15 +2,21 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Actor } from "@/application/actor";
 
 export const PREVIEW_TTL_MS = 10 * 60_000;
-type Context = { actor: Actor; sessionId: string; planHash: string };
+export type PreviewReceiptContext = { actor: Actor; sessionId: string; planHash: string };
 export type PreviewReceipt = { expiresAt: string; proof: string };
 
-function signature(secret: string, context: Context, expiresAt: string): string {
+const legacyDomain = "onir.bundle.preview.v1";
+function signature(
+  secret: string,
+  context: PreviewReceiptContext,
+  expiresAt: string,
+  domain: string,
+): string {
   const { actor, sessionId, planHash } = context;
   return createHmac("sha256", secret)
     .update(
       JSON.stringify([
-        "onir.bundle.preview.v1",
+        domain,
         actor.id,
         actor.organizationId,
         actor.role,
@@ -26,20 +32,39 @@ function signature(secret: string, context: Context, expiresAt: string): string 
 /** Detached proof: no bundle or secret values persisted or exposed. */
 export function issuePreviewReceipt(
   secret: string,
-  context: Context,
+  context: PreviewReceiptContext,
   now = Date.now(),
 ): PreviewReceipt {
+  return issueScopedPreviewReceipt(legacyDomain, secret, context, now);
+}
+
+export function issueScopedPreviewReceipt(
+  domain: string,
+  secret: string,
+  context: PreviewReceiptContext,
+  now: number,
+): PreviewReceipt {
   const expiresAt = new Date(now + PREVIEW_TTL_MS).toISOString();
-  return { expiresAt, proof: signature(secret, context, expiresAt) };
+  return { expiresAt, proof: signature(secret, context, expiresAt, domain) };
 }
 
 /** Future B04 must additionally reauthorize and rebuild the plan in its own
  * transaction. This helper proves only freshness and binding to a session. */
 export function verifyPreviewReceipt(
   secret: string,
-  context: Context,
+  context: PreviewReceiptContext,
   receipt: unknown,
   now = Date.now(),
+): boolean {
+  return verifyScopedPreviewReceipt(legacyDomain, secret, context, receipt, now);
+}
+
+export function verifyScopedPreviewReceipt(
+  domain: string,
+  secret: string,
+  context: PreviewReceiptContext,
+  receipt: unknown,
+  now: number,
 ): boolean {
   if (receipt === null || typeof receipt !== "object" || Array.isArray(receipt)) return false;
   const { expiresAt, proof } = receipt as Partial<PreviewReceipt>;
@@ -55,6 +80,6 @@ export function verifyPreviewReceipt(
     return false;
   return timingSafeEqual(
     Buffer.from(proof, "hex"),
-    Buffer.from(signature(secret, context, expiresAt), "hex"),
+    Buffer.from(signature(secret, context, expiresAt, domain), "hex"),
   );
 }

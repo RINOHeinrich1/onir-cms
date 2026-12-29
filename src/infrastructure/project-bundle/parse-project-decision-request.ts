@@ -20,15 +20,32 @@ export type ProjectDecisionRequest = {
   basisHash?: string;
   choices: readonly ProjectDecisionChoice[];
 };
+export type ProjectFinalRequest = ProjectDecisionRequest & { confirmPlanHash?: string };
 type Result =
   | { ok: true; input: ProjectDecisionRequest }
   | { ok: false; issues: readonly ProjectDiagnostic[] };
-const fail = (code: string, path = ""): Result => ({ ok: false, issues: [{ code, path }] });
+const fail = (code: string, path = ""): Extract<Result, { ok: false }> => ({
+  ok: false,
+  issues: [{ code, path }],
+});
 
 /** Strict, bounded envelope. The bundle is then parsed by the existing B1
  * parser, including full schema and graph validation. No target IDs, secret
  * values, preview, arbitrary operation or authority properties are accepted. */
 export function parseProjectDecisionRequest(text: string): Result {
+  return parseEnvelope(text, false);
+}
+
+export function parseProjectFinalRequest(
+  text: string,
+): { ok: true; input: ProjectFinalRequest } | { ok: false; issues: readonly ProjectDiagnostic[] } {
+  return parseEnvelope(text, true);
+}
+
+function parseEnvelope(
+  text: string,
+  final: boolean,
+): { ok: true; input: ProjectFinalRequest } | { ok: false; issues: readonly ProjectDiagnostic[] } {
   if (
     text.length > BUNDLE_LIMITS.bytes ||
     new TextEncoder().encode(text).length > BUNDLE_LIMITS.bytes
@@ -42,7 +59,12 @@ export function parseProjectDecisionRequest(text: string): Result {
   }
   if (
     !object(raw) ||
-    !keys(raw, ["bundle", "basisHash", "choices"]) ||
+    !keys(
+      raw,
+      final
+        ? ["bundle", "basisHash", "choices", "confirmPlanHash"]
+        : ["bundle", "basisHash", "choices"],
+    ) ||
     !object(raw.bundle) ||
     !Array.isArray(raw.choices) ||
     raw.choices.length > MAX_CHOICES
@@ -55,6 +77,13 @@ export function parseProjectDecisionRequest(text: string): Result {
     return fail("decision_basis_invalid", "/basisHash");
   if (raw.choices.length > 0 && !Object.hasOwn(raw, "basisHash"))
     return fail("decision_basis_required", "/basisHash");
+  if (
+    Object.hasOwn(raw, "confirmPlanHash") &&
+    (typeof raw.confirmPlanHash !== "string" ||
+      !digest.test(raw.confirmPlanHash) ||
+      typeof raw.basisHash !== "string")
+  )
+    return fail("project_confirmation_invalid", "/confirmPlanHash");
   const choices: ProjectDecisionChoice[] = [];
   const seen = new Set<string>();
   for (const [i, item] of raw.choices.entries()) {
@@ -94,6 +123,9 @@ export function parseProjectDecisionRequest(text: string): Result {
       bundleText: JSON.stringify(raw.bundle),
       ...(typeof raw.basisHash === "string" ? { basisHash: raw.basisHash } : {}),
       choices,
+      ...(final && typeof raw.confirmPlanHash === "string"
+        ? { confirmPlanHash: raw.confirmPlanHash }
+        : {}),
     },
   };
 }

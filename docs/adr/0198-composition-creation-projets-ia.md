@@ -808,3 +808,35 @@ sans créer de deuxième moteur d'importation ni de provisioning.
   borné et signé après confirmation explicite ; C3-D doit revérifier
   les invariants et réaliser la transaction inactive avec compensation
   des ressources. Aucun de ces lots n'est implémenté par B3.
+
+#### C3-C — plan final et confirmation explicite
+
+- Nouveau `/api/project-bundles/plan/final` JSON/ZIP : reconstruction des
+  observations C1–C3-B3, avec la même frontière snapshot RLS read-only et
+  les mêmes vérifications natives. Une matrice fermée opérations/états
+  couvre exactement les sujets déclarés et les bindings effectifs ;
+  toute décision sans preuve, preuve non consommée ou action non reconnue
+  bloque la confirmation. Pas de mapping/ACL/package implicite.
+- Deux demandes : revue `confirmation_required`, sans reçu, puis nouvelle
+  soumission avec `confirmPlanHash` et le bundle/choix/basisHash identiques.
+  Le hash canonique lie le Spec, les empreintes des phases, les cibles
+  privées via les empreintes natives, les octets et le contexte authentifié
+  incluant la session. Réautorisation de la session/acteur/rôle avant et
+  après l'inspection, et avant émission. Toute divergence empêche la signature.
+- Reçu détaché HMAC-SHA256, TTL 10 minutes, domaine propre au projet ;
+  compatibilité exacte du reçu historique chatbot V1. Le plan affiché contient
+  uniquement références portables et intentions, y compris mode d'accès,
+  approbation, 2FA, référence profil, création inactive et webhooks désactivés.
+  Slots nécessaires explicitement listés : le reçu conditionnel ne vaut pas
+  ready. Aucune valeur de slot n'est acceptée dans C3-C.
+- La confirmation ne valide pas une perte silencieuse : rapport d'export avec
+  warning/omission ou incomplet sans placeholder explicite reste non résolu.
+  Les placeholders déclarés (par exemple assets/slots) doivent être couverts
+  exactement par les preuves B3. Aucun assouplissement du refus V1 registered.
+- C3-D non démarré : le reçu est une attestation du plan examiné, pas une
+  réservation ni une transaction. Il faudra reconstruire et comparer le plan,
+  vérifier le reçu et la session, refaire les gardes concurrents (notamment
+  stockage, capacité, exclusivité profil, droits/ACL), fournir les slots,
+  vérifier les octets et créer uniquement des ressources inactives avec
+  compensation. Aucune écriture métier, installation, activation, envoi réseau
+  ou appel/débit IA en C3-C. Aucun SDK/migration requis.

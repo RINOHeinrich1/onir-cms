@@ -354,7 +354,7 @@ export async function inspectProjectOperational(
     }),
     items: ordered,
   };
-  return { ...result, operational };
+  return { ...result, operational, verifiedAssets };
 }
 
 /** Explicit public projection; never spread the private result into HTTP. */

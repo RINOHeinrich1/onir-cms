@@ -238,22 +238,8 @@ type ResolutionBase = Readonly<{
   diagnostics: readonly ProjectResolutionDiagnostic[];
   templates: readonly ProjectTemplateResolution[];
 }>;
-export type ProjectResolutionPlan = ResolutionBase &
-  (
-    | { status: "blocked" | "choices_required" }
-    | {
-        status: "ready";
-        planHash: string;
-        expiresAt: string;
-        dependencies: readonly {
-          ref: ProjectReference;
-          kind: string;
-          operation: "reuse" | "create" | "install";
-          targetId: string | null;
-          fingerprint: string;
-        }[];
-      }
-  );
+
+export type { ProjectResolutionPlan } from "./final-plan";
 export type ProjectProvisioningResult = Readonly<{
   resultVersion: 1;
   specHash: string;

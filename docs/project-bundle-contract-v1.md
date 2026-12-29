@@ -19,7 +19,7 @@ chacun leurs propres choix de provisioning.
 | `ProjectBrief` | Besoin et préférences ; orientation, capacités et ressources à examiner. Aucun droit déduit. | Type TypeScript, pas de persistence ni parseur public |
 | `ProjectSpec` | Graphe portable versionné, configuration déclarative uniquement. | Schéma et validation exécutables |
 | `onir.project-bundle` v1 | Enveloppe JSON contenant `spec` version 1. Indépendante de `onir.chatbot-bundle` v1. | Schéma et parseur ; pas d'API/ZIP |
-| `ProjectResolutionPlan` | Résolution autorisée côté serveur, snapshot et empreintes des dépendances, choix/installation, état de catalogue et révision. | Types uniquement ; aucun plan ready généré |
+| `ProjectResolutionPlan` | Résolution autorisée côté serveur, snapshot et empreintes des dépendances, choix/installation, état de catalogue et révision. | C3-C : plan signé après confirmation explicite ; C3-D non implémenté |
 | `ProjectProvisioningResult` | Résultat idempotent de création, état initial inactif. | Types uniquement ; pas de provisioner |
 
 Le schéma JSON Schema Draft 2020-12 est assemblé à partir du bundle historique
@@ -130,3 +130,55 @@ des modèles owner, puis le provisioner unique et le moteur IA doivent être
 implémentés/qualifiés par lots. La création manuelle et les imports actuels
 restent utilisables entre ces étapes. Pas de publication, déploiement ou
 rejeu M01–M05 dans ce lot.
+
+### UI05-C3-C — plan final confirmé (serveur uniquement)
+
+`POST /api/project-bundles/plan/final` est une inspection authentifiée,
+sans effet métier. Le corps JSON contient exactement `bundle`, `choices`,
+`basisHash` (obligatoire en présence de choix) et, **seulement à la seconde
+demande**, `confirmPlanHash`. Pour le transport ZIP natif, les métadonnées
+contiennent `choices`, `basisHash` et éventuellement `confirmPlanHash` ;
+le ZIP contient `project.json` et les octets déclarés. Le même contrat de
+transport borné et le même flag archive que B3 restent obligatoires.
+Les endpoints antérieurs n'acceptent pas ce nouveau champ.
+
+1. Demander le plan à partir du bundle, choisir uniquement les actions proposées
+   dans le brouillon et soumettre le jeu complet de choix avec son basisHash.
+   Les états `blocked`, `choices_required`, `resolution_required` ne contiennent
+   ni planHash ni confirmation. Les détails de résolution restent consultables
+   via C1–B3.
+2. `confirmation_required` expose la liste des opérations vérifiées (références
+   portables seulement), les canaux, l'approbation/2FA/profil, les slots requis,
+   l'intention d'activation et la garantie de création inactive/webhooks désactivés.
+   Ce planHash de comparaison **n'est pas une autorisation**.
+3. Après confirmation explicite par l'utilisateur, soumettre à nouveau exactement
+   le bundle (y compris les octets nécessaires), les choix et leur basisHash,
+   avec `confirmPlanHash` égal au planHash affiché. Toute observation, permission,
+   cible, preuve d'octets ou session modifiée invalide la confirmation (409,
+   ou refus d'authentification/autorisation). Le serveur reconstruit C1–B3
+   avant de signer, à partir de ses propres observations, sans accepter aucun
+   hash de phase, plan, cible, reçu ou secret comme entrée.
+4. `ready` indique un plan confirmé sans slot manquant ; `confirmed_requires_secrets`
+   indique un reçu lié au plan mais **readyToProvision=false**. Les seules
+   valeurs différées sont les slots explicitement déclarés et vérifiés.
+   La confirmation détachée `{expiresAt,proof}` expire après 10 minutes,
+   signée HMAC-SHA256 avec un domaine distinct de l'import chatbot V1.
+   Le planHash et le reçu sont liés à la session authentifiée, à l'acteur,
+   à l'organisation et au rôle. Le reçu n'est ni une écriture, ni un verrou
+   de ressource, ni une réservation de quota, ni une garantie de provisioning.
+
+La couverture finale consomme chaque décision et chacune des preuves natives
+attendues, y compris les cibles structurelles privées, les bindings effectifs
+et les octets vérifiés. Les omissions, warnings d'export et incomplet non
+expliqué par les placeholders déclarés ne sont pas signés ; un rapport
+incomplet dû aux assets/slots déclarés reste soumis à leur vérification réelle.
+Aucun ID de cible, chemin de stockage, contenu de fiche, valeur de secret,
+preuve cliente ou credential n'est renvoyé. Toutes les réponses sont no-store.
+L'ordre de présentation des opérations n'est pas un ordre d'écriture.
+
+C3-D reste nécessaire : reconstituer le plan, vérifier reçu/session/droits,
+valeurs de slots et octets, arbitrer sous concurrence capacité/stockage/ACL/
+exclusivité du profil, réaliser une transaction inactive et compenser le
+stockage en cas d'échec. Ne pas traiter le hash, le statut ready ou le reçu
+seul comme autorisation suffisante. Aucun commit ni activation n'est exposé
+par C3-C. Aucun appel IA, événement/debit IA, publication ou installation.
