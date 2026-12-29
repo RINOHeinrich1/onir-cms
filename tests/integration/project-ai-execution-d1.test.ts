@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { AiQuotaExceededError } from "@/application/errors";
+import { AiQuotaExceededError, ConflictError } from "@/application/errors";
 import {
   type ExecuteProjectAiAttemptInput,
   executeProjectAiAttempt,
@@ -272,6 +272,37 @@ async function usageTotals(org: string, fixture: Fixture) {
     budget: Number(budget?.tokens_used ?? "0"),
     modelAllocation: Number(modelAllocation?.tokens_used ?? "0"),
     clusterAllocation: clusterAllocation === null ? null : Number(clusterAllocation),
+  };
+}
+
+async function budgetState(org: string, fixture: Fixture) {
+  const budget = (
+    await owner.query<{ tokens_used: string; period: Date }>(
+      "SELECT tokens_used::text, token_period_started_at AS period FROM organization_ai_budgets WHERE organization_id=$1",
+      [org],
+    )
+  ).rows[0]!;
+  const model = (
+    await owner.query<{ tokens_used: string }>(
+      `SELECT tokens_used::text FROM organization_ai_allocations
+        WHERE organization_id=$1 AND target_kind='model' AND provider_id=$2 AND model=$3`,
+      [org, fixture.providerId, fixture.model],
+    )
+  ).rows[0];
+  const cluster = fixture.clusterId
+    ? (
+        await owner.query<{ tokens_used: string }>(
+          `SELECT tokens_used::text FROM organization_ai_allocations
+            WHERE organization_id=$1 AND target_kind='cluster' AND cluster_id=$2`,
+          [org, fixture.clusterId],
+        )
+      ).rows[0]
+    : undefined;
+  return {
+    budget: Number(budget.tokens_used),
+    model: Number(model?.tokens_used ?? "0"),
+    cluster: cluster === undefined ? null : Number(cluster.tokens_used),
+    period: budget.period.toISOString(),
   };
 }
 
@@ -946,5 +977,225 @@ describe("UI05-D1 — exécution IA comptabilisée pour la composition de projet
       ["measured", "recorded"],
     ]);
     expect(rows.reduce((sum, row) => sum + Number(row.total_tokens), 0)).toBe(expected);
+  });
+
+  it("refuse une clé de tentative réutilisée dans un autre contexte et rejoue exactement sans appel même quota épuisé", async () => {
+    const fixture = await makeFixture();
+    await configureQuota(fixture, 15);
+    handler = (_body, res) => json(res, 200, measured("ok", 10, 5, 15));
+    const sessionId = randomUUID();
+    const attemptId = randomUUID();
+    const initial = baseInput(fixture, sessionId, attemptId, { target: fixture.target });
+    const first = await executeProjectAiAttemptWithPool(owner, initial);
+    expect(first.status).toBe("completed");
+    expect(requests).toHaveLength(1);
+    expect(await budgetState(fixture.org, fixture)).toMatchObject({
+      budget: 15,
+      model: 15,
+    });
+    // Rejeu exact alors que le budget est désormais épuisé : aucun appel, aucun débit.
+    const replay = await executeProjectAiAttemptWithPool(owner, initial);
+    expect(replay.status).toBe("already_recorded");
+    expect(requests).toHaveLength(1);
+    expect(await budgetState(fixture.org, fixture)).toMatchObject({
+      budget: 15,
+      model: 15,
+    });
+    // Autre acteur.
+    const otherActor = await makeUser(owner, `${randomUUID()}@d1.test`);
+    await expect(
+      executeProjectAiAttemptWithPool(owner, {
+        ...initial,
+        actor: { id: otherActor, organizationId: fixture.org },
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    // Autre session.
+    await expect(
+      executeProjectAiAttemptWithPool(owner, {
+        ...initial,
+        sessionId: randomUUID(),
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    // Autre phase.
+    await expect(
+      executeProjectAiAttemptWithPool(owner, {
+        ...initial,
+        phase: "project_creation.plan",
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    // Autre cible (même fournisseur, autre modèle).
+    await owner.query(
+      `INSERT INTO ai_provider_models (organization_id, provider_id, model_id, label, source)
+       VALUES ($1, $2, 'd1-other', 'D1 Other', 'manual')`,
+      [fixture.org, fixture.providerId],
+    );
+    await expect(
+      executeProjectAiAttemptWithPool(owner, {
+        ...initial,
+        target: { ...fixture.target, aiModel: "d1-other" },
+      }),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(requests).toHaveLength(1);
+    expect(await usageTotals(fixture.org, fixture)).toMatchObject({
+      events: 1,
+      journalTotal: 15,
+      budget: 15,
+      modelAllocation: 15,
+    });
+    expect(await attemptRow(attemptId)).toMatchObject({
+      actor_id: fixture.actorId,
+      session_id: sessionId,
+      phase: "project_creation.brief",
+      model: "d1-model",
+      total_tokens: 15,
+    });
+
+    // Rejeu d'une tentative incertaine alors que le quota est épuisé : aucun
+    // nouvel appel, aucune exception de quota, aucun débit.
+    const uncertainFixture = await makeFixture();
+    await configureQuota(uncertainFixture, 15);
+    requests = [];
+    handler = (_body, res) => json(res, 200, '{"broken":');
+    const uncertainSession = randomUUID();
+    const uncertainAttempt = randomUUID();
+    const uncertainInput = baseInput(uncertainFixture, uncertainSession, uncertainAttempt, {
+      target: uncertainFixture.target,
+    });
+    const failed = await executeProjectAiAttemptWithPool(owner, uncertainInput);
+    expect(failed.status).toBe("failed");
+    await owner.query(
+      "UPDATE organization_ai_budgets SET tokens_used = 15 WHERE organization_id=$1",
+      [uncertainFixture.org],
+    );
+    const replayUncertain = await executeProjectAiAttemptWithPool(owner, uncertainInput);
+    expect(replayUncertain.status).toBe("uncertain");
+    expect(requests).toHaveLength(1);
+    expect(await budgetState(uncertainFixture.org, uncertainFixture)).toMatchObject({
+      budget: 15,
+      model: 0,
+    });
+  });
+
+  it("corrige le journal dans la même période puis après reset sans modifier les compteurs d'une nouvelle période", async () => {
+    const fixture = await makeFixture();
+    await configureQuota(fixture, 100_000);
+    handler = (_body, res) => json(res, 200, '{"invalid":');
+    const sessionId = randomUUID();
+    const attemptSame = randomUUID();
+    const attemptAfterManual = randomUUID();
+    for (const attemptId of [attemptSame, attemptAfterManual]) {
+      const result = await executeProjectAiAttemptWithPool(
+        owner,
+        baseInput(fixture, sessionId, attemptId, { target: fixture.target }),
+      );
+      expect(result.status).toBe("failed");
+    }
+    const initialPeriod = (await budgetState(fixture.org, fixture)).period;
+    // Correction dans la même période : delta exact, puis correction ultérieure
+    // (20 au lieu de 15) = +5 et non +20 ; idempotence ensuite.
+    await reconcileProjectAiAttemptWithPool(owner, {
+      organizationId: fixture.org,
+      attemptId: attemptSame,
+      usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15, quality: "measured" },
+    });
+    expect(await budgetState(fixture.org, fixture)).toEqual({
+      budget: 15,
+      model: 15,
+      cluster: null,
+      period: initialPeriod,
+    });
+    await reconcileProjectAiAttemptWithPool(owner, {
+      organizationId: fixture.org,
+      attemptId: attemptSame,
+      usage: { promptTokens: 12, completionTokens: 8, totalTokens: 20, quality: "measured" },
+    });
+    expect(await budgetState(fixture.org, fixture)).toEqual({
+      budget: 20,
+      model: 20,
+      cluster: null,
+      period: initialPeriod,
+    });
+    await reconcileProjectAiAttemptWithPool(owner, {
+      organizationId: fixture.org,
+      attemptId: attemptSame,
+      usage: { promptTokens: 12, completionTokens: 8, totalTokens: 20, quality: "measured" },
+    });
+    expect(await budgetState(fixture.org, fixture)).toMatchObject({ budget: 20, model: 20 });
+    expect(await attemptRow(attemptSame)).toMatchObject({
+      accounting_state: "reconciled",
+      total_tokens: 20,
+    });
+
+    // Reset manuel : nouvelle période à 0 ; la correction d'une tentative de
+    // l'ancienne période met à jour le journal mais pas les nouveaux compteurs.
+    await pgOrganizationAiQuotaRepository(owner).resetBudget(fixture.org);
+    const afterManualReset = await budgetState(fixture.org, fixture);
+    expect(afterManualReset).toMatchObject({ budget: 0, model: 0 });
+    expect(afterManualReset.period).not.toBe(initialPeriod);
+    await reconcileProjectAiAttemptWithPool(owner, {
+      organizationId: fixture.org,
+      attemptId: attemptAfterManual,
+      usage: { promptTokens: 15, completionTokens: 10, totalTokens: 25, quality: "measured" },
+    });
+    expect(await budgetState(fixture.org, fixture)).toEqual(afterManualReset);
+    expect(await attemptRow(attemptAfterManual)).toMatchObject({
+      accounting_state: "reconciled",
+      total_tokens: 25,
+      usage_quality: "measured",
+    });
+    // Absence de double débit/idempotence après reset.
+    await reconcileProjectAiAttemptWithPool(owner, {
+      organizationId: fixture.org,
+      attemptId: attemptAfterManual,
+      usage: { promptTokens: 15, completionTokens: 10, totalTokens: 25, quality: "measured" },
+    });
+    expect(await budgetState(fixture.org, fixture)).toEqual(afterManualReset);
+    expect(
+      (
+        await owner.query<{ n: number }>(
+          "SELECT count(*)::int AS n FROM ai_usage_events WHERE organization_id=$1",
+          [fixture.org],
+        )
+      ).rows[0],
+    ).toEqual({ n: 2 });
+
+    // Renouvellement automatique (durée dépassée) : le reset automatique ouvre
+    // une nouvelle période et la correction historique ne la débite pas.
+    const autoFixture = await makeFixture();
+    await configureQuota(autoFixture, 100_000);
+    requests = [];
+    handler = (_body, res) => json(res, 200, '{"invalid":');
+    const autoAttempt = randomUUID();
+    const autoResult = await executeProjectAiAttemptWithPool(
+      owner,
+      baseInput(autoFixture, randomUUID(), autoAttempt, { target: autoFixture.target }),
+    );
+    expect(autoResult.status).toBe("failed");
+    await owner.query(
+      `UPDATE organization_ai_budgets
+          SET token_reset_mode='duration', token_reset_days=1,
+              token_period_started_at = now() - interval '2 days',
+              tokens_used = 7
+        WHERE organization_id=$1`,
+      [autoFixture.org],
+    );
+    await owner.query(
+      "UPDATE organization_ai_allocations SET tokens_used = 7 WHERE organization_id=$1",
+      [autoFixture.org],
+    );
+    const beforeAutoCorrection = await budgetState(autoFixture.org, autoFixture);
+    expect(beforeAutoCorrection.budget).toBe(7);
+    await reconcileProjectAiAttemptWithPool(owner, {
+      organizationId: autoFixture.org,
+      attemptId: autoAttempt,
+      usage: { promptTokens: 20, completionTokens: 10, totalTokens: 30, quality: "measured" },
+    });
+    const afterAutoCorrection = await budgetState(autoFixture.org, autoFixture);
+    expect(afterAutoCorrection).toMatchObject({ budget: 0, model: 0 });
+    expect(afterAutoCorrection.period).not.toBe(beforeAutoCorrection.period);
+    expect(await attemptRow(autoAttempt)).toMatchObject({
+      accounting_state: "reconciled",
+      total_tokens: 30,
+    });
   });
 });

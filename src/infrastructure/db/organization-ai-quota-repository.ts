@@ -369,8 +369,11 @@ export function pgOrganizationAiQuotaRepository(pool: Pool): OrganizationAiQuota
           `INSERT INTO ai_usage_events
              (organization_id, provider_id, provider_label, model, cluster_id,
               usage, link_id, conversation_id, user_id,
-              prompt_tokens, completion_tokens, total_tokens, usage_quality)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+              prompt_tokens, completion_tokens, total_tokens, usage_quality,
+              accounting_period_started_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+                   (SELECT token_period_started_at FROM organization_ai_budgets
+                     WHERE organization_id = $1))`,
           [
             event.organizationId,
             event.providerId,

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { AiQuotaExceededError, ValidationError } from "@/application/errors";
+import { AiQuotaExceededError, ConflictError, ValidationError } from "@/application/errors";
 import type {
   AiClient,
   AiCompletionInput,
@@ -128,6 +128,41 @@ function safeReason(reason: string): string {
   return REASON.test(trimmed) ? trimmed : "provider_error";
 }
 
+function existingAttemptResult(attempt: ProjectAiAttemptSummary): ProjectAiExecutionResult {
+  if (attempt.accountingState === "uncertain")
+    return {
+      status: "uncertain",
+      failure: "existing_uncertain",
+      reason: attempt.accountingReason ?? "attempt_unsettled",
+      attempt,
+    };
+  return { status: "already_recorded", attempt };
+}
+
+function assertAttemptContext(
+  attempt: ProjectAiAttemptSummary,
+  expected: {
+    organizationId: string;
+    actorId: string;
+    sessionId: string;
+    phase: string;
+    providerId: string | null;
+    model: string;
+    clusterId: string | null;
+  },
+): void {
+  if (
+    attempt.organizationId !== expected.organizationId ||
+    attempt.actorId !== expected.actorId ||
+    attempt.sessionId !== expected.sessionId ||
+    attempt.phase !== expected.phase ||
+    attempt.providerId !== expected.providerId ||
+    attempt.model !== expected.model ||
+    attempt.clusterId !== expected.clusterId
+  )
+    throw new ConflictError("Clé de tentative IA réutilisée dans un autre contexte");
+}
+
 /**
  * Exécute UNE tentative IA fournisseur pour la composition de projet.
  *
@@ -207,12 +242,30 @@ export async function executeProjectAiAttempt(
     : await factory.resolve(target);
   if (resolved.organizationId !== organizationId)
     throw new ValidationError("Résolution IA hors organisation");
+  const clusterId = resolved.clusterId ?? null;
+  const context = {
+    organizationId,
+    actorId,
+    sessionId,
+    phase,
+    providerId: resolved.providerId,
+    model: resolved.model,
+    clusterId,
+  };
+  // Rejeu exact avant tout contrôle de quota : un rejeu reste sans appel et
+  // sans débit même si le budget est désormais épuisé. Toute réutilisation de
+  // la clé dans un autre contexte (acteur/session/phase/cible) est refusée.
+  const replay = await deps.accounting.getAttempt(organizationId, attemptId);
+  if (replay !== null) {
+    assertAttemptContext(replay, context);
+    return existingAttemptResult(replay);
+  }
   await deps.quotaRecorder.assertCanCall({
     organizationId,
     providerId: resolved.providerId,
     providerLabel: resolved.providerLabel,
     model: resolved.model,
-    clusterId: resolved.clusterId ?? null,
+    clusterId,
   });
   const clientTarget: AiTargetRef | null =
     resolved.source === "legacy"
@@ -221,7 +274,7 @@ export async function executeProjectAiAttempt(
           organizationId,
           aiProviderId: resolved.providerId,
           aiModel: resolved.model,
-          aiClusterId: resolved.clusterId ?? null,
+          aiClusterId: clusterId,
         };
   const client: AiClient = await factory.forTarget(clientTarget, phase);
   const begin = await deps.accounting.beginAttempt({
@@ -233,7 +286,7 @@ export async function executeProjectAiAttempt(
     providerId: resolved.providerId,
     providerLabel: resolved.providerLabel,
     model: resolved.model,
-    clusterId: resolved.clusterId ?? null,
+    clusterId,
     maxAttemptsPerSession: limits.session.maxAttempts,
     maxAttemptsPerPhase: phaseLimits.maxAttempts,
     maxSessionTokens: limits.session.maxTotalTokens,
@@ -249,14 +302,8 @@ export async function executeProjectAiAttempt(
     );
   }
   if (begin.kind === "existing") {
-    if (begin.attempt.accountingState === "uncertain")
-      return {
-        status: "uncertain",
-        failure: "existing_uncertain",
-        reason: begin.attempt.accountingReason ?? "attempt_unsettled",
-        attempt: begin.attempt,
-      };
-    return { status: "already_recorded", attempt: begin.attempt };
+    assertAttemptContext(begin.attempt, context);
+    return existingAttemptResult(begin.attempt);
   }
 
   const completionInput: AiCompletionInput = {

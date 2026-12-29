@@ -24,6 +24,7 @@ export type ProjectAiAttemptSummary = {
   usage: ProjectAiUsage;
   accountingState: ProjectAiAccountingState;
   accountingReason: string | null;
+  accountingPeriodStartedAt: string | null;
   createdAt: string;
   finalizedAt: string | null;
   reconciledAt: string | null;

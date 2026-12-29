@@ -36,6 +36,7 @@ type AttemptRow = {
   usage_quality: string;
   accounting_state: string;
   accounting_reason: string | null;
+  accounting_period_started_at: Date | null;
   created_at: Date;
   finalized_at: Date | null;
   reconciled_at: Date | null;
@@ -45,7 +46,7 @@ const ATTEMPT_COLUMNS = `id, attempt_id, attempt_number, organization_id, actor_
   phase, provider_id, provider_label, model, cluster_id,
   prompt_tokens::text AS prompt_tokens, completion_tokens::text AS completion_tokens,
   total_tokens::text AS total_tokens, usage_quality, accounting_state, accounting_reason,
-  created_at, finalized_at, reconciled_at`;
+  accounting_period_started_at, created_at, finalized_at, reconciled_at`;
 
 function quality(value: string): ProjectAiUsageQuality {
   return value === "measured" || value === "estimated" ? value : "unknown";
@@ -75,10 +76,24 @@ function summaryFromRow(row: AttemptRow): ProjectAiAttemptSummary {
     },
     accountingState: accountingState(row.accounting_state),
     accountingReason: row.accounting_reason,
+    accountingPeriodStartedAt: row.accounting_period_started_at?.toISOString() ?? null,
     createdAt: row.created_at.toISOString(),
     finalizedAt: row.finalized_at?.toISOString() ?? null,
     reconciledAt: row.reconciled_at?.toISOString() ?? null,
   };
+}
+
+function assertAttemptContextMatches(row: AttemptRow, input: BeginProjectAiAttemptInput): void {
+  if (
+    row.organization_id !== input.organizationId ||
+    row.actor_id !== input.actorId ||
+    row.session_id !== input.sessionId ||
+    row.phase !== input.phase ||
+    row.provider_id !== input.providerId ||
+    row.model !== input.model ||
+    row.cluster_id !== input.clusterId
+  )
+    throw new ConflictError("Clé de tentative IA réutilisée dans un autre contexte");
 }
 
 async function attemptRow(
@@ -95,6 +110,36 @@ async function attemptRow(
     [organizationId, attemptId],
   );
   return result.rows[0] ?? null;
+}
+
+/** Applique un delta uniquement si la période comptable de la tentative est
+ * encore la période courante du budget. Après reset manuel ou renouvellement
+ * automatique, la ligne journal est corrigée mais les nouveaux compteurs
+ * (budget + allocations) ne sont jamais touchés. */
+async function applyAttemptDeltaForPeriod(
+  client: PoolClient,
+  row: AttemptRow,
+  delta: number,
+): Promise<void> {
+  if (delta === 0) return;
+  await resetExpiredOrganizationAiBudget(client, row.organization_id);
+  const periodMatch = await client.query<{ same: boolean }>(
+    `SELECT (b.token_period_started_at IS NOT DISTINCT FROM e.accounting_period_started_at) AS same
+       FROM organization_ai_budgets b
+       JOIN ai_usage_events e
+         ON e.organization_id = b.organization_id AND e.attempt_id = $2
+      WHERE b.organization_id = $1
+      FOR UPDATE OF b`,
+    [row.organization_id, row.attempt_id],
+  );
+  if (periodMatch.rows[0]?.same !== true) return;
+  await applyOrganizationAiUsageDelta(client, {
+    organizationId: row.organization_id,
+    providerId: row.provider_id,
+    model: row.model,
+    clusterId: row.cluster_id,
+    deltaTokens: delta,
+  });
 }
 
 function sameSettledUsage(row: AttemptRow, usage: ProjectAiUsage): boolean {
@@ -135,13 +180,22 @@ export function pgProjectAiAccountingRepository(pool: Pool): ProjectAiAccounting
           [`${input.organizationId}:${input.sessionId}`],
         );
         const existing = await attemptRow(client, input.organizationId, input.attemptId);
-        if (existing !== null) return { kind: "existing", attempt: summaryFromRow(existing) };
+        if (existing !== null) {
+          assertAttemptContextMatches(existing, input);
+          return { kind: "existing", attempt: summaryFromRow(existing) };
+        }
         const foreign = await client.query(
           "SELECT 1 FROM ai_usage_events WHERE attempt_id = $1 LIMIT 1",
           [input.attemptId],
         );
         if (foreign.rowCount !== 0)
           throw new ConflictError("Identifiant de tentative IA déjà utilisé");
+        await resetExpiredOrganizationAiBudget(client, input.organizationId);
+        const budgetPeriod = await client.query<{ token_period_started_at: Date }>(
+          "SELECT token_period_started_at FROM organization_ai_budgets WHERE organization_id = $1",
+          [input.organizationId],
+        );
+        const accountingPeriodStartedAt = budgetPeriod.rows[0]?.token_period_started_at ?? null;
 
         const sessionStats = await client.query<{ attempts: number; tokens: string }>(
           `SELECT count(*)::int AS attempts, COALESCE(sum(total_tokens), 0)::text AS tokens
@@ -194,9 +248,11 @@ export function pgProjectAiAccountingRepository(pool: Pool): ProjectAiAccounting
              (organization_id, provider_id, provider_label, model, cluster_id, usage,
               link_id, conversation_id, user_id, prompt_tokens, completion_tokens, total_tokens,
               source, attempt_id, attempt_number, actor_id, session_id, phase,
-              usage_quality, accounting_state, accounting_reason)
+              usage_quality, accounting_state, accounting_reason, accounting_period_started_at)
            VALUES ($1,$2,$3,$4,$5,$6,NULL,NULL,$7,0,0,0,'live',$8,$9,$10,$11,$12,
-                   'unknown','uncertain','in_flight')
+                   'unknown','uncertain','in_flight',
+                   (SELECT token_period_started_at FROM organization_ai_budgets
+                     WHERE organization_id = $1))
            ON CONFLICT (attempt_id) WHERE attempt_id IS NOT NULL DO NOTHING
            RETURNING id`,
           [
@@ -216,7 +272,10 @@ export function pgProjectAiAccountingRepository(pool: Pool): ProjectAiAccounting
         );
         if (inserted.rowCount !== 1) {
           const raced = await attemptRow(client, input.organizationId, input.attemptId);
-          if (raced !== null) return { kind: "existing", attempt: summaryFromRow(raced) };
+          if (raced !== null) {
+            assertAttemptContextMatches(raced, input);
+            return { kind: "existing", attempt: summaryFromRow(raced) };
+          }
           throw new ConflictError("Identifiant de tentative IA déjà utilisé");
         }
         const created = await attemptRow(client, input.organizationId, input.attemptId);
@@ -251,7 +310,6 @@ export function pgProjectAiAccountingRepository(pool: Pool): ProjectAiAccounting
         }
         const oldTotal = Number(row.total_tokens);
         const delta = usage.totalTokens - oldTotal;
-        if (delta !== 0) await resetExpiredOrganizationAiBudget(client, input.organizationId);
         const updated = await client.query<AttemptRow>(
           `UPDATE ai_usage_events
               SET prompt_tokens=$3, completion_tokens=$4, total_tokens=$5,
@@ -268,14 +326,7 @@ export function pgProjectAiAccountingRepository(pool: Pool): ProjectAiAccounting
             usage.quality,
           ],
         );
-        if (delta !== 0)
-          await applyOrganizationAiUsageDelta(client, {
-            organizationId: input.organizationId,
-            providerId: row.provider_id,
-            model: row.model,
-            clusterId: row.cluster_id,
-            deltaTokens: delta,
-          });
+        await applyAttemptDeltaForPeriod(client, row, delta);
         return summaryFromRow(updated.rows[0] as AttemptRow);
       });
     },
@@ -296,7 +347,6 @@ export function pgProjectAiAccountingRepository(pool: Pool): ProjectAiAccounting
           return summaryFromRow(row);
         const oldTotal = Number(row.total_tokens);
         const delta = usage.totalTokens - oldTotal;
-        if (delta !== 0) await resetExpiredOrganizationAiBudget(client, input.organizationId);
         const updated = await client.query<AttemptRow>(
           `UPDATE ai_usage_events
               SET prompt_tokens=$3, completion_tokens=$4, total_tokens=$5,
@@ -314,14 +364,7 @@ export function pgProjectAiAccountingRepository(pool: Pool): ProjectAiAccounting
             reason,
           ],
         );
-        if (delta !== 0)
-          await applyOrganizationAiUsageDelta(client, {
-            organizationId: input.organizationId,
-            providerId: row.provider_id,
-            model: row.model,
-            clusterId: row.cluster_id,
-            deltaTokens: delta,
-          });
+        await applyAttemptDeltaForPeriod(client, row, delta);
         return summaryFromRow(updated.rows[0] as AttemptRow);
       });
     },

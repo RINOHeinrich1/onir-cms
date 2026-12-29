@@ -1195,3 +1195,51 @@ sans créer de deuxième moteur d'importation ni de provisioning.
   modèle/cluster. Aucune qualification fournisseur réel externe n'a été
   exécutée (pas d'accès autorisé fourni) ; le fournisseur déterministe local
   sert uniquement aux branches d'erreur.
+
+#### Finalisation UI05-D1 — idempotence contextualisée, période comptable et DeepSeek réel
+
+- **A — Rejeu contextualisé** : avant le contrôle de quota, le service relit
+  la tentative par `attempt_id` et vérifie strictement organisation, acteur,
+  session, phase et cible résolue (providerId/model/clusterId). Le même triplet
+  contexte donne un rejeu exact : `already_recorded` ou `uncertain`, aucun appel
+  fournisseur, aucun débit, même si le quota natif est désormais épuisé. Toute
+  réutilisation de la clé avec un autre acteur, une autre session, une autre
+  phase ou une autre cible est refusée (`ConflictError` 409) avant tout appel ;
+  `beginAttempt` applique la même garde en cas de course concurrente.
+- **B — Période comptable** : migration `0184_project_ai_accounting_period.sql`
+  ajoute `ai_usage_events.accounting_period_started_at`, copié depuis
+  `organization_ai_budgets.token_period_started_at` (substitution SQL pour
+  préserver la précision PostgreSQL) au début de la tentative, après application
+  d'un éventuel reset automatique. Finalisation et réconciliation calculent le
+  delta de tokens et ne l'appliquent au budget et aux allocations natives que si
+  la période de la tentative est encore exactement la période courante
+  (`IS NOT DISTINCT FROM` sous verrou budget). Correction dans la même période :
+  journal et compteurs corrigés par delta exact, jamais par double ajout.
+  Correction après reset manuel ou renouvellement automatique : la ligne
+  historique est corrigée (`accounting_state='reconciled'`, tokens/qualité), les
+  compteurs et allocations de la nouvelle période restent inchangés ; la
+  réconciliation reste idempotente. Les plafonds en tokens (session, phase,
+  quotas organisationnels) sont explicitement des **contrôles souples**, pas une
+  réservation stricte : un appel concurrent déjà parti peut dépasser un plafond ;
+  aucune garantie de plafond strict n'est annoncée.
+- **C — Qualification DeepSeek réelle** : accès DeepSeek de préproduction
+  réutilisé uniquement pour la recette locale (`tests/integration/project-ai-execution-d1-deepseek.test.ts`,
+  garde DB locale jetable `onir_ui05_d1_deepseek_test`, activée par variables
+  d'environnement non archivées ; aucune écriture PostgreSQL préproduction,
+  aucune clé dans les logs/archives). Fournisseur réel DeepSeek configuré via
+  `pgAiClientFactory`/service `executeProjectAiAttemptWithPool` et recorder
+  natif local : modèle cible `deepseek-flash` effectivement envoyé et retourné,
+  deux appels réels avec données synthétiques uniquement ; consommations
+  mesurées `161` puis `122` tokens (prompt+completion, total fournisseur),
+  événements locaux 2, somme journal `283` = budget `283` = allocation modèle
+  `283` ; rejeu exact de la première tentative = `already_recorded`, zéro appel
+  HTTP supplémentaire, zéro débit ; second appel avec sortie texte non-JSON
+  synthétique (`JSON.parse` échoue) toujours comptabilisé `measured`/`recorded`
+  car consommé (`122`). Aucune clé n'apparaît dans les sorties ou les preuves
+  archivées ; aucune donnée réelle n'a été envoyée.
+- **Réserves D3 conservées** : (1) un PUT distant tardif/réponse perdue après un
+  nettoyage peut rester un cas d'objet orphelin résiduel tant que le protocole
+  de compensation ne peut pas prouver l'absence d'un PUT en vol après coup ; (2)
+  le worker de récupération, borné en nombre de candidats, peut voir son lot
+  monopolisé par des opérations bloquées (destination incorrecte, etc.) et
+  retarder les autres tant qu'elles ne sont pas résolues.
