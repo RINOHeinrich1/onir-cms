@@ -877,3 +877,87 @@ sans créer de deuxième moteur d'importation ni de provisioning.
   création. Aucun endpoint public de commit, aucune matérialisation métier,
   aucune activation, installation, stockage ou IA dans ce lot ; C3-D2/D3
   restent nécessaires pour le materializer réel et la transaction complète.
+
+#### C3-D2 — matérialiseur PostgreSQL réel dans la transaction D1
+
+- Le matérialiseur réel `materializeProjectFinalPlanInTransaction`
+  (`src/infrastructure/project-bundle/materialize-project-final-plan.ts`) est
+  désormais le matérialiseur par défaut de `commitFinalProjectPlan` ; un test
+  interne peut encore injecter un matérialiseur isolé via `options.materialize`.
+  Il reçoit exclusivement le `PoolClient` de la transaction SERIALIZABLE D1 et
+  n'ouvre aucune connexion, transaction imbriquée ou appel HTTP.
+- Préflight fermé avant toute écriture : toute opération inconnue est refusée ;
+  les opérations physiques (`import_verified_asset`, `reuse_template_package`,
+  `recheck_storage_capacity`), tout asset déclaré, package de template ou
+  marqueur `$asset` sont refusés explicitement jusqu'à C3-D3. Les modèles,
+  versions historiques, records, vues, attachements, bindings, template,
+  confidentialité, profil, enregistrement, webhooks et slots de secrets ne sont
+  matérialisés qu'à partir du plan reconstruit dans la transaction, jamais d'un
+  identifiant client.
+- Couverture explicite des actions du plan :
+  - `create_project_inactive` : `insertBundleLinkInTransaction` crée le lien
+    inactif, les canaux natifs sont résolus par `resolveLinkChannels`, puis
+    `registration_requires_approval`, `registration_two_factor_required` et
+    `profile_model_id` sont écrits explicitement ; `preserve_access_policy`
+    n'écrit aucun droit supplémentaire.
+  - `reuse_template` / `install_template` : verrouillage natif par
+    `structuralWriter.lockTemplate` et lecture de la version native ; installation
+    via `installVisualTemplateForOrganization` uniquement pour l'action
+    d'installation.
+  - `create_model` / `create_model_version` : validation
+    `validateFicheCollecte`, écriture par `structuralWriter.createModel` (portée
+    projet confinée `restricted/self` ou `none`, jamais d'extension ACL) et
+    historique par `createHistoricalVersion`.
+  - `reuse_model` / `reuse_model_version` : verrouillage `lockModel`/`lockVersion`
+    et contrôles d'identité/version/portée/politique ; aucune mutation de la
+    ressource réutilisée.
+  - `create_privacy_policy` / `reuse_privacy_policy` : `createPrivacy` ou
+    `lockPrivacy` sans modification de la politique réutilisée.
+  - `assign_profile` : profil partagé uniquement, exclusivité native vérifiée
+    dans la transaction ; `create_project_inactive` refuse un projet actif.
+  - `create_record` : modèle natif rechargé, snapshot portable remappé sur les
+    identifiants natifs, validation `validateTemplateData` et insertion
+    `insertFicheInTransaction` avec portée confinée au projet ou `none`.
+  - `preserve_legacy_sources` / `preserve_source_disabled` /
+    `preserve_empty_selection` / `expose_declared_source` : configuration
+    reconstruite avec les clés/identifiants natifs, sources legacy explicites et
+    aucune source globale implicite ; toute sélection legacy non représentable
+    est refusée, jamais ignorée.
+  - `create_view` : recompilation `compileBusinessViewPlan` sur le catalogue
+    natif après remappage `model:<key>` → UUID et `create` de la vue native.
+  - `create_attachment` / `preserve_attachment_disabled` :
+    `validateAttachmentConfiguration` puis `upsert` natif avec les hashes de
+    contrat natifs de la vue.
+  - `publish_binding` / `mask_default_binding` / `leave_binding_unbound` :
+    publication/unmask explicite via `publishTemplateBusinessViewBinding` ou
+    `publishTemplateFicheBinding` avec les identifiants natifs ; `leave_binding_unbound`
+    vérifie l'absence de défaut global ; un masque de défaut `business_view`
+    reste refusé car le publisher natif ne le supporte pas.
+  - `create_webhook_disabled` : `resolvePortableWebhookConfig` vérifie le schéma
+    et substitue les slots approuvés, `insertWebhookEndpointInTransaction`
+    persiste un endpoint désactivé chiffré ; aucun envoi réseau.
+  - `inherit_response_route` / `assign_preferred_model` : route héritée ou
+    cible directe résolue par les repositories IA natifs, vérifiée par
+    `assertAssignableProvider`, sans appel fournisseur ni événement d'usage.
+  - `defer_secret_value` : vérification de la présence exacte des slots déjà
+    contrôlés par le commit ; aucune valeur secrète n'est copiée dans le journal
+    ou les warnings.
+  - `recheck_project_capacity` : recomptage réel des projets sous verrou
+    d'organisation avant toute écriture ; capacité organisation refusée par
+    l'erreur native.
+  - `materialize_configuration` : `parseChatbotConfigForPersistence`,
+    vérification tool de recherche et `insertBundleConfigInTransaction`.
+- La transaction unique garantit le rollback complet en cas d'échec précoce,
+  tardif (publication de binding) ou d'audit ; le rejeu reste en lecture seule et
+  n'écrit aucune ressource, aucun secret ni aucun warning. Une concurrence sur
+  le même plan sérialise et un seul commit aboutit.
+- Tests PostgreSQL réels (`tests/integration/project-final-commit-d2.test.ts`) :
+  projet riche registered/owner/profil/2FA/approbation, record, vue,
+  attachement, bindings, config, IA préférée ; refus physique sans écriture ;
+  webhook désactivé + secret différé sans réseau ni IA ; rollback tardif ;
+  concurrence et rejeu. Les tests D1 restent verts. Le décompte unitaire D1
+  diminué d'un test (2306 contre 2307) s'explique par la suppression du test
+  obsolète `projectPlanHashColumn` (ancien encodage 64 hex du journal V1),
+  remplacé par les assertions MAC/route/octets/permissions ; il ne faut pas le
+  réintroduire. Aucun endpoint public, activation, D3, C3-C2 ni déploiement
+  dans ce lot.

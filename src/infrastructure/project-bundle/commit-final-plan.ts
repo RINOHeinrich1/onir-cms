@@ -17,6 +17,7 @@ import {
 } from "@/infrastructure/chatbot-bundle/commit-primitives";
 import { sessionSecret } from "@/infrastructure/config/app-secrets";
 import { recordBundleImportAudit } from "@/infrastructure/db/chatbot-bundle-audit-repository";
+import { materializeProjectFinalPlanInTransaction } from "./materialize-project-final-plan";
 import {
   assertExactProjectSecretSlots,
   type ProjectFinalCommitInput,
@@ -38,8 +39,7 @@ export type ProjectFinalCommitMaterialization = Readonly<{
   warnings?: readonly string[];
 }>;
 
-/** C3-D2 will provide the real materializer through its private transaction
- * boundary. D1 intentionally ships no production materializer or route. */
+/** C3-D2 real PostgreSQL materializer, injectable for isolated tests only. */
 export type ProjectFinalCommitMaterializer = (
   context: Readonly<{
     client: PoolClient;
@@ -54,7 +54,7 @@ export type ProjectFinalCommitMaterializer = (
 
 export type ProjectFinalCommitOptions = Readonly<{
   route: ProjectFinalCommitRoute;
-  materialize: ProjectFinalCommitMaterializer;
+  materialize?: ProjectFinalCommitMaterializer;
   supplied?: ReadonlyMap<string, Buffer>;
   correlationId?: string;
 }>;
@@ -135,7 +135,8 @@ export async function commitFinalProjectPlan(
   const input = parseProjectFinalCommitInput(rawInput);
   const org = organizationOf(actor);
   const secret = sessionSecret();
-  if (typeof options.materialize !== "function")
+  const materialize = options.materialize ?? materializeProjectFinalPlanInTransaction;
+  if (typeof materialize !== "function")
     throw new ValidationError("Matérialiseur de projet requis");
   const client = await pool.connect();
   let transaction = false;
@@ -232,7 +233,7 @@ export async function commitFinalProjectPlan(
     assertExactProjectSecretSlots(plan.requiredSecretRefs, input.secretValues);
     const actions = requiredFinalProjectCommitActions(plan, options.route, true);
     assertBundleCommitActions(current, actions, "Droits de provisionnement révoqués");
-    const materialized = await options.materialize({
+    const materialized = await materialize({
       client,
       actor: current,
       session,
