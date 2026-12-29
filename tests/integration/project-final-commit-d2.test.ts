@@ -201,7 +201,10 @@ async function makeRichBundle(sc: Awaited<ReturnType<typeof makeScenario>>) {
   const f = await makeFunctionalDbFixture(owner, sc.a, sc.b, sc.c);
   const key = f.bundle.spec.dependencies.templates[0]!.key;
   await addPackageEvidence(key);
-  await owner.query("DELETE FROM organization_visual_templates WHERE organization_id=$1 AND template_id=(SELECT id FROM visual_templates WHERE key=$2)", [sc.a, key]);
+  await owner.query(
+    "DELETE FROM organization_visual_templates WHERE organization_id=$1 AND template_id=(SELECT id FROM visual_templates WHERE key=$2)",
+    [sc.a, key],
+  );
   const providerId = await addAiProvider(sc.a);
   const s = f.bundle.spec;
   const ownerKey = `owner-${randomUUID()}`;
