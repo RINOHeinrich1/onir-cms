@@ -14,6 +14,9 @@ import type { ProjectTemplateCatalogEntry } from "@/domain/project-template-cata
 const MAX_TEMPLATES = 30;
 const MAX_MODELS = 20;
 const MAX_VIEWS = 20;
+const MAX_PROMPT_DESCRIPTION = 240;
+const MAX_PROMPT_MODEL_DESCRIPTION = 160;
+const MAX_PROMPT_MODEL_FIELDS = 8;
 
 export type ProjectFramingInventoryDependencies = {
   templates: ProjectTemplateCatalogReader;
@@ -28,13 +31,13 @@ export type ProjectAuthorizedTemplatePrompt = Readonly<{
   version: string;
   name: string;
   description: string;
-  recommendation: ProjectTemplateCatalogEntry["recommendation"];
-  technical: ProjectTemplateCatalogEntry["technical"];
+  recommendation?: ProjectTemplateCatalogEntry["recommendation"];
+  technical?: Omit<NonNullable<ProjectTemplateCatalogEntry["technical"]>, "params"> & {
+    params?: NonNullable<ProjectTemplateCatalogEntry["technical"]>["params"];
+  };
   knowledge: ProjectTemplateCatalogEntry["knowledge"];
   availability: ProjectTemplateCatalogEntry["availability"];
-  healthStatus: ProjectTemplateCatalogEntry["healthStatus"];
-  origin: ProjectTemplateCatalogEntry["origin"];
-  diagnostics: readonly string[];
+  healthStatus?: ProjectTemplateCatalogEntry["healthStatus"];
 }>;
 export type ProjectAuthorizedModelPrompt = Readonly<{
   ref: string;
@@ -87,21 +90,34 @@ export async function loadProjectAuthorizedInventory(
       return keyA < keyB ? -1 : keyA > keyB ? 1 : 0;
     })
     .slice(0, MAX_TEMPLATES);
-  const templates: ProjectAuthorizedTemplatePrompt[] = entries.map((entry) => ({
-    ref: templateRef(entry),
-    publisherId: entry.publisherId,
-    key: entry.key,
-    version: entry.version,
-    name: entry.name.slice(0, 200),
-    description: entry.description.slice(0, 1_000),
-    recommendation: entry.recommendation,
-    technical: entry.technical,
-    knowledge: entry.knowledge,
-    availability: entry.availability,
-    healthStatus: entry.healthStatus,
-    origin: entry.origin,
-    diagnostics: [...entry.diagnostics],
-  }));
+  const templates: ProjectAuthorizedTemplatePrompt[] = entries.map((entry) => {
+    const technical = entry.technical;
+    return {
+      ref: templateRef(entry),
+      publisherId: entry.publisherId,
+      key: entry.key,
+      version: entry.version,
+      name: entry.name.slice(0, 120),
+      description: entry.description.slice(0, MAX_PROMPT_DESCRIPTION),
+      knowledge: entry.knowledge,
+      availability: entry.availability,
+      ...(entry.recommendation === null ? {} : { recommendation: entry.recommendation }),
+      ...(entry.healthStatus === null || entry.healthStatus === "ok"
+        ? {}
+        : { healthStatus: entry.healthStatus }),
+      ...(technical === null
+        ? {}
+        : {
+            technical: {
+              surfaces: technical.surfaces,
+              capabilities: technical.capabilities,
+              identificationModes: technical.identificationModes,
+              contracts: technical.contracts,
+              ...(technical.params.length === 0 ? {} : { params: technical.params }),
+            },
+          }),
+    };
+  });
 
   let models: ProjectAuthorizedModelPrompt[] = [];
   let modelsTruncated = false;
@@ -111,9 +127,9 @@ export async function loadProjectAuthorizedInventory(
     modelsTruncated = sorted.length > MAX_MODELS;
     models = sorted.slice(0, MAX_MODELS).map((model) => ({
       ref: `model:${model.key}`,
-      name: model.label.slice(0, 200),
-      description: model.description.slice(0, 500),
-      fields: model.fields.slice(0, 12).map((field) => ({
+      name: model.label.slice(0, 120),
+      description: model.description.slice(0, MAX_PROMPT_MODEL_DESCRIPTION),
+      fields: model.fields.slice(0, MAX_PROMPT_MODEL_FIELDS).map((field) => ({
         label: field.label.slice(0, 160),
         type: field.type,
       })),
@@ -128,7 +144,7 @@ export async function loadProjectAuthorizedInventory(
     viewsTruncated = sorted.length > MAX_VIEWS;
     businessViews = sorted.slice(0, MAX_VIEWS).map((view) => ({
       ref: `view:${view.id}`,
-      title: view.title.slice(0, 200),
+      title: view.title.slice(0, 120),
       status: view.status,
     }));
   }

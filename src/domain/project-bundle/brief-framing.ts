@@ -78,6 +78,7 @@ export type ProjectFramingInventoryContext = Readonly<{
 export type ProjectTemplateRecommendationBucket =
   | "installed_compatible"
   | "available_install_required"
+  | "requires_permission"
   | "known_without_package"
   | "incompatible_or_unavailable";
 
@@ -103,6 +104,14 @@ export type ProjectTemplateRecommendation = Readonly<{
 
 export type ProjectFramingStatus = "ready" | "needs_confirmation" | "refused";
 
+export type ProjectFramingAttemptUsage = Readonly<{
+  attemptId: string;
+  attemptNumber: number;
+  usageQuality: "measured" | "estimated" | "unknown";
+  totalTokens: number;
+  accountingState: "recorded" | "reconciled" | "uncertain";
+}>;
+
 export type ProjectFramingAiProvenance = Readonly<{
   attemptId: string;
   attemptNumber: number;
@@ -110,8 +119,12 @@ export type ProjectFramingAiProvenance = Readonly<{
   model: string;
   clusterId: string | null;
   usageQuality: "measured" | "estimated" | "unknown";
+  /** Somme des tokens connus de toutes les tentatives de ce cadrage. */
   totalTokens: number;
+  /** Nombre de tentatives dont la consommation est inconnue/incertaine. */
+  unknownAttempts: number;
   attemptCount: number;
+  attempts: readonly ProjectFramingAttemptUsage[];
 }>;
 
 export type ProjectFramingResult = Readonly<{

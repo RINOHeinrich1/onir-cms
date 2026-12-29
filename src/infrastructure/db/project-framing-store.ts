@@ -1,15 +1,56 @@
 import type { Pool, PoolClient } from "pg";
 import type {
+  ProjectFramingReservation,
+  ProjectFramingReserveResult,
   ProjectFramingStore,
   ProjectFramingStoreKey,
 } from "@/application/ports/project-framing-store";
 import type { ProjectFramingResult } from "@/domain/project-bundle/brief-framing";
 
-function storedResult(row: { result: unknown }): ProjectFramingResult | null {
-  if (row.result === null || typeof row.result !== "object") return null;
-  const result = row.result as ProjectFramingResult;
+type FramingRow = {
+  state: "reserved" | "completed" | "failed";
+  result: unknown;
+  failure_code: string | null;
+  attempts_used: number;
+  attempt_ids: string[];
+};
+
+const FAILURE_CODE = /^[a-z0-9_.:-]{1,80}$/;
+
+function normalizeStoredResult(raw: unknown): ProjectFramingResult | null {
+  if (raw === null || typeof raw !== "object") return null;
+  const result = raw as ProjectFramingResult;
   if (result.version !== 1 || typeof result.status !== "string") return null;
-  return { ...result, replayed: false };
+  const ai = result.ai;
+  return {
+    ...result,
+    replayed: false,
+    ai: {
+      ...ai,
+      unknownAttempts: ai.unknownAttempts ?? 0,
+      attempts: ai.attempts ?? [
+        {
+          attemptId: ai.attemptId,
+          attemptNumber: ai.attemptNumber,
+          usageQuality: ai.usageQuality,
+          totalTokens: ai.totalTokens,
+          accountingState: ai.usageQuality === "unknown" ? "uncertain" : "recorded",
+        },
+      ],
+    },
+  };
+}
+
+function reservationFromRow(row: FramingRow): ProjectFramingReservation | null {
+  if (row.state === "reserved")
+    return {
+      state: "reserved",
+      attemptsUsed: row.attempts_used,
+      attemptIds: [...row.attempt_ids],
+    };
+  if (row.state === "failed") return { state: "failed", failureCode: row.failure_code };
+  const result = normalizeStoredResult(row.result);
+  return result === null ? null : { state: "completed", result };
 }
 
 export function pgProjectFramingStore(pool: Pool): ProjectFramingStore {
@@ -31,27 +72,66 @@ export function pgProjectFramingStore(pool: Pool): ProjectFramingStore {
       client.release();
     }
   };
+  const selectRow = async (client: PoolClient, key: ProjectFramingStoreKey) =>
+    (
+      await client.query<FramingRow>(
+        `SELECT state, result, failure_code, attempts_used, attempt_ids
+           FROM project_brief_framings
+          WHERE organization_id=$1 AND actor_id=$2 AND session_id=$3 AND request_hash=$4`,
+        [key.organizationId, key.actorId, key.sessionId, key.requestHash],
+      )
+    ).rows[0] ?? null;
 
   return {
-    async find(key: ProjectFramingStoreKey) {
+    async inspect(key) {
       return withOrgTx(key.organizationId, async (client) => {
-        const existing = await client.query<{ result: unknown }>(
-          `SELECT result FROM project_brief_framings
-            WHERE organization_id=$1 AND actor_id=$2 AND session_id=$3 AND request_hash=$4`,
-          [key.organizationId, key.actorId, key.sessionId, key.requestHash],
-        );
-        const row = existing.rows[0];
-        return row === undefined ? null : storedResult(row);
+        const row = await selectRow(client, key);
+        return row === null ? null : reservationFromRow(row);
       });
     },
-    async save(key: ProjectFramingStoreKey, result: ProjectFramingResult) {
+    async reserve(key): Promise<ProjectFramingReserveResult> {
       return withOrgTx(key.organizationId, async (client) => {
-        const inserted = await client.query<{ result: unknown }>(
+        const inserted = await client.query(
           `INSERT INTO project_brief_framings
-             (organization_id, actor_id, session_id, request_hash, result_version, result)
-           VALUES ($1,$2,$3,$4,1,$5::jsonb)
+             (organization_id, actor_id, session_id, request_hash, result_version, state, result)
+           VALUES ($1,$2,$3,$4,1,'reserved',NULL)
            ON CONFLICT (organization_id, actor_id, session_id, request_hash) DO NOTHING
-           RETURNING result`,
+           RETURNING state`,
+          [key.organizationId, key.actorId, key.sessionId, key.requestHash],
+        );
+        if (inserted.rowCount === 1) return { kind: "acquired" };
+        const row = await selectRow(client, key);
+        const reservation = row === null ? null : reservationFromRow(row);
+        if (reservation === null) throw new Error("Réservation de cadrage illisible");
+        return { kind: "existing", reservation };
+      });
+    },
+    async beginAttempt(key, attemptId): Promise<number> {
+      return withOrgTx(key.organizationId, async (client) => {
+        if (!/^[0-9a-f-]{36}$/i.test(attemptId))
+          throw new Error("Identité de tentative D1 invalide");
+        const updated = await client.query<{ attempts_used: number }>(
+          `UPDATE project_brief_framings
+              SET attempts_used = attempts_used + 1,
+                  attempt_ids = array_append(attempt_ids, $5::uuid)
+            WHERE organization_id=$1 AND actor_id=$2 AND session_id=$3 AND request_hash=$4
+              AND state='reserved'
+            RETURNING attempts_used`,
+          [key.organizationId, key.actorId, key.sessionId, key.requestHash, attemptId],
+        );
+        const attempts = updated.rows[0]?.attempts_used;
+        if (attempts === undefined) throw new Error("Réservation de cadrage non active");
+        return attempts;
+      });
+    },
+    async complete(key, result) {
+      return withOrgTx(key.organizationId, async (client) => {
+        const updated = await client.query<{ result: unknown }>(
+          `UPDATE project_brief_framings
+              SET state='completed', result=$5::jsonb, failure_code=NULL
+            WHERE organization_id=$1 AND actor_id=$2 AND session_id=$3 AND request_hash=$4
+              AND state='reserved'
+            RETURNING result`,
           [
             key.organizationId,
             key.actorId,
@@ -60,18 +140,31 @@ export function pgProjectFramingStore(pool: Pool): ProjectFramingStore {
             JSON.stringify({ ...result, replayed: false }),
           ],
         );
-        if (inserted.rows[0] !== undefined)
-          return storedResult(inserted.rows[0]) ?? { ...result, replayed: false };
-        const existing = await client.query<{ result: unknown }>(
-          `SELECT result FROM project_brief_framings
-            WHERE organization_id=$1 AND actor_id=$2 AND session_id=$3 AND request_hash=$4`,
-          [key.organizationId, key.actorId, key.sessionId, key.requestHash],
-        );
-        const row = existing.rows[0];
-        return row === undefined
-          ? { ...result, replayed: false }
-          : (storedResult(row) ?? { ...result, replayed: false });
+        if (updated.rows[0] !== undefined) {
+          const normalized = normalizeStoredResult(updated.rows[0].result);
+          if (normalized !== null) return normalized;
+        }
+        const row = await selectRow(client, key);
+        const reservation = row === null ? null : reservationFromRow(row);
+        if (reservation?.state === "completed") return reservation.result;
+        throw new Error("Résultat de cadrage non persisté");
       });
+    },
+    async fail(key, failureCode) {
+      const code = FAILURE_CODE.test(failureCode) ? failureCode : "framing_failed";
+      await withOrgTx(key.organizationId, async (client) => {
+        await client.query(
+          `UPDATE project_brief_framings
+              SET state='failed', result=NULL, failure_code=$5
+            WHERE organization_id=$1 AND actor_id=$2 AND session_id=$3 AND request_hash=$4
+              AND state='reserved'`,
+          [key.organizationId, key.actorId, key.sessionId, key.requestHash, code],
+        );
+      });
+    },
+    async find(key) {
+      const reservation = await this.inspect(key);
+      return reservation?.state === "completed" ? reservation.result : null;
     },
   };
 }

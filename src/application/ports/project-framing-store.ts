@@ -7,7 +7,23 @@ export type ProjectFramingStoreKey = Readonly<{
   requestHash: string;
 }>;
 
+export type ProjectFramingReservation =
+  | Readonly<{ state: "reserved"; attemptsUsed: number; attemptIds: readonly string[] }>
+  | Readonly<{ state: "completed"; result: ProjectFramingResult }>
+  | Readonly<{ state: "failed"; failureCode: string | null }>;
+
+export type ProjectFramingReserveResult =
+  | Readonly<{ kind: "acquired" }>
+  | Readonly<{ kind: "existing"; reservation: ProjectFramingReservation }>;
+
 export interface ProjectFramingStore {
+  inspect(key: ProjectFramingStoreKey): Promise<ProjectFramingReservation | null>;
+  reserve(key: ProjectFramingStoreKey): Promise<ProjectFramingReserveResult>;
+  beginAttempt(key: ProjectFramingStoreKey, attemptId: string): Promise<number>;
+  complete(
+    key: ProjectFramingStoreKey,
+    result: ProjectFramingResult,
+  ): Promise<ProjectFramingResult>;
+  fail(key: ProjectFramingStoreKey, failureCode: string): Promise<void>;
   find(key: ProjectFramingStoreKey): Promise<ProjectFramingResult | null>;
-  save(key: ProjectFramingStoreKey, result: ProjectFramingResult): Promise<ProjectFramingResult>;
 }

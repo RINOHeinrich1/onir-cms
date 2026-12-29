@@ -1328,3 +1328,75 @@ sans créer de deuxième moteur d'importation ni de provisioning.
   (objet orphelin résiduel possible si PUT en vol après compensation) et
   monopolisation des candidats bornés du worker de récupération par opérations
   bloquées.
+
+#### Finalisation UI05-D2 — réservation durable, consommation cumulée et priorité des options utilisables
+
+- **A — Idempotence du cadrage** : migration
+  `0186_project_brief_framing_reservation.sql` étend
+  `project_brief_framings` (`state = reserved|completed|failed`, `attempts_used`,
+  `attempt_ids`, `failure_code`, `result` nullable, `UPDATE` runtime).
+  `frameProjectBrief` acquiert une réservation durable
+  `(organisation, acteur, session, request_hash)` AVANT tout appel IA, dans une
+  transaction courte libérée avant l'appel (aucun verrou métier tenu pendant
+  l'IA). Deux demandes identiques concurrentes : une seule gagne la réservation
+  et émet l'appel ; l'autre attend de façon bornée (`waitTimeoutMs`, 3 s par
+  défaut) le résultat canonique persisté (`replayed=true`) sans second appel.
+  Les identités des tentatives D1 sont déterministes (`sha256` → UUID) par
+  contexte et index de tentative, durables dans `attempt_ids`, et réutilisées
+  comme `attemptKey` D1 ; aucun second registre comptable. Une interruption
+  laisse `reserved` : aucune réémission automatique ; après expiration d'attente
+  le service renvoie une incertitude explicite. Un échec canonique est persisté
+  `failed` + `failure_code` et rejoué sans appel. Une perte de réponse du COMMIT
+  de persistance est résolue en relisant le résultat réellement persisté
+  (canonique) avant toute conclusion ; si le résultat existe il est retourné,
+  sinon `persist_uncertain` empêche toute réémission automatique.
+- **B — Consommation cumulée** : le résultat expose
+  `ai.totalTokens` = somme des tokens connus de TOUTES les tentatives de
+  l'exécution (ex. retry 30 + 50 = 80, et non 50), `ai.unknownAttempts` =
+  nombre de tentatives à consommation inconnue/incertaine, `ai.attemptCount` et
+  `ai.attempts[]` (identité D1, qualité, tokens, état comptable). Aucun second
+  débit : chaque tentative reste unique dans `ai_usage_events` / budget /
+  allocations D1.
+- **C — Recommandations** : le classement sépare les tiers : d'abord les
+  options compatibles réellement utilisables (`installed_compatible`
+  sélectionnable, `available_install_required` avec `installationAllowed=true`),
+  classées par pertinence avec installé prioritaire à pertinence égale ; puis
+  séparément `requires_permission` (template disponible mais droit
+  d'installation manquant, `installationAllowed=false`, non sélectionnable),
+  `known_without_package` et `incompatible_or_unavailable`. Un template
+  disponible sans droit d'installation ne peut jamais rendre `status=ready` ;
+  de nombreuses recommandations incompatibles ne masquent jamais une option
+  installée compatible (tier prioritaire, limite 12 en préservant les premiers
+  tiers). Aucune installation automatique.
+- **D — Optimisation IA** : métadonnées d'inventaire réduites en toute sécurité
+  (descriptions template 240 car., modèle 160 car., champs modèle max 8,
+  `technical` compact sans tableaux vides, `recommendation`/santé omises si
+  absentes/ok). Le prompt système strict est conservé dans sa forme complète :
+  une version compacte a été testée en qualification réelle et a produit une
+  sortie non conforme (retour arrière pour préserver le contrat strict).
+  `maxTokens` reste à 8000 : une borne 2400 avait tronqué la sortie DeepSeek
+  (raisonnement 1861) et provoqué un appel supplémentaire ; aucune réduction
+  arbitraire n'est faite. Réglages natifs de raisonnement examinés :
+  `ai_providers.reasoning_profile` (`auto|none|…`) et
+  `ai_model.reasoning_mode` (`auto|enabled|disabled`), déjà résolus/appliqués
+  par `pgAiClientFactory`/`openai-client` selon `aiCapabilitiesFor` ; pour le
+  preset `deepseek`, les capacités natives déclarent `reasoningControl=none` /
+  pas de toggle, donc aucun paramètre non supporté n'est inventé.
+- **Mesure réelle de tous les appels de qualification (calibration comprise)** :
+  6 appels HTTP réels DeepSeek `deepseek-flash` sur données synthétiques, locale
+  uniquement, sans écriture préprod : (1) calibration tronquée à 2400 tokens de
+  sortie (prompt non journalisé, completion 2400), (2) pré-final 1437+3052=4489,
+  (3) prompt compact rejeté 1035+3417=4452, (4) retour prompt complet rejeté
+  1417+889=2306, (5) debug validation rejeté 1417+2456=3873, (6) appel final
+  qualifié 1447+3386=4833 (journal=budget=allocation=4833, `unknownAttempts=0`,
+  rejeu `replayed=true` sans nouvel appel ni débit). Somme connue des appels
+  2 à 6 = 19953 tokens, plus 2400 completion du premier (prompt non journalisé),
+  soit au moins 22353 tokens observés ; aucun secret dans logs/archives.
+- **Tests ajoutés** : concurrence identique → 1 appel HTTP, résultat canonique
+  commun, identités `attempt_ids` = tentative D1 ; interruption simulée
+  `reserved` puis rejeu → aucun nouvel appel/débit ; perte de réponse COMMIT de
+  persistance → canonical récupéré sans doublon ; cumul 30+50=80 ;
+  `requires_permission` pour acteur sans droit d'installation (cadrage jamais
+  prêt) ; 18 recommandations incompatibles sans masquer l'option installée
+  compatible ; régression D1/D2. Réserves D3 inchangées (PUT distant tardif
+  après nettoyage, monopolisation des candidats du worker).

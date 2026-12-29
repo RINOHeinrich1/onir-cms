@@ -97,7 +97,7 @@ function bucketOf(entry: ProjectTemplateCatalogEntry): ProjectTemplateRecommenda
     entry.availability === "available" &&
     entry.compatibility === "compatible"
   )
-    return "available_install_required";
+    return entry.installationAllowed ? "available_install_required" : "requires_permission";
   if (entry.knowledge === "descriptive_only" || entry.availability === "known_without_package")
     return "known_without_package";
   return "incompatible_or_unavailable";
@@ -106,6 +106,18 @@ function bucketOf(entry: ProjectTemplateCatalogEntry): ProjectTemplateRecommenda
 const BUCKET_ORDER: Record<ProjectTemplateRecommendationBucket, number> = {
   installed_compatible: 0,
   available_install_required: 1,
+  requires_permission: 2,
+  known_without_package: 3,
+  incompatible_or_unavailable: 4,
+};
+
+/** Priorité de blocage : options compatibles réellement utilisables d'abord
+ * (installées ou disponibles avec droit d'installation), puis les catégories
+ * séparées (droits manquants, connus sans package, incompatibles). */
+const BUCKET_TIER: Record<ProjectTemplateRecommendationBucket, number> = {
+  installed_compatible: 0,
+  available_install_required: 0,
+  requires_permission: 1,
   known_without_package: 2,
   incompatible_or_unavailable: 3,
 };
@@ -203,6 +215,8 @@ export function rankProjectTemplateRecommendations(
     return { entry, bucket, score, reasons: reasons.slice(0, 12) };
   });
   scored.sort((a, b) => {
+    const tierDiff = BUCKET_TIER[a.bucket] - BUCKET_TIER[b.bucket];
+    if (tierDiff !== 0) return tierDiff;
     if (a.score !== b.score) return b.score - a.score;
     const bucketDiff = BUCKET_ORDER[a.bucket] - BUCKET_ORDER[b.bucket];
     if (bucketDiff !== 0) return bucketDiff;
