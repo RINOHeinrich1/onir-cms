@@ -1,6 +1,8 @@
+import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ValidationError } from "@/application/errors";
+import { canonicalBundleJson } from "@/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
 import { parseCommitImportInput } from "@/application/use-cases/chatbot-bundle/parse-import-input";
 import { requiredFinalProjectCommitActions } from "@/application/use-cases/project-bundle/final-plan-permissions";
 import { importRequestMac } from "@/infrastructure/chatbot-bundle/import-request-mac";
@@ -8,8 +10,8 @@ import {
   parseProjectFinalCommitInput,
   projectFinalCommitRequestMac,
   projectFinalPlanText,
-  projectPlanHashColumn,
   sameProjectFinalCommitRequestMac,
+  suppliedBytesFingerprint,
 } from "@/infrastructure/project-bundle/parse-project-final-commit";
 
 const bundle = JSON.parse(
@@ -76,9 +78,16 @@ describe("C3-D1 strict internal project commit contract", () => {
       expect(() => parseProjectFinalCommitInput(envelope(override))).toThrow(ValidationError);
   });
 
-  it("separates V1 and project request MACs, binds session and ignores receipt-only changes", () => {
+  it("separates V1 and project MACs and binds session, route and actually supplied bytes", () => {
     const parsed = parseProjectFinalCommitInput(envelope());
-    const project = projectFinalCommitRequestMac("secret-key", scope, parsed);
+    const bytes = new Map([["logo-png", Buffer.from("actual-bytes-v1")]]);
+    const project = projectFinalCommitRequestMac(
+      "secret-key",
+      scope,
+      "bundle_import",
+      parsed,
+      bytes,
+    );
     expect(project).toMatch(/^[a-f0-9]{64}$/);
     expect(sameProjectFinalCommitRequestMac(project, project)).toBe(true);
     expect(
@@ -87,27 +96,77 @@ describe("C3-D1 strict internal project commit contract", () => {
         projectFinalCommitRequestMac(
           "secret-key",
           { ...scope, sessionId: "other-session" },
+          "bundle_import",
           parsed,
+          bytes,
         ),
       ),
     ).toBe(false);
     expect(
-      projectFinalCommitRequestMac("secret-key", scope, {
-        ...parsed,
-        secretValues: new Map([["slot-a", "secret-value-b"]]),
-      }),
+      projectFinalCommitRequestMac("secret-key", scope, "ai_creation", parsed, bytes),
     ).not.toBe(project);
     expect(
       projectFinalCommitRequestMac(
         "secret-key",
         scope,
+        "bundle_import",
+        {
+          ...parsed,
+          secretValues: new Map([["slot-a", "secret-value-b"]]),
+        },
+        bytes,
+      ),
+    ).not.toBe(project);
+    expect(
+      projectFinalCommitRequestMac(
+        "secret-key",
+        scope,
+        "bundle_import",
+        parsed,
+        new Map([["logo-png", Buffer.from("actual-bytes-v2")]]),
+      ),
+    ).not.toBe(project);
+    expect(
+      projectFinalCommitRequestMac(
+        "secret-key",
+        scope,
+        "bundle_import",
+        parsed,
+        new Map([["logo-png", Buffer.from("actual-bytes-v1-longer")]]),
+      ),
+    ).not.toBe(project);
+    expect(
+      projectFinalCommitRequestMac(
+        "secret-key",
+        scope,
+        "bundle_import",
         parseProjectFinalCommitInput(
           envelope({
             confirmation: { expiresAt: new Date(0).toISOString(), proof: "d".repeat(64) },
           }),
         ),
+        bytes,
       ),
     ).toBe(project);
+    expect(suppliedBytesFingerprint(bytes)).toEqual([
+      ["logo-png", 15, expect.stringMatching(/^[a-f0-9]{64}$/)],
+    ]);
+    expect(
+      suppliedBytesFingerprint(
+        new Map([
+          ["b", Buffer.from("b")],
+          ["a", Buffer.from("a")],
+        ]),
+      ),
+    ).toEqual(
+      suppliedBytesFingerprint(
+        new Map([
+          ["a", Buffer.from("a")],
+          ["b", Buffer.from("b")],
+        ]),
+      ),
+    );
+    expect(suppliedBytesFingerprint()).toEqual([]);
 
     const v1Document = readFileSync("public/chatbot-bundles/chatbot-bundle-inform-v1.json", "utf8");
     const v1Input = parseCommitImportInput({
@@ -120,22 +179,25 @@ describe("C3-D1 strict internal project commit contract", () => {
       idempotencyKey: parsed.idempotencyKey,
       secretValues: [],
     });
-    const v1 = importRequestMac(
-      "secret-key",
-      { organizationId: scope.organizationId, actorId: scope.actorId },
-      v1Input,
-    );
+    const v1Scope = { organizationId: scope.organizationId, actorId: scope.actorId };
+    const v1 = importRequestMac("secret-key", v1Scope, v1Input);
     expect(project).not.toBe(v1);
-    expect(
-      projectFinalCommitRequestMac("secret-key", scope, {
-        ...parsed,
-        choices: [],
-        secretValues: new Map(),
-      }),
-    ).not.toBe(project);
+    const legacyParts = [
+      "onir.bundle.import.request.v1",
+      v1Scope.organizationId,
+      v1Scope.actorId,
+      v1Input.idempotencyKey,
+      v1Input.planHash,
+      v1Input.preview,
+      [],
+    ];
+    const historical = createHmac("sha256", "secret-key")
+      .update(canonicalBundleJson(legacyParts))
+      .digest("hex");
+    expect(v1).toBe(historical);
   });
 
-  it("derives permissions from the server route and reconstructed operations", () => {
+  it("makes every plan action explicit and blocks AI bundle import bypass", () => {
     const base = {
       operations: [
         {
@@ -145,11 +207,14 @@ describe("C3-D1 strict internal project commit contract", () => {
       ],
     };
     const imported = requiredFinalProjectCommitActions(base, "bundle_import");
-    const ai = requiredFinalProjectCommitActions(base, "ai_creation");
+    const externalAi = requiredFinalProjectCommitActions(base, "ai_creation", true);
+    const internalAi = requiredFinalProjectCommitActions(base, "ai_creation", false);
     expect(imported).toContain("links:import");
     expect(imported).toContain("links:create");
-    expect(ai).toContain("links:create");
-    expect(ai).not.toContain("links:import");
+    expect(externalAi).toContain("links:create");
+    expect(externalAi).toContain("links:import");
+    expect(internalAi).toContain("links:create");
+    expect(internalAi).not.toContain("links:import");
 
     const rich = {
       operations: [
@@ -174,10 +239,13 @@ describe("C3-D1 strict internal project commit contract", () => {
         "webhooks:create",
       ]),
     );
-  });
-
-  it("maps the exact project plan digest to the existing 64-hex journal column", () => {
-    expect(projectPlanHashColumn(planHash)).toBe("a".repeat(64));
-    expect(() => projectPlanHashColumn("a".repeat(64))).toThrow();
+    expect(() =>
+      requiredFinalProjectCommitActions(
+        {
+          operations: [{ subject: { kind: "configuration" }, action: "unknown_future_action" }],
+        } as never,
+        "bundle_import",
+      ),
+    ).toThrow("Action de plan inconnue");
   });
 });

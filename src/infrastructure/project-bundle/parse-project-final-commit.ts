@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import { ValidationError } from "@/application/errors";
 import {
   assertExactSecretSlots,
   parseSecretSlotValues,
 } from "@/application/use-cases/chatbot-bundle/secret-slots";
+import type { ProjectFinalCommitRoute } from "@/application/use-cases/project-bundle/final-plan-permissions";
 import type { ProjectDecisionChoice } from "@/domain/project-bundle/decision-draft";
 import type { ProjectPlanReceipt } from "@/domain/project-bundle/final-plan";
 import {
@@ -14,6 +16,7 @@ import { parseProjectFinalRequest } from "./parse-project-decision-request";
 const PLAN_HASH = /^sha256:[a-f0-9]{64}$/;
 const IDEMPOTENCY_KEY = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const PROOF = /^[a-f0-9]{64}$/;
+const COMMIT_ROUTES: readonly ProjectFinalCommitRoute[] = ["bundle_import", "ai_creation"];
 const COMMIT_KEYS = [
   "bundle",
   "choices",
@@ -98,15 +101,37 @@ export function projectFinalPlanText(input: ProjectFinalCommitInput): string {
   });
 }
 
-/** Domain-separated from the historical V1 import MAC. Session-scoped;
- * receipt is excluded like V1 so an already-committed success can replay
- * after receipt expiry without becoming a new request. */
+/** Canonical evidence of bytes actually supplied to this request. Declared
+ * package/asset digests in the bundle are never used as authority. */
+export function suppliedBytesFingerprint(
+  supplied?: ReadonlyMap<string, Buffer>,
+): [string, number, string][] {
+  if (!supplied || supplied.size === 0) return [];
+  return [...supplied.entries()]
+    .map(([ref, bytes]): [string, number, string] => [
+      ref,
+      bytes.byteLength,
+      createHash("sha256").update(bytes).digest("hex"),
+    ])
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+/** Domain-separated from the historical V1 import MAC. Session-, route- and
+ * supplied-bytes-scoped; receipt is excluded like V1 so an already-committed
+ * success can replay after receipt expiry without becoming a new request. */
 export function projectFinalCommitRequestMac(
   secret: string,
   scope: ProjectFinalCommitScope,
+  route: ProjectFinalCommitRoute,
   input: ProjectFinalCommitInput,
+  supplied?: ReadonlyMap<string, Buffer>,
 ): string {
-  if (!input.bundleText || !PLAN_HASH.test(input.planHash) || !PLAN_HASH.test(input.basisHash))
+  if (
+    !COMMIT_ROUTES.includes(route) ||
+    !input.bundleText ||
+    !PLAN_HASH.test(input.planHash) ||
+    !PLAN_HASH.test(input.basisHash)
+  )
     throw new Error("Invalid project commit input");
   const choices = [...input.choices].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   const slots = [...input.secretValues].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
@@ -115,22 +140,19 @@ export function projectFinalCommitRequestMac(
     scope.organizationId,
     scope.actorId,
     scope.sessionId,
+    route,
     input.idempotencyKey,
     input.planHash,
     input.basisHash,
     JSON.parse(input.bundleText) as unknown,
     choices,
     slots,
+    suppliedBytesFingerprint(supplied),
   ]);
 }
 
 export function sameProjectFinalCommitRequestMac(a: string, b: string): boolean {
   return sameBundleRequestMac(a, b);
-}
-
-export function projectPlanHashColumn(planHash: string): string {
-  if (!PLAN_HASH.test(planHash)) throw new Error("Invalid project plan hash");
-  return planHash.slice("sha256:".length);
 }
 
 export function assertExactProjectSecretSlots(

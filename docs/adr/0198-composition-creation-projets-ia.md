@@ -840,3 +840,40 @@ sans créer de deuxième moteur d'importation ni de provisioning.
   vérifier les octets et créer uniquement des ressources inactives avec
   compensation. Aucune écriture métier, installation, activation, envoi réseau
   ou appel/débit IA en C3-C. Aucun SDK/migration requis.
+
+
+#### C3-D1 — socle transactionnel et séparation des journaux idempotents
+
+- Le journal V1 `chatbot_bundle_import_results` reste inchangé et réservé à
+  l'import chatbot historique (MAC et résultat V1 préservés). Le socle projet
+  utilise désormais le journal dédié `project_final_plan_commits` introduit par
+  la migration 0180 : PK `(organization_id, actor_id, idempotency_key)`,
+  `UNIQUE (organization_id, plan_hash)`, `session_id` et parcours serveur
+  `route` explicites, RLS tenant et privilèges runtime `SELECT/INSERT`
+  uniquement. Le journal ne contient ni bundle brut, ni secret, ni reçu ; le
+  résultat est allowlisté et borné. Aucune FK vers le projet, la session ou
+  l'acteur : la suppression d'un projet ou la révocation d'une session ne
+  supprime pas l'historique idempotent.
+- Le contrat interne de commit est strict (`bundle`, `choices`, `basisHash`,
+  `planHash`, reçu C3-C, clé d'idempotence, slots attendus) et refuse toute
+  identité, permission, opération ou cible imposée par le client. Le MAC est
+  séparé cryptographiquement de V1 et couvre le parcours serveur, la session,
+  le plan et les empreintes recalculées des octets réellement fournis
+  (référence, taille, SHA-256) dans un ordre canonique ; aucun digest déclaré
+  par le client n'est autoritaire.
+- La frontière transactionnelle mutualise les primitives V1 : transaction
+  SERIALIZABLE, verrou organisation, RLS tenant, verrou natif session/user,
+  réautorisation acteur/rôle/membership, reconstruction du plan avec les
+  lecteurs de la même transaction et sans connexion imbriquée, vérification
+  du reçu/TTL/planHash exact et revalidation avant COMMIT. La matrice de
+  permissions est fermée : chaque action du plan possède une règle native
+  explicite, toute action inconnue est refusée, et un bundle externe exige
+  `links:import` même sur le futur parcours IA (jamais contourné par
+  `links:create`).
+- Même clé/même requête rejoue le résultat en lecture seule après contrôles ;
+  une requête, session, route, octets ou slots différents donnent 409 sans
+  matérialisation ; un même plan avec une autre clé est refusé par le journal
+  et par la contrainte SQL unique. Un reçu expiré n'autorise aucune nouvelle
+  création. Aucun endpoint public de commit, aucune matérialisation métier,
+  aucune activation, installation, stockage ou IA dans ce lot ; C3-D2/D3
+  restent nécessaires pour le materializer réel et la transaction complète.

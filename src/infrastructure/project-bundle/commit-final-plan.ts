@@ -23,7 +23,6 @@ import {
   parseProjectFinalCommitInput,
   projectFinalCommitRequestMac,
   projectFinalPlanText,
-  projectPlanHashColumn,
 } from "./parse-project-final-commit";
 import { verifyProjectPlanReceipt } from "./plan-receipt";
 import { projectPreviewDependenciesForTransaction } from "./preview-dependencies";
@@ -150,33 +149,38 @@ export async function commitFinalProjectPlan(
     const current = await revalidateBundleCommitActor(client, actor, session);
     assertBundleCommitActions(
       current,
-      requiredFinalProjectCommitActions({ operations: [] }, options.route),
+      requiredFinalProjectCommitActions({ operations: [] }, options.route, true),
       "Droits de provisionnement révoqués",
     );
     const requestMac = projectFinalCommitRequestMac(
       secret,
       { organizationId: org, actorId: current.id, sessionId: session.id },
+      options.route,
       input,
+      options.supplied,
     );
     const existing = await client.query<{
       request_mac: string;
+      session_id: string;
+      route: string;
       plan_hash: string;
-      chat_link_id: string;
+      project_id: string;
       required_actions: string[];
       result: unknown;
     }>(
-      `SELECT request_mac, plan_hash, chat_link_id, required_actions, result
-         FROM chatbot_bundle_import_results
-        WHERE organization_id = $1 AND actor_id = $2 AND idempotency_key = $3
-        FOR UPDATE`,
+      `SELECT request_mac, session_id, route, plan_hash, project_id, required_actions, result
+         FROM project_final_plan_commits
+        WHERE organization_id = $1 AND actor_id = $2 AND idempotency_key = $3`,
       [org, current.id, input.idempotencyKey],
     );
     if (existing.rowCount === 1) {
       const row = existing.rows[0];
       if (
         !row ||
-        !sameBundleRequestMac(row.request_mac, requestMac) ||
-        row.plan_hash !== projectPlanHashColumn(input.planHash)
+        row.session_id !== session.id ||
+        row.route !== options.route ||
+        row.plan_hash !== input.planHash ||
+        !sameBundleRequestMac(row.request_mac, requestMac)
       )
         throw new ConflictError("Clé d'idempotence réutilisée avec une autre requête");
       assertBundleCommitActions(
@@ -184,7 +188,7 @@ export async function commitFinalProjectPlan(
         row.required_actions,
         "Droits de provisionnement révoqués",
       );
-      const stored = validateStoredProjectResult(row.result, input.planHash, row.chat_link_id);
+      const stored = validateStoredProjectResult(row.result, input.planHash, row.project_id);
       await revalidateBundleCommitActor(client, current, session);
       await client.query("COMMIT");
       transaction = false;
@@ -192,10 +196,8 @@ export async function commitFinalProjectPlan(
       return { ...stored, replayed: true };
     }
     const duplicate = await client.query(
-      `SELECT 1 FROM chatbot_bundle_import_results
-        WHERE organization_id = $1 AND plan_hash = $2 AND result ? 'projectVersion'
-        LIMIT 1`,
-      [org, projectPlanHashColumn(input.planHash)],
+      "SELECT 1 FROM project_final_plan_commits WHERE organization_id = $1 AND plan_hash = $2 LIMIT 1",
+      [org, input.planHash],
     );
     if (duplicate.rowCount !== 0) throw new ConflictError("Plan de projet déjà exécuté");
     if (
@@ -228,7 +230,7 @@ export async function commitFinalProjectPlan(
     if (plan.status !== "confirmation_required" || plan.planHash !== input.planHash)
       throw new ConflictError("Plan de projet modifié");
     assertExactProjectSecretSlots(plan.requiredSecretRefs, input.secretValues);
-    const actions = requiredFinalProjectCommitActions(plan, options.route);
+    const actions = requiredFinalProjectCommitActions(plan, options.route, true);
     assertBundleCommitActions(current, actions, "Droits de provisionnement révoqués");
     const materialized = await options.materialize({
       client,
@@ -250,16 +252,18 @@ export async function commitFinalProjectPlan(
       warnings: normalizeWarnings(materialized.warnings),
     };
     await client.query(
-      `INSERT INTO chatbot_bundle_import_results
-         (organization_id, actor_id, idempotency_key, request_mac, plan_hash,
-          chat_link_id, required_actions, result)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)`,
+      `INSERT INTO project_final_plan_commits
+         (organization_id, actor_id, idempotency_key, session_id, route,
+          request_mac, plan_hash, project_id, required_actions, result)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)`,
       [
         org,
         current.id,
         input.idempotencyKey,
+        session.id,
+        options.route,
         requestMac,
-        projectPlanHashColumn(input.planHash),
+        input.planHash,
         stored.projectId,
         actions,
         JSON.stringify(stored),

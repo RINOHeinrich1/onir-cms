@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Pool } from "pg";
@@ -53,14 +53,24 @@ beforeAll(async () => {
   process.env.RUNTIME_CACHE_ENABLED = "false";
   mediaDir = await mkdtemp(join(tmpdir(), "onir-ui05c3d1-"));
   process.env.MEDIA_DIR = mediaDir;
-  owner = await setupDb();
+  owner = await setupDb("0179_project_template_catalog.sql");
+  expect(
+    (await owner.query("SELECT to_regclass('public.project_final_plan_commits') AS table_name"))
+      .rows[0],
+  ).toEqual({ table_name: null });
+  await owner.query(
+    await readFile("src/infrastructure/db/migrations/0180_project_final_plan_commits.sql", "utf8"),
+  );
+  await owner.query("INSERT INTO schema_migrations(name) VALUES($1)", [
+    "0180_project_final_plan_commits.sql",
+  ]);
   runtime = new Pool({ connectionString: testDatabaseUrl(), options: "-c role=onir_app", max: 6 });
   expect(
     (
       await runtime.query(`SELECT current_user AS role, rolsuper, rolbypassrls,
         row_security_active('public.organizations'::regclass) AS filtered,
         row_security_active('public.fiches'::regclass) AS records_filtered,
-        (SELECT count(*)::int FROM pg_tables WHERE schemaname='public' AND tableowner=current_user AND tablename IN ('organizations','chat_links','chatbot_bundle_import_results')) AS owned
+        (SELECT count(*)::int FROM pg_tables WHERE schemaname='public' AND tableowner=current_user AND tablename IN ('organizations','chat_links','chatbot_bundle_import_results','project_final_plan_commits')) AS owned
         FROM pg_roles WHERE rolname=current_user`)
     ).rows[0],
   ).toEqual({
@@ -89,10 +99,7 @@ afterAll(async () => {
 type Scenario = Awaited<ReturnType<typeof makeScenario>>;
 
 async function countFor(
-  table:
-    | "project_final_commit_test_probe"
-    | "chatbot_bundle_audit"
-    | "chatbot_bundle_import_results",
+  table: "project_final_commit_test_probe" | "chatbot_bundle_audit" | "project_final_plan_commits",
   org: string,
 ): Promise<number> {
   const row = (
@@ -106,7 +113,7 @@ async function countFor(
 }
 const probeCount = (org: string) => countFor("project_final_commit_test_probe", org);
 const auditCount = (org: string) => countFor("chatbot_bundle_audit", org);
-const journalCount = (org: string) => countFor("chatbot_bundle_import_results", org);
+const journalCount = (org: string) => countFor("project_final_plan_commits", org);
 function materializer(
   options: {
     fail?: boolean;
@@ -214,6 +221,98 @@ function options(
 }
 
 describe("C3-D1 project provisioning transaction foundation", () => {
+  it("upgrades 0179→0180 and enforces RLS, minimal privileges and SQL uniqueness", async () => {
+    expect((await owner.query("SELECT max(name) latest FROM schema_migrations")).rows[0]).toEqual({
+      latest: "0180_project_final_plan_commits.sql",
+    });
+    const table = (
+      await owner.query(`SELECT c.relrowsecurity,
+        (SELECT count(*)::int FROM pg_policies p WHERE p.tablename='project_final_plan_commits') AS policies,
+        (SELECT array_agg(confrelid::regclass::text ORDER BY 1) FROM pg_constraint
+          WHERE conrelid='public.project_final_plan_commits'::regclass AND contype='f') AS fks,
+        (SELECT count(*)::int FROM pg_constraint
+          WHERE conrelid='public.project_final_plan_commits'::regclass AND contype='u') AS uniques
+        FROM pg_class c WHERE c.oid='public.project_final_plan_commits'::regclass`)
+    ).rows[0];
+    expect(table).toEqual({
+      relrowsecurity: true,
+      policies: 1,
+      fks: ["organizations"],
+      uniques: 1,
+    });
+    expect(
+      (
+        await runtime.query(`SELECT
+          has_table_privilege(current_user,'project_final_plan_commits','SELECT') AS s,
+          has_table_privilege(current_user,'project_final_plan_commits','INSERT') AS i,
+          has_table_privilege(current_user,'project_final_plan_commits','UPDATE') AS u,
+          has_table_privilege(current_user,'project_final_plan_commits','DELETE') AS d`)
+      ).rows[0],
+    ).toEqual({ s: true, i: true, u: false, d: false });
+
+    const insert = (org: string, key: string, plan: string) =>
+      owner.query(
+        `INSERT INTO project_final_plan_commits
+          (organization_id, actor_id, idempotency_key, session_id, route, request_mac,
+           plan_hash, project_id, required_actions, result)
+         VALUES ($1,$2,$3,$4,'bundle_import',$5,$6,$7,ARRAY['links:import'],'{"projectVersion":1}'::jsonb)`,
+        [org, randomUUID(), key, randomUUID(), "a".repeat(64), plan, randomUUID()],
+      );
+    const uniqueOrg = await makeOrganization(owner, `C3D1 unique ${randomUUID()}`);
+    const sharedPlan = `sha256:${"9".repeat(64)}`;
+    await insert(uniqueOrg, randomUUID(), sharedPlan);
+    await expect(insert(uniqueOrg, randomUUID(), sharedPlan)).rejects.toMatchObject({
+      code: "23505",
+    });
+
+    const isoA = await makeOrganization(owner, `C3D1 RLS A ${randomUUID()}`);
+    const isoB = await makeOrganization(owner, `C3D1 RLS B ${randomUUID()}`);
+    await insert(isoA, randomUUID(), `sha256:${"7".repeat(64)}`);
+    await insert(isoB, randomUUID(), `sha256:${"8".repeat(64)}`);
+    const visible = async (tenant: string) => {
+      const c = await runtime.connect();
+      try {
+        await c.query("BEGIN");
+        await c.query("SELECT set_config('app.organization_id',$1,true)", [tenant]);
+        const rows = await c.query<{ organization_id: string }>(
+          "SELECT organization_id FROM project_final_plan_commits WHERE organization_id=ANY($1::uuid[]) ORDER BY organization_id",
+          [[isoA, isoB]],
+        );
+        await c.query("COMMIT");
+        return rows.rows.map((r) => r.organization_id);
+      } finally {
+        c.release();
+      }
+    };
+    expect(await visible(isoA)).toEqual([isoA]);
+    expect(await visible(isoB)).toEqual([isoB]);
+    const c = await runtime.connect();
+    try {
+      await c.query("BEGIN");
+      await c.query("SELECT set_config('app.organization_id',$1,true)", [isoA]);
+      await expect(
+        c.query(
+          `INSERT INTO project_final_plan_commits
+            (organization_id, actor_id, idempotency_key, session_id, route, request_mac,
+             plan_hash, project_id, required_actions, result)
+           VALUES ($1,$2,$3,$4,'bundle_import',$5,$6,$7,ARRAY['links:import'],'{}'::jsonb)`,
+          [
+            isoB,
+            randomUUID(),
+            randomUUID(),
+            randomUUID(),
+            "b".repeat(64),
+            `sha256:${"6".repeat(64)}`,
+            randomUUID(),
+          ],
+        ),
+      ).rejects.toMatchObject({ code: "42501" });
+    } finally {
+      await c.query("ROLLBACK").catch(() => undefined);
+      c.release();
+    }
+  });
+
   it("commits once, replays read-only, and refuses key/plan reuse without business or storage writes", async () => {
     const sc = await makeScenario();
     const counts = await sc.f.counts();
@@ -240,19 +339,23 @@ describe("C3-D1 project provisioning transaction foundation", () => {
     expect(await auditCount(sc.a)).toBe(1);
     const rows = await owner.query<{
       request_mac: string;
+      session_id: string;
+      route: string;
       plan_hash: string;
-      chat_link_id: string;
+      project_id: string;
       required_actions: string[];
       result: Record<string, unknown>;
     }>(
-      "SELECT request_mac, plan_hash, chat_link_id, required_actions, result FROM chatbot_bundle_import_results WHERE organization_id=$1",
+      "SELECT request_mac, session_id, route, plan_hash, project_id, required_actions, result FROM project_final_plan_commits WHERE organization_id=$1",
       [sc.a],
     );
     const row = rows.rows[0];
     if (!row) throw Error("journal fixture missing");
     expect(row.request_mac).toMatch(/^[a-f0-9]{64}$/);
-    expect(row.plan_hash).toBe(sc.rawInput.planHash.slice("sha256:".length));
-    expect(row.chat_link_id).toBe(first.projectId);
+    expect(row.session_id).toBe(sc.session.id);
+    expect(row.route).toBe("bundle_import");
+    expect(row.plan_hash).toBe(sc.rawInput.planHash);
+    expect(row.project_id).toBe(first.projectId);
     expect(row.required_actions).toEqual(expect.arrayContaining(["links:import", "links:create"]));
     expect(row.result).toEqual({
       resultVersion: 1,
@@ -305,6 +408,40 @@ describe("C3-D1 project provisioning transaction foundation", () => {
         sc.actor,
         sc.session,
         { ...sc.rawInput, idempotencyKey: randomUUID() },
+        options(sc, materializer()),
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      commitFinalProjectPlan(runtime, sc.actor, sc.session, sc.rawInput, {
+        ...options(sc, materializer()),
+        route: "ai_creation",
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      commitFinalProjectPlan(runtime, sc.actor, sc.session, sc.rawInput, {
+        ...options(sc, materializer()),
+        supplied: new Map([["logo-png", Buffer.from("different-supplied-bytes")]]),
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    const secondSessionToken = randomBytes(32).toString("hex");
+    const secondSessionRow = (
+      await owner.query<{ id: string }>(
+        "INSERT INTO sessions(token_hash,user_id,active_organization_id,expires_at) VALUES($1,$2,$3,now()+interval '1 hour') RETURNING id",
+        [secondSessionToken, sc.actor.id, sc.a],
+      )
+    ).rows[0];
+    if (!secondSessionRow) throw Error("second session fixture missing");
+    const secondSession: Session = {
+      ...sc.session,
+      id: secondSessionRow.id,
+      tokenHash: secondSessionToken,
+    };
+    await expect(
+      commitFinalProjectPlan(
+        runtime,
+        sc.actor,
+        secondSession,
+        sc.rawInput,
         options(sc, materializer()),
       ),
     ).rejects.toMatchObject({ status: 409 });
@@ -534,6 +671,44 @@ describe("C3-D1 project provisioning transaction foundation", () => {
     expect(await sc.f.counts()).toEqual(counts);
     expect(await sc.f.facts()).toEqual(facts);
     expect(await finalPlanSideEffects(owner, mediaDir)).toEqual(side);
+
+    const auditFailure = await makeScenario();
+    const auditCounts = await auditFailure.f.counts();
+    const auditFacts = await auditFailure.f.facts();
+    await owner.query(`CREATE FUNCTION c3d1_fail_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW.organization_id='${auditFailure.a}'::uuid THEN RAISE EXCEPTION 'forced audit failure'; END IF; RETURN NEW; END $$;
+      CREATE TRIGGER c3d1_fail_audit BEFORE INSERT ON chatbot_bundle_audit FOR EACH ROW EXECUTE FUNCTION c3d1_fail_audit();`);
+    try {
+      await expect(
+        commitFinalProjectPlan(
+          runtime,
+          auditFailure.actor,
+          auditFailure.session,
+          auditFailure.rawInput,
+          options(auditFailure, materializer()),
+        ),
+      ).rejects.toThrow("forced audit failure");
+      expect(await probeCount(auditFailure.a)).toBe(0);
+      expect(await journalCount(auditFailure.a)).toBe(0);
+      expect(await auditCount(auditFailure.a)).toBe(0);
+      expect(await auditFailure.f.counts()).toEqual(auditCounts);
+      expect(await auditFailure.f.facts()).toEqual(auditFacts);
+    } finally {
+      await owner.query(
+        "DROP TRIGGER c3d1_fail_audit ON chatbot_bundle_audit; DROP FUNCTION c3d1_fail_audit();",
+      );
+    }
+    const auditRetry = await commitFinalProjectPlan(
+      runtime,
+      auditFailure.actor,
+      auditFailure.session,
+      auditFailure.rawInput,
+      options(auditFailure, materializer()),
+    );
+    expect(auditRetry.replayed).toBe(false);
+    expect(await probeCount(auditFailure.a)).toBe(1);
+    expect(await journalCount(auditFailure.a)).toBe(1);
+    expect(await auditCount(auditFailure.a)).toBe(1);
 
     const retried = await commitFinalProjectPlan(
       runtime,
