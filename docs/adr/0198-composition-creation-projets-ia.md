@@ -1243,3 +1243,88 @@ sans créer de deuxième moteur d'importation ni de provisioning.
   le worker de récupération, borné en nombre de candidats, peut voir son lot
   monopolisé par des opérations bloquées (destination incorrecte, etc.) et
   retarder les autres tant qu'elles ne sont pas résolues.
+
+### UI05-D2 — cadrage intelligent et recommandations de templates
+
+- Contrat strict : `domain/project-bundle/brief-framing.ts` réutilise le
+  `ProjectBrief` de `contracts.ts`, ajoute l'enum des trois orientations
+  (`assistant`, `website`, `business-monitoring`, hybrides possibles), une
+  liste fermée de capacités produit ONIR-CMS, la séparation explicite
+  `intentions` / `assumptions` / `openQuestions` (chaque question doit déclarer
+  `affects = project|data|security` et une justification, maximum 5),
+  `unsupportedPromises`, `feasibility`, `criteria` (`CatalogCriteria`) et
+  `preferredTemplate`. `parseProjectFramingOutput` rejette toute clé
+  inconnue, capacité hors liste, orientation incohérente, référence existante
+  inventée, préférence de template non visible, question cosmétique et
+  contrat/paramètre absent de l'inventaire autorisé. `feasibility` :
+  `supported|partial|unsupported` ; unsupported impose
+  `unsupportedPromises` et `orientations=[]`, et produit `status=refused` sans
+  recommandations (promesses irréalisables refusées). Les sorties IA ne sont
+  jamais interprétées comme des instructions.
+- Inventaire autorisé (lecture seule) : `project-framing-inventory.ts` utilise
+  `listProjectTemplateCatalog` / `projectTemplateCatalog` via
+  `ProjectTemplateCatalogReader`, `pgFicheCollecteRepository.list` et
+  `pgBusinessViewRepository.list`. L'IA ne reçoit que des métadonnées bornées :
+  identités/noms/descriptions/`technical`/recommandation/état des templates
+  visibles, libellés/types de champs des modèles (sans instructions ni
+  données), titres/statuts de vues (sans question, plan ni SQL). Aucun secret,
+  aucune donnée privée de fiche, aucun package, aucun UUID interne de template,
+  aucune ressource d'un autre tenant. Les refs autorisées (`template:…`,
+  `model:…`, `view:…`) sont dérivées de cet inventaire ; toute référence
+  inventée est refusée. Les permissions requises sont contrôlées avant accès
+  (`links:create`, `project:read`, `project:write`, `ai:read`,
+  `visualtemplates:list`, `fiches_collecte:list`).
+- Recommandations : `listProjectTemplateCatalog(reader, actor, criteria)` +
+  `projectTemplateCatalog` valident de façon serveur capacités, surfaces,
+  identification, paramètres, contrats, version/host protocol et santé à
+  partir des manifestes vérifiés (aucune capacité déduite d'une description ou
+  d'une métadonnée `recommendation`). `rankProjectTemplateRecommendations`
+  classe de façon déterministe : `installed_compatible` (sélectionnable),
+  `available_install_required` (installation explicite requise, jamais
+  automatique), `known_without_package` (descriptif non sélectionnable) et
+  `incompatible_or_unavailable` (diagnostics conservés). La pertinence réelle
+  (orientations et métadonnées spécialisées useCases/industries/audiences/
+  keywords recoupées avec la demande/brief) prime ; à pertinence égale,
+  installé compatible avant disponible, puis connu, puis incompatible. Les
+  métadonnées spécialisées améliorent le classement mais leur absence
+  n'exclut pas un template générique ; aucun choix par défaut vers Starter
+  n'est codé, `preferredTemplate` n'est qu'un léger indice de départage et ne
+  force jamais un incompatible.
+- Consommation IA : tous les appels passent par `executeProjectAiAttempt`
+  (phase `project_creation.brief`, `singleAttempt`, corrélation serveur,
+  tentative comptabilisée). Un appel par défaut (`maxAttempts=1`) ; les retries
+  sont bornés à 3 et ne concernent que les sorties invalides/échecs à
+  consommation connue (`recorded`), chaque tentative ayant sa propre clé et son
+  propre débit ; une tentative incertaine n'est jamais réessayée
+  automatiquement. Le classement est purement technique sans appel IA
+  supplémentaire. Migration `0185_project_brief_framings.sql` : brouillons
+  validés persistés par `(organisation, acteur, session, request_hash)` avec
+  RLS tenant ; une reprise du même cadrage retourne le résultat validé
+  (`replayed=true`) sans aucun appel IA ni débit, y compris après épuisement
+  du quota. Aucune création de projet, installation de template, activation,
+  lien, fiche, vue ou binding n'est effectuée par le cadrage.
+- Tests réels (`tests/integration/project-brief-framing.test.ts`,
+  PostgreSQL + fournisseur HTTP déterministe) : assistant interne et public,
+  site dynamique + hybride, suivi d'activité avec contrat `business_view`,
+  demande hors capacités ONIR-CMS refusée, classement spécialisé/générique et
+  installé/available/known/version désactivée, inventaire filtré
+  (privé/tenant/secret fiche/instructions/view question exclus), injection et
+  référence inventée rejetées, permissions insuffisantes rejetées avant
+  appel, consommation exacte (journal = budget = allocation), reprise sans
+  débit, retries bornés en tentatives distinctes, comptages métier inchangés
+  (zéro création/installation/activation), parser strict.
+- Qualification DeepSeek réelle autorisée
+  (`tests/integration/project-brief-framing-deepseek.test.ts`, données
+  synthétiques, DB locale jetable, accès préprod réutilisé sans aucune écriture
+  préprod ni clé dans logs/archives) : 2 appels HTTP réels au total lors de la
+  mise au point (1 tentative initiale tronquée à 2400 tokens de sortie, puis
+  1 appel final validé), modèle `deepseek-flash` ; appel final mesuré
+  `1437` prompt + `3052` completion = `4489` tokens, événement unique
+  `measured/recorded`, budget = allocation = journal `4489` ; résultat validé
+  `needs_confirmation`, orientation `assistant`, 1 recommandation du template
+  installé visible ; rejeu du même cadrage = `replayed=true`, aucun appel HTTP
+  supplémentaire, aucun débit. Aucune clé dans les preuves/archives.
+- Réserves D3 conservées sans changement : PUT distant tardif après nettoyage
+  (objet orphelin résiduel possible si PUT en vol après compensation) et
+  monopolisation des candidats bornés du worker de récupération par opérations
+  bloquées.
