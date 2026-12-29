@@ -21,7 +21,6 @@ import {
 import { assertMappingsForDefinition } from "@/application/use-cases/webhooks/parse-webhook-config";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
 import { missingRequiredMappings } from "@/domain/webhook-trigger-contract";
-import { getRuntimeCache } from "@/infrastructure/cache/runtime-cache";
 import { sessionSecret } from "@/infrastructure/config/app-secrets";
 import { recordBundleImportAudit } from "@/infrastructure/db/chatbot-bundle-audit-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
@@ -39,6 +38,7 @@ import {
   markArchivePutAttempted,
   markArchivePutVerified,
 } from "./archive-operation-journal";
+import { invalidateImportCommitCache } from "./commit-cache-invalidation";
 import {
   assertBundleCommitActions,
   openBundleTransaction,
@@ -128,18 +128,6 @@ function requiredActions(composed: Awaited<ReturnType<typeof composeChatbotImpor
 
 function assertActions(actor: Actor, actions: readonly string[]): void {
   assertBundleCommitActions(actor, actions, "Droits d'importation révoqués");
-}
-
-async function invalidateAfterCommit(org: string, linkId: string): Promise<void> {
-  try {
-    const cache = getRuntimeCache();
-    if (cache === null) return;
-    await cache.invalidatePrefix(cache.prefixFor("link-config", org, linkId));
-    await cache.invalidatePrefix(cache.prefixFor("model-meta", org));
-  } catch {
-    // The transactional revisions remain authoritative. A failed best-effort
-    // Pub/Sub invalidation must never turn a committed import into a failure.
-  }
 }
 
 function toDefinition(model: {
@@ -655,7 +643,7 @@ export async function commitBundleImport(
       await client.query("COMMIT");
       transaction = false;
       committed = true;
-      await invalidateAfterCommit(org, row.chat_link_id);
+      await invalidateImportCommitCache(org, row.chat_link_id);
       return result;
     }
     if (
@@ -781,7 +769,7 @@ export async function commitBundleImport(
     await client.query("COMMIT");
     transaction = false;
     committed = true;
-    await invalidateAfterCommit(org, stored.linkId);
+    await invalidateImportCommitCache(org, stored.linkId);
     return { ...stored, replayed: false };
   } catch (error) {
     if (transaction && client) {

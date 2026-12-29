@@ -55,3 +55,51 @@ export function pgStorageQuotaRepository(provider: Queryable): StorageQuotaRepos
     },
   };
 }
+
+/** Exact D3 quota read: SECURITY DEFINER aggregate includes owner rows hidden
+ * from the RLS-filtered preview snapshot. Scoped to app.organization_id. */
+export async function readStorageUsageExact(
+  provider: Queryable,
+  organizationId: string,
+): Promise<{ max: string | null; used: string } | null> {
+  const text = "SELECT max_storage_bytes, used_bytes FROM organization_storage_usage_exact()";
+  const rows =
+    "release" in provider
+      ? (
+          await (provider as PoolClient).query<{
+            max_storage_bytes: string | null;
+            used_bytes: string;
+          }>(text)
+        ).rows
+      : (
+          await tenantQuery<{ max_storage_bytes: string | null; used_bytes: string }>(
+            provider as unknown as Pick<Pool, "connect">,
+            organizationId,
+            text,
+            [],
+          )
+        ).rows;
+  const row = rows[0];
+  if (!row) return null;
+  return { max: row.max_storage_bytes, used: row.used_bytes };
+}
+
+export async function assertCanStoreExact(
+  provider: Queryable,
+  organizationId: string,
+  incomingBytes = 0,
+): Promise<{ max: string | null; used: string }> {
+  if (!Number.isSafeInteger(incomingBytes) || incomingBytes < 0)
+    throw new Error("Taille entrante de quota invalide");
+  const row = await readStorageUsageExact(provider, organizationId);
+  if (row === null) throw new StorageQuotaExceededError("Organisation introuvable pour le quota.");
+  if (row.max !== null) {
+    if (!/^\d+$/.test(row.used) || !/^\d+$/.test(row.max))
+      throw new Error("Agrégat de quota exact invalide");
+    if (BigInt(row.used) + BigInt(incomingBytes) > BigInt(row.max))
+      throw new StorageQuotaExceededError(
+        "Le quota de stockage de cette organisation est atteint. Contactez l'administrateur.",
+      );
+  }
+  return row;
+}

@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import type { NextRequest } from "next/server";
 import type { Pool, PoolClient } from "pg";
 import { type Actor, actorCan, organizationOf } from "@/application/actor";
 import {
@@ -9,12 +8,13 @@ import {
 } from "@/application/errors";
 import { buildBusinessViewCatalog } from "@/application/use-cases/business-views/catalog-loader";
 import { canonicalBundleJson } from "@/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
-import { materializeChatbot } from "@/application/use-cases/chatbot-bundle/materialize-chatbot";
 import { resolvePortableWebhookConfig } from "@/application/use-cases/chatbot-bundle/portable-webhook-shape";
 import { resolveModelDefinition } from "@/application/use-cases/fiche/manage-fiches";
+import { validateDataResources } from "@/application/use-cases/fiches/resources/validate-data-resources";
 import { resolveLinkChannels } from "@/application/use-cases/links/link-channels";
 import { parseLabel, parseLinkQuotas } from "@/application/use-cases/links/link-fields";
 import type { StructuralTarget } from "@/application/use-cases/project-bundle/resolve-structure";
+import { templateParamAssetUrl } from "@/application/use-cases/template-params/manage-template-param-assets";
 import { installVisualTemplateForOrganization } from "@/application/use-cases/visual-templates/install-visual-template";
 import { publishTemplateFicheBinding } from "@/application/use-cases/visual-templates/manage-template-fiche-bindings";
 import { publishTemplateBusinessViewBinding } from "@/application/use-cases/visual-templates/publish-template-business-view-binding";
@@ -37,16 +37,20 @@ import {
   validateFicheCollecte,
 } from "@/domain/entities/fiche-collecte";
 import { findFicheStatus } from "@/domain/entities/fiche-status";
+import { ficheResourceForField } from "@/domain/fiche-resource";
 import {
   assertSearchToolConfigAllowedForLink,
   defaultSearchToolConfig,
 } from "@/domain/fiche-search-tool-config";
 import { generateLinkToken, hashLinkToken } from "@/domain/link-token";
 import type { ProjectSpec } from "@/domain/project-bundle/contracts";
-import type { ProjectDecisionSubject } from "@/domain/project-bundle/decision-draft";
 import type { FinalProjectOperation } from "@/domain/project-bundle/final-plan";
 import { validateTemplateData } from "@/domain/validate-template-data";
 import { structuralWriter } from "@/infrastructure/chatbot-bundle/structural-import-transaction";
+import {
+  packageManifestDigest,
+  packageSha256Hex,
+} from "@/infrastructure/chatbot-bundle/verify-template-package";
 import { pgAiProviderModelRepository } from "@/infrastructure/db/ai-model-repository";
 import { pgAiProviderRepository } from "@/infrastructure/db/ai-provider-repository";
 import { pgBusinessViewAttachmentRepository } from "@/infrastructure/db/business-views/business-view-attachment-repository";
@@ -59,20 +63,23 @@ import {
 } from "@/infrastructure/db/chatbot-provisioning-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { insertFicheInTransaction } from "@/infrastructure/db/fiche-repository";
+import { registerFicheResourceInTransaction } from "@/infrastructure/db/fiche-resource-repository";
+import { assertCanStoreExact } from "@/infrastructure/db/storage-quota-repository";
 import { pgTemplateFicheBindingRepository } from "@/infrastructure/db/template-fiche-data-repository";
+import { pgTemplateParamAssetRepository } from "@/infrastructure/db/template-param-asset-repository";
 import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
 import { insertWebhookEndpointInTransaction } from "@/infrastructure/db/webhook-endpoint-repository";
+import { assertPreparedObject } from "@/infrastructure/storage/prepared-media-object";
 import { encryptLinkToken } from "@/lib/link-crypto";
 import type { ProjectFinalCommitMaterializer } from "./commit-final-plan";
+import type { ProjectPhysicalMapping } from "./project-final-plan-archive";
 
 type Subject = FinalProjectOperation["subject"];
 type OperationAction = FinalProjectOperation["action"];
-const PHYSICAL_ACTIONS = new Set<OperationAction>([
+const SUPPORTED_ACTIONS = new Set<OperationAction>([
   "import_verified_asset",
   "reuse_template_package",
   "recheck_storage_capacity",
-]);
-const SUPPORTED_ACTIONS = new Set<OperationAction>([
   "create_project_inactive",
   "preserve_access_policy",
   "reuse_template",
@@ -103,17 +110,25 @@ const SUPPORTED_ACTIONS = new Set<OperationAction>([
   "recheck_project_capacity",
 ]);
 const ASSET_MARKER = "$asset";
-function containsAssetMarker(value: unknown): boolean {
-  if (Array.isArray(value)) return value.some(containsAssetMarker);
-  if (value !== null && typeof value === "object") {
-    const object = value as Record<string, unknown>;
-    if (typeof object[ASSET_MARKER] === "string") return true;
-    return Object.values(object).some(containsAssetMarker);
-  }
-  return false;
-}
 function subjectRef(subject: Subject): string | null {
   return "ref" in subject ? subject.ref : null;
+}
+function replaceAssetMarkers(value: unknown, mapping: ReadonlyMap<string, string>): unknown {
+  if (Array.isArray(value)) return value.map((child) => replaceAssetMarkers(child, mapping));
+  if (value !== null && typeof value === "object") {
+    const object = value as Record<string, unknown>;
+    if (Object.hasOwn(object, ASSET_MARKER)) {
+      if (Object.keys(object).length !== 1 || typeof object[ASSET_MARKER] !== "string")
+        throw new ValidationError("Marqueur d'asset invalide");
+      const mapped = mapping.get(object[ASSET_MARKER]);
+      if (mapped === undefined) throw new ConflictError("Référence d'asset non résolue");
+      return mapped;
+    }
+    return Object.fromEntries(
+      Object.entries(object).map(([key, child]) => [key, replaceAssetMarkers(child, mapping)]),
+    );
+  }
+  return value;
 }
 async function modelDefinition(
   models: ReturnType<typeof pgFicheCollecteRepository>,
@@ -229,27 +244,23 @@ export const materializeProjectFinalPlanInTransaction: ProjectFinalCommitMateria
   plan,
   inspection,
   secretValues,
+  projectId: preparedProjectId,
+  physical,
 }) => {
   const org = organizationOf(actor);
   const { spec, preview, structuralTargets } = inspection;
-  const projectId = randomUUID();
+  const projectId = preparedProjectId ?? randomUUID();
   if (spec.project.type !== "standard")
     throw new ValidationError("Type de projet spécifique non pris en charge");
   if (spec.project.legacySources.kind !== "explicit")
     throw new ConflictError("Sources historiques non résolues");
   if (spec.project.registration.kind !== "explicit")
     throw new ConflictError("Politique d'inscription non résolue");
-  if (
+  const hasDeclaredPhysical =
     spec.dependencies.assets.length > 0 ||
-    spec.dependencies.templates.some((t) => t.packageAssetRef !== undefined)
-  )
-    throw new ValidationError("Ressources physiques non prises en charge avant D3");
-  if (
-    plan.operations.some((op) => PHYSICAL_ACTIONS.has(op.action)) ||
-    spec.records.some((record) => containsAssetMarker(record.data)) ||
-    Object.values(spec.project.channels).some((channel) => containsAssetMarker(channel.params))
-  )
-    throw new ValidationError("Ressources physiques non prises en charge avant D3");
+    spec.dependencies.templates.some((t) => t.packageAssetRef !== undefined);
+  if (hasDeclaredPhysical && physical === undefined)
+    throw new ValidationError("Ressources physiques non préparées");
   for (const operation of plan.operations) {
     if (!SUPPORTED_ACTIONS.has(operation.action))
       throw new ValidationError("Action de plan non prise en charge");
@@ -314,6 +325,57 @@ export const materializeProjectFinalPlanInTransaction: ProjectFinalCommitMateria
   >();
   const attachmentMap = new Map<string, string>();
 
+  // D3 physical prerequisites are already verified/PUT in the journal phase;
+  // this transaction only consumes exact plan actions and registers native rows.
+  const ficheResourceMap = new Map<
+    string,
+    { key: string; mime: string; sizeBytes: number; sha256: string }
+  >();
+  const templateParamMap = new Map<
+    string,
+    { key: string; mime: string; sizeBytes: number; sha256: string }
+  >();
+  const packageMap = new Map<string, { manifestSha256: string; contentDigest: string }>();
+  for (const asset of spec.dependencies.assets) {
+    if (asset.kind === "template_package") {
+      takeOne("reuse_template_package", (s) => s.kind === "asset" && subjectRef(s) === asset.ref);
+      const evidence = physical?.packages.get(asset.ref);
+      if (!evidence) throw new ConflictError("Package local réutilisé non vérifié");
+      packageMap.set(asset.ref, evidence);
+      continue;
+    }
+    takeOne("import_verified_asset", (s) => s.kind === "asset" && subjectRef(s) === asset.ref);
+    const mapped =
+      asset.kind === "fiche_resource"
+        ? physical?.ficheResources.get(asset.ref)
+        : physical?.templateParams.get(asset.ref);
+    if (!mapped) throw new ConflictError("Inventaire physique de plan incomplet");
+    if (
+      mapped.mime !== asset.mime ||
+      mapped.sizeBytes !== asset.sizeBytes ||
+      mapped.sha256 !== asset.sha256 ||
+      !mapped.key.startsWith(`orgs/${org}/`)
+    )
+      throw new ConflictError("Inventaire physique de plan incohérent");
+    const prepared = {
+      key: mapped.key,
+      organizationId: org,
+      ...(asset.kind === "fiche_resource"
+        ? {
+            namespace: "fiche-resource" as const,
+            ...(asset.customExtension === undefined
+              ? {}
+              : { customExtension: asset.customExtension }),
+          }
+        : {}),
+      contentType: mapped.mime,
+      sizeBytes: mapped.sizeBytes,
+      sha256: mapped.sha256,
+    };
+    assertPreparedObject(prepared);
+    if (asset.kind === "fiche_resource") ficheResourceMap.set(asset.ref, mapped);
+    else templateParamMap.set(asset.ref, mapped);
+  }
   // Templates: install existing platform records or lock reused native rows.
   for (const dep of spec.dependencies.templates) {
     const target = targetOf("template", dep.ref);
@@ -336,7 +398,15 @@ export const materializeProjectFinalPlanInTransaction: ProjectFinalCommitMateria
       target.templateId,
       target.version,
     );
-    if (!version || version.id !== target.versionId || version.version !== target.version)
+    if (
+      !version ||
+      version.id !== target.versionId ||
+      version.version !== target.version ||
+      (dep.packageAssetRef !== undefined &&
+        (packageMap.get(dep.packageAssetRef)?.manifestSha256 !== target.manifestSha256 ||
+          packageManifestDigest(version.manifest) !== target.manifestSha256 ||
+          version.integrity !== target.integrity))
+    )
       throw new ConflictError("Template cible modifié");
     templateMap.set(dep.ref, {
       templateId: target.templateId,
@@ -557,6 +627,22 @@ export const materializeProjectFinalPlanInTransaction: ProjectFinalCommitMateria
   if (capacityRow.max_chatbots !== null && capacityRow.used >= capacityRow.max_chatbots)
     throw new OrganizationChatbotLimitError();
 
+  // Register physical native rows only after all pre-write checks and lock fences.
+  const templateParamUrls = new Map<string, string>();
+  for (const [ref, asset] of templateParamMap) {
+    const row = await pgTemplateParamAssetRepository({
+      query: client.query.bind(client),
+    } as never).create(org, {
+      storageKey: asset.key,
+      mime: asset.mime,
+      sizeBytes: asset.sizeBytes,
+      createdBy: actor.id,
+    });
+    templateParamUrls.set(ref, templateParamAssetUrl(row.id));
+  }
+  for (const asset of ficheResourceMap.values())
+    await registerFicheResourceInTransaction(client, org, asset.key, asset.mime, asset.sizeBytes);
+
   if (profileModel !== null) {
     const occupied = await client.query(
       "SELECT 1 FROM chat_links WHERE organization_id=$1 AND profile_model_id=$2 LIMIT 1",
@@ -587,7 +673,10 @@ export const materializeProjectFinalPlanInTransaction: ProjectFinalCommitMateria
           visualTemplateId: template?.templateId ?? null,
           visualTemplateVersion: template?.version ?? null,
           visualTemplateConfig: channel.theme as Record<string, string>,
-          visualTemplateParams: channel.params as Record<string, unknown>,
+          visualTemplateParams: replaceAssetMarkers(channel.params, templateParamUrls) as Record<
+            string,
+            unknown
+          >,
           widgetConfig: channel.widgetConfig as Record<string, unknown>,
         },
       ];
@@ -681,9 +770,19 @@ export const materializeProjectFinalPlanInTransaction: ProjectFinalCommitMateria
           ) as unknown as TemplateDefinition);
     if (definition.key !== nativeModel.key)
       throw new ConflictError("Snapshot de record incohérent");
-    const validated = validateTemplateData(definition, record.data, {}, true);
+    const mappedData = replaceAssetMarkers(
+      record.data,
+      new Map([...ficheResourceMap].map(([ref, asset]) => [ref, asset.key])),
+    ) as Record<string, unknown>;
+    const validated = validateTemplateData(definition, mappedData, {}, true, {
+      allowFicheResource: (value) => ficheResourceForField(value, org, "image") !== null,
+    });
     if (!validated.ok) throw new ValidationError(validated.errors.join(" ; "));
-    if (!sameJson(record.data, validated.value))
+    await validateDataResources(definition, validated.value, org, async (key) => {
+      const asset = [...ficheResourceMap.values()].find((entry) => entry.key === key);
+      return asset === undefined ? null : { mime: asset.mime, sizeBytes: asset.sizeBytes };
+    });
+    if (!sameJson(mappedData, validated.value))
       throw new ConflictError("Normalisation de record non prise en charge");
     const statusKey =
       typeof record.qualificationStatusKey === "string" ? record.qualificationStatusKey : null;
@@ -1062,6 +1161,16 @@ export const materializeProjectFinalPlanInTransaction: ProjectFinalCommitMateria
     }
     throw new ValidationError("Mode de binding non pris en charge");
   }
+  const storageAction = [...pending.values()].some(
+    (operation) => operation.action === "recheck_storage_capacity",
+  );
+  const nonPackageAssets = spec.dependencies.assets.filter(
+    (asset) => asset.kind !== "template_package",
+  ).length;
+  if (storageAction) takeOne("recheck_storage_capacity");
+  else if (nonPackageAssets > 0)
+    throw new ConflictError("Recontrôle de capacité de stockage de plan absent");
+  if (storageAction || nonPackageAssets > 0) await assertCanStoreExact(client, org);
   if (pending.size !== 0) throw new ConflictError("Opérations de plan non matérialisées");
   return { projectId, warnings: [] };
 };

@@ -961,3 +961,91 @@ sans créer de deuxième moteur d'importation ni de provisioning.
   remplacé par les assertions MAC/route/octets/permissions ; il ne faut pas le
   réintroduire. Aucun endpoint public, activation, D3, C3-C2 ni déploiement
   dans ce lot.
+
+#### C3-D3 — ressources physiques, quota exact et récupération durable
+
+- Migration `0181_project_final_plan_archives.sql` : journaux dédiés
+  `project_final_plan_archive_operations` / `project_final_plan_archive_objects`
+  (RLS tenant, privilèges runtime explicites), séparés du journal V1 0135 et du
+  journal de commit projet 0180. L'inventaire contient uniquement clé, namespace,
+  MIME, taille, SHA-256, état et précontrôle d'absence ; aucun bundle, secret,
+  reçu ou octet. Les primitives transactionnelles sont mutualisées dans
+  `archive-operation-journal-core.ts` (le wrapper V1 conserve ses exports et ses
+  tables). La fonction `organization_storage_usage_exact()` (SECURITY DEFINER,
+  portée `app.organization_id`) calcule l'agrégat logique réel, y compris les
+  fiches owner invisibles au snapshot RLS.
+- Opérations physiques supportées dans la transaction de provisioning :
+  - Préflight court (REPEATABLE READ, verrou organisation SHARE, aucune écriture
+    métier, libéré avant tout PUT) : reconstruction/réautorisation du plan,
+    vérification du reçu et des actions, recalcul SHA-256/taille des octets
+    fournis, préparation des objets via `PreparedMediaStorage.prepare` de
+    `mediaStorage(org)` (aucun second stockage), vérification exacte des packages
+    locaux réutilisés (`templatePackageReader`/`projectPackageEvidenceReader`),
+    comparaison des octets fournis au package local, contrôle préalable du quota
+    exact avec les octets entrants. Toute dépendance non résolue, tout package
+    inconnu ou toute installation implicite est refusée avant PUT.
+  - Inventaire durable et claim de fence dans une transaction séparée avant le
+    premier PUT ; verrou consultatif de session par opération pour prouver la
+    mort du writer au recovery ; transitions `attempted` (commit avant PUT),
+    PUT `prepare/putPrepared`, relecture stricte octets/taille/SHA-256, puis
+    `verified` (commit après vérification), enfin `commit_pending`. Les verrous
+    métier PostgreSQL ne sont jamais conservés pendant les transferts.
+  - Commit final SERIALIZABLE : reconstruction complète et réautorisation du
+    plan, verrouillage du journal physique (`lockProjectArchiveForCommit`),
+    matérialisation PostgreSQL D2 + création native des lignes
+    `fiche_resources` / `template_param_assets`, remplacement récursif des
+    marqueurs `$asset` par la clé de ressource native ou l'URL native
+    `/api/template-param-assets/<id>`, validation `validateTemplateData` et
+    `validateDataResources`, contrôle final du quota exact (incluant owner),
+    puis insertion atomique du journal 0180, audit et passage
+    `markProjectArchiveCommitted` dans la même transaction. Le journal physique
+    n'est marqué `committed` que si la ligne `project_final_plan_commits`
+    correspondante (organisation, acteur, session, route, clé, MAC, plan,
+    projet) existe dans la transaction.
+  - Packages de template : seule la réutilisation d'un package local exact
+    installé/visible est supportée (`reuse_template_package`) ; aucun upload,
+    stockage ou installation implicite de package inconnu. Les octets fournis
+    s'ils existent doivent être égaux au package local (manifeste + inventaire).
+  - Échec PUT, rollback PostgreSQL ou échec d'audit après matérialisation :
+    rollback SQL et compensation des seuls objets créés par l'opération
+    (`cleanup_pending` → suppression idempotente → `cleaned`), jamais des
+    objets `planned` (jamais PUT), préexistants, réutilisés ou d'un autre
+    tenant ; un objet déjà présent au précontrôle interrompt l'opération sans
+    écrasement ni suppression.
+- Récupération durable (`project-final-plan-archive.ts`) : `recoverProjectFinalPlanArchive`
+  et `recoverProjectFinalPlanArchives` reprennent les états non terminaux. Le
+  verrou consultatif prouve que le writer précédent n'est plus vivant avant de
+  prendre la fence (epoch+1) ; sans writer vivant, un état `prepared` /
+  `commit_pending` passe en `cleanup_pending` et la compensation reprend objet
+  par objet. Avant toute suppression, la présence du résultat réel dans
+  `project_final_plan_commits` est vérifiée : si le COMMIT a réussi, aucun
+  fichier n'est supprimé et le journal est réparé en `committed` ; un COMMIT
+  incertain/dont la réponse est perdue n'est donc jamais compensé avant preuve,
+  et le rejeu idempotent retourne le résultat stocké sans nouveau fichier ni
+  doublon.
+- Cache : l'invalidation post-commit est mutualisée avec V1 dans
+  `commit-cache-invalidation.ts` (`invalidateImportCommitCache`, préfixes
+  `link-config` et `model-meta`). Elle n'est appelée qu'après COMMIT/rejeu
+  réussi, jamais avant ou pendant une transaction qui échoue ; une erreur
+  d'invalidation est avalée et ne transforme pas un commit réussi en échec.
+- Tests PostgreSQL réels (`tests/integration/project-final-commit-d3.test.ts`) :
+  import effectif des deux types d'assets avec contrôle des octets et
+  remplacement `$asset` ; package local exact et refus d'un package local
+  altéré ; quota exact avec fiche owner masquée par RLS ; concurrence de quota
+  (un seul survivant, aucun fichier fantôme) ; panne PUT, rollback natif tardif,
+  panne d'audit ; interruption réelle par processus tué (SIGKILL) pendant le
+  premier PUT puis reprise ; COMMIT réussi avec réponse perdue puis rejeu ;
+  compensation interrompue puis reprise ; collision/préexistence sans
+  écrasement/suppression ; reprise après échec nettoyé ; isolation A/B/C et
+  Alice/Bob ; cache partagé réel à deux nœuds Valkey (invalidation après commit,
+  aucune invalidation sur rollback, panne cache non bloquante). Non-régression
+  ciblée : journals/compensation V1, quota de stockage et import V1.
+- Limites restantes assumées : aucun endpoint public de commit/récupération n'est
+  exposé (la récupération est un service interne/exécutable privilégié, pas un
+  worker déployé) ; les packages inconnus et l'upload/installation de package
+  restent refusés ; les sources legacy non représentables restent refusées ;
+  aucune activation, aucun appel IA, aucune publication ni déploiement. La
+  qualification disque est PASS ; aucune cible S3 locale/MinIO n'est disponible
+  dans l'environnement de test, donc S3 reste BLOCKED (aucun PASS S3 déclaré
+  sans exécution réelle). Aucune migration de données n'est requise au-delà de
+  l'application de 0181 ; D1/D2 restent inchangés et verts.

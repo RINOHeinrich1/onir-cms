@@ -457,39 +457,6 @@ describe("C3-D2 real final plan materializer", () => {
     });
   });
 
-  it("refuses physical resources before any business write and rolls back the whole commit", async () => {
-    const sc = await makeScenario();
-    const f = await makeB3DbFixture(owner, sc.a, sc.b, sc.c, mediaDir);
-    const supplied = new Map([
-      [
-        "logo-png",
-        Buffer.from(
-          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ioAAAAASUVORK5CYII=",
-          "base64",
-        ),
-      ],
-    ]);
-    const counts = async () =>
-      (
-        await owner.query(
-          `SELECT
-      (SELECT count(*)::int FROM chat_links WHERE organization_id=$1) links,
-      (SELECT count(*)::int FROM fiche_collectes WHERE organization_id=$1) models,
-      (SELECT count(*)::int FROM fiches WHERE organization_id=$1) records,
-      (SELECT count(*)::int FROM webhook_endpoints WHERE organization_id=$1) webhooks,
-      (SELECT count(*)::int FROM chatbot_configs WHERE organization_id=$1) configs,
-      (SELECT count(*)::int FROM project_final_plan_commits WHERE organization_id=$1) journal,
-      (SELECT count(*)::int FROM chatbot_bundle_audit WHERE organization_id=$1) audit`,
-          [sc.a],
-        )
-      ).rows[0]!;
-    const before = await counts();
-    await expect(
-      confirmAndCommit(sc.deps, sc.actor, sc.session, f.bundle, supplied),
-    ).rejects.toMatchObject({ status: 400 });
-    expect(await counts()).toEqual(before);
-  });
-
   it("materializes disabled webhook and deferred secret inside the transaction without network delivery", async () => {
     const sc = await makeScenario();
     const f = await makeB3DbFixture(owner, sc.a, sc.b, sc.c, mediaDir);
