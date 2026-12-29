@@ -1,6 +1,5 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
-import { canonicalBundleJson } from "@/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
 import type { CommitImportInput } from "@/application/use-cases/chatbot-bundle/parse-import-input";
+import { bundleRequestMacFromParts, sameBundleRequestMac } from "./commit-primitives";
 
 type Scope = { organizationId: string; actorId: string };
 
@@ -17,28 +16,20 @@ export function importRequestMac(
   if (archiveDigest !== undefined && !/^[a-f0-9]{64}$/.test(archiveDigest))
     throw new Error("Invalid archive digest");
   const slots = [...input.secretValues].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  return createHmac("sha256", secret)
-    .update(
-      canonicalBundleJson([
-        archiveDigest === undefined
-          ? "onir.bundle.import.request.v1"
-          : "onir.bundle.archive.request.v1",
-        scope.organizationId,
-        scope.actorId,
-        input.idempotencyKey,
-        input.planHash,
-        ...(archiveDigest === undefined ? [] : [archiveDigest]),
-        input.preview,
-        slots,
-      ]),
-    )
-    .digest("hex");
+  return bundleRequestMacFromParts(secret, [
+    archiveDigest === undefined
+      ? "onir.bundle.import.request.v1"
+      : "onir.bundle.archive.request.v1",
+    scope.organizationId,
+    scope.actorId,
+    input.idempotencyKey,
+    input.planHash,
+    ...(archiveDigest === undefined ? [] : [archiveDigest]),
+    input.preview,
+    slots,
+  ]);
 }
 
 export function sameImportRequestMac(a: string, b: string): boolean {
-  return (
-    /^[a-f0-9]{64}$/.test(a) &&
-    /^[a-f0-9]{64}$/.test(b) &&
-    timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"))
-  );
+  return sameBundleRequestMac(a, b);
 }

@@ -1,13 +1,9 @@
 import { ValidationError } from "@/application/errors";
 import { type PreviewInput, parsePreviewInput } from "./preview-import";
+import { assertExactSecretSlots, parseSecretSlotValues } from "./secret-slots";
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const DIGEST = /^[a-f0-9]{64}$/;
-const REF = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/;
-const MAX_SLOT_BYTES = 100_000;
-const MAX_TOTAL_SLOT_BYTES = 2 * 1024 * 1024;
-const MAX_SLOTS = 512;
-
 type Obj = Record<string, unknown>;
 function object(value: unknown): value is Obj {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -39,30 +35,11 @@ export function parseCommitImportInput(raw: unknown): CommitImportInput {
     typeof confirmation.expiresAt !== "string" ||
     confirmation.expiresAt.length > 32 ||
     typeof confirmation.proof !== "string" ||
-    !DIGEST.test(confirmation.proof) ||
-    !Array.isArray(secretValues) ||
-    secretValues.length > MAX_SLOTS
+    !DIGEST.test(confirmation.proof)
   )
     return invalid();
-  const slots = new Map<string, string>();
-  const encoder = new TextEncoder();
-  let total = 0;
-  for (const item of secretValues) {
-    if (
-      !object(item) ||
-      Object.keys(item).length !== 2 ||
-      typeof item.ref !== "string" ||
-      !REF.test(item.ref) ||
-      slots.has(item.ref) ||
-      typeof item.value !== "string" ||
-      item.value.trim() === ""
-    )
-      return invalid();
-    const bytes = encoder.encode(item.value).byteLength;
-    total += bytes;
-    if (bytes > MAX_SLOT_BYTES || total > MAX_TOTAL_SLOT_BYTES) return invalid();
-    slots.set(item.ref, item.value);
-  }
+  const slots = parseSecretSlotValues(secretValues);
+  if (slots === null) return invalid();
   return {
     preview: parsePreviewInput(preview),
     planHash,
@@ -78,7 +55,5 @@ export function assertExactImportSlots(
   required: readonly { ref: string }[],
   values: ReadonlyMap<string, string>,
 ): void {
-  const refs = new Set(required.map(({ ref }) => ref));
-  if (refs.size !== values.size || [...refs].some((ref) => !values.has(ref)))
-    throw new ValidationError("Slots d'importation incomplets ou inattendus");
+  assertExactSecretSlots(required, values, "Slots d'importation incomplets ou inattendus");
 }

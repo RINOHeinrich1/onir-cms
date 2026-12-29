@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { type Actor, actorCan, organizationOf } from "@/application/actor";
+import { type Actor, organizationOf } from "@/application/actor";
 import { ConflictError, ForbiddenError, ValidationError } from "@/application/errors";
 import type { PreparedTemplateFile } from "@/application/ports/chatbot-bundle-structural-writer";
 import type { PreparedMediaObject } from "@/application/ports/prepared-media-storage";
@@ -39,6 +39,11 @@ import {
   markArchivePutAttempted,
   markArchivePutVerified,
 } from "./archive-operation-journal";
+import {
+  assertBundleCommitActions,
+  openBundleTransaction,
+  revalidateBundleCommitActor,
+} from "./commit-primitives";
 import { importRequestMac, sameImportRequestMac } from "./import-request-mac";
 import { verifyPreviewReceipt } from "./preview-receipt";
 import { bundleInspectionReaders } from "./preview-snapshot";
@@ -122,57 +127,7 @@ function requiredActions(composed: Awaited<ReturnType<typeof composeChatbotImpor
 }
 
 function assertActions(actor: Actor, actions: readonly string[]): void {
-  for (const action of actions) {
-    if (!actorCan(actor, action as never))
-      throw new ForbiddenError("Droits d'importation révoqués");
-  }
-}
-
-async function revalidateActor(client: PoolClient, actor: Actor, session: Session): Promise<Actor> {
-  const { rows } = await client.query<{
-    session_id: string;
-    user_id: string;
-    active_organization_id: string | null;
-    expires_at: Date;
-    is_super_admin: boolean;
-    actif: boolean;
-    org_suspended_at: Date | null;
-  }>(
-    `SELECT session_id, user_id, active_organization_id, expires_at,
-            is_super_admin, actif, org_suspended_at
-       FROM auth_lock_bundle_import_session($1,$2,$3,$4)`,
-    [session.tokenHash, session.id, actor.id, actor.organizationId],
-  );
-  const row = rows[0];
-  if (
-    !row ||
-    row.session_id !== session.id ||
-    row.user_id !== actor.id ||
-    row.active_organization_id !== actor.organizationId ||
-    new Date(row.expires_at).getTime() <= Date.now() ||
-    !row.actif ||
-    row.org_suspended_at !== null
-  )
-    throw new ForbiddenError("Contexte d'importation révoqué");
-  if (row.is_super_admin !== actor.isSuperAdmin) throw new ForbiddenError("Rôle modifié");
-  const membership = await client.query<{ role: string }>(
-    "SELECT role FROM organization_members WHERE organization_id = $1 AND user_id = $2 FOR SHARE",
-    [actor.organizationId, actor.id],
-  );
-  const memberRole = membership.rows[0]?.role ?? null;
-  if (memberRole !== null) {
-    if (membership.rowCount !== 1) throw new ForbiddenError("Membership révoquée");
-    if (memberRole !== actor.role && !actor.isSuperAdmin) throw new ForbiddenError("Rôle modifié");
-  } else if (!actor.isSuperAdmin) {
-    throw new ForbiddenError("Membership absente");
-  }
-  return {
-    id: actor.id,
-    organizationId: row.active_organization_id,
-    role: (memberRole as Actor["role"]) ?? (actor.isSuperAdmin ? "admin" : null),
-    isSuperAdmin: row.is_super_admin,
-    organizationSuspended: false,
-  };
+  assertBundleCommitActions(actor, actions, "Droits d'importation révoqués");
 }
 
 async function invalidateAfterCommit(org: string, linkId: string): Promise<void> {
@@ -586,19 +541,11 @@ export async function commitBundleImport(
     const preflight = await pool.connect();
     let preComposed: Awaited<ReturnType<typeof composeChatbotImport>> | undefined;
     try {
-      await preflight.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
-      await preflight.query("SELECT set_config('app.organization_id', $1, true)", [org]);
-      await preflight.query("SET LOCAL statement_timeout = '20s'");
-      await preflight.query("SET LOCAL lock_timeout = '5s'");
-      await preflight.query("SET LOCAL idle_in_transaction_session_timeout = '30s'");
-      // Same lock order as commit: org before session/user/membership.
-      const lockedOrg = await preflight.query(
-        "SELECT id, suspended_at FROM organizations WHERE id = $1 FOR SHARE",
-        [org],
-      );
-      if (lockedOrg.rowCount !== 1 || lockedOrg.rows[0]?.suspended_at !== null)
-        throw new ConflictError("Organisation indisponible");
-      const preActor = await revalidateActor(preflight, actor, session);
+      await openBundleTransaction(preflight, org, {
+        isolation: "REPEATABLE READ",
+        organizationLock: "SHARE",
+      });
+      const preActor = await revalidateBundleCommitActor(preflight, actor, session);
       const existing = await preflight.query(
         "SELECT 1 FROM chatbot_bundle_import_results WHERE organization_id=$1 AND actor_id=$2 AND idempotency_key=$3",
         [org, actor.id, input.idempotencyKey],
@@ -653,19 +600,12 @@ export async function commitBundleImport(
   let committed = false;
   let commitStarted = false;
   try {
-    await client.query("BEGIN ISOLATION LEVEL SERIALIZABLE READ WRITE");
     transaction = true;
-    await client.query("SELECT set_config('app.organization_id', $1, true)", [org]);
-    await client.query("SET LOCAL statement_timeout = '20s'");
-    await client.query("SET LOCAL lock_timeout = '5s'");
-    await client.query("SET LOCAL idle_in_transaction_session_timeout = '30s'");
-    const lockedOrg = await client.query(
-      "SELECT id, suspended_at FROM organizations WHERE id = $1 FOR UPDATE",
-      [org],
-    );
-    if (lockedOrg.rowCount !== 1 || lockedOrg.rows[0]?.suspended_at !== null)
-      throw new ConflictError("Organisation indisponible");
-    const current = await revalidateActor(client, actor, session);
+    await openBundleTransaction(client, org, {
+      isolation: "SERIALIZABLE READ WRITE",
+      organizationLock: "UPDATE",
+    });
+    const current = await revalidateBundleCommitActor(client, actor, session);
     assertHeld();
     const existing = await client.query<{
       request_mac: string;
@@ -710,7 +650,7 @@ export async function commitBundleImport(
         status: 200,
       });
       const result = { ...validateStoredResult(row.result), replayed: true };
-      await revalidateActor(client, current, session);
+      await revalidateBundleCommitActor(client, current, session);
       assertHeld();
       await client.query("COMMIT");
       transaction = false;
@@ -835,7 +775,7 @@ export async function commitBundleImport(
       status: 201,
     });
     if (physical.fence !== null) await markArchiveCommitted(client, physical.fence);
-    await revalidateActor(client, current, session);
+    await revalidateBundleCommitActor(client, current, session);
     assertHeld();
     commitStarted = true;
     await client.query("COMMIT");
