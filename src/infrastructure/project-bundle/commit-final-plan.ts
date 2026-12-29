@@ -186,6 +186,7 @@ export async function commitFinalProjectPlan(
     }
     throw new ConflictError("Plan de projet modifié ou non résoluble");
   };
+  let preflightActorId = actor.id;
   if (usePhysicalOrchestration) {
     const preflight = await pool.connect();
     let preCommitted = false;
@@ -195,6 +196,7 @@ export async function commitFinalProjectPlan(
         organizationLock: "SHARE",
       });
       const preActor = await revalidateBundleCommitActor(preflight, actor, session);
+      preflightActorId = preActor.id;
       const existing = await preflight.query(
         "SELECT 1 FROM project_final_plan_commits WHERE organization_id=$1 AND actor_id=$2 AND idempotency_key=$3",
         [org, preActor.id, input.idempotencyKey],
@@ -245,46 +247,6 @@ export async function commitFinalProjectPlan(
           inspection: inspected,
           supplied: options.supplied ?? new Map(),
         });
-        if (physical && physical.objects.length > 0) {
-          const objects = physical.objects.map((asset) => asset.object);
-          const identity: ProjectArchiveIdentity = {
-            id: randomUUID(),
-            organizationId: org,
-            actorId: preActor.id,
-            sessionId: session.id,
-            route: options.route,
-            idempotencyKey: input.idempotencyKey,
-            requestMac: projectFinalCommitRequestMac(
-              secret,
-              { organizationId: org, actorId: preActor.id, sessionId: session.id },
-              options.route,
-              input,
-              options.supplied,
-            ),
-            archiveDigest: physical.archiveDigest,
-            planHash: input.planHash,
-            projectId,
-            storageLocationId: physical.storageLocationId,
-          };
-          const preparedArchive = await createAndClaimProjectArchive(pool, identity, objects);
-          archive = {
-            operationId: preparedArchive.operationId,
-            fence: preparedArchive.fence,
-            identity,
-          };
-          releaseArchiveLock = preparedArchive.releaseLock;
-          try {
-            await uploadProjectFinalArchiveObjects(pool, storage, archive.fence, physical);
-          } catch (error) {
-            await compensateProjectFinalArchive(pool, org, archive.fence, storage).catch(
-              () => undefined,
-            );
-            await releaseArchiveLock().catch(() => undefined);
-            releaseArchiveLock = null;
-            archive = null;
-            throw error;
-          }
-        }
       }
       await preflight.query("COMMIT");
       preCommitted = true;
@@ -294,206 +256,255 @@ export async function commitFinalProjectPlan(
     } finally {
       preflight.release(!preCommitted);
     }
+    // The preflight transaction and its PoolClient are fully closed before any
+    // physical journal creation or PUT. Business locks are not held during IO.
+    if (physical && physical.objects.length > 0) {
+      const objects = physical.objects.map((asset) => asset.object);
+      const identity: ProjectArchiveIdentity = {
+        id: randomUUID(),
+        organizationId: org,
+        actorId: preflightActorId,
+        sessionId: session.id,
+        route: options.route,
+        idempotencyKey: input.idempotencyKey,
+        requestMac: projectFinalCommitRequestMac(
+          secret,
+          { organizationId: org, actorId: preflightActorId, sessionId: session.id },
+          options.route,
+          input,
+          options.supplied,
+        ),
+        archiveDigest: physical.archiveDigest,
+        planHash: input.planHash,
+        projectId,
+        storageLocationId: physical.storageLocationId,
+      };
+      const preparedArchive = await createAndClaimProjectArchive(pool, identity, objects);
+      archive = {
+        operationId: preparedArchive.operationId,
+        fence: preparedArchive.fence,
+        identity,
+      };
+      releaseArchiveLock = preparedArchive.releaseLock;
+      try {
+        await uploadProjectFinalArchiveObjects(pool, storage, archive.fence, physical);
+      } catch (error) {
+        await compensateProjectFinalArchive(pool, org, archive.fence, storage).catch(
+          () => undefined,
+        );
+        await releaseArchiveLock().catch(() => undefined);
+        releaseArchiveLock = null;
+        archive = null;
+        throw error;
+      }
+    }
   }
-  const client = await pool.connect();
-  let transaction = false;
   let committed = false;
   let commitStarted = false;
   try {
-    transaction = true;
-    await openBundleTransaction(client, org, {
-      isolation: "SERIALIZABLE READ WRITE",
-      organizationLock: "UPDATE",
-    });
-    const current = await revalidateBundleCommitActor(client, actor, session);
-    assertBundleCommitActions(
-      current,
-      requiredFinalProjectCommitActions({ operations: [] }, options.route, true),
-      "Droits de provisionnement révoqués",
-    );
-    const requestMac = projectFinalCommitRequestMac(
-      secret,
-      { organizationId: org, actorId: current.id, sessionId: session.id },
-      options.route,
-      input,
-      options.supplied,
-    );
-    const existing = await client.query<{
-      request_mac: string;
-      session_id: string;
-      route: string;
-      plan_hash: string;
-      project_id: string;
-      required_actions: string[];
-      result: unknown;
-    }>(
-      `SELECT request_mac, session_id, route, plan_hash, project_id, required_actions, result
-         FROM project_final_plan_commits
-        WHERE organization_id = $1 AND actor_id = $2 AND idempotency_key = $3`,
-      [org, current.id, input.idempotencyKey],
-    );
-    if (existing.rowCount === 1) {
-      const row = existing.rows[0];
-      if (
-        !row ||
-        row.session_id !== session.id ||
-        row.route !== options.route ||
-        row.plan_hash !== input.planHash ||
-        !sameBundleRequestMac(row.request_mac, requestMac)
-      )
-        throw new ConflictError("Clé d'idempotence réutilisée avec une autre requête");
+    const client = await pool.connect();
+    let transaction = false;
+    try {
+      transaction = true;
+      await openBundleTransaction(client, org, {
+        isolation: "SERIALIZABLE READ WRITE",
+        organizationLock: "UPDATE",
+      });
+      const current = await revalidateBundleCommitActor(client, actor, session);
       assertBundleCommitActions(
         current,
-        row.required_actions,
+        requiredFinalProjectCommitActions({ operations: [] }, options.route, true),
         "Droits de provisionnement révoqués",
       );
-      const stored = validateStoredProjectResult(row.result, input.planHash, row.project_id);
-      let compensateReplayArchive = false;
-      if (archive !== null) {
-        if (archive.identity.projectId === row.project_id) {
-          await lockProjectArchiveForCommit(client, archive.fence);
-          await markProjectArchiveCommitted(client, archive.fence);
-        } else compensateReplayArchive = true;
+      const requestMac = projectFinalCommitRequestMac(
+        secret,
+        { organizationId: org, actorId: current.id, sessionId: session.id },
+        options.route,
+        input,
+        options.supplied,
+      );
+      const existing = await client.query<{
+        request_mac: string;
+        session_id: string;
+        route: string;
+        plan_hash: string;
+        project_id: string;
+        required_actions: string[];
+        result: unknown;
+      }>(
+        `SELECT request_mac, session_id, route, plan_hash, project_id, required_actions, result
+         FROM project_final_plan_commits
+        WHERE organization_id = $1 AND actor_id = $2 AND idempotency_key = $3`,
+        [org, current.id, input.idempotencyKey],
+      );
+      if (existing.rowCount === 1) {
+        const row = existing.rows[0];
+        if (
+          !row ||
+          row.session_id !== session.id ||
+          row.route !== options.route ||
+          row.plan_hash !== input.planHash ||
+          !sameBundleRequestMac(row.request_mac, requestMac)
+        )
+          throw new ConflictError("Clé d'idempotence réutilisée avec une autre requête");
+        assertBundleCommitActions(
+          current,
+          row.required_actions,
+          "Droits de provisionnement révoqués",
+        );
+        const stored = validateStoredProjectResult(row.result, input.planHash, row.project_id);
+        let compensateReplayArchive = false;
+        if (archive !== null) {
+          if (archive.identity.projectId === row.project_id) {
+            await lockProjectArchiveForCommit(client, archive.fence);
+            await markProjectArchiveCommitted(client, archive.fence);
+          } else compensateReplayArchive = true;
+        }
+        await revalidateBundleCommitActor(client, current, session);
+        commitStarted = true;
+        await client.query("COMMIT");
+        transaction = false;
+        committed = true;
+        if (compensateReplayArchive && archive !== null)
+          await compensateProjectFinalArchive(pool, org, archive.fence, storage).catch(
+            () => undefined,
+          );
+        if (options.cache === undefined) await invalidateImportCommitCache(org, stored.projectId);
+        else await invalidateImportCommitCache(org, stored.projectId, options.cache);
+        return { ...stored, replayed: true };
       }
+      const duplicate = await client.query(
+        "SELECT 1 FROM project_final_plan_commits WHERE organization_id = $1 AND plan_hash = $2 LIMIT 1",
+        [org, input.planHash],
+      );
+      if (duplicate.rowCount !== 0) throw new ConflictError("Plan de projet déjà exécuté");
+      if (
+        !verifyProjectPlanReceipt(
+          secret,
+          { actor: current, sessionId: session.id, planHash: input.planHash },
+          input.confirmation,
+        )
+      )
+        throw new ForbiddenError("Preuve de confirmation invalide ou expirée");
+      const db = {
+        query: client.query.bind(client),
+        connect(): never {
+          throw new Error("Nested connection forbidden in project provisioning");
+        },
+        transactional: true,
+      } as Pick<Pool, "query" | "connect"> & { transactional: true };
+      const inspected = await inspectProjectFinalPlan(
+        projectPreviewDependenciesForTransaction(db, org, true),
+        current,
+        session.id,
+        projectFinalPlanText(input),
+        options.supplied,
+      );
+      if (!inspected.ok) {
+        if (inspected.status === 400) throw new ValidationError("Plan de projet invalide");
+        throw new ConflictError("Plan de projet modifié ou non résoluble");
+      }
+      const plan = inspected.plan;
+      if (plan.status !== "confirmation_required" || plan.planHash !== input.planHash) {
+        if (usePhysicalOrchestration) await quotaBlockedPlan(client, inspected);
+        throw new ConflictError("Plan de projet modifié");
+      }
+      assertExactProjectSecretSlots(plan.requiredSecretRefs, input.secretValues);
+      const actions = requiredFinalProjectCommitActions(plan, options.route, true);
+      assertBundleCommitActions(current, actions, "Droits de provisionnement révoqués");
+      if (archive !== null) await lockProjectArchiveForCommit(client, archive.fence);
+      const materialized = await materialize({
+        client,
+        actor: current,
+        session,
+        plan,
+        inspection: inspected,
+        secretValues: input.secretValues,
+        input,
+        projectId,
+        ...(physical === null ? {} : { physical: physical.mapping }),
+      });
+      if (!UUID.test(materialized.projectId))
+        throw new ConflictError("Matérialisation de projet invalide");
+      if (archive !== null && materialized.projectId !== projectId)
+        throw new ConflictError("Projet matérialisé incohérent avec le journal physique");
+      const stored: StoredProjectResult = {
+        resultVersion: 1,
+        projectVersion: 1,
+        projectId: materialized.projectId,
+        planHash: input.planHash,
+        operationCount: plan.operations.length,
+        warnings: normalizeWarnings(materialized.warnings),
+      };
+      await client.query(
+        `INSERT INTO project_final_plan_commits
+         (organization_id, actor_id, idempotency_key, session_id, route,
+          request_mac, plan_hash, project_id, required_actions, result)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)`,
+        [
+          org,
+          current.id,
+          input.idempotencyKey,
+          session.id,
+          options.route,
+          requestMac,
+          input.planHash,
+          stored.projectId,
+          actions,
+          JSON.stringify(stored),
+        ],
+      );
+      await recordBundleImportAudit(client, {
+        organizationId: org,
+        actorId: current.id,
+        linkId: stored.projectId,
+        correlationId: options.correlationId ?? randomUUID(),
+        outcome: "committed",
+        status: 201,
+      });
+      if (archive !== null) await markProjectArchiveCommitted(client, archive.fence);
+      if (
+        !verifyProjectPlanReceipt(
+          secret,
+          { actor: current, sessionId: session.id, planHash: input.planHash },
+          input.confirmation,
+        )
+      )
+        throw new ForbiddenError("Preuve de confirmation invalidée");
       await revalidateBundleCommitActor(client, current, session);
       commitStarted = true;
       await client.query("COMMIT");
       transaction = false;
       committed = true;
-      if (compensateReplayArchive && archive !== null)
-        await compensateProjectFinalArchive(pool, org, archive.fence, storage).catch(
-          () => undefined,
-        );
       if (options.cache === undefined) await invalidateImportCommitCache(org, stored.projectId);
       else await invalidateImportCommitCache(org, stored.projectId, options.cache);
-      return { ...stored, replayed: true };
-    }
-    const duplicate = await client.query(
-      "SELECT 1 FROM project_final_plan_commits WHERE organization_id = $1 AND plan_hash = $2 LIMIT 1",
-      [org, input.planHash],
-    );
-    if (duplicate.rowCount !== 0) throw new ConflictError("Plan de projet déjà exécuté");
-    if (
-      !verifyProjectPlanReceipt(
-        secret,
-        { actor: current, sessionId: session.id, planHash: input.planHash },
-        input.confirmation,
-      )
-    )
-      throw new ForbiddenError("Preuve de confirmation invalide ou expirée");
-    const db = {
-      query: client.query.bind(client),
-      connect(): never {
-        throw new Error("Nested connection forbidden in project provisioning");
-      },
-      transactional: true,
-    } as Pick<Pool, "query" | "connect"> & { transactional: true };
-    const inspected = await inspectProjectFinalPlan(
-      projectPreviewDependenciesForTransaction(db, org, true),
-      current,
-      session.id,
-      projectFinalPlanText(input),
-      options.supplied,
-    );
-    if (!inspected.ok) {
-      if (inspected.status === 400) throw new ValidationError("Plan de projet invalide");
-      throw new ConflictError("Plan de projet modifié ou non résoluble");
-    }
-    const plan = inspected.plan;
-    if (plan.status !== "confirmation_required" || plan.planHash !== input.planHash) {
-      if (usePhysicalOrchestration) await quotaBlockedPlan(client, inspected);
-      throw new ConflictError("Plan de projet modifié");
-    }
-    assertExactProjectSecretSlots(plan.requiredSecretRefs, input.secretValues);
-    const actions = requiredFinalProjectCommitActions(plan, options.route, true);
-    assertBundleCommitActions(current, actions, "Droits de provisionnement révoqués");
-    if (archive !== null) await lockProjectArchiveForCommit(client, archive.fence);
-    const materialized = await materialize({
-      client,
-      actor: current,
-      session,
-      plan,
-      inspection: inspected,
-      secretValues: input.secretValues,
-      input,
-      projectId,
-      ...(physical === null ? {} : { physical: physical.mapping }),
-    });
-    if (!UUID.test(materialized.projectId))
-      throw new ConflictError("Matérialisation de projet invalide");
-    if (archive !== null && materialized.projectId !== projectId)
-      throw new ConflictError("Projet matérialisé incohérent avec le journal physique");
-    const stored: StoredProjectResult = {
-      resultVersion: 1,
-      projectVersion: 1,
-      projectId: materialized.projectId,
-      planHash: input.planHash,
-      operationCount: plan.operations.length,
-      warnings: normalizeWarnings(materialized.warnings),
-    };
-    await client.query(
-      `INSERT INTO project_final_plan_commits
-         (organization_id, actor_id, idempotency_key, session_id, route,
-          request_mac, plan_hash, project_id, required_actions, result)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)`,
-      [
-        org,
-        current.id,
-        input.idempotencyKey,
-        session.id,
-        options.route,
-        requestMac,
-        input.planHash,
-        stored.projectId,
-        actions,
-        JSON.stringify(stored),
-      ],
-    );
-    await recordBundleImportAudit(client, {
-      organizationId: org,
-      actorId: current.id,
-      linkId: stored.projectId,
-      correlationId: options.correlationId ?? randomUUID(),
-      outcome: "committed",
-      status: 201,
-    });
-    if (archive !== null) await markProjectArchiveCommitted(client, archive.fence);
-    if (
-      !verifyProjectPlanReceipt(
-        secret,
-        { actor: current, sessionId: session.id, planHash: input.planHash },
-        input.confirmation,
-      )
-    )
-      throw new ForbiddenError("Preuve de confirmation invalidée");
-    await revalidateBundleCommitActor(client, current, session);
-    commitStarted = true;
-    await client.query("COMMIT");
-    transaction = false;
-    committed = true;
-    if (options.cache === undefined) await invalidateImportCommitCache(org, stored.projectId);
-    else await invalidateImportCommitCache(org, stored.projectId, options.cache);
-    return { ...stored, replayed: false };
-  } catch (error) {
-    if (transaction) {
-      try {
-        await client.query("ROLLBACK");
-      } catch {
-        // Connection is discarded below when its state is uncertain.
+      return { ...stored, replayed: false };
+    } catch (error) {
+      if (transaction) {
+        try {
+          await client.query("ROLLBACK");
+        } catch {
+          // Connection is discarded below when its state is uncertain.
+        }
       }
+      if (
+        error &&
+        typeof error === "object" &&
+        "code" in error &&
+        ["23505", "40001", "40P01", "55P03"].includes(String(error.code))
+      )
+        throw new ConflictError("Conflit concurrent de provisionnement");
+      throw error;
+    } finally {
+      client.release(!committed);
     }
+  } catch (error) {
+    // Compensate only after the final PoolClient has been released, so a
+    // bounded pool (max=1) cannot deadlock while acquiring cleanup connections.
     if (archive !== null && !committed && !commitStarted)
       await compensateProjectFinalArchive(pool, org, archive.fence, storage).catch(() => undefined);
-    if (
-      error &&
-      typeof error === "object" &&
-      "code" in error &&
-      ["23505", "40001", "40P01", "55P03"].includes(String(error.code))
-    )
-      throw new ConflictError("Conflit concurrent de provisionnement");
     throw error;
   } finally {
-    client.release(!committed);
     if (releaseArchiveLock !== null) await releaseArchiveLock().catch(() => undefined);
   }
 }

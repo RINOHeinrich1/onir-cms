@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { Pool, PoolClient } from "pg";
+import { Client, type Pool, type PoolClient } from "pg";
 import { ConflictError, StorageQuotaExceededError, ValidationError } from "@/application/errors";
 import type {
   PreparedMediaObject,
@@ -111,6 +111,27 @@ export function storageLocationId(): string {
       .replace(/[^A-Za-z0-9_-]/g, "-")
       .slice(0, 100) || "local-disk"
   );
+}
+function isCurrentArchiveDestination(value: string): boolean {
+  return (
+    typeof value === "string" &&
+    /^[A-Za-z0-9_-]{1,100}$/.test(value) &&
+    value === storageLocationId()
+  );
+}
+async function assertProjectArchiveDestination(
+  db: Db,
+  organizationId: string,
+  operationId: string,
+): Promise<void> {
+  const result = await db.query<{ storage_location_id: string }>(
+    `SELECT storage_location_id FROM project_final_plan_archive_operations
+      WHERE id=$1 AND organization_id=$2`,
+    [operationId, organizationId],
+  );
+  const destination = result.rows[0]?.storage_location_id;
+  if (destination === undefined || !isCurrentArchiveDestination(destination))
+    throw new ConflictError("Destination de stockage du journal physique différente ou inconnue");
 }
 export async function createProjectArchiveOperation(
   db: Db,
@@ -438,10 +459,44 @@ export async function prepareProjectFinalArchive(input: {
 }
 
 export async function openProjectArchiveWriterLock(
-  pool: Pick<Pool, "connect">,
+  pool: Pick<Pool, "connect"> & { options?: Pool["options"] },
   operationId: string,
 ): Promise<{ release: () => Promise<void> }> {
-  const client = await pool.connect();
+  // A dedicated connection outside the caller's bounded pool prevents a
+  // session advisory lock from starving journal/final connections (max=1/deadlock).
+  const config = pool.options;
+  const canDedicate =
+    config !== undefined &&
+    (Boolean(config.connectionString) ||
+      Boolean(config.host) ||
+      Boolean(config.database) ||
+      Boolean(config.user));
+  let dedicated: Client | null = null;
+  let pooled: PoolClient | null = null;
+  let client: Pick<PoolClient, "query">;
+  if (canDedicate) {
+    dedicated = new Client(config as ConstructorParameters<typeof Client>[0]);
+    try {
+      await dedicated.connect();
+    } catch (error) {
+      await dedicated.end().catch(() => undefined);
+      throw error;
+    }
+    client = dedicated;
+  } else {
+    pooled = await pool.connect();
+    client = pooled;
+  }
+  const releaseClient = async () => {
+    if (dedicated !== null) {
+      await dedicated.end().catch(() => undefined);
+      dedicated = null;
+    }
+    if (pooled !== null) {
+      pooled.release(true);
+      pooled = null;
+    }
+  };
   try {
     const result = await client.query<{ locked: boolean }>(
       "SELECT pg_try_advisory_lock(hashtext('onir_project_final_archive'), hashtext($1)) AS locked",
@@ -461,12 +516,12 @@ export async function openProjectArchiveWriterLock(
         } catch {
           // Closing the dedicated connection releases the session lock.
         } finally {
-          client.release(true);
+          await releaseClient();
         }
       },
     };
   } catch (error) {
-    client.release(true);
+    await releaseClient();
     throw error;
   }
 }
@@ -665,9 +720,10 @@ export async function cleanupProjectArchiveObjects(
   fence: { id: string },
   storage: PreparedMediaStorage,
 ): Promise<void> {
-  const objects = await withOrgTx(pool, organizationId, (db) =>
-    loadObjects(db, fence.id, organizationId),
-  );
+  const objects = await withOrgTx(pool, organizationId, async (db) => {
+    await assertProjectArchiveDestination(db, organizationId, fence.id);
+    return loadObjects(db, fence.id, organizationId);
+  });
   for (const object of objects) {
     if (object.state === "absent") continue;
     if (object.state === "attempted" && !object.precheckAbsent)
@@ -769,6 +825,7 @@ export type ProjectArchiveRecoveryResult = Readonly<{
     | "already_committed"
     | "cleaned"
     | "already_cleaned"
+    | "blocked_destination"
     | "not_found";
   projectId?: string;
 }>;
@@ -848,6 +905,8 @@ async function recoverLocked(
       );
       return { kind: "committed" as const, projectId: commit.projectId };
     }
+    if (!isCurrentArchiveDestination(op.storageLocationId))
+      return { kind: "blocked_destination" as const };
     const fence = await takeoverProjectArchiveForRecovery(db, op.id, organizationId, randomUUID());
     if (op.state === "prepared" || op.state === "commit_pending")
       await markProjectArchiveCleanupPending(db, fence);
@@ -863,6 +922,8 @@ async function recoverLocked(
     };
   if (recovered.kind === "already_cleaned")
     return { operationId, organizationId, outcome: "already_cleaned" };
+  if (recovered.kind === "blocked_destination")
+    return { operationId, organizationId, outcome: "blocked_destination" };
   if (recovered.kind === "committed")
     return {
       operationId,

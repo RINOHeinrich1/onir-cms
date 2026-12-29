@@ -1049,3 +1049,45 @@ sans créer de deuxième moteur d'importation ni de provisioning.
   dans l'environnement de test, donc S3 reste BLOCKED (aucun PASS S3 déclaré
   sans exécution réelle). Aucune migration de données n'est requise au-delà de
   l'application de 0181 ; D1/D2 restent inchangés et verts.
+
+##### Finalisation C3-D3 — frontière préflight, destination et worker
+
+- Frontière préflight : la transaction REPEATABLE READ et son `PoolClient`
+  sont intégralement clôturés (COMMIT/ROLLBACK puis release) avant toute
+  création/claim du journal physique et avant le premier PUT. Le verrou métier
+  organisation SHARE n'est donc jamais conservé pendant les transferts ; le
+  fence et le verrou consultatif de session restent actifs pendant le PUT et le
+  commit final. Le verrou consultatif utilise une connexion dédiée hors du pool
+  borné de l'appelant (avec repli sur le pool si aucune configuration de
+  connexion n'est disponible), évitant la famine/blocage d'un pool `max=1`.
+- Libération sur toutes les sorties : la compensation d'un échec de commit
+  final n'est exécutée qu'après release du `PoolClient` final, et le verrou
+  consultatif est libéré dans un `finally` englobant, y compris lorsque
+  l'acquisition de la connexion du commit final échoue. Un pool borné sous
+  concurrence ne reste pas bloqué.
+- Destination du recovery : `storage_location_id` est vérifié avant toute
+  transition `cleanup_pending`/`cleaned` et avant toute suppression d'objet.
+  Une destination différente ou inconnue (comparée à la destination courante
+  normalisée) bloque le nettoyage avec résultat `blocked_destination`, sans
+  suppression de fichier ni perte de l'inventaire ; une fois la destination
+  correcte rétablie, la reprise nettoie normalement. La compensation synchrone
+  applique la même garde.
+- Worker : migration `0182_project_final_plan_archive_recovery.sql` ajoutant la
+  fonction bornée `project_final_plan_archive_recovery_candidates(integer)`
+  (SECURITY DEFINER, max 50, uniquement organisation/opération/état, aucun
+  secret). Le worker existant (`infrastructure/webhooks/worker.ts`, démarré par
+  `instrumentation.ts`) exécute à chaque tick borné la récupération via
+  `runProjectArchiveRecoveryWorkerOnce` (limite par défaut 20, budget 10 s,
+  recherche multi-tenant sécurisée, reprise idempotente des états non terminaux,
+  respect du fence/advisory lock donc compatible multi-nœuds). Les logs sont
+  limités aux compteurs et métadonnées d'erreur expurgées (nom/code), sans
+  secret, bundle, plan, clé ou donnée tenant. Le SIGKILL est ainsi rattrapé
+  automatiquement par le worker périodique sans appel manuel à la fonction de
+  recovery. Aucun nouvel endpoint public.
+- Tests ajoutés (intégration PostgreSQL D3, 18 tests au total) : PUT suspendu
+  avec verrou organisation obtenu par un second client pendant le transfert ;
+  échec d'acquisition de la connexion finale sans fuite du verrou consultatif ;
+  pool borné `max=1` avec deux commits concurrents sans blocage permanent ;
+  mauvaise destination sans suppression ni passage `cleaned` puis reprise ;
+  SIGKILL réel suivi d'une récupération automatique par le worker existant.
+  S3 reste BLOCKED (aucune cible locale/MinIO exécutée).

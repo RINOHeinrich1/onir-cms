@@ -22,8 +22,12 @@ import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { commitFinalProjectPlan } from "@/infrastructure/project-bundle/commit-final-plan";
 import { issueProjectPlanReceipt } from "@/infrastructure/project-bundle/plan-receipt";
 import { projectPreviewDependencies } from "@/infrastructure/project-bundle/preview-dependencies";
-import { recoverProjectFinalPlanArchive } from "@/infrastructure/project-bundle/project-final-plan-archive";
+import {
+  openProjectArchiveWriterLock,
+  recoverProjectFinalPlanArchive,
+} from "@/infrastructure/project-bundle/project-final-plan-archive";
 import { diskMediaStorage } from "@/infrastructure/storage/disk-media-storage";
+import { runWebhookWorkerOnce } from "@/infrastructure/webhooks/worker";
 import type { RuntimeCacheConfig } from "@/lib/env";
 import {
   functionalChoices,
@@ -46,6 +50,7 @@ const envKeys = [
   "WEBHOOK_SECRET_KEY",
   "STORAGE_DRIVER",
   "MEDIA_DIR",
+  "STORAGE_LOCATION_ID",
 ] as const;
 const previous = new Map(envKeys.map((k) => [k, process.env[k]]));
 const noSupplied = new Map<string, Buffer>();
@@ -381,6 +386,44 @@ async function listFiles(dir: string): Promise<string[]> {
   return out.sort();
 }
 
+function deferred<T = void>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+function failNextFinalConnectPool(pool: Pool): Pool {
+  let commitPendingSeen = false;
+  let failed = false;
+  return {
+    options: pool.options,
+    async connect() {
+      if (commitPendingSeen && !failed) {
+        failed = true;
+        throw new Error("final connection acquisition failed");
+      }
+      const client = await pool.connect();
+      return new Proxy(client, {
+        get(target, property) {
+          if (property === "query") {
+            return async (...args: unknown[]) => {
+              const text = args[0];
+              const result = await (target.query as (...a: unknown[]) => Promise<unknown>)(...args);
+              if (typeof text === "string" && text.includes("SET state='commit_pending'"))
+                commitPendingSeen = true;
+              return result;
+            };
+          }
+          const value = Reflect.get(target, property, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) as typeof client;
+    },
+  } as unknown as Pool;
+}
+
 function faultStorage(
   options: { failPutAt?: number; failRemoveAt?: number } = {},
 ): PreparedMediaStorage {
@@ -511,6 +554,7 @@ beforeAll(async () => {
   process.env.ONIR_FICHE_OWNERSHIP = "true";
   process.env.RUNTIME_CACHE_ENABLED = "false";
   process.env.STORAGE_DRIVER = "disk";
+  process.env.STORAGE_LOCATION_ID = "local-disk";
   mediaDir = await mkdtemp(join(tmpdir(), "onir-d3-"));
   process.env.MEDIA_DIR = mediaDir;
   owner = await setupDb();
@@ -1520,5 +1564,254 @@ describe("C3-D3 physical materialization, journal and recovery", () => {
       (await owner.query("SELECT count(*)::int n FROM chat_links WHERE organization_id=$1", [sc.a]))
         .rows[0],
     ).toEqual({ n: 1 });
+  });
+
+  it("keeps the organization lock free while a physical PUT is suspended", async () => {
+    const sc = await makeScenario();
+    const rich = await makeRichAssetBundle(sc);
+    const raw = await confirmRaw(sc.deps, sc.actor, sc.session, rich.bundle, rich.supplied);
+    const base = diskMediaStorage(mediaDir);
+    const entered = deferred();
+    const resume = deferred();
+    const storage: PreparedMediaStorage = {
+      ...base,
+      async putPrepared(object, data) {
+        entered.resolve();
+        await resume.promise;
+        return base.putPrepared(object, data);
+      },
+    };
+    const pending = commitFinalProjectPlan(
+      runtime,
+      sc.actor,
+      sc.session,
+      { bundle: rich.bundle, ...raw },
+      { route: "bundle_import", supplied: rich.supplied, storage },
+    );
+    await Promise.race([
+      entered.promise,
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("PUT not started")), 5_000),
+      ),
+    ]);
+    const second = await runtime.connect();
+    let acquired = false;
+    try {
+      await second.query("BEGIN");
+      await second.query("SELECT set_config('app.organization_id',$1,true)", [sc.a]);
+      await second.query("SET LOCAL lock_timeout='1000ms'");
+      const locked = await second.query("SELECT id FROM organizations WHERE id=$1 FOR UPDATE", [
+        sc.a,
+      ]);
+      acquired = locked.rowCount === 1;
+      await second.query("ROLLBACK");
+    } finally {
+      resume.resolve();
+      second.release();
+    }
+    expect(acquired).toBe(true);
+    const result = await pending;
+    expect(result.projectId).toMatch(/^[a-f0-9-]{36}$/);
+  });
+
+  it("releases the archive advisory lock and compensates when final connection acquisition fails", async () => {
+    const sc = await makeScenario();
+    const rich = await makeRichAssetBundle(sc);
+    const raw = await confirmRaw(sc.deps, sc.actor, sc.session, rich.bundle, rich.supplied);
+    const filesBefore = await listFiles(mediaDir);
+    const countsBefore = await orgCounts(sc.a);
+    await expect(
+      commitFinalProjectPlan(
+        failNextFinalConnectPool(runtime),
+        sc.actor,
+        sc.session,
+        { bundle: rich.bundle, ...raw },
+        { route: "bundle_import", supplied: rich.supplied },
+      ),
+    ).rejects.toThrow(/final connection acquisition failed/);
+    expect(await listFiles(mediaDir)).toEqual(filesBefore);
+    expect(await orgCounts(sc.a)).toEqual(countsBefore);
+    const op = (
+      await owner.query<{ id: string; state: string }>(
+        "SELECT id, state FROM project_final_plan_archive_operations WHERE organization_id=$1 AND idempotency_key=$2",
+        [sc.a, raw.idempotencyKey],
+      )
+    ).rows[0]!;
+    expect(op.state).toBe("cleaned");
+    const lock = await openProjectArchiveWriterLock(runtime, op.id);
+    await lock.release();
+  });
+
+  it("does not deadlock with a bounded pool of one connection under concurrent commits", async () => {
+    const sc = await makeScenario();
+    const rich1 = await makeRichAssetBundle(sc);
+    await owner.query(
+      "INSERT INTO organization_visual_templates(organization_id,template_id) SELECT $1,id FROM visual_templates WHERE key=$2 ON CONFLICT DO NOTHING",
+      [sc.a, rich1.key],
+    );
+    const rich2Bundle = cloneBundleWithFreshModelKeys(rich1.bundle);
+    const raw1 = await confirmRaw(sc.deps, sc.actor, sc.session, rich1.bundle, rich1.supplied);
+    const raw2 = await confirmRaw(sc.deps, sc.actor, sc.session, rich2Bundle, rich1.supplied);
+    const bounded = new Pool({
+      connectionString: testDatabaseUrl(),
+      options: "-c role=onir_app",
+      max: 1,
+    });
+    try {
+      const started = Date.now();
+      const settled = await Promise.race([
+        Promise.allSettled([
+          commitFinalProjectPlan(
+            bounded,
+            sc.actor,
+            sc.session,
+            { bundle: rich1.bundle, ...raw1 },
+            { route: "bundle_import", supplied: rich1.supplied },
+          ),
+          commitFinalProjectPlan(
+            bounded,
+            sc.actor,
+            sc.session,
+            { bundle: rich2Bundle, ...raw2 },
+            { route: "bundle_import", supplied: rich1.supplied },
+          ),
+        ]),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error("bounded pool deadlock")), 20_000),
+        ),
+      ]);
+      expect(Date.now() - started).toBeLessThan(20_000);
+      expect(settled.some((r) => r.status === "fulfilled")).toBe(true);
+    } finally {
+      await bounded.end();
+    }
+  });
+
+  it("blocks cleanup and keeps inventory when storage destination is wrong or unknown", async () => {
+    const sc = await makeScenario();
+    const rich = await makeRichAssetBundle(sc);
+    const raw = await confirmRaw(sc.deps, sc.actor, sc.session, rich.bundle, rich.supplied);
+    const base = diskMediaStorage(mediaDir);
+    const filesBefore = await listFiles(mediaDir);
+    const countsBefore = await orgCounts(sc.a);
+    const changed: PreparedMediaStorage = {
+      ...base,
+      async putPrepared(object, data) {
+        await base.putPrepared(object, data);
+        await owner.query(
+          "UPDATE project_final_plan_archive_operations SET storage_location_id='autre-destination' WHERE organization_id=$1 AND idempotency_key=$2",
+          [sc.a, raw.idempotencyKey],
+        );
+        throw new Error("PUT failed after destination change");
+      },
+    };
+    await expect(
+      commitFinalProjectPlan(
+        runtime,
+        sc.actor,
+        sc.session,
+        { bundle: rich.bundle, ...raw },
+        { route: "bundle_import", supplied: rich.supplied, storage: changed },
+      ),
+    ).rejects.toThrow(/PUT failed after destination change/);
+    expect(await orgCounts(sc.a)).toEqual(countsBefore);
+    expect(await listFiles(mediaDir)).not.toEqual(filesBefore);
+    const op = (
+      await owner.query<{ id: string; state: string }>(
+        "SELECT id, state FROM project_final_plan_archive_operations WHERE organization_id=$1 AND idempotency_key=$2",
+        [sc.a, raw.idempotencyKey],
+      )
+    ).rows[0]!;
+    expect(op.state).not.toBe("cleaned");
+    const blocked = await recoverProjectFinalPlanArchive(runtime, {
+      organizationId: sc.a,
+      idempotencyKey: raw.idempotencyKey,
+      storage: base,
+    });
+    expect(blocked.outcome).toBe("blocked_destination");
+    expect(await listFiles(mediaDir)).not.toEqual(filesBefore);
+    expect(
+      (
+        await owner.query<{ state: string }>(
+          "SELECT state FROM project_final_plan_archive_operations WHERE id=$1",
+          [op.id],
+        )
+      ).rows[0]?.state,
+    ).toBe(op.state);
+    expect(
+      (
+        await owner.query<{ state: string }>(
+          "SELECT state FROM project_final_plan_archive_objects WHERE operation_id=$1 ORDER BY ordinal",
+          [op.id],
+        )
+      ).rows.map((o) => o.state),
+    ).not.toContain("absent");
+    await owner.query(
+      "UPDATE project_final_plan_archive_operations SET storage_location_id='local-disk' WHERE id=$1",
+      [op.id],
+    );
+    const cleaned = await recoverProjectFinalPlanArchive(runtime, {
+      organizationId: sc.a,
+      idempotencyKey: raw.idempotencyKey,
+      storage: base,
+    });
+    expect(cleaned.outcome).toBe("cleaned");
+    expect(await listFiles(mediaDir)).toEqual(filesBefore);
+    expect((await orgCounts(sc.a)).records).toBe(countsBefore.records);
+  });
+
+  it("recovers a SIGKILLed operation automatically through the existing periodic worker", async () => {
+    const sc = await makeScenario();
+    const rich = await makeRichAssetBundle(sc);
+    const raw = await confirmRaw(sc.deps, sc.actor, sc.session, rich.bundle, rich.supplied);
+    const filesBefore = await listFiles(mediaDir);
+    const countsBefore = await orgCounts(sc.a);
+    const work = await mkdtemp(join(tmpdir(), "onir-d3-worker-child-"));
+    const configPath = join(work, "config.json");
+    await writeFile(
+      configPath,
+      JSON.stringify({
+        databaseUrl: testDatabaseUrl(),
+        mediaDir,
+        actor: sc.actor,
+        session: sc.session,
+        rawInput: { bundle: rich.bundle, ...raw },
+        supplied: [...rich.supplied].map(([ref, bytes]) => ({
+          ref,
+          data: bytes.toString("base64"),
+        })),
+      }),
+    );
+    const child = spawn(
+      process.execPath,
+      ["--import", "tsx", join(process.cwd(), "tests/helpers/d3-interrupt-child.ts"), configPath],
+      {
+        cwd: process.cwd(),
+        env: { ...process.env, TEST_DATABASE_URL: testDatabaseUrl() },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    let stderr = "";
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString();
+    });
+    const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+      (resolve) => child.on("exit", (code, signal) => resolve({ code, signal })),
+    );
+    await rm(work, { recursive: true, force: true });
+    expect(exit.signal, stderr).toBe("SIGKILL");
+    expect(await listFiles(mediaDir)).not.toEqual(filesBefore);
+    // No manual recover call: the existing application worker tick drains the
+    // durable queue automatically.
+    await runWebhookWorkerOnce(runtime);
+    expect(await listFiles(mediaDir)).toEqual(filesBefore);
+    expect(await orgCounts(sc.a)).toEqual(countsBefore);
+    const op = (
+      await owner.query<{ state: string }>(
+        "SELECT state FROM project_final_plan_archive_operations WHERE organization_id=$1 AND idempotency_key=$2",
+        [sc.a, raw.idempotencyKey],
+      )
+    ).rows[0]!;
+    expect(op.state).toBe("cleaned");
   });
 });
