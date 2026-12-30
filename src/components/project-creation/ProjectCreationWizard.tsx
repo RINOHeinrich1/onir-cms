@@ -41,6 +41,7 @@ type TemplateOption = {
 type Choice = { key: string; subject: string; options: { action: string; label: string }[] };
 type CreationState = {
   flowId: string;
+  stateToken: string;
   status: string;
   request: string;
   revision: null | {
@@ -81,6 +82,25 @@ type RenderingSelection =
   | { mode: "template"; publisherId: string; key: string; version: string }
   | null;
 
+function savedRendering(state: CreationState): RenderingSelection {
+  const composition = state.composition;
+  if (composition?.rendering === "native") return { mode: "native" };
+  if (composition?.rendering === "template" && composition.template)
+    return { mode: "template", ...composition.template };
+  return null;
+}
+
+function sameRendering(left: RenderingSelection, right: RenderingSelection): boolean {
+  if (!left || !right || left.mode !== right.mode) return false;
+  return (
+    left.mode === "native" ||
+    (right.mode === "template" &&
+      left.publisherId === right.publisherId &&
+      left.key === right.key &&
+      left.version === right.version)
+  );
+}
+
 const RESOURCE_KIND_LABEL: Record<string, string> = {
   model: "Modèle de données",
   business_view: "Vue métier",
@@ -118,7 +138,13 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [acceptedDeferred, setAcceptedDeferred] = useState(false);
   const [choiceActions, setChoiceActions] = useState<Record<string, string>>({});
-  const [confirmedPlan, setConfirmedPlan] = useState(false);
+  const [confirmedToken, setConfirmedToken] = useState<string | null>(null);
+  const matchesComposition =
+    state !== null && sameRendering(selectedRendering, savedRendering(state));
+  const confirmedPlan = matchesComposition && state !== null && confirmedToken === state.stateToken;
+  const [pendingFlows, setPendingFlows] = useState<readonly { flowId: string; title: string }[]>(
+    [],
+  );
   const [loading, setLoading] = useState(false);
   const [loadingLabel, setLoadingLabel] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -127,7 +153,10 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
 
   const activeStep = useMemo<"describe" | "prepare" | "create">(() => {
     if (state?.project) return "create";
-    if (state?.revision && (state.status === "confirmed" || state.composition || state.plan))
+    if (
+      state?.revision &&
+      (state.revision.status === "confirmed" || state.composition || state.plan)
+    )
       return "create";
     if (state?.revision) return "prepare";
     return viewStep === "create" ? "prepare" : viewStep;
@@ -157,8 +186,13 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
       }
       const next = (await response.json()) as CreationState;
       setState(next);
+      setAcceptedDeferred(false);
+      setConfirmedToken(null);
+      setChoiceActions({});
+      setSelectedRendering(savedRendering(next));
       setFlowId(next.flowId);
       setRequest(next.request);
+      setOrientation(null);
       if (next.project) setViewStep("create");
       else if (next.revision) setViewStep("prepare");
     } catch {
@@ -176,12 +210,30 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
     }
   }, [initialFlowId]);
 
+  useEffect(() => {
+    if (initialFlowId) return;
+    const controller = new AbortController();
+    void fetch("/api/project-creations", {
+      cache: "no-store",
+      credentials: "same-origin",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const body = (await response.json()) as { flows: { flowId: string; title: string }[] };
+        if (!controller.signal.aborted) setPendingFlows(body.flows);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [initialFlowId]);
+
   async function post(
     path: string,
-    body?: unknown,
+    body: Record<string, unknown> = {},
     label = "Traitement…",
+    expectedState = state?.stateToken,
   ): Promise<CreationState | null> {
-    if (!flowId) return null;
+    if (!flowId || !expectedState) return null;
     setLoading(true);
     setLoadingLabel(label);
     setError(null);
@@ -190,16 +242,20 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
         method: "POST",
         headers: { "content-type": "application/json" },
         credentials: "same-origin",
-        body: JSON.stringify(body ?? {}),
+        body: JSON.stringify({ ...body, expectedState }),
       });
       if (!response.ok) {
         const message = await readError(response);
+        if (response.status === 409) await loadFlow(flowId);
         setError(message);
-        if (response.status === 409) void loadFlow(flowId);
         return null;
       }
       const next = (await response.json()) as CreationState;
       setState(next);
+      if (next.composition) setSelectedRendering(savedRendering(next));
+      setConfirmedToken(null);
+      setAcceptedDeferred(false);
+      setChoiceActions({});
       return next;
     } catch {
       setError("Le serveur n'a pas répondu. Rechargez le parcours pour reprendre sans doublon.");
@@ -212,6 +268,10 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
 
   async function startFlow(event?: React.FormEvent): Promise<void> {
     event?.preventDefault();
+    if (flowId && state && !state.revision) {
+      await post("resume", {}, "Reprise de l’analyse…");
+      return;
+    }
     const text = request.trim();
     if (text.length < 5) {
       setError("Décrivez votre besoin en quelques phrases.");
@@ -297,7 +357,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
       "Préparation du projet…",
     );
     if (composed?.composition?.ready)
-      await post("resolve", { choices: [] }, "Vérification des dépendances…");
+      await post("resolve", { choices: [] }, "Vérification des dépendances…", composed.stateToken);
   }
   async function submitChoices(): Promise<void> {
     if (!state?.plan) return;
@@ -322,7 +382,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
     setSelectedRendering(null);
     setAcceptedDeferred(false);
     setChoiceActions({});
-    setConfirmedPlan(false);
+    setConfirmedToken(null);
     setViewStep("describe");
     setError(null);
     router.replace("/projets/nouveau", { scroll: false });
@@ -375,6 +435,20 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
             Aucun paramétrage technique n’est nécessaire. Précisez le type de projet souhaité, ou
             laissez l’IA vous guider.
           </p>
+          {!flowId && pendingFlows.length > 0 ? (
+            <div className="project-ai-field">
+              <strong>Reprendre un projet en préparation</strong>
+              {pendingFlows.map((flow) => (
+                <Link
+                  key={flow.flowId}
+                  className="btn ghost"
+                  href={`/projets/nouveau?parcours=${flow.flowId}`}
+                >
+                  {flow.title}
+                </Link>
+              ))}
+            </div>
+          ) : null}
           <form className="project-ai-field" onSubmit={startFlow}>
             <label htmlFor="project-ai-request">Décrivez votre projet</label>
             <textarea
@@ -382,6 +456,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
               rows={6}
               maxLength={4000}
               value={request}
+              readOnly={flowId !== null}
               onChange={(event) => setRequest(event.target.value)}
               placeholder="Ex. Je vends des produits et je veux gérer les commandes de mes clients inscrits."
               required
@@ -390,7 +465,11 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
               Exemples : boutique avec catalogue et commandes, assistant pour répondre aux clients,
               suivi d’activité, ou site avec widget assistant.
             </small>
-            <fieldset className="project-ai-options" style={{ border: 0, padding: 0, margin: 0 }}>
+            <fieldset
+              disabled={flowId !== null}
+              className="project-ai-options"
+              style={{ border: 0, padding: 0, margin: 0 }}
+            >
               <legend>Orientation souhaitée (facultatif)</legend>
               {(
                 [
@@ -417,8 +496,18 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
             </fieldset>
             <div className="project-ai-actions">
               <button type="submit" className="btn" disabled={loading}>
-                Continuer
+                {flowId ? "Reprendre la préparation" : "Continuer"}
               </button>
+              {flowId ? (
+                <button
+                  type="button"
+                  className="btn ghost"
+                  disabled={loading}
+                  onClick={resetToDescribe}
+                >
+                  Réécrire mon besoin
+                </button>
+              ) : null}
             </div>
           </form>
         </section>
@@ -595,110 +684,132 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
 
       {activeStep === "create" && revision && framing ? (
         <>
-          <section className="project-ai-card" aria-labelledby="project-ai-rendering-title">
-            <h2 id="project-ai-rendering-title">Choisir le rendu du projet</h2>
-            <p>
-              Le rendu natif crée un assistant simple ONIR-CMS sans modèle visuel. Un modèle visuel
-              permet une présentation personnalisée ; un widget nécessite un modèle visuel.
-            </p>
-            <fieldset className="project-ai-options" style={{ border: 0, padding: 0, margin: 0 }}>
-              <legend>Choix du rendu</legend>
-              {revision.templateOptions.map((template) => {
-                const selected =
-                  selectedRendering?.mode === "template" &&
-                  selectedRendering.key === template.key &&
-                  selectedRendering.publisherId === template.publisherId &&
-                  selectedRendering.version === template.version;
-                return (
-                  <button
-                    key={`${template.publisherId}/${template.key}@${template.version}`}
-                    type="button"
-                    className="project-ai-option"
-                    aria-pressed={selected}
-                    disabled={!template.selectable || loading}
-                    onClick={() =>
-                      setSelectedRendering({
-                        mode: "template",
-                        publisherId: template.publisherId,
-                        key: template.key,
-                        version: template.version,
-                      })
-                    }
-                  >
-                    <span>
-                      <strong>
-                        {template.name} ({template.version})
-                      </strong>
-                      <small>{template.description || "Modèle visuel disponible"}</small>
-                      <small>
-                        {template.state}
-                        {template.selectableHint ? ` — ${template.selectableHint}` : ""}
-                        {template.installationRequired && template.selectable
-                          ? " — installation explicite au moment de la création"
-                          : ""}
-                      </small>
-                    </span>
-                  </button>
-                );
-              })}
+          {state?.status === "creating" ? (
+            <section className="project-ai-card">
+              <p>La création précédente doit être vérifiée avant toute nouvelle tentative.</p>
               <button
                 type="button"
-                className="project-ai-option"
-                aria-pressed={selectedRendering?.mode === "native"}
-                disabled={!revision.nativeRendering.available || loading}
-                onClick={() => setSelectedRendering({ mode: "native" })}
+                className="btn ghost"
+                disabled={loading}
+                onClick={() => void loadFlow(state.flowId)}
               >
-                <span>
-                  <strong>Rendu natif ONIR-CMS (sans modèle visuel)</strong>
-                  <small>
-                    {revision.nativeRendering.available
-                      ? "Assistant simple avec le rendu natif, sans installation de Starter."
-                      : (revision.nativeRendering.reason ?? "Indisponible pour ce besoin.")}
-                  </small>
-                </span>
+                Actualiser
               </button>
-            </fieldset>
-            {!state?.composition?.ready ? (
-              <div className="project-ai-actions">
+            </section>
+          ) : null}
+          {!state?.project && state?.status !== "creating" ? (
+            <section className="project-ai-card" aria-labelledby="project-ai-rendering-title">
+              <h2 id="project-ai-rendering-title">Choisir le rendu du projet</h2>
+              <p>
+                Le rendu natif crée un assistant simple ONIR-CMS sans modèle visuel. Un modèle
+                visuel permet une présentation personnalisée ; un widget nécessite un modèle visuel.
+              </p>
+              <fieldset className="project-ai-options" style={{ border: 0, padding: 0, margin: 0 }}>
+                <legend>Choix du rendu</legend>
+                {revision.templateOptions.map((template) => {
+                  const selected =
+                    selectedRendering?.mode === "template" &&
+                    selectedRendering.key === template.key &&
+                    selectedRendering.publisherId === template.publisherId &&
+                    selectedRendering.version === template.version;
+                  return (
+                    <button
+                      key={`${template.publisherId}/${template.key}@${template.version}`}
+                      type="button"
+                      className="project-ai-option"
+                      aria-pressed={selected}
+                      disabled={!template.selectable || loading}
+                      onClick={() => {
+                        setConfirmedToken(null);
+                        setSelectedRendering({
+                          mode: "template",
+                          publisherId: template.publisherId,
+                          key: template.key,
+                          version: template.version,
+                        });
+                      }}
+                    >
+                      <span>
+                        <strong>
+                          {template.name} ({template.version})
+                        </strong>
+                        <small>{template.description || "Modèle visuel disponible"}</small>
+                        <small>
+                          {template.state}
+                          {template.selectableHint ? ` — ${template.selectableHint}` : ""}
+                          {template.installationRequired && template.selectable
+                            ? " — installation explicite au moment de la création"
+                            : ""}
+                        </small>
+                      </span>
+                    </button>
+                  );
+                })}
                 <button
                   type="button"
-                  className="btn"
-                  disabled={
-                    loading || selectedRendering === null || revision.status !== "confirmed"
-                  }
-                  onClick={() => void composeAndPrepare()}
+                  className="project-ai-option"
+                  aria-pressed={selectedRendering?.mode === "native"}
+                  disabled={!revision.nativeRendering.available || loading}
+                  onClick={() => {
+                    setConfirmedToken(null);
+                    setSelectedRendering({ mode: "native" });
+                  }}
                 >
-                  Préparer mon projet
+                  <span>
+                    <strong>Rendu natif ONIR-CMS (sans modèle visuel)</strong>
+                    <small>
+                      {revision.nativeRendering.available
+                        ? "Assistant simple avec le rendu natif, sans installation de Starter."
+                        : (revision.nativeRendering.reason ?? "Indisponible pour ce besoin.")}
+                    </small>
+                  </span>
                 </button>
-                {revision.status !== "confirmed" ? (
-                  <span>Confirmez d’abord le cadrage à l’étape B.</span>
-                ) : null}
-                <button
-                  type="button"
-                  className="btn ghost"
-                  disabled={loading}
-                  onClick={() => setViewStep("prepare")}
-                >
-                  Revenir à la préparation
-                </button>
-              </div>
-            ) : null}
-            {state?.composition?.blockers.length ? (
-              <div className="project-ai-alert">
-                <strong>Ce projet ne peut pas encore être créé :</strong>
-                <ul className="project-ai-list">
-                  {state.composition.blockers.map((blocker) => (
-                    <li key={blocker}>{blocker}</li>
-                  ))}
-                </ul>
-                <button type="button" className="btn ghost" onClick={() => setViewStep("prepare")}>
-                  Revenir au cadrage
-                </button>
-              </div>
-            ) : null}
-          </section>
+              </fieldset>
+              {!state?.composition?.ready || !matchesComposition ? (
+                <div className="project-ai-actions">
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={
+                      loading || selectedRendering === null || revision.status !== "confirmed"
+                    }
+                    onClick={() => void composeAndPrepare()}
+                  >
+                    Préparer mon projet
+                  </button>
+                  {revision.status !== "confirmed" ? (
+                    <span>Confirmez d’abord le cadrage à l’étape B.</span>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    disabled={loading}
+                    onClick={resetToDescribe}
+                  >
+                    Réécrire mon besoin
+                  </button>
+                </div>
+              ) : null}
+              {state?.composition?.blockers.length ? (
+                <div className="project-ai-alert">
+                  <strong>Ce projet ne peut pas encore être créé :</strong>
+                  <ul className="project-ai-list">
+                    {state.composition.blockers.map((blocker) => (
+                      <li key={blocker}>{blocker}</li>
+                    ))}
+                  </ul>
+                  <button type="button" className="btn ghost" onClick={resetToDescribe}>
+                    Réécrire mon besoin
+                  </button>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
 
-          {state?.composition?.ready ? (
+          {state?.composition?.ready &&
+          matchesComposition &&
+          !state.project &&
+          state.status !== "creating" ? (
             <section className="project-ai-card" aria-labelledby="project-ai-summary-title">
               <h2 id="project-ai-summary-title">Vérifier le projet préparé</h2>
               <div>
@@ -776,7 +887,9 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
                     <input
                       type="checkbox"
                       checked={confirmedPlan}
-                      onChange={(event) => setConfirmedPlan(event.target.checked)}
+                      onChange={(event) =>
+                        setConfirmedToken(event.target.checked ? state.stateToken : null)
+                      }
                     />{" "}
                     Je confirme que ce récapitulatif correspond à mon projet. Le projet sera créé
                     inactif ; son activation restera explicite.
@@ -811,6 +924,14 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
                     }
                   >
                     Vérifier les dépendances
+                  </button>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    disabled={loading}
+                    onClick={resetToDescribe}
+                  >
+                    Réécrire mon besoin
                   </button>
                 </div>
               )}

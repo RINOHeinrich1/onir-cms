@@ -10,8 +10,9 @@ import { pgProjectSpecGenerationDependencies } from "@/infrastructure/project-bu
 
 export function projectCreationDependencies(): ProjectCreationOrchestratorDependencies {
   const pool = getPool();
+  const flows = pgProjectCreationFlowStore(pool);
   return {
-    flows: pgProjectCreationFlowStore(pool),
+    flows,
     framing: pgProjectFramingDependencies(pool),
     generation: pgProjectSpecGenerationDependencies(pool),
     preview: projectPreviewDependencies(true, pool),
@@ -24,7 +25,10 @@ export function projectCreationDependencies(): ProjectCreationOrchestratorDepend
     commit: async ({ actor, session, rawInput, options }) => {
       const result = await commitFinalProjectPlan(pool, actor, session, rawInput, {
         route: options.route,
-        revalidateCommit: (client, current) => options.revalidateCommit(client, current),
+        revalidateCommit: (client, current) =>
+          flows.revalidateCommitFacts(client, { ...options.facts, actorId: current.id }),
+        completeCommit: (client, current, projectId) =>
+          flows.completeCommit(client, { ...options.facts, actorId: current.id }, projectId),
       });
       return {
         projectId: result.projectId,

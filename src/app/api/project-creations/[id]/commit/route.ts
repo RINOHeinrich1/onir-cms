@@ -5,6 +5,7 @@ import {
   authorizeProjectCreation,
   projectCreationError,
   projectCreationHeaders,
+  readProjectCreationBody,
 } from "../../../_lib/project-creation-http";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +22,7 @@ export async function POST(
       actor,
       session,
       (await context.params).id,
+      await readProjectCreationBody(request),
     );
     return NextResponse.json(state, { headers: projectCreationHeaders });
   } catch (error) {

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   createProjectCreation,
   getProjectCreation,
+  listProjectCreations,
 } from "@/application/use-cases/project-creation/project-creation-orchestrator";
 import { projectCreationDependencies } from "@/infrastructure/project-creation/container";
 import {
@@ -33,10 +34,19 @@ export async function POST(request: Request): Promise<NextResponse> {
 
 export async function GET(request: Request): Promise<NextResponse> {
   try {
-    const { actor } = await authorizeProjectCreation(request);
+    const { actor, session } = await authorizeProjectCreation(request);
     const flowId = new URL(request.url).searchParams.get("parcours");
-    if (!flowId) return NextResponse.json({ error: "Parcours requis" }, { status: 400 });
-    const state = await getProjectCreation(projectCreationDependencies(), actor, flowId);
+    if (!flowId)
+      return NextResponse.json(
+        { flows: await listProjectCreations(projectCreationDependencies(), actor) },
+        { headers: projectCreationHeaders },
+      );
+    const state = await getProjectCreation(
+      projectCreationDependencies(),
+      actor,
+      flowId,
+      session.id,
+    );
     return NextResponse.json(state, { headers: projectCreationHeaders });
   } catch (error) {
     return projectCreationError(error);

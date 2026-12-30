@@ -1,4 +1,3 @@
-import type { PoolClient } from "pg";
 import type { ProjectReusedResourceProvenance } from "@/domain/project-bundle/reuse-provenance";
 
 export type ProjectCreationStatus =
@@ -19,6 +18,7 @@ export type ProjectCreationRendering =
 
 export type ProjectCreationFlow = Readonly<{
   id: string;
+  stateToken: string;
   organizationId: string;
   actorId: string;
   authSessionId: string;
@@ -62,7 +62,6 @@ export type ProjectCreationFlowPatch = Readonly<{
   planBasisHash?: string | null;
   planHash?: string | null;
   choices?: readonly unknown[];
-  projectId?: string | null;
   errorCode?: string | null;
 }>;
 
@@ -70,6 +69,11 @@ export type CommitFactRevalidationInput = Readonly<{
   organizationId: string;
   actorId: string;
   flowId: string;
+  stateToken: string;
+  planHash: string;
+  planBasisHash: string;
+  commitIdempotencyKey: string;
+  expectedResources: readonly ProjectReusedResourceProvenance[];
   revisionId: string;
   revisionNumber: number;
   revisionDigest: string;
@@ -81,20 +85,13 @@ export interface ProjectCreationFlowStore {
     input: CreateProjectCreationFlowInput,
   ): Promise<Readonly<{ kind: "created" | "existing"; flow: ProjectCreationFlow }>>;
   get(organizationId: string, actorId: string, flowId: string): Promise<ProjectCreationFlow | null>;
+  listPending(organizationId: string, actorId: string): Promise<readonly ProjectCreationFlow[]>;
   update(
     organizationId: string,
     actorId: string,
     flowId: string,
+    expectedState: string,
     patch: ProjectCreationFlowPatch,
-  ): Promise<ProjectCreationFlow | null>;
-  saveReuseProvenance(
-    organizationId: string,
-    actorId: string,
-    flowId: string,
-    revisionId: string,
-    generationHash: string,
-    resources: readonly ProjectReusedResourceProvenance[],
-  ): Promise<void>;
-  /** Exécuté DANS la transaction de commit (client fourni, RLS tenant). */
-  revalidateCommitFacts(client: PoolClient, input: CommitFactRevalidationInput): Promise<void>;
+    provenance?: readonly ProjectReusedResourceProvenance[],
+  ): Promise<ProjectCreationFlow>;
 }

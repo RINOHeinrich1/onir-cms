@@ -15,11 +15,12 @@ export async function GET(
   context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
   try {
-    const { actor } = await authorizeProjectCreation(request);
+    const { actor, session } = await authorizeProjectCreation(request);
     const state = await getProjectCreation(
       projectCreationDependencies(),
       actor,
       (await context.params).id,
+      session.id,
     );
     return NextResponse.json(state, { headers: projectCreationHeaders });
   } catch (error) {

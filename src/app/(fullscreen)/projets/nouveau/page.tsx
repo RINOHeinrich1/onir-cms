@@ -14,7 +14,12 @@ export default async function NewProjectAiPage({
 }) {
   const context = await getSessionContext();
   if (context === null) redirect("/login");
-  if (!actorCan(context.actor, "links:create")) redirect("/liens");
+  if (
+    !actorCan(context.actor, "links:create") ||
+    !actorCan(context.actor, "project:read") ||
+    !actorCan(context.actor, "project:write")
+  )
+    redirect("/liens");
   const raw = (await searchParams).parcours;
   const initialFlowId = typeof raw === "string" && raw.length > 0 ? raw : null;
   return <ProjectCreationWizard initialFlowId={initialFlowId} />;

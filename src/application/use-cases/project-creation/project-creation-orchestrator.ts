@@ -1,7 +1,8 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { type Actor, organizationOf } from "@/application/actor";
 import { ConflictError, ForbiddenError, ValidationError } from "@/application/errors";
 import type {
+  CommitFactRevalidationInput,
   ProjectCreationFlow,
   ProjectCreationFlowStore,
   ProjectCreationRendering,
@@ -32,7 +33,6 @@ import {
 import { resolveProjectFinalPlan } from "@/application/use-cases/project-bundle/resolve-final-plan";
 import type {
   ProjectFramingResult,
-  ProjectFramingRevisionRef,
   ProjectTemplateRecommendation,
 } from "@/domain/project-bundle/brief-framing";
 import { effectiveCriteria } from "@/domain/project-bundle/creation-decisions";
@@ -43,7 +43,6 @@ import type { ProjectSpecGenerationResult } from "@/domain/project-bundle/spec-g
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const IDEMPOTENCY = /^[A-Za-z0-9_.:-]{8,160}$/;
-const SHA256 = /^[a-f0-9]{64}$/;
 
 export type ProjectCreationCommitPort = (input: {
   actor: Actor;
@@ -51,7 +50,7 @@ export type ProjectCreationCommitPort = (input: {
   rawInput: unknown;
   options: {
     route: "ai_creation";
-    revalidateCommit: (client: unknown, current: Actor) => Promise<void>;
+    facts: CommitFactRevalidationInput;
   };
 }) => Promise<{
   projectId: string;
@@ -225,7 +224,7 @@ function blockersFromGeneration(result: ProjectSpecGenerationResult): string[] {
 
 function planSummary(plan: ProjectResolutionPlan): string[] {
   if (!("operations" in plan)) return [];
-  return plan.operations.map((operation) => {
+  const operations = plan.operations.map((operation) => {
     const action = ACTION_LABEL[operation.action] ?? "Appliquer l'opération prévue";
     const subject = operation.subject;
     const detail =
@@ -234,6 +233,30 @@ function planSummary(plan: ProjectResolutionPlan): string[] {
         : "";
     return `${action}${detail}`;
   });
+  const accessLabels: Record<string, string> = {
+    anonymous: "accès anonyme",
+    contact: "identification par contact",
+    otp: "code temporaire",
+    internal: "accès interne",
+    registered: "compte utilisateur",
+  };
+  const channels = (["page", "widget"] as const).map((surface) => {
+    const channel = plan.channels[surface];
+    const label = surface === "page" ? "Page" : "Widget";
+    return `${label} : ${channel.enabled ? (accessLabels[channel.identificationMode] ?? channel.identificationMode) : "désactivé"}`;
+  });
+  return [
+    ...channels,
+    ...(Object.values(plan.channels).some(
+      (channel) => channel.enabled && channel.identificationMode === "registered",
+    )
+      ? [
+          `Approbation des inscriptions : ${plan.registration.approvalRequired ? "requise" : "non requise"}`,
+          `Double authentification : ${plan.registration.twoFactorRequired ? "requise" : "non requise"}`,
+        ]
+      : []),
+    ...operations,
+  ];
 }
 
 function publicChoices(result: Awaited<ReturnType<typeof resolveProjectFinalPlan>>) {
@@ -274,6 +297,7 @@ function statusForFramingResult(
 
 export type ProjectCreationPublicState = Readonly<{
   flowId: string;
+  stateToken: string;
   status: ProjectCreationStatus;
   request: string;
   revision: Readonly<{
@@ -343,7 +367,9 @@ export async function createProjectCreation(
     )
   )
     throw new ValidationError("Demande de création invalide");
-  const request = String((rawInput as { request?: unknown }).request ?? "").trim();
+  const rawRequest = (rawInput as { request?: unknown }).request;
+  if (typeof rawRequest !== "string") throw new ValidationError("Demande de création invalide");
+  const request = rawRequest.trim();
   if (request.length < 5 || request.length > 4000)
     throw new ValidationError("Décrivez votre besoin en quelques phrases (5 à 4000 caractères).");
   const orientationRaw = (rawInput as { orientation?: unknown }).orientation;
@@ -355,14 +381,15 @@ export async function createProjectCreation(
         : null;
   if (orientationRaw !== undefined && orientationRaw !== null && orientation === null)
     throw new ValidationError("Orientation de projet invalide");
+  const canonicalRequest =
+    orientation === null ? request : `${request}\nOrientation souhaitée : ${orientation}`;
   const idempotencyKey =
     headerIdempotencyKey !== undefined &&
     headerIdempotencyKey !== null &&
     headerIdempotencyKey !== ""
       ? headerIdempotencyKey
-      : (await import("node:crypto"))
-          .createHash("sha256")
-          .update(`${organizationId}:${actor.id}:${request}`)
+      : createHash("sha256")
+          .update(JSON.stringify([organizationId, actor.id, canonicalRequest]))
           .digest("hex");
   if (!IDEMPOTENCY.test(idempotencyKey))
     throw new ValidationError("Clé d'idempotence de parcours invalide");
@@ -371,12 +398,21 @@ export async function createProjectCreation(
     organizationId,
     actorId: actor.id,
     authSessionId: authSession.id,
-    request: orientation === null ? request : `${request}\nOrientation souhaitée : ${orientation}`,
+    request: canonicalRequest,
     idempotencyKey,
     commitIdempotencyKey: randomUUID(),
   });
-  let flow = created.flow;
-  if (flow.authSessionId !== authSession.id) throw new ForbiddenError();
+  return resumeFraming(deps, actor, authSession.id, created.flow);
+}
+
+async function resumeFraming(
+  deps: ProjectCreationOrchestratorDependencies,
+  actor: Actor,
+  authSessionId: string,
+  initial: ProjectCreationFlow,
+): Promise<ProjectCreationPublicState> {
+  const organizationId = organizationOf(actor);
+  let flow = initial;
   if (flow.projectId !== null) return publicState(deps, actor, flow);
   const current = await deps.framing.revisions.getCurrent(organizationId, actor.id, flow.id);
   if (current === null && (flow.status === "described" || flow.status === "failed")) {
@@ -385,29 +421,15 @@ export async function createProjectCreation(
       request: flow.request,
       target: null,
     });
-    flow =
-      (await deps.flows.update(organizationId, actor.id, flow.id, {
-        revisionId: framed.revision.id,
-        revisionNumber: framed.revision.revisionNumber,
-        revisionDigest: framed.revision.canonicalDigest,
-        status: framed.framing.openQuestions.length > 0 ? "needs_clarification" : "revision_ready",
-        errorCode: null,
-      })) ?? flow;
-  } else if (current !== null && flow.revisionId !== current.id) {
-    flow =
-      (await deps.flows.update(organizationId, actor.id, flow.id, {
-        revisionId: current.id,
-        revisionNumber: current.revisionNumber,
-        revisionDigest: current.canonicalDigest,
-        status: statusForRevision(current),
-        errorCode: null,
-      })) ?? flow;
-  } else if (current !== null && flow.status === "failed" && flow.projectId === null) {
-    flow =
-      (await deps.flows.update(organizationId, actor.id, flow.id, {
-        status: statusForRevision(current),
-        errorCode: null,
-      })) ?? flow;
+    flow = await deps.flows.update(organizationId, actor.id, flow.id, flow.stateToken, {
+      revisionId: framed.revision.id,
+      revisionNumber: framed.revision.revisionNumber,
+      revisionDigest: framed.revision.canonicalDigest,
+      status: framed.framing.openQuestions.length > 0 ? "needs_clarification" : "revision_ready",
+      errorCode: null,
+    });
+  } else if (current !== null) {
+    return getProjectCreation(deps, actor, flow.id, authSessionId);
   }
   return publicState(deps, actor, flow);
 }
@@ -424,36 +446,124 @@ async function loadFlow(
   return flow;
 }
 
+/** The token identifies the rendered server state, not authority to change it. */
+function transitionInput(flow: ProjectCreationFlow, rawInput: unknown): Record<string, unknown> {
+  if (rawInput === null || typeof rawInput !== "object" || Array.isArray(rawInput))
+    throw new ValidationError("Transition de parcours invalide");
+  const { expectedState, ...input } = rawInput as Record<string, unknown>;
+  if (typeof expectedState !== "string" || !UUID.test(expectedState))
+    throw new ValidationError("Version de parcours requise");
+  if (flow.stateToken !== expectedState)
+    throw new ConflictError("Parcours modifié. Rechargez avant de continuer.");
+  if (flow.status === "creating" || flow.status === "created" || flow.projectId !== null)
+    throw new ConflictError("Ce parcours ne peut plus être modifié");
+  return input;
+}
+
+export async function listProjectCreations(
+  deps: ProjectCreationOrchestratorDependencies,
+  actor: Actor,
+) {
+  const flows = await deps.flows.listPending(organizationOf(actor), actor.id);
+  return flows.map((flow) => ({
+    flowId: flow.id,
+    title: flow.request.slice(0, 120),
+    updatedAt: flow.updatedAt,
+  }));
+}
+
+export async function resumeProjectCreation(
+  deps: ProjectCreationOrchestratorDependencies,
+  actor: Actor,
+  authSessionId: string,
+  flowId: string,
+  rawInput: unknown,
+): Promise<ProjectCreationPublicState> {
+  const flow = await loadFlow(deps, actor, flowId);
+  if (Object.keys(transitionInput(flow, rawInput)).length !== 0)
+    throw new ValidationError("Reprise de parcours invalide");
+  return resumeFraming(deps, actor, authSessionId, flow);
+}
+
 export async function getProjectCreation(
   deps: ProjectCreationOrchestratorDependencies,
   actor: Actor,
   flowId: string,
+  authSessionId: string,
 ): Promise<ProjectCreationPublicState> {
-  const flow = await loadFlow(deps, actor, flowId);
+  const org = organizationOf(actor);
+  let flow = await loadFlow(deps, actor, flowId);
+  if (flow.projectId !== null || flow.status === "creating") return publicState(deps, actor, flow);
+  // Recover an already persisted D2 revision if the application response/update was lost.
+  const current = await deps.framing.revisions.getCurrent(org, actor.id, flow.id);
   if (
-    flow.status === "plan_ready" &&
+    current &&
+    (flow.revisionId !== current.id ||
+      flow.revisionDigest !== current.canonicalDigest ||
+      (current.status === "confirmed" &&
+        ["described", "revision_ready", "needs_clarification"].includes(flow.status)))
+  ) {
+    flow = await deps.flows.update(org, actor.id, flow.id, flow.stateToken, {
+      revisionId: current.id,
+      revisionNumber: current.revisionNumber,
+      revisionDigest: current.canonicalDigest,
+      status: statusForRevision(current),
+      generationHash: null,
+      rendering: null,
+      selectedTemplate: null,
+      planBasisHash: null,
+      planHash: null,
+      choices: [],
+      errorCode: null,
+    });
+  }
+  if (
+    (flow.status === "plan_ready" || flow.status === "choices_required") &&
     flow.generationHash !== null &&
-    flow.planBasisHash !== null &&
-    flow.planHash !== null
+    flow.planBasisHash !== null
   ) {
     const generation = await deps.generation.store.find(
-      generationKey(organizationOf(actor), actor.id, flow.id, flow.generationHash),
+      generationKey(org, actor.id, flow.id, flow.generationHash),
     );
-    if (generation?.bundle !== null && generation?.bundle !== undefined) {
+    if (
+      generation?.bundle &&
+      generation.status === "spec_valid" &&
+      current?.id === generation.revision?.id &&
+      current?.status === "confirmed"
+    ) {
       const resolved = await resolveProjectFinalPlan(
         deps.preview,
         actor,
-        flow.authSessionId,
+        authSessionId,
         JSON.stringify({
           bundle: generation.bundle,
           choices: flow.choices,
-          basisHash: flow.planBasisHash,
+          ...(flow.choices.length > 0 ? { basisHash: flow.planBasisHash } : {}),
         }),
         undefined,
-        (planHash) => deps.signPlanReceipt(actor, flow.authSessionId, planHash),
+        (planHash) => deps.signPlanReceipt(actor, authSessionId, planHash),
       );
-      if (resolved.ok) return publicState(deps, actor, flow, { resolved });
+      if (
+        resolved.ok &&
+        resolved.draft.basisHash === flow.planBasisHash &&
+        ((flow.status === "plan_ready" &&
+          resolved.plan.status === "confirmation_required" &&
+          resolved.plan.planHash === flow.planHash) ||
+          (flow.status === "choices_required" && resolved.plan.status === "choices_required"))
+      ) {
+        if (resolved.plan.status === "confirmation_required")
+          assertReuseOperations(generation, resolved.plan);
+        return publicState(deps, actor, flow, { resolved });
+      }
     }
+    // Never display a newly computed summary under an older confirmation token.
+    flow = await deps.flows.update(org, actor.id, flow.id, flow.stateToken, {
+      status: "composed",
+      planHash: null,
+      planBasisHash: null,
+      choices: [],
+      errorCode: "plan_changed",
+    });
   }
   return publicState(deps, actor, flow);
 }
@@ -465,6 +575,7 @@ export async function answerProjectCreation(
   rawInput: unknown,
 ): Promise<ProjectCreationPublicState> {
   const flow = await loadFlow(deps, actor, flowId);
+  rawInput = transitionInput(flow, rawInput);
   if (
     rawInput === null ||
     typeof rawInput !== "object" ||
@@ -487,8 +598,12 @@ export async function answerProjectCreation(
     questionId: input.questionId,
     answer: input.answer,
   });
-  const updated =
-    (await deps.flows.update(organizationOf(actor), actor.id, flow.id, {
+  const updated = await deps.flows.update(
+    organizationOf(actor),
+    actor.id,
+    flow.id,
+    flow.stateToken,
+    {
       revisionId: result.revision.id,
       revisionNumber: result.revision.revisionNumber,
       revisionDigest: result.revision.canonicalDigest,
@@ -498,7 +613,8 @@ export async function answerProjectCreation(
       planHash: null,
       choices: [],
       errorCode: null,
-    })) ?? flow;
+    },
+  );
   return publicState(deps, actor, updated);
 }
 
@@ -509,6 +625,7 @@ export async function selectProjectCreation(
   rawInput: unknown,
 ): Promise<ProjectCreationPublicState> {
   const flow = await loadFlow(deps, actor, flowId);
+  rawInput = transitionInput(flow, rawInput);
   if (
     rawInput === null ||
     typeof rawInput !== "object" ||
@@ -531,8 +648,12 @@ export async function selectProjectCreation(
     questionId: input.questionId,
     optionId: input.optionId,
   });
-  const updated =
-    (await deps.flows.update(organizationOf(actor), actor.id, flow.id, {
+  const updated = await deps.flows.update(
+    organizationOf(actor),
+    actor.id,
+    flow.id,
+    flow.stateToken,
+    {
       revisionId: result.revision.id,
       revisionNumber: result.revision.revisionNumber,
       revisionDigest: result.revision.canonicalDigest,
@@ -542,7 +663,8 @@ export async function selectProjectCreation(
       planHash: null,
       choices: [],
       errorCode: null,
-    })) ?? flow;
+    },
+  );
   return publicState(deps, actor, updated);
 }
 
@@ -553,6 +675,7 @@ export async function confirmProjectCreation(
   rawInput: unknown,
 ): Promise<ProjectCreationPublicState> {
   const flow = await loadFlow(deps, actor, flowId);
+  rawInput = transitionInput(flow, rawInput);
   if (
     rawInput === null ||
     typeof rawInput !== "object" ||
@@ -577,8 +700,12 @@ export async function confirmProjectCreation(
     expectedRevision: input.expectedRevision as number,
     ...(input.acceptedDeferred === undefined ? {} : { acceptedDeferred: input.acceptedDeferred }),
   });
-  const updated =
-    (await deps.flows.update(organizationOf(actor), actor.id, flow.id, {
+  const updated = await deps.flows.update(
+    organizationOf(actor),
+    actor.id,
+    flow.id,
+    flow.stateToken,
+    {
       revisionId: result.revision.id,
       revisionNumber: result.revision.revisionNumber,
       revisionDigest: result.revision.canonicalDigest,
@@ -588,7 +715,8 @@ export async function confirmProjectCreation(
       planHash: null,
       choices: [],
       errorCode: null,
-    })) ?? flow;
+    },
+  );
   return publicState(deps, actor, updated);
 }
 
@@ -600,6 +728,7 @@ export async function composeProjectCreation(
 ): Promise<ProjectCreationPublicState> {
   const organizationId = organizationOf(actor);
   const flow = await loadFlow(deps, actor, flowId);
+  rawInput = transitionInput(flow, rawInput);
   if (
     rawInput === null ||
     typeof rawInput !== "object" ||
@@ -670,14 +799,24 @@ export async function composeProjectCreation(
   const generated = await generateProjectSpec(deps.generation, actor, generationInput);
   if (generated.generationHash === null) {
     const blockers = blockersFromGeneration(generated);
-    await deps.flows.update(organizationId, actor.id, flow.id, {
+    await deps.flows.update(organizationId, actor.id, flow.id, flow.stateToken, {
       status: "failed",
+      generationHash: null,
+      rendering: null,
+      selectedTemplate: null,
+      planBasisHash: null,
+      planHash: null,
+      choices: [],
       errorCode: "composition_blocked",
     });
     throw new ValidationError(blockers[0] ?? "Le projet ne peut pas être préparé avec ces choix.");
   }
-  const updated =
-    (await deps.flows.update(organizationId, actor.id, flow.id, {
+  const updated = await deps.flows.update(
+    organizationId,
+    actor.id,
+    flow.id,
+    flow.stateToken,
+    {
       generationHash: generated.generationHash,
       revisionId: current.id,
       revisionNumber: current.revisionNumber,
@@ -696,14 +835,8 @@ export async function composeProjectCreation(
       planHash: null,
       choices: [],
       errorCode: null,
-    })) ?? flow;
-  await deps.flows.saveReuseProvenance(
-    organizationId,
-    actor.id,
-    flow.id,
-    current.id,
-    generated.generationHash,
-    generated.reusedResources ?? [],
+    },
+    generated.reusedResources,
   );
   return publicState(deps, actor, updated);
 }
@@ -717,6 +850,7 @@ export async function resolveProjectCreation(
 ): Promise<ProjectCreationPublicState> {
   const organizationId = organizationOf(actor);
   const flow = await loadFlow(deps, actor, flowId);
+  rawInput = transitionInput(flow, rawInput);
   if (flow.generationHash === null || flow.revisionId === null || flow.revisionDigest === null)
     throw new ConflictError("Composez d'abord le projet.");
   if (
@@ -784,30 +918,52 @@ export async function resolveProjectCreation(
     throw new ValidationError("Une vérification native bloque encore la préparation du projet.");
   }
   if (resolved.plan.status === "choices_required") {
-    const updated =
-      (await deps.flows.update(organizationId, actor.id, flow.id, {
-        planBasisHash: resolved.draft.basisHash,
-        planHash: null,
-        choices: [],
-        status: "choices_required",
-        errorCode: null,
-      })) ?? flow;
+    const updated = await deps.flows.update(organizationId, actor.id, flow.id, flow.stateToken, {
+      planBasisHash: resolved.draft.basisHash,
+      planHash: null,
+      choices: [],
+      status: "choices_required",
+      errorCode: null,
+    });
     return publicState(deps, actor, updated, {
       resolved,
     });
   }
   if (resolved.plan.status === "confirmation_required") {
-    const updated =
-      (await deps.flows.update(organizationId, actor.id, flow.id, {
-        planBasisHash: resolved.draft.basisHash,
-        planHash: resolved.plan.planHash,
-        choices,
-        status: "plan_ready",
-        errorCode: null,
-      })) ?? flow;
+    assertReuseOperations(generation, resolved.plan);
+    const updated = await deps.flows.update(organizationId, actor.id, flow.id, flow.stateToken, {
+      planBasisHash: resolved.draft.basisHash,
+      planHash: resolved.plan.planHash,
+      choices,
+      status: "plan_ready",
+      errorCode: null,
+    });
     return publicState(deps, actor, updated, { resolved });
   }
   throw new ValidationError("Le plan final doit être confirmé via le parcours de création.");
+}
+
+function assertReuseOperations(
+  generation: ProjectSpecGenerationResult,
+  plan: Extract<
+    ProjectResolutionPlan,
+    { status: "confirmation_required" | "ready" | "confirmed_requires_secrets" }
+  >,
+): void {
+  for (const resource of generation.reusedResources) {
+    if (
+      !plan.operations.some(
+        (operation) =>
+          operation.action === "reuse_model" &&
+          "ref" in operation.subject &&
+          operation.subject.kind === "model" &&
+          operation.subject.ref === resource.portableRef,
+      )
+    )
+      throw new ConflictError(
+        "Une ressource à réutiliser ne peut plus être conservée. Révisez le projet.",
+      );
+  }
 }
 
 export async function commitProjectCreation(
@@ -815,10 +971,21 @@ export async function commitProjectCreation(
   actor: Actor,
   authSession: Session,
   flowId: string,
+  rawInput: unknown,
 ): Promise<ProjectCreationPublicState> {
   const organizationId = organizationOf(actor);
   const flow = await loadFlow(deps, actor, flowId);
+  if (
+    rawInput === null ||
+    typeof rawInput !== "object" ||
+    Array.isArray(rawInput) ||
+    Object.keys(rawInput).length !== 1 ||
+    typeof (rawInput as { expectedState?: unknown }).expectedState !== "string" ||
+    !UUID.test((rawInput as { expectedState: string }).expectedState)
+  )
+    throw new ValidationError("Confirmation du récapitulatif requise");
   if (flow.projectId !== null) return publicState(deps, actor, flow);
+  transitionInput(flow, rawInput);
   if (
     flow.status !== "plan_ready" ||
     flow.planHash === null ||
@@ -878,60 +1045,41 @@ export async function commitProjectCreation(
     throw new ValidationError(
       "Des secrets sont requis ; leur saisie n'est pas disponible dans ce parcours.",
     );
-  await deps.flows.update(organizationId, actor.id, flow.id, {
-    status: "creating",
-    errorCode: null,
+  assertReuseOperations(generation, confirmed.plan);
+  const facts: CommitFactRevalidationInput = {
+    organizationId,
+    actorId: actor.id,
+    flowId: flow.id,
+    stateToken: flow.stateToken,
+    revisionId: flow.revisionId,
+    revisionNumber: flow.revisionNumber,
+    revisionDigest: flow.revisionDigest,
+    generationHash: flow.generationHash,
+    planHash: flow.planHash,
+    planBasisHash: flow.planBasisHash,
+    commitIdempotencyKey: flow.commitIdempotencyKey,
+    expectedResources: generation.reusedResources,
+  };
+  // No pre-commit 'creating' write. The native transaction owns both journal
+  // and flow completion; an exception cannot leave an orphaned workflow state.
+  const result = await deps.commit({
+    actor,
+    session: authSession,
+    rawInput: {
+      bundle: generation.bundle,
+      choices,
+      basisHash: flow.planBasisHash,
+      planHash: flow.planHash,
+      confirmation: confirmed.plan.confirmation,
+      idempotencyKey: flow.commitIdempotencyKey,
+      secretValues: [],
+    },
+    options: { route: "ai_creation", facts },
   });
-  try {
-    const result = await deps.commit({
-      actor,
-      session: authSession,
-      rawInput: {
-        bundle: generation.bundle,
-        choices,
-        basisHash: flow.planBasisHash,
-        planHash: flow.planHash,
-        confirmation: confirmed.plan.confirmation,
-        idempotencyKey: flow.commitIdempotencyKey,
-        secretValues: [],
-      },
-      options: {
-        route: "ai_creation",
-        revalidateCommit: async (client, currentActor) => {
-          await deps.flows.revalidateCommitFacts(
-            client as Parameters<ProjectCreationFlowStore["revalidateCommitFacts"]>[0],
-            {
-              organizationId,
-              actorId: currentActor.id,
-              flowId: flow.id,
-              revisionId: flow.revisionId as string,
-              revisionNumber: flow.revisionNumber as number,
-              revisionDigest: flow.revisionDigest as string,
-              generationHash: flow.generationHash as string,
-            },
-          );
-        },
-      },
-    });
-    const updated =
-      (await deps.flows.update(organizationId, actor.id, flow.id, {
-        status: "created",
-        projectId: result.projectId,
-        errorCode: null,
-      })) ?? flow;
-    return publicState(deps, actor, updated);
-  } catch (error) {
-    await deps.flows.update(organizationId, actor.id, flow.id, {
-      status: "failed",
-      errorCode:
-        error instanceof ConflictError
-          ? "commit_conflict"
-          : error instanceof ValidationError
-            ? "commit_validation"
-            : "commit_failed",
-    });
-    throw error;
-  }
+  const completed = await loadFlow(deps, actor, flow.id);
+  if (completed.status !== "created" || completed.projectId !== result.projectId)
+    throw new ConflictError("Résultat de commit incohérent avec le parcours");
+  return publicState(deps, actor, completed);
 }
 
 async function publicState(
@@ -997,15 +1145,9 @@ async function publicState(
       };
     }
   }
-  if (plan === null && flow.planHash !== null && transient === undefined) {
-    plan = {
-      status: "plan_ready",
-      choices: [],
-      summary: ["Plan final prêt à confirmer."],
-    };
-  }
   return {
     flowId: flow.id,
+    stateToken: flow.stateToken,
     status: flow.status,
     request: flow.request,
     revision: revisionPublic,
@@ -1018,7 +1160,7 @@ async function publicState(
             id: flow.projectId,
             previewPath: `/liens/${flow.projectId}/apercu`,
             configurationPath: `/liens/${flow.projectId}/modifier`,
-            activationPath: `/liens/${flow.projectId}`,
+            activationPath: "/liens",
           },
   };
 }

@@ -80,6 +80,8 @@ export type ProjectFinalCommitOptions = Readonly<{
   /** Revalidation interne (ex. provenance de réutilisation R2) exécutée DANS
    * la transaction sérialisable du commit, après vérification du plan. */
   revalidateCommit?: (client: PoolClient, current: Actor) => Promise<void>;
+  /** Internal completion in the same transaction as the native commit journal. */
+  completeCommit?: (client: PoolClient, current: Actor, projectId: string) => Promise<void>;
   /** Internal test/worker seam; no HTTP route exposes these options. */
   storage?: PreparedMediaStorage;
   cache?: ImportCommitCache | null;
@@ -468,6 +470,8 @@ export async function commitFinalProjectPlan(
         status: 201,
       });
       if (archive !== null) await markProjectArchiveCommitted(client, archive.fence);
+      if (options.completeCommit !== undefined)
+        await options.completeCommit(client, current, stored.projectId);
       if (
         !verifyProjectPlanReceipt(
           secret,

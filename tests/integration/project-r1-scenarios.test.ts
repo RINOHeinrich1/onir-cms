@@ -19,6 +19,8 @@ import {
   composeProjectCreation,
   confirmProjectCreation,
   createProjectCreation,
+  getProjectCreation,
+  type ProjectCreationOrchestratorDependencies,
   resolveProjectCreation,
 } from "@/application/use-cases/project-creation/project-creation-orchestrator";
 import { mimeByExtension } from "@/domain/entities/visual-template";
@@ -473,31 +475,27 @@ async function commitGenerated(fixture: Fixture, bundle: unknown) {
   return { first, review, confirmed, rawInput, result };
 }
 
-function orchestratorDependencies() {
+function orchestratorDependencies(
+  failAfterCompletion = false,
+): ProjectCreationOrchestratorDependencies {
+  const flows = pgProjectCreationFlowStore(runtime);
   return {
-    flows: pgProjectCreationFlowStore(runtime),
+    flows,
     framing: pgProjectFramingDependencies(runtime),
     generation: pgProjectSpecGenerationDependencies(runtime),
     preview: projectPreviewDependencies(true, runtime),
-    signPlanReceipt: async (actor: Actor, authSessionId: string, planHash: string) =>
+    signPlanReceipt: async (actor, authSessionId, planHash) =>
       issueProjectPlanReceipt(sessionSecret(), { actor, sessionId: authSessionId, planHash }),
-    commit: async ({
-      actor,
-      session,
-      rawInput,
-      options,
-    }: {
-      actor: Actor;
-      session: Session;
-      rawInput: unknown;
-      options: {
-        route: "ai_creation";
-        revalidateCommit: (client: unknown, current: Actor) => Promise<void>;
-      };
-    }) => {
+    commit: async ({ actor, session, rawInput, options }) => {
       const result = await commitFinalProjectPlan(runtime, actor, session, rawInput, {
         route: options.route,
-        revalidateCommit: (client, current) => options.revalidateCommit(client, current),
+        revalidateCommit: (client, current) =>
+          flows.revalidateCommitFacts(client, { ...options.facts, actorId: current.id }),
+        completeCommit: async (client, current, projectId) => {
+          await flows.completeCommit(client, { ...options.facts, actorId: current.id }, projectId);
+          if (failAfterCompletion)
+            throw new Error("Injected transaction failure after flow completion");
+        },
       });
       return {
         projectId: result.projectId,
@@ -514,7 +512,9 @@ async function resolveAllChoices(
   fixture: Fixture,
   flowId: string,
 ) {
+  const current = await getProjectCreation(deps, fixture.actor, flowId, fixture.session.id);
   let state = await resolveProjectCreation(deps, fixture.actor, fixture.session, flowId, {
+    expectedState: current.stateToken,
     choices: [],
   });
   for (let round = 0; round < 5 && state.plan?.status === "choices_required"; round += 1) {
@@ -523,6 +523,7 @@ async function resolveAllChoices(
       action: choice.options[0]!.action,
     }));
     state = await resolveProjectCreation(deps, fixture.actor, fixture.session, flowId, {
+      expectedState: state.stateToken,
       choices,
     });
   }
@@ -1141,6 +1142,7 @@ describe("R1 — moteur de composition de bout en bout", () => {
     expect(replay.flowId).toBe(created.flowId);
     expect(requests).toHaveLength(1);
     const confirmed = await confirmProjectCreation(deps, fixture.actor, created.flowId, {
+      expectedState: created.stateToken,
       revisionId: created.revision!.id,
       expectedRevision: created.revision!.number,
     });
@@ -1174,6 +1176,7 @@ describe("R1 — moteur de composition de bout en bout", () => {
       30,
     );
     const composed = await composeProjectCreation(deps, fixture.actor, created.flowId, {
+      expectedState: confirmed.stateToken,
       revisionId: confirmed.revision!.id,
       rendering: { mode: "native" },
     });
@@ -1187,21 +1190,125 @@ describe("R1 — moteur de composition de bout en bout", () => {
     const resolved = await resolveAllChoices(deps, fixture, created.flowId);
     expect(resolved.plan?.status).toBe("plan_ready");
     expect(resolved.plan?.summary.length).toBeGreaterThan(0);
-    const committed = await commitProjectCreation(
+    await expect(
+      commitProjectCreation(deps, fixture.actor, fixture.session, created.flowId, {}),
+    ).rejects.toThrow("Confirmation");
+    await expect(
+      createProjectCreation(
+        deps,
+        fixture.actor,
+        fixture.session,
+        { request: "Une autre demande réelle." },
+        idempotency,
+      ),
+    ).rejects.toBeInstanceOf(ConflictError);
+
+    const resumedInAnotherSession = await getProjectCreation(
       deps,
       fixture.actor,
-      fixture.session,
       created.flowId,
+      randomUUID(),
+    );
+    expect(resumedInAnotherSession.plan).toBeNull();
+    expect(resumedInAnotherSession.status).toBe("composed");
+    expect(requests).toHaveLength(1);
+    // An actual second review invalidates the first displayed state.
+    const reReviewed = await resolveAllChoices(deps, fixture, created.flowId);
+    expect(reReviewed.stateToken).not.toBe(resolved.stateToken);
+    await expect(
+      commitProjectCreation(deps, fixture.actor, fixture.session, created.flowId, {
+        expectedState: resolved.stateToken,
+      }),
+    ).rejects.toBeInstanceOf(ConflictError);
+
+    const confirmation = { expectedState: reReviewed.stateToken };
+    // Inject a concurrent application transition between plan reconstruction and commit.
+    const racing = {
+      ...deps,
+      commit: async (input: Parameters<ProjectCreationOrchestratorDependencies["commit"]>[0]) => {
+        await deps.flows.update(
+          fixture.org,
+          fixture.actor.id,
+          created.flowId,
+          reReviewed.stateToken,
+          {
+            status: "composed",
+            planHash: null,
+            planBasisHash: null,
+            choices: [],
+          },
+        );
+        return deps.commit(input);
+      },
+    };
+    await expect(
+      commitProjectCreation(racing, fixture.actor, fixture.session, created.flowId, confirmation),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(
+      (await owner.query("SELECT id FROM chat_links WHERE organization_id=$1", [fixture.org]))
+        .rowCount,
+    ).toBe(0);
+
+    const ready = await resolveAllChoices(deps, fixture, created.flowId);
+    const input = { expectedState: ready.stateToken };
+    await expect(
+      commitProjectCreation(
+        orchestratorDependencies(true),
+        fixture.actor,
+        fixture.session,
+        created.flowId,
+        input,
+      ),
+    ).rejects.toThrow("Injected transaction failure");
+    expect(
+      (await owner.query("SELECT id FROM chat_links WHERE organization_id=$1", [fixture.org]))
+        .rowCount,
+    ).toBe(0);
+    expect(
+      (await getProjectCreation(deps, fixture.actor, created.flowId, fixture.session.id)).status,
+    ).toBe("plan_ready");
+    expect(
+      (
+        await owner.query(
+          "SELECT project_id FROM project_final_plan_commits WHERE organization_id=$1",
+          [fixture.org],
+        )
+      ).rowCount,
+    ).toBe(0);
+
+    // Simulate the native commit succeeding, but its caller never gets the response.
+    const lostResponse = {
+      ...deps,
+      commit: async (args: Parameters<ProjectCreationOrchestratorDependencies["commit"]>[0]) => {
+        await deps.commit(args);
+        throw new Error("Injected lost response");
+      },
+    };
+    await expect(
+      commitProjectCreation(lostResponse, fixture.actor, fixture.session, created.flowId, input),
+    ).rejects.toThrow("Injected lost response");
+    const committed = await getProjectCreation(
+      deps,
+      fixture.actor,
+      created.flowId,
+      fixture.session.id,
     );
     expect(committed.status).toBe("created");
     expect(committed.project?.id).toBeTruthy();
+    expect(committed.project?.activationPath).toBe("/liens");
     const replayCommit = await commitProjectCreation(
       deps,
       fixture.actor,
       fixture.session,
       created.flowId,
+      input,
     );
     expect(replayCommit.project?.id).toBe(committed.project?.id);
+    expect(
+      (await owner.query("SELECT id FROM chat_links WHERE organization_id=$1", [fixture.org]))
+        .rowCount,
+    ).toBe(1);
+    expect(requests).toHaveLength(1);
     const channels = (
       await owner.query<{ channel: string; enabled: boolean; template_id: string | null }>(
         `SELECT c.channel, c.enabled, c.visual_template_id AS template_id
@@ -1272,6 +1379,7 @@ describe("R1 — moteur de composition de bout en bout", () => {
       "r2-reuse-guard-flow",
     );
     const confirmed = await confirmProjectCreation(deps, fixture.actor, created.flowId, {
+      expectedState: created.stateToken,
       revisionId: created.revision!.id,
       expectedRevision: created.revision!.number,
     });
@@ -1293,6 +1401,7 @@ describe("R1 — moteur de composition de bout en bout", () => {
       30,
     );
     await composeProjectCreation(deps, fixture.actor, created.flowId, {
+      expectedState: confirmed.stateToken,
       revisionId: confirmed.revision!.id,
       rendering: {
         mode: "template",
@@ -1304,11 +1413,40 @@ describe("R1 — moteur de composition de bout en bout", () => {
     const resolved = await resolveAllChoices(deps, fixture, created.flowId);
     expect(resolved.plan?.status).toBe("plan_ready");
     await owner.query(
+      "DELETE FROM project_creation_reuse_provenance WHERE organization_id=$1 AND flow_id=$2",
+      [fixture.org, created.flowId],
+    );
+    await expect(
+      commitProjectCreation(deps, fixture.actor, fixture.session, created.flowId, {
+        expectedState: resolved.stateToken,
+      }),
+    ).rejects.toThrow("Provenance de réutilisation incomplète");
+    expect(
+      (await owner.query("SELECT id FROM chat_links WHERE organization_id=$1", [fixture.org]))
+        .rowCount,
+    ).toBe(0);
+
+    await composeProjectCreation(deps, fixture.actor, created.flowId, {
+      expectedState: resolved.stateToken,
+      revisionId: confirmed.revision!.id,
+      rendering: {
+        mode: "template",
+        publisherId: "onirtech",
+        key: "r2-reuse-guard",
+        version: "1.0.0",
+      },
+    });
+    const ready = await resolveAllChoices(deps, fixture, created.flowId);
+    expect(ready.plan?.status).toBe("plan_ready");
+    expect(requests).toHaveLength(1);
+    await owner.query(
       "UPDATE fiche_collectes SET label='Source modifiée' WHERE organization_id=$1 AND id=$2",
       [fixture.org, source.id],
     );
     await expect(
-      commitProjectCreation(deps, fixture.actor, fixture.session, created.flowId),
+      commitProjectCreation(deps, fixture.actor, fixture.session, created.flowId, {
+        expectedState: ready.stateToken,
+      }),
     ).rejects.toBeInstanceOf(ConflictError);
     const count = await owner.query<{ n: number }>(
       "SELECT count(*)::int AS n FROM chat_links WHERE organization_id=$1",

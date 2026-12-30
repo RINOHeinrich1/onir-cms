@@ -1809,3 +1809,16 @@ sans créer de deuxième moteur d'importation ni de provisioning.
 - **Limites conservées** : pas de R3/R4, pas de capacités différées R1
   fictives (webhooks/secrets/assets/vues natives réutilisées/notifications),
   pas de publication npm ni déploiement ; réserves S3 et BFCache conservées.
+
+### R2 — Continuité transactionnelle du parcours (correctif b25d40ca)
+
+Le parcours applicatif possède une version opaque serveur (migration 0191).
+Le navigateur confirme la version réellement revue, sans fournir de bundle ou
+de plan autoritaire. Les mutations utilisent un CAS; le commit reverrouille
+cette version, le plan, la révision et l'intégralité des preuves de
+réutilisation. Le résultat du parcours est finalisé dans la transaction
+du journal natif, supprimant la fenêtre où le projet pouvait exister sans
+résultat de parcours. La reprise est actor/tenant-scopée et la confirmation
+reste liée à la session authentifiée courante. Le contrat portable v1,
+les droits natifs et les protections C3 restent inchangés. Voir la passation
+UI05-R2 pour les preuves et les limites de qualification.

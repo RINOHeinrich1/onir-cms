@@ -104,3 +104,37 @@
   (nouveau parcours) ou par les services internes de clarification/cadrage.
 - Réserves S3 et BFCache conservées, traitées séparément. Aucun déploiement,
   aucune publication npm, aucun nouvel appel DeepSeek réel.
+
+## 7. Correctif de continuité R2 (base b25d40ca)
+
+Migration 0191 (arrêter les anciens writers R2 avant migration) : jeton d'état
+opaque serveur `state_token`. Toutes les mutations consomment le jeton de
+l'état effectivement affiché (`expectedState`), avec CAS dans le store.
+Un jeton n'est ni un reçu ni une autorisation; l'authentification, les droits
+natifs et la reconstruction du plan restent obligatoires. Après reconnexion,
+la revue est reconstruite avec la session d'authentification courante; un
+plan différent doit être revu et confirmé, sans nouvel appel IA.
+
+La publication de la génération et de sa provenance se fait dans une seule
+transaction. Le commit compare les preuves au jeu canonique de la génération,
+refuse toute opération de création à la place d'une réutilisation déclarée et
+verrouille/versionne le parcours et les faits natifs dans le commit natif.
+Le callback interne de finalisation enregistre le résultat du parcours dans
+la même transaction que le journal C3. Le statut `creating` n'est plus écrit
+avant le commit. Le résultat est relu après interruption, sans nouveau débit.
+0191 récupère les anciens résultats dont le journal correspond exactement;
+un journal préexistant incohérent reste bloqué pour examen, jamais rejoué.
+
+Les parcours inachevés sont listés côté serveur pour leur acteur/tenant, et
+une préparation démarrée mais non terminée peut être reprise depuis le wizard.
+Une sélection de rendu différente masque l'ancien récapitulatif; une
+confirmation est désactivée dès que l'état change. Le lien de gestion de
+l'activation cible la liste native `/liens`.
+
+Tests ajoutés : garde des mutations obsolètes, refus sans état attendu,
+retour d'un résultat déjà créé, et extension de la recette PostgreSQL
+`project-r1-scenarios.test.ts` (reconnexion, concurrence, rollback après
+finalisation, réponse perdue, provenance manquante). La recette Chromium
+complète, les usages réels S1–S4 et les réserves S3/BFCache restent à qualifier.
+Aucun déploiement, changement de RBAC/RLS, appel fournisseur réel ou
+publication npm dans le correctif.
