@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { BadGatewayError, ValidationError } from "@/application/errors";
 import type { AiTargetRef } from "@/application/ports/ai-client-factory";
+import type { ProjectCreationRevisionStore } from "@/application/ports/project-creation-revision-store";
 import type {
   ProjectFramingReservation,
   ProjectFramingStoreKey,
@@ -24,6 +25,10 @@ import {
   type ProjectFramingStatus,
   parseProjectFramingOutput,
 } from "@/domain/project-bundle/brief-framing";
+import {
+  revisionCanonicalDigest,
+  revisionToFramingResult,
+} from "@/domain/project-bundle/creation-revision";
 import { rankProjectTemplateRecommendations } from "@/domain/project-bundle/template-recommendations";
 import {
   loadProjectAuthorizedInventory,
@@ -42,6 +47,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export type ProjectFramingDependencies = {
   inventory: ProjectFramingInventoryDependencies;
   store: import("@/application/ports/project-framing-store").ProjectFramingStore;
+  revisions: ProjectCreationRevisionStore;
   executeAi: (input: ExecuteProjectAiAttemptInput) => Promise<ProjectAiExecutionResult>;
 };
 
@@ -76,9 +82,11 @@ Réponds UNIQUEMENT par un objet JSON strict, sans texte ni markdown, avec exact
     "orientations": [sous-ensemble non vide de ${PROJECT_BRIEF_ORIENTATIONS.join(", ")} ; plusieurs valeurs pour un besoin hybride ; vide seulement si faisabilité unsupported],
     "intentions": ["intentions explicites de l'utilisateur (1-8)"],
     "assumptions": ["hypothèses IA clairement séparées (0-8)"],
-    "openQuestions": [{"id":"q1","question":"...","affects":"project"|"data"|"security","why":"...","options":["..."]}],
+    "openQuestions": [{"id":"q1","question":"...","affects":"project"|"data"|"security","why":"...","options":[{"id":"o1","label":"...","decisions":[<ProjectDecision>]}]}],
     "unsupportedPromises": [{"requested":"promesse demandée","reason":"pourquoi ONIR-CMS ne peut pas la réaliser"}],
     "feasibility": "supported" | "partial" | "unsupported",
+    "resourceIntents": [{"ref":"ref-logique-stable","kind":"model"|"business_view","label":"...","description":"..."}],
+    "decisions": [<ProjectDecision>],
     "criteria": {
       "surface": "page" | "widget",
       "identificationMode": "contact" | "anonymous" | "otp" | "internal" | "registered",
@@ -89,13 +97,19 @@ Réponds UNIQUEMENT par un objet JSON strict, sans texte ni markdown, avec exact
   }
 }
 
+ProjectDecision (union stricte, aucune autre opération) :
+- {"kind":"set_identification_mode","surface":"page"|"widget","identificationMode":"contact"|"anonymous"|"otp"|"internal"|"registered"}
+- {"kind":"set_model_ownership","modelRef":"<ref resourceIntents kind=model>","ownershipPolicy":"shared"|"owner"}
+- {"kind":"set_registration_policy","approvalRequired":true|false,"twoFactorRequired":true|false}
+- {"kind":"set_profile_model","modelRef":"<ref resourceIntents kind=model>"}
+
 Règles strictes :
-- Aucune clé supplémentaire. Aucune référence, identité de template, capability de template, contrat ou paramètre inventé : copie exactement les identifiants de authorizedInventory pour existingResourceRefs, preferredTemplate, requiredContracts et requiredParams.
+- Aucune clé supplémentaire. resourceIntents déclare les ressources logiques stables envisagées (modèles et vues) ; decisions propose les configurations techniques structurées (identification, propriété par modèle, registration policy, profil) et n'utilise que des refs déclarées. Les options de question contiennent uniquement {id,label,decisions[]} avec des décisions structurées validées. Ne pose pas de question sur un paramètre technique que tu peux proposer toi-même ; ne pose une question que si un choix utilisateur réel (sécurité, accès, propriété) reste nécessaire. Aucune référence, identité de template, capability de template, contrat ou paramètre inventé : copie exactement les identifiants de authorizedInventory pour existingResourceRefs, preferredTemplate, requiredContracts et requiredParams.
 - criteria.requiredContracts est TOUJOURS présent (tableau JSON, [] si aucun contrat requis) ; requiredParams est optionnel.
 - Les métadonnées recommendation sont descriptives et facultatives : n'en déduis jamais une capacité runtime ; les capacités/contrats viennent uniquement de technical du manifeste vérifié.
 - Ne privilégie jamais un template par défaut (pas de choix forcé vers Starter). preferredTemplate reste une simple préférence si pertinente, sinon null.
 - Trois orientations: assistant (interne/public), website (site dynamique), business-monitoring (suivi d'activité/vues métier), hybrides possibles.
-- Pose uniquement des questions qui changent réellement le projet, les données ou la sécurité (affects = project|data|security), au maximum 5 ; rien de cosmétique.
+- Pose uniquement des questions qui changent réellement le projet, les données ou la sécurité (affects = project|data|security), au maximum 5 ; rien de cosmétique ; chaque option doit fournir les décisions structurées correspondantes.
 - Refuse toute promesse irréalisable par ONIR-CMS (application native, paiement intégré, blockchain, ERP externe, etc.) dans unsupportedPromises et mets feasibility partial/unsupported. Si unsupported, orientations=[] et orientation=null.
 - Aucun secret, aucune donnée privée de fiche, aucun contenu sensible dans la sortie.`;
 
@@ -379,33 +393,46 @@ export async function frameProjectBrief(
               brief: parsed.value.brief,
               framing: parsed.value.framing,
             });
-      const hasUsableCompatible = recommendations.some(
-        (recommendation) =>
-          (recommendation.bucket === "installed_compatible" && recommendation.selectable) ||
-          (recommendation.bucket === "available_install_required" &&
-            recommendation.installationAllowed),
-      );
-      const result: ProjectFramingResult = {
-        version: 1,
-        status: statusOf(parsed.value, hasUsableCompatible),
+      const aiProvenance: ProjectFramingResult["ai"] = {
+        attemptId: ai.attempt.attemptId,
+        attemptNumber: ai.attempt.attemptNumber,
+        providerId: ai.attempt.providerId,
+        model: ai.attempt.model,
+        clusterId: ai.attempt.clusterId,
+        usageQuality: ai.attempt.usage.quality,
+        totalTokens: knownTokens,
+        unknownAttempts,
+        attemptCount: attempted.length,
+        attempts: attempted,
+      };
+      const canonicalDigest = revisionCanonicalDigest({
+        organizationId,
+        actorId: actor.id,
+        sessionId: input.sessionId,
+        framingRequestHash: requestHash,
+        request: input.request,
+        brief: parsed.value.brief,
+        framing: parsed.value.framing,
+      });
+      const createdRevision = await deps.revisions.createRevision({
+        organizationId,
+        actorId: actor.id,
+        sessionId: input.sessionId,
+        expectedRevision: null,
+        framingRequestHash: requestHash,
+        request: input.request,
         brief: parsed.value.brief,
         framing: parsed.value.framing,
         recommendations,
         inventorySummary: inventory.summary,
-        ai: {
-          attemptId: ai.attempt.attemptId,
-          attemptNumber: ai.attempt.attemptNumber,
-          providerId: ai.attempt.providerId,
-          model: ai.attempt.model,
-          clusterId: ai.attempt.clusterId,
-          usageQuality: ai.attempt.usage.quality,
-          totalTokens: knownTokens,
-          unknownAttempts,
-          attemptCount: attempted.length,
-          attempts: attempted,
-        },
-        replayed: false,
-      };
+        ai: aiProvenance,
+        provenance: { origin: "framing", parentRevisionId: null, ai: aiProvenance },
+        canonicalDigest,
+        sourceAnswerHash: null,
+      });
+      if (createdRevision.kind === "stale")
+        throw new BadGatewayError("Création de révision de cadrage en conflit.");
+      const result = revisionToFramingResult(createdRevision.revision, false);
       try {
         return await deps.store.complete(storeKey, result);
       } catch {

@@ -7,9 +7,19 @@ import { join } from "node:path";
 import { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Actor } from "@/application/actor";
-import { BadGatewayError, ForbiddenError } from "@/application/errors";
+import {
+  BadGatewayError,
+  ConflictError,
+  ForbiddenError,
+  ValidationError,
+} from "@/application/errors";
 import { frameProjectBrief } from "@/application/use-cases/project-bundle/frame-project-brief";
 import { generateProjectSpec } from "@/application/use-cases/project-bundle/generate-project-spec";
+import {
+  answerProjectCreationQuestion,
+  confirmProjectCreationRevision,
+  selectProjectCreationOption,
+} from "@/application/use-cases/project-bundle/project-creation-revisions";
 import { parseCatalogCriteria } from "@/domain/project-template-catalog";
 import { pgAiUsageRepository } from "@/infrastructure/db/ai-usage-repository";
 import { pgOrganizationAiQuotaRepository } from "@/infrastructure/db/organization-ai-quota-repository";
@@ -281,6 +291,8 @@ function framingOutput(
     openQuestions?: unknown[];
     unsupportedPromises?: unknown[];
     feasibility?: string;
+    resourceIntents?: unknown[];
+    decisions?: unknown[];
   } = {},
 ) {
   const criteria = {
@@ -309,6 +321,12 @@ function framingOutput(
       unsupportedPromises: requests.unsupportedPromises ?? [],
       feasibility: requests.feasibility ?? "supported",
       criteria,
+      resourceIntents: requests.resourceIntents ?? [
+        { ref: "connaissances", kind: "model", label: "Connaissances" },
+      ],
+      decisions: requests.decisions ?? [
+        { kind: "set_model_ownership", modelRef: "connaissances", ownershipPolicy: "shared" },
+      ],
     },
   };
 }
@@ -391,6 +409,8 @@ function draftOutput(
   };
 }
 
+const confirmedRevisionBySession = new Map<string, string>();
+
 async function frame(
   fixture: Fixture,
   output: unknown,
@@ -398,25 +418,34 @@ async function frame(
 ): Promise<void> {
   requests = [];
   handler = respond(output, 100, 60, 40);
-  const result = await frameProjectBrief(pgProjectFramingDependencies(runtime), fixture.actor, {
+  const deps = pgProjectFramingDependencies(runtime);
+  const result = await frameProjectBrief(deps, fixture.actor, {
     sessionId: fixture.sessionId,
     request,
     target: fixture.target,
   });
   expect(result.replayed).toBe(false);
+  const confirmed = await confirmProjectCreationRevision(deps, fixture.actor, {
+    sessionId: fixture.sessionId,
+    revisionId: result.revision.id,
+    expectedRevision: result.revision.revisionNumber,
+  });
+  confirmedRevisionBySession.set(fixture.sessionId, confirmed.revision.id);
   requests = [];
 }
 
 function generationInput(fixture: Fixture, key: string, extra: Record<string, unknown> = {}) {
+  const revisionId = confirmedRevisionBySession.get(fixture.sessionId);
+  if (revisionId === undefined) throw new Error("Révision confirmée absente du helper de test");
   return {
     sessionId: fixture.sessionId,
+    revisionId,
     selectedTemplate: {
       publisherId: "onirtech",
       key,
       version: "1.0.0",
       confirmed: true,
     },
-    confirmations: { answers: [], assumptions: [] },
     ...extra,
   };
 }
@@ -589,6 +618,13 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
           requiredCapabilities: ["messages", "modelForm", "data"],
           requiredContracts: [{ key: "sales", version: 1, provider: "business_view" }],
         },
+        resourceIntents: [
+          { ref: "produits", kind: "model", label: "Produits" },
+          { ref: "ventes", kind: "business_view", label: "Ventes" },
+        ],
+        decisions: [
+          { kind: "set_model_ownership", modelRef: "produits", ownershipPolicy: "shared" },
+        ],
       }),
     );
     const viewDraft = {
@@ -758,6 +794,11 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
           requiredCapabilities: ["messages", "data"],
           requiredContracts: [{ key: "sales", version: 1, provider: "business_view" }],
         },
+        resourceIntents: [
+          { ref: "ventes", kind: "model", label: "Ventes" },
+          { ref: "total-ventes", kind: "business_view", label: "Total ventes" },
+        ],
+        decisions: [{ kind: "set_model_ownership", modelRef: "ventes", ownershipPolicy: "shared" }],
       }),
     );
     handler = respond(
@@ -881,31 +922,27 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
         criteria: { surface: "page", identificationMode: "registered" },
         capabilities: ["assistant", "registered_users"],
         assumptions: ["Les utilisateurs sont authentifiés par compte inscrit."],
-        openQuestions: [
+        resourceIntents: [
+          { ref: "profil-client", kind: "model", label: "Profil client" },
+          { ref: "reservations-owner", kind: "model", label: "Réservations privées" },
+        ],
+        decisions: [
           {
-            id: "q1",
-            question: "Faut-il une approbation et une 2FA pour les comptes ?",
-            affects: "security",
-            why: "Ces choix modifient la politique d'accès.",
+            kind: "set_identification_mode",
+            surface: "page",
+            identificationMode: "registered",
+          },
+          { kind: "set_registration_policy", approvalRequired: true, twoFactorRequired: true },
+          { kind: "set_profile_model", modelRef: "profil-client" },
+          { kind: "set_model_ownership", modelRef: "profil-client", ownershipPolicy: "shared" },
+          {
+            kind: "set_model_ownership",
+            modelRef: "reservations-owner",
+            ownershipPolicy: "owner",
           },
         ],
       }),
     );
-    const incomplete = await generateProjectSpec(
-      pgProjectSpecGenerationDependencies(runtime),
-      fixture.actor,
-      generationInput(fixture, "registered-owner-d3"),
-    );
-    expect(incomplete.status).toBe("blocked");
-    expect(incomplete.diagnostics.map((d) => d.code)).toEqual(
-      expect.arrayContaining([
-        "framing_answer_required",
-        "framing_assumption_required",
-        "framing_security_decision_required",
-      ]),
-    );
-    expect(requests).toHaveLength(0);
-
     handler = respond(
       draftOutput({
         project: {
@@ -967,27 +1004,7 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     const complete = await generateProjectSpec(
       pgProjectSpecGenerationDependencies(runtime),
       fixture.actor,
-      generationInput(fixture, "registered-owner-d3", {
-        confirmations: {
-          answers: [
-            { questionId: "q1", answer: "Oui, approbation et 2FA obligatoires", confirmed: true },
-          ],
-          assumptions: [
-            {
-              text: "Les utilisateurs sont authentifiés par compte inscrit.",
-              decision: "accepted",
-              confirmed: true,
-            },
-          ],
-          security: { approvalRequired: true, twoFactorRequired: true },
-          decisions: {
-            surface: "page",
-            identificationMode: "registered",
-            ownershipPolicy: "owner",
-            profileModelKey: "profil-client",
-          },
-        },
-      }),
+      generationInput(fixture, "registered-owner-d3"),
     );
     expect(complete.status).toBe("spec_valid");
     const parsed = parseProjectBundle(JSON.stringify(complete.bundle));
@@ -1099,11 +1116,10 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
 
     const reader = await makeFixture("lecteur");
     await expect(
-      generateProjectSpec(
-        pgProjectSpecGenerationDependencies(runtime),
-        reader.actor,
-        generationInput(reader, "valid-d3"),
-      ),
+      generateProjectSpec(pgProjectSpecGenerationDependencies(runtime), reader.actor, {
+        ...generationInput(fixture, "valid-d3"),
+        sessionId: reader.sessionId,
+      }),
     ).rejects.toBeInstanceOf(ForbiddenError);
     expect(requests).toHaveLength(0);
   });
@@ -1123,10 +1139,19 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     const noFraming = await generateProjectSpec(
       pgProjectSpecGenerationDependencies(runtime),
       fixture.actor,
-      generationInput(fixture, "injection-d3"),
+      {
+        sessionId: fixture.sessionId,
+        revisionId: randomUUID(),
+        selectedTemplate: {
+          publisherId: "onirtech",
+          key: "injection-d3",
+          version: "1.0.0",
+          confirmed: true,
+        },
+      },
     );
     expect(noFraming.status).toBe("blocked");
-    expect(noFraming.diagnostics.map((d) => d.code)).toContain("framing_not_found");
+    expect(noFraming.diagnostics.map((d) => d.code)).toContain("confirmed_revision_required");
 
     await frame(fixture, framingOutput());
     // Référence modèle inventée / DSL invalide : sortie IA rejetée, aucun ProjectSpec.
@@ -1199,7 +1224,7 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
       },
     );
     expect(wrongSession.status).toBe("blocked");
-    expect(wrongSession.diagnostics.map((d) => d.code)).toContain("framing_not_found");
+    expect(wrongSession.diagnostics.map((d) => d.code)).toContain("confirmed_revision_required");
 
     // DSL malforme (métrique invalide) : parseProjectBundle refuse, aucun spec.
     const badDsl = await makeFixture();
@@ -1463,27 +1488,516 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     expect(requests).toHaveLength(1);
   });
 
-  it("structure les décisions d'accès/canal/identification/propriété et bloque contradictions/rétrogradations", async () => {
+  async function frameOnly(fixture: Fixture, output: unknown) {
+    requests = [];
+    handler = respond(output, 100, 60, 40);
+    const result = await frameProjectBrief(pgProjectFramingDependencies(runtime), fixture.actor, {
+      sessionId: fixture.sessionId,
+      request: "Cadrage synthétique avec question structurée",
+      target: fixture.target,
+    });
+    requests = [];
+    return result;
+  }
+
+  function decisionFraming(openQuestions: unknown[] = []) {
+    return framingOutput({
+      capabilities: ["assistant", "registered_users"],
+      criteria: { identificationMode: "internal", requiredCapabilities: ["messages"] },
+      openQuestions,
+      resourceIntents: [{ ref: "profil", kind: "model", label: "Profil" }],
+      decisions: [{ kind: "set_model_ownership", modelRef: "profil", ownershipPolicy: "shared" }],
+    });
+  }
+
+  it("sélectionne une option structurée sans IA, invalide l'ancienne révision et revalide le template", async () => {
     const fixture = await makeFixture();
     await seedTemplate({
-      key: "decision-d3",
+      key: "identification-revalidation",
       org: fixture.org,
       assignedTo: fixture.org,
       extra: {
-        capabilities: ["messages", "modelForm", "theme"],
-        identificationModes: ["anonyme", "anonymous", "contact", "registered"].filter(
-          (m) => m === "anonymous",
-        ),
+        capabilities: ["messages", "modelForm"],
+        identificationModes: ["anonymous", "contact"],
         recommendation: { scope: "generalist", orientations: ["assistant"] },
       },
     });
+    const framed = await frameOnly(
+      fixture,
+      decisionFraming([
+        {
+          id: "q1",
+          question: "Quel niveau d'accès pour les utilisateurs ?",
+          affects: "security",
+          why: "L'identification change les critères du template.",
+          options: [
+            {
+              id: "anon",
+              label: "Accès anonyme",
+              decisions: [
+                {
+                  kind: "set_identification_mode",
+                  surface: "page",
+                  identificationMode: "anonymous",
+                },
+              ],
+            },
+            {
+              id: "registered",
+              label: "Comptes inscrits",
+              decisions: [
+                {
+                  kind: "set_identification_mode",
+                  surface: "page",
+                  identificationMode: "registered",
+                },
+                {
+                  kind: "set_registration_policy",
+                  approvalRequired: true,
+                  twoFactorRequired: true,
+                },
+                { kind: "set_profile_model", modelRef: "profil" },
+              ],
+            },
+          ],
+        },
+      ]),
+    );
+    expect(framed.status).toBe("needs_confirmation");
+    const oldRevision = framed.revision.revisionNumber;
+    const selected = await selectProjectCreationOption(
+      pgProjectFramingDependencies(runtime),
+      fixture.actor,
+      {
+        sessionId: fixture.sessionId,
+        expectedRevision: oldRevision,
+        questionId: "q1",
+        optionId: "registered",
+      },
+    );
+    expect(requests).toHaveLength(0);
+    expect(selected.revision.revisionNumber).toBe(oldRevision + 1);
+    const selectedRow = (
+      await owner.query<{ provenance: Record<string, unknown> }>(
+        "SELECT provenance FROM project_creation_revisions WHERE organization_id=$1 AND id=$2",
+        [fixture.org, selected.revision.id],
+      )
+    ).rows[0];
+    expect(selectedRow?.provenance).toMatchObject({ origin: "structured_selection" });
+    expect(selected.framing.criteria.identificationMode).toBe("registered");
+    expect(selected.framing.openQuestions).toEqual([]);
+    expect(selected.framing.decisions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "set_identification_mode",
+          identificationMode: "registered",
+        }),
+      ]),
+    );
+    const oldRow = (
+      await owner.query<{ status: string }>(
+        "SELECT status FROM project_creation_revisions WHERE organization_id=$1 AND session_id=$2 AND revision_number=$3",
+        [fixture.org, fixture.sessionId, oldRevision],
+      )
+    ).rows[0];
+    expect(oldRow?.status).toBe("superseded");
+    await expect(
+      selectProjectCreationOption(pgProjectFramingDependencies(runtime), fixture.actor, {
+        sessionId: fixture.sessionId,
+        expectedRevision: oldRevision,
+        questionId: "q1",
+        optionId: "anon",
+      }),
+    ).rejects.toBeInstanceOf(ConflictError);
+    const confirmed = await confirmProjectCreationRevision(
+      pgProjectFramingDependencies(runtime),
+      fixture.actor,
+      {
+        sessionId: fixture.sessionId,
+        revisionId: selected.revision.id,
+        expectedRevision: selected.revision.revisionNumber,
+      },
+    );
+    expect(confirmed.status).not.toBe("refused");
+    const otherActor = await makeFixture();
+    const isolated = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      otherActor.actor,
+      {
+        sessionId: fixture.sessionId,
+        revisionId: confirmed.revision.id,
+        selectedTemplate: {
+          publisherId: "onirtech",
+          key: "identification-revalidation",
+          version: "1.0.0",
+          confirmed: true,
+        },
+      },
+    );
+    expect(isolated.status).toBe("blocked");
+    expect(isolated.diagnostics.map((d) => d.code)).toContain("confirmed_revision_required");
+    expect(requests).toHaveLength(0);
+    requests = [];
+    const blocked = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      {
+        sessionId: fixture.sessionId,
+        revisionId: confirmed.revision.id,
+        selectedTemplate: {
+          publisherId: "onirtech",
+          key: "identification-revalidation",
+          version: "1.0.0",
+          confirmed: true,
+        },
+      },
+    );
+    expect(blocked.status).toBe("blocked");
+    expect(blocked.specValid).toBe(false);
+    expect(blocked.diagnostics.map((d) => d.code)).toEqual(
+      expect.arrayContaining(["selected_template_incompatible"]),
+    );
+    expect(requests).toHaveLength(0);
+  });
+
+  it("interprète les réponses libres françaises et malagasy par le LLM, gère ambiguïté, rejeu et conflit tardif", async () => {
+    const fixture = await makeFixture();
     await seedTemplate({
-      key: "decision-registered-d3",
+      key: "answer-d3",
+      org: fixture.org,
+      assignedTo: fixture.org,
+      extra: {
+        capabilities: ["messages", "modelForm"],
+        identificationModes: ["internal", "anonymous", "contact"],
+        recommendation: { scope: "generalist", orientations: ["assistant"] },
+      },
+    });
+    const framed = await frameOnly(
+      fixture,
+      decisionFraming([
+        {
+          id: "q1",
+          question: "Comment les visiteurs accèdent-ils au service ?",
+          affects: "security",
+          why: "Le mode d'identification change le canal.",
+        },
+      ]),
+    );
+    const initial = framed.revision.revisionNumber;
+    requests = [];
+    handler = respond(
+      {
+        decisions: [
+          { kind: "set_identification_mode", surface: "page", identificationMode: "anonymous" },
+        ],
+        followUp: null,
+      },
+      60,
+      30,
+      30,
+    );
+    const french = await answerProjectCreationQuestion(
+      pgProjectFramingDependencies(runtime),
+      fixture.actor,
+      {
+        sessionId: fixture.sessionId,
+        expectedRevision: initial,
+        questionId: "q1",
+        answer: "Pas de compte : accès anonyme uniquement.",
+      },
+    );
+    expect(requests).toHaveLength(1);
+    expect(french.revision.revisionNumber).toBe(initial + 1);
+    const frenchRow = (
+      await owner.query<{ provenance: Record<string, unknown>; ai: { totalTokens?: number } }>(
+        "SELECT provenance, ai FROM project_creation_revisions WHERE organization_id=$1 AND id=$2",
+        [fixture.org, french.revision.id],
+      )
+    ).rows[0];
+    expect(frenchRow?.provenance).toMatchObject({ origin: "free_text_answer" });
+    expect(french.framing.criteria.identificationMode).toBe("anonymous");
+    expect(french.framing.openQuestions).toEqual([]);
+    expect(frenchRow?.ai.totalTokens).toBe(60);
+    const replay = await answerProjectCreationQuestion(
+      pgProjectFramingDependencies(runtime),
+      fixture.actor,
+      {
+        sessionId: fixture.sessionId,
+        expectedRevision: initial,
+        questionId: "q1",
+        answer: "Pas de compte : accès anonyme uniquement.",
+      },
+    );
+    expect(replay.replayed).toBe(true);
+    expect(requests).toHaveLength(1);
+
+    const mgFixture = await makeFixture();
+    await seedTemplate({
+      key: "answer-mg-d3",
+      org: mgFixture.org,
+      assignedTo: mgFixture.org,
+      extra: {
+        capabilities: ["messages", "modelForm"],
+        identificationModes: ["internal", "anonymous", "contact"],
+        recommendation: { scope: "generalist", orientations: ["assistant"] },
+      },
+    });
+    const mgFramed = await frameOnly(
+      mgFixture,
+      decisionFraming([
+        {
+          id: "q1",
+          question: "Comment les visiteurs accèdent-ils au service ?",
+          affects: "security",
+          why: "Le mode d'identification change le canal.",
+        },
+      ]),
+    );
+    requests = [];
+    handler = respond(
+      {
+        decisions: [
+          { kind: "set_identification_mode", surface: "page", identificationMode: "anonymous" },
+        ],
+        followUp: null,
+      },
+      50,
+      25,
+      25,
+    );
+    const malagasy = await answerProjectCreationQuestion(
+      pgProjectFramingDependencies(runtime),
+      mgFixture.actor,
+      {
+        sessionId: mgFixture.sessionId,
+        expectedRevision: mgFramed.revision.revisionNumber,
+        questionId: "q1",
+        answer: "Tsy misy kaonty, olona tsotra ihany.",
+      },
+    );
+    expect(requests).toHaveLength(1);
+    expect(malagasy.framing.criteria.identificationMode).toBe("anonymous");
+
+    const ambiguousFixture = await makeFixture();
+    await seedTemplate({
+      key: "answer-ambiguity-d3",
+      org: ambiguousFixture.org,
+      assignedTo: ambiguousFixture.org,
+      extra: {
+        capabilities: ["messages", "modelForm"],
+        identificationModes: ["internal", "anonymous", "contact"],
+        recommendation: { scope: "generalist", orientations: ["assistant"] },
+      },
+    });
+    const ambiguousFramed = await frameOnly(
+      ambiguousFixture,
+      decisionFraming([
+        {
+          id: "q1",
+          question: "Comment les visiteurs accèdent-ils au service ?",
+          affects: "security",
+          why: "Le mode d'identification change le canal.",
+        },
+      ]),
+    );
+    requests = [];
+    handler = respond(
+      {
+        decisions: [],
+        followUp: {
+          id: "q2",
+          question: "Souhaitez-vous un accès sans compte ?",
+          affects: "security",
+          why: "La réponse est ambiguë.",
+          options: [
+            {
+              id: "anon",
+              label: "Oui, sans compte",
+              decisions: [
+                {
+                  kind: "set_identification_mode",
+                  surface: "page",
+                  identificationMode: "anonymous",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      40,
+      20,
+      20,
+    );
+    const ambiguous = await answerProjectCreationQuestion(
+      pgProjectFramingDependencies(runtime),
+      ambiguousFixture.actor,
+      {
+        sessionId: ambiguousFixture.sessionId,
+        expectedRevision: ambiguousFramed.revision.revisionNumber,
+        questionId: "q1",
+        answer: "Peut-être, cela dépend des visiteurs.",
+      },
+    );
+    expect(ambiguous.framing.openQuestions.map((q) => q.id)).toEqual(["q2"]);
+    expect(ambiguous.framing.criteria.identificationMode).toBe("internal");
+    await expect(
+      confirmProjectCreationRevision(
+        pgProjectFramingDependencies(runtime),
+        ambiguousFixture.actor,
+        {
+          sessionId: ambiguousFixture.sessionId,
+          revisionId: ambiguous.revision.id,
+          expectedRevision: ambiguous.revision.revisionNumber,
+        },
+      ),
+    ).rejects.toBeInstanceOf(ValidationError);
+    const chosen = await selectProjectCreationOption(
+      pgProjectFramingDependencies(runtime),
+      ambiguousFixture.actor,
+      {
+        sessionId: ambiguousFixture.sessionId,
+        expectedRevision: ambiguous.revision.revisionNumber,
+        questionId: "q2",
+        optionId: "anon",
+      },
+    );
+    expect(chosen.framing.openQuestions).toEqual([]);
+    expect(chosen.framing.criteria.identificationMode).toBe("anonymous");
+
+    // Réponse IA tardive : une sélection concurrente a déjà créé une révision plus récente.
+    const raceFixture = await makeFixture();
+    await seedTemplate({
+      key: "answer-race-d3",
+      org: raceFixture.org,
+      assignedTo: raceFixture.org,
+      extra: {
+        capabilities: ["messages", "modelForm"],
+        identificationModes: ["internal", "anonymous", "contact"],
+        recommendation: { scope: "generalist", orientations: ["assistant"] },
+      },
+    });
+    const raceFramed = await frameOnly(
+      raceFixture,
+      decisionFraming([
+        {
+          id: "q1",
+          question: "Quel mode d'accès ?",
+          affects: "security",
+          why: "Change le canal.",
+          options: [
+            {
+              id: "anon",
+              label: "Anonyme",
+              decisions: [
+                {
+                  kind: "set_identification_mode",
+                  surface: "page",
+                  identificationMode: "anonymous",
+                },
+              ],
+            },
+          ],
+        },
+      ]),
+    );
+    requests = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let entered!: () => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    handler = async (_body, res) => {
+      entered();
+      await gate;
+      json(res, 200, {
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                decisions: [
+                  {
+                    kind: "set_identification_mode",
+                    surface: "page",
+                    identificationMode: "contact",
+                  },
+                ],
+                followUp: null,
+              }),
+            },
+            finish_reason: "stop",
+          },
+        ],
+        usage: { prompt_tokens: 20, completion_tokens: 20, total_tokens: 40 },
+      });
+    };
+    const usageBefore = Number(
+      (
+        await owner.query<{ n: number }>(
+          "SELECT count(*)::int AS n FROM ai_usage_events WHERE organization_id=$1",
+          [raceFixture.org],
+        )
+      ).rows[0]!.n,
+    );
+    const late = answerProjectCreationQuestion(
+      pgProjectFramingDependencies(runtime),
+      raceFixture.actor,
+      {
+        sessionId: raceFixture.sessionId,
+        expectedRevision: raceFramed.revision.revisionNumber,
+        questionId: "q1",
+        answer: "Accès avec contact.",
+      },
+    );
+    await started;
+    const chosenRace = await selectProjectCreationOption(
+      pgProjectFramingDependencies(runtime),
+      raceFixture.actor,
+      {
+        sessionId: raceFixture.sessionId,
+        expectedRevision: raceFramed.revision.revisionNumber,
+        questionId: "q1",
+        optionId: "anon",
+      },
+    );
+    release();
+    await expect(late).rejects.toBeInstanceOf(ConflictError);
+    expect(requests).toHaveLength(1);
+    const usageAfter = Number(
+      (
+        await owner.query<{ n: number }>(
+          "SELECT count(*)::int AS n FROM ai_usage_events WHERE organization_id=$1",
+          [raceFixture.org],
+        )
+      ).rows[0]!.n,
+    );
+    expect(usageAfter).toBeGreaterThan(usageBefore);
+    const current = (
+      await owner.query<{ revision_number: number; status: string; criteria: unknown }>(
+        `SELECT revision_number, status, framing->'criteria' AS criteria
+           FROM project_creation_revisions
+          WHERE organization_id=$1 AND session_id=$2 AND status='proposed'`,
+        [raceFixture.org, raceFixture.sessionId],
+      )
+    ).rows;
+    expect(current).toHaveLength(1);
+    expect(current[0]?.revision_number).toBe(chosenRace.revision.revisionNumber);
+    expect(
+      (current[0]?.criteria as { identificationMode?: string } | undefined)?.identificationMode,
+    ).toBe("anonymous");
+  });
+
+  it("vérifie exactement chaque décision et ressource confirmée sans contrôle global hasOwner", async () => {
+    const fixture = await makeFixture();
+    await seedTemplate({
+      key: "multi-owner-d3",
       org: fixture.org,
       assignedTo: fixture.org,
       extra: {
         capabilities: ["messages", "modelForm", "theme"],
-        identificationModes: ["anonymous", "contact", "registered"],
+        identificationModes: ["registered"],
         recommendation: { scope: "generalist", orientations: ["assistant"] },
       },
     });
@@ -1492,112 +2006,30 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
       framingOutput({
         criteria: { identificationMode: "registered", requiredCapabilities: ["messages"] },
         capabilities: ["assistant", "registered_users"],
-        openQuestions: [
-          {
-            id: "q1",
-            question: "Quel mode d'identification pour les utilisateurs ?",
-            affects: "security",
-            why: "L'identification change les accès et le profil.",
-          },
+        resourceIntents: [
+          { ref: "profil", kind: "model", label: "Profil" },
+          { ref: "produits", kind: "model", label: "Produits" },
+          { ref: "commandes", kind: "model", label: "Commandes" },
         ],
-      }),
-    );
-    // Réponse modifiant l'identification sans décision structurée : recadrage requis, aucun appel IA.
-    const unstructured = await generateProjectSpec(
-      pgProjectSpecGenerationDependencies(runtime),
-      fixture.actor,
-      generationInput(fixture, "decision-registered-d3", {
-        confirmations: {
-          answers: [
-            {
-              questionId: "q1",
-              answer: "Les utilisateurs doivent rester anonymes.",
-              confirmed: true,
-            },
-          ],
-          assumptions: [],
-          security: { approvalRequired: true, twoFactorRequired: true },
-        },
-      }),
-    );
-    expect(unstructured.status).toBe("blocked");
-    expect(unstructured.diagnostics.map((d) => d.code)).toContain("structured_decision_required");
-    expect(requests).toHaveLength(0);
-
-    // Décision structurée contradictoire avec la réponse : refus, aucune rétrogradation silencieuse.
-    const contradiction = await generateProjectSpec(
-      pgProjectSpecGenerationDependencies(runtime),
-      fixture.actor,
-      generationInput(fixture, "decision-registered-d3", {
-        confirmations: {
-          answers: [
-            {
-              questionId: "q1",
-              answer: "Les utilisateurs doivent rester anonymes.",
-              confirmed: true,
-            },
-          ],
-          assumptions: [],
-          security: { approvalRequired: true, twoFactorRequired: true },
-          decisions: { identificationMode: "registered" },
-        },
-      }),
-    );
-    expect(contradiction.status).toBe("blocked");
-    expect(contradiction.diagnostics.map((d) => d.code)).toContain(
-      "framing_decision_contradiction",
-    );
-    expect(requests).toHaveLength(0);
-
-    // Décision structurée différente des critères de catalogue : recadrage requis.
-    const changedAccess = await generateProjectSpec(
-      pgProjectSpecGenerationDependencies(runtime),
-      fixture.actor,
-      generationInput(fixture, "decision-registered-d3", {
-        confirmations: {
-          answers: [
-            {
-              questionId: "q1",
-              answer: "Les utilisateurs doivent rester anonymes.",
-              confirmed: true,
-            },
-          ],
-          assumptions: [],
-          security: { approvalRequired: true, twoFactorRequired: true },
-          decisions: { identificationMode: "anonymous" },
-        },
-      }),
-    );
-    expect(changedAccess.status).toBe("blocked");
-    expect(changedAccess.diagnostics.map((d) => d.code)).toContain("reframing_required");
-    expect(requests).toHaveLength(0);
-
-    // Contradiction de propriété : décision shared alors que le brouillon owner
-    // est conservé tel quel et bloqué (jamais de downgrade silencieux).
-    const ownerFixture = await makeFixture();
-    await seedTemplate({
-      key: "owner-contradiction",
-      org: ownerFixture.org,
-      assignedTo: ownerFixture.org,
-      extra: {
-        capabilities: ["messages", "modelForm", "theme"],
-        identificationModes: ["registered"],
-        recommendation: { scope: "generalist", orientations: ["assistant"] },
-      },
-    });
-    await frame(
-      ownerFixture,
-      framingOutput({
-        criteria: { identificationMode: "registered", requiredCapabilities: ["messages"] },
-        capabilities: ["assistant", "registered_users"],
+        decisions: [
+          { kind: "set_identification_mode", surface: "page", identificationMode: "registered" },
+          { kind: "set_registration_policy", approvalRequired: true, twoFactorRequired: false },
+          { kind: "set_profile_model", modelRef: "profil" },
+          { kind: "set_model_ownership", modelRef: "profil", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "produits", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "commandes", ownershipPolicy: "owner" },
+        ],
       }),
     );
     handler = respond(
       draftOutput({
-        project: { privacy: { titre: "Confidentialité", texte: "Texte synthétique.", lien: "" } },
+        project: {
+          label: "Multi propriété synthétique",
+          privacy: { titre: "Confidentialité", texte: "Texte synthétique.", lien: "" },
+        },
         models: [
           {
-            key: "profil-client",
+            key: "profil",
             label: "Profil",
             description: "Profil synthétique",
             intent: "Profil",
@@ -1609,24 +2041,154 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
             role: "profile",
           },
           {
-            key: "donnees-privees",
-            label: "Données privées",
-            description: "Données privées synthétiques",
-            intent: "Collecter en privé",
-            fields: [{ name: "note", label: "Note", type: "text", required: true }],
+            key: "produits",
+            label: "Produits",
+            description: "Produits synthétiques",
+            intent: "Présenter les produits",
+            fields: [{ name: "nom", label: "Nom", type: "text", required: true }],
             statuses: [],
-            renderTemplate: "{{note}}",
+            renderTemplate: "{{nom}}",
+            instructions: "",
+            ownershipPolicy: "shared",
+            role: null,
+            retrieval: {
+              mode: "index",
+              indexFields: [{ name: "nom" }],
+              maxCandidates: 40,
+              maxResults: 5,
+            },
+          },
+          {
+            key: "commandes",
+            label: "Commandes",
+            description: "Commandes synthétiques",
+            intent: "Collecter des commandes",
+            fields: [{ name: "reference", label: "Référence", type: "text", required: true }],
+            statuses: [],
+            renderTemplate: "{{reference}}",
             instructions: "",
             ownershipPolicy: "owner",
             role: null,
+            retrieval: {
+              mode: "index",
+              indexFields: [{ name: "reference" }],
+              maxCandidates: 40,
+              maxResults: 5,
+            },
           },
         ],
         sources: [
           {
-            modelKey: "donnees-privees",
+            modelKey: "produits",
             enabled: true,
             mode: "all",
-            fieldUsage: { note: "context" },
+            fieldUsage: { nom: "context_and_source" },
+          },
+          {
+            modelKey: "commandes",
+            enabled: true,
+            mode: "all",
+            fieldUsage: { reference: "context" },
+          },
+        ],
+      }),
+      120,
+      80,
+      40,
+    );
+    const valid = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      generationInput(fixture, "multi-owner-d3"),
+    );
+    expect(valid.status, JSON.stringify(valid.diagnostics)).toBe("spec_valid");
+    const validSpec = valid.bundle?.spec;
+    expect(validSpec?.project.registration).toEqual({
+      kind: "explicit",
+      approvalRequired: true,
+      twoFactorRequired: false,
+      profileModelRef: "profil",
+    });
+    expect(validSpec?.dependencies.models.find((m) => m.ref === "produits")?.ownershipPolicy).toBe(
+      "shared",
+    );
+    expect(validSpec?.dependencies.models.find((m) => m.ref === "commandes")?.ownershipPolicy).toBe(
+      "owner",
+    );
+
+    const mismatchFixture = await makeFixture();
+    await seedTemplate({
+      key: "mismatch-d3",
+      org: mismatchFixture.org,
+      assignedTo: mismatchFixture.org,
+      extra: {
+        capabilities: ["messages", "modelForm", "theme"],
+        identificationModes: ["registered"],
+        recommendation: { scope: "generalist", orientations: ["assistant"] },
+      },
+    });
+    await frame(
+      mismatchFixture,
+      framingOutput({
+        criteria: { identificationMode: "registered", requiredCapabilities: ["messages"] },
+        capabilities: ["assistant", "registered_users"],
+        resourceIntents: [
+          { ref: "profil", kind: "model", label: "Profil" },
+          { ref: "produits", kind: "model", label: "Produits" },
+        ],
+        decisions: [
+          { kind: "set_identification_mode", surface: "page", identificationMode: "registered" },
+          { kind: "set_registration_policy", approvalRequired: false, twoFactorRequired: false },
+          { kind: "set_profile_model", modelRef: "profil" },
+          { kind: "set_model_ownership", modelRef: "profil", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "produits", ownershipPolicy: "shared" },
+        ],
+      }),
+    );
+    handler = respond(
+      draftOutput({
+        project: {
+          label: "Contradiction synthétique",
+          privacy: { titre: "Confidentialité", texte: "Texte synthétique.", lien: "" },
+        },
+        models: [
+          {
+            key: "profil",
+            label: "Profil",
+            description: "Profil synthétique",
+            intent: "Profil",
+            fields: [{ name: "nom", label: "Nom", type: "text", required: true }],
+            statuses: [],
+            renderTemplate: "{{nom}}",
+            instructions: "",
+            ownershipPolicy: "shared",
+            role: "profile",
+          },
+          {
+            key: "produits",
+            label: "Produits",
+            description: "Produits synthétiques",
+            intent: "Présenter les produits",
+            fields: [{ name: "nom", label: "Nom", type: "text", required: true }],
+            statuses: [],
+            renderTemplate: "{{nom}}",
+            instructions: "",
+            ownershipPolicy: "owner",
+            role: null,
+            retrieval: {
+              mode: "index",
+              indexFields: [{ name: "nom" }],
+              maxCandidates: 40,
+              maxResults: 5,
+            },
+          },
+        ],
+        sources: [
+          {
+            modelKey: "produits",
+            enabled: true,
+            mode: "all",
+            fieldUsage: { nom: "context_and_source" },
           },
         ],
       }),
@@ -1634,29 +2196,113 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
       50,
       30,
     );
-    const blockedOwner = await generateProjectSpec(
+    const blocked = await generateProjectSpec(
       pgProjectSpecGenerationDependencies(runtime),
-      ownerFixture.actor,
-      generationInput(ownerFixture, "owner-contradiction", {
-        confirmations: {
-          answers: [],
-          assumptions: [],
-          security: { approvalRequired: true, twoFactorRequired: true },
-          decisions: { ownershipPolicy: "shared", profileModelKey: "profil-client" },
-        },
+      mismatchFixture.actor,
+      generationInput(mismatchFixture, "mismatch-d3"),
+    );
+    expect(blocked.status).toBe("blocked");
+    expect(blocked.specValid).toBe(true);
+    expect(blocked.bundle).not.toBeNull();
+    expect(
+      blocked.coverage.blocking.some((gap) => gap.code === "decision_ownership_contradiction"),
+    ).toBe(true);
+    expect(
+      blocked.bundle?.spec.dependencies.models.find((m) => m.ref === "produits")?.ownershipPolicy,
+    ).toBe("owner");
+    const missingFixture = await makeFixture();
+    await seedTemplate({
+      key: "missing-target-d3",
+      org: missingFixture.org,
+      assignedTo: missingFixture.org,
+      extra: {
+        capabilities: ["messages", "modelForm", "theme"],
+        identificationModes: ["registered"],
+        recommendation: { scope: "generalist", orientations: ["assistant"] },
+      },
+    });
+    await frame(
+      missingFixture,
+      framingOutput({
+        criteria: { identificationMode: "registered", requiredCapabilities: ["messages"] },
+        capabilities: ["assistant", "registered_users"],
+        resourceIntents: [
+          { ref: "profil", kind: "model", label: "Profil" },
+          { ref: "produits", kind: "model", label: "Produits" },
+          { ref: "fantome", kind: "model", label: "Ressource non générée" },
+          { ref: "vue-fantome", kind: "business_view", label: "Vue non générée" },
+        ],
+        decisions: [
+          { kind: "set_identification_mode", surface: "page", identificationMode: "registered" },
+          { kind: "set_registration_policy", approvalRequired: true, twoFactorRequired: false },
+          { kind: "set_profile_model", modelRef: "profil" },
+          { kind: "set_model_ownership", modelRef: "profil", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "produits", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "fantome", ownershipPolicy: "shared" },
+        ],
       }),
     );
-    expect(blockedOwner.status).toBe("blocked");
-    expect(blockedOwner.specValid).toBe(true);
-    expect(blockedOwner.bundle).not.toBeNull();
-    expect(blockedOwner.coverage.complete).toBe(false);
-    expect(
-      blockedOwner.coverage.blocking.some((gap) => gap.code === "decision_ownership_contradiction"),
-    ).toBe(true);
-    const ownerSpec = blockedOwner.bundle?.spec;
-    expect(
-      ownerSpec?.dependencies.models.find((m) => m.ref === "donnees-privees")?.ownershipPolicy,
-    ).toBe("owner");
+    handler = respond(
+      draftOutput({
+        project: {
+          label: "Cible manquante synthétique",
+          privacy: { titre: "Confidentialité", texte: "Texte synthétique.", lien: "" },
+        },
+        models: [
+          {
+            key: "profil",
+            label: "Profil",
+            description: "Profil synthétique",
+            intent: "Profil",
+            fields: [{ name: "nom", label: "Nom", type: "text", required: true }],
+            statuses: [],
+            renderTemplate: "{{nom}}",
+            instructions: "",
+            ownershipPolicy: "shared",
+            role: "profile",
+          },
+          {
+            key: "produits",
+            label: "Produits",
+            description: "Produits synthétiques",
+            intent: "Présenter les produits",
+            fields: [{ name: "nom", label: "Nom", type: "text", required: true }],
+            statuses: [],
+            renderTemplate: "{{nom}}",
+            instructions: "",
+            ownershipPolicy: "shared",
+            role: null,
+            retrieval: {
+              mode: "index",
+              indexFields: [{ name: "nom" }],
+              maxCandidates: 40,
+              maxResults: 5,
+            },
+          },
+        ],
+        sources: [
+          {
+            modelKey: "produits",
+            enabled: true,
+            mode: "all",
+            fieldUsage: { nom: "context_and_source" },
+          },
+        ],
+      }),
+      80,
+      50,
+      30,
+    );
+    const missing = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      missingFixture.actor,
+      generationInput(missingFixture, "missing-target-d3"),
+    );
+    expect(missing.status).toBe("blocked");
+    expect(missing.specValid).toBe(true);
+    expect(missing.coverage.blocking.map((gap) => gap.code)).toEqual(
+      expect.arrayContaining(["resource_intent_not_covered", "decision_model_target_missing"]),
+    );
   });
 
   it("génère et qualifie un binding natif fiche_model de catalogue produits sans vue métier de contournement", async () => {
@@ -1697,6 +2343,10 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
           requiredCapabilities: ["messages", "modelForm", "data"],
           requiredContracts: [{ key: "products", version: 1, provider: "fiche_model" }],
         },
+        resourceIntents: [{ ref: "produits", kind: "model", label: "Produits" }],
+        decisions: [
+          { kind: "set_model_ownership", modelRef: "produits", ownershipPolicy: "shared" },
+        ],
       }),
     );
     handler = respond(

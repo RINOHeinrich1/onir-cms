@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Actor } from "@/application/actor";
 import { frameProjectBrief } from "@/application/use-cases/project-bundle/frame-project-brief";
 import { generateProjectSpec } from "@/application/use-cases/project-bundle/generate-project-spec";
+import { confirmProjectCreationRevision } from "@/application/use-cases/project-bundle/project-creation-revisions";
 import { pgAiUsageRepository } from "@/infrastructure/db/ai-usage-repository";
 import { pgOrganizationAiQuotaRepository } from "@/infrastructure/db/organization-ai-quota-repository";
 import { parseProjectBundle } from "@/infrastructure/project-bundle/parse-project-bundle";
@@ -89,6 +90,8 @@ qualificationDescribe(
               requiredCapabilities: ["messages", "knowledge"],
               requiredContracts: [],
             },
+            resourceIntents: [],
+            decisions: [],
           },
         };
         void user;
@@ -256,6 +259,16 @@ qualificationDescribe(
         },
       });
       expect(framed.status).not.toBe("refused");
+      const confirmed = await confirmProjectCreationRevision(
+        pgProjectFramingDependencies(runtime),
+        actor,
+        {
+          sessionId,
+          revisionId: framed.revision.id,
+          expectedRevision: framed.revision.revisionNumber,
+        },
+      );
+      const revisionId = confirmed.revision.id;
 
       // Bascule de la route assistant vers le DeepSeek réel pour le seul appel D3.
       await usage.setDefault(
@@ -297,13 +310,13 @@ qualificationDescribe(
         actor,
         {
           sessionId,
+          revisionId,
           selectedTemplate: {
             publisherId: "onirtech",
             key: templateKey,
             version: "1.0.0",
             confirmed: true,
           },
-          confirmations: { answers: [], assumptions: [] },
         },
       );
       expect(result.status).toBe("spec_valid");
@@ -340,13 +353,13 @@ qualificationDescribe(
         actor,
         {
           sessionId,
+          revisionId,
           selectedTemplate: {
             publisherId: "onirtech",
             key: templateKey,
             version: "1.0.0",
             confirmed: true,
           },
-          confirmations: { answers: [], assumptions: [] },
         },
       );
       expect(replay.replayed).toBe(true);

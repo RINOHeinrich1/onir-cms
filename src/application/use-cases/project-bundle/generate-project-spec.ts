@@ -1,10 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { BadGatewayError, ValidationError } from "@/application/errors";
-import type {
-  ProjectFramingStore,
-  ProjectFramingStoreKey,
-} from "@/application/ports/project-framing-store";
+import type { ProjectCreationRevisionStore } from "@/application/ports/project-creation-revision-store";
 import type {
   ProjectSpecGenerationStore,
   ProjectSpecGenerationStoreKey,
@@ -17,7 +14,6 @@ import { canonicalBundleJson } from "@/application/use-cases/chatbot-bundle/insp
 import { listProjectTemplateCatalog } from "@/application/use-cases/visual-templates/project-template-catalog";
 import { extractAiJsonObject } from "@/domain/chatbot-ai-draft";
 import type { AiUsage } from "@/domain/entities/ai-usage";
-import type { TemplateIdentificationMode } from "@/domain/entities/visual-template";
 import type { ProjectAiExecutionLimitsInput } from "@/domain/project-ai-execution";
 import type { ProjectFramingResult } from "@/domain/project-bundle/brief-framing";
 import type {
@@ -25,6 +21,12 @@ import type {
   ProjectResolutionDiagnostic,
   ProjectResolutionPreview,
 } from "@/domain/project-bundle/contracts";
+import {
+  channelIdentificationMode,
+  effectiveCriteria,
+  type ProjectDecision,
+} from "@/domain/project-bundle/creation-decisions";
+import { revisionToFramingResult } from "@/domain/project-bundle/creation-revision";
 import {
   type ProjectSpecGenerationAttemptUsage,
   type ProjectSpecGenerationDraft,
@@ -55,7 +57,7 @@ const HEX64 = /^[a-f0-9]{64}$/;
 const FAILURE_CODE = /^[a-z0-9_.:-]{1,80}$/;
 
 export type ProjectSpecGenerationDependencies = {
-  framingStore: Pick<ProjectFramingStore, "inspect" | "findCompletedBySession">;
+  revisions: ProjectCreationRevisionStore;
   inventory: ProjectFramingInventoryDependencies;
   store: ProjectSpecGenerationStore;
   executeAi: (input: ExecuteProjectAiAttemptInput) => Promise<ProjectAiExecutionResult>;
@@ -70,31 +72,13 @@ export type ProjectSpecGenerationDependencies = {
 
 export type GenerateProjectSpecInput = {
   sessionId: string;
-  framingRequestHash?: string;
+  /** Révision confirmée courante (chargée côté serveur, jamais fournie en contenu). */
+  revisionId: string;
   selectedTemplate: {
     publisherId: string;
     key: string;
     version: string;
     confirmed: boolean;
-  };
-  confirmations: {
-    answers?: readonly { questionId: string; answer: string; confirmed: boolean }[];
-    assumptions?: readonly {
-      text: string;
-      decision: "accepted" | "rejected";
-      confirmed: boolean;
-    }[];
-    security?: {
-      approvalRequired: boolean;
-      twoFactorRequired: boolean;
-    };
-    /** Décisions structurées confirmées pour tout changement accès/canal/identification/propriété. */
-    decisions?: {
-      surface?: "page" | "widget";
-      identificationMode?: TemplateIdentificationMode;
-      ownershipPolicy?: "shared" | "owner";
-      profileModelKey?: string;
-    };
   };
   maxAttempts?: number;
   waitTimeoutMs?: number;
@@ -153,7 +137,7 @@ function blocked(
     resolved: false,
     readyToProvision: false,
     generationHash: extra.generationHash ?? null,
-    framingRequestHash: extra.framingRequestHash ?? input.framingRequestHash ?? null,
+    framingRequestHash: extra.framingRequestHash ?? null,
     selectedTemplate: {
       publisherId: input.selectedTemplate.publisherId,
       key: input.selectedTemplate.key,
@@ -185,11 +169,8 @@ function blocked(
 function validateShape(input: GenerateProjectSpecInput): void {
   if (typeof input.sessionId !== "string" || !UUID.test(input.sessionId))
     throw new ValidationError("Session de génération invalide");
-  if (
-    input.framingRequestHash !== undefined &&
-    (typeof input.framingRequestHash !== "string" || !HEX64.test(input.framingRequestHash))
-  )
-    throw new ValidationError("Empreinte de cadrage invalide");
+  if (typeof input.revisionId !== "string" || !UUID.test(input.revisionId))
+    throw new ValidationError("Révision de cadrage invalide");
   const selected = input.selectedTemplate;
   if (
     !selected ||
@@ -202,39 +183,6 @@ function validateShape(input: GenerateProjectSpecInput): void {
     typeof selected.confirmed !== "boolean"
   )
     throw new ValidationError("Sélection de template invalide");
-  if (!input.confirmations || typeof input.confirmations !== "object")
-    throw new ValidationError("Confirmations invalides");
-  for (const key of ["answers", "assumptions"] as const) {
-    const value = input.confirmations[key];
-    if (value !== undefined && !Array.isArray(value))
-      throw new ValidationError(`Confirmations invalides (${key})`);
-  }
-  const decisions = input.confirmations.decisions;
-  if (decisions !== undefined) {
-    if (
-      !decisions ||
-      typeof decisions !== "object" ||
-      Array.isArray(decisions) ||
-      Object.keys(decisions).some(
-        (key) =>
-          !["surface", "identificationMode", "ownershipPolicy", "profileModelKey"].includes(key),
-      ) ||
-      (decisions.surface !== undefined &&
-        decisions.surface !== "page" &&
-        decisions.surface !== "widget") ||
-      (decisions.identificationMode !== undefined &&
-        !["contact", "anonymous", "otp", "internal", "registered"].includes(
-          decisions.identificationMode,
-        )) ||
-      (decisions.ownershipPolicy !== undefined &&
-        decisions.ownershipPolicy !== "shared" &&
-        decisions.ownershipPolicy !== "owner") ||
-      (decisions.profileModelKey !== undefined &&
-        (typeof decisions.profileModelKey !== "string" ||
-          !/^[a-z][a-z0-9-]{0,79}$/.test(decisions.profileModelKey)))
-    )
-      throw new ValidationError("Décisions structurées de cadrage invalides");
-  }
   if (input.maxAttempts !== undefined) {
     if (
       !Number.isInteger(input.maxAttempts) ||
@@ -251,228 +199,6 @@ function validateShape(input: GenerateProjectSpecInput): void {
     )
       throw new ValidationError("Délai d'attente de génération invalide");
   }
-}
-
-function normalizeDecisionText(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLocaleLowerCase("fr");
-}
-
-function pushUnique(diagnostics: ProjectResolutionDiagnostic[], code: string, path: string): void {
-  if (!diagnostics.some((entry) => entry.code === code && entry.path === path))
-    diagnostics.push(diag(code, path));
-}
-
-function confirmationsBlocked(
-  framing: ProjectFramingResult,
-  input: GenerateProjectSpecInput,
-): ProjectResolutionDiagnostic[] {
-  const diagnostics: ProjectResolutionDiagnostic[] = [];
-  if (framing.status === "refused") {
-    diagnostics.push(diag("framing_refused", "/framing"));
-    return diagnostics;
-  }
-  const answers = input.confirmations.answers ?? [];
-  const assumptions = input.confirmations.assumptions ?? [];
-  const questionIds = new Set(framing.framing.openQuestions.map((q) => q.id));
-  const seenAnswers = new Set<string>();
-  for (const [index, answer] of answers.entries()) {
-    if (
-      !answer ||
-      typeof answer.questionId !== "string" ||
-      !questionIds.has(answer.questionId) ||
-      seenAnswers.has(answer.questionId) ||
-      typeof answer.answer !== "string" ||
-      answer.answer.trim() === "" ||
-      answer.answer.length > 2_000 ||
-      answer.confirmed !== true
-    )
-      diagnostics.push(diag("framing_confirmation_invalid", `/confirmations/answers/${index}`));
-    else seenAnswers.add(answer.questionId);
-  }
-  for (const question of framing.framing.openQuestions)
-    if (!seenAnswers.has(question.id))
-      diagnostics.push(diag("framing_answer_required", `/framing/openQuestions/${question.id}`));
-  const expectedAssumptions = new Set(framing.framing.assumptions);
-  const seenAssumptions = new Set<string>();
-  for (const [index, decision] of assumptions.entries()) {
-    if (
-      !decision ||
-      typeof decision.text !== "string" ||
-      !expectedAssumptions.has(decision.text) ||
-      seenAssumptions.has(decision.text) ||
-      decision.decision !== "accepted" ||
-      decision.confirmed !== true
-    )
-      diagnostics.push(diag("framing_assumption_invalid", `/confirmations/assumptions/${index}`));
-    else seenAssumptions.add(decision.text);
-  }
-  for (const assumption of framing.framing.assumptions)
-    if (!seenAssumptions.has(assumption))
-      diagnostics.push(diag("framing_assumption_required", `/framing/assumptions`));
-  const securityRequired =
-    framing.framing.criteria.identificationMode === "registered" ||
-    framing.brief.requestedCapabilities.includes("registered_users");
-  if (securityRequired) {
-    const security = input.confirmations.security;
-    if (
-      !security ||
-      typeof security.approvalRequired !== "boolean" ||
-      typeof security.twoFactorRequired !== "boolean"
-    )
-      diagnostics.push(diag("framing_security_decision_required", "/confirmations/security"));
-  }
-  const decisions = input.confirmations.decisions ?? {};
-  const criteria = framing.framing.criteria;
-  // Décisions structurées : tout changement d'accès/canal/identification par
-  // rapport aux critères de cadrage impose un recadrage (jamais de dérive).
-  if (decisions.surface !== undefined && decisions.surface !== criteria.surface)
-    pushUnique(diagnostics, "reframing_required", "/confirmations/decisions/surface");
-  if (
-    decisions.identificationMode !== undefined &&
-    decisions.identificationMode !== criteria.identificationMode
-  )
-    pushUnique(diagnostics, "reframing_required", "/confirmations/decisions/identificationMode");
-  if (
-    framing.brief.requestedCapabilities.includes("registered_users") &&
-    criteria.identificationMode !== "registered"
-  )
-    pushUnique(diagnostics, "reframing_required", "/framing/criteria/identificationMode");
-
-  const security = input.confirmations.security;
-  const questions = new Map(framing.framing.openQuestions.map((q) => [q.id, q]));
-  const activeAnswers = new Map(
-    answers
-      .filter((answer) => answer.confirmed === true && seenAnswers.has(answer.questionId))
-      .map((answer) => [answer.questionId, answer]),
-  );
-  const negated = /\b(pas|non|jamais|sans|aucun|aucune)\b/;
-  for (const [questionId, answer] of activeAnswers) {
-    const question = questions.get(questionId);
-    if (!question) continue;
-    const content = normalizeDecisionText(answer.answer);
-    const negative = negated.test(content);
-    const identifiedModes: TemplateIdentificationMode[] = [];
-    if (/\banonyme?s?\b|\bpublic(?:s|que|ques)?\b/.test(content) && !negative)
-      identifiedModes.push("anonymous");
-    if (/\b(inscrits?|enregistr[eé]e?s?|registered)\b/.test(content) && !negative)
-      identifiedModes.push("registered");
-    if (/\b(interne|internal)\b/.test(content) && !negative) identifiedModes.push("internal");
-    if (/\botp\b/.test(content) && !negative) identifiedModes.push("otp");
-    if (/\bcontact\b/.test(content) && !negative) identifiedModes.push("contact");
-    const mentionsIdentification = identifiedModes.length > 0;
-    const mentionsChannel = /\b(page|widget|canal|surface)\b/.test(content);
-    const mentionsOwner = /\b(owner|propri[eé]taire?s?|priv[eé]e?s?)\b/.test(content);
-    const mentionsShared = /\b(partag[eé]e?s?|shared)\b/.test(content);
-    const mentionsOwnership = mentionsOwner || mentionsShared;
-    const mentionsSecurity =
-      /\b(approbation|approval|2fa|deux facteurs|double authentification|two[- ]factor|1fa)\b/.test(
-        content,
-      );
-
-    if (mentionsIdentification && decisions.identificationMode === undefined)
-      pushUnique(
-        diagnostics,
-        "structured_decision_required",
-        "/confirmations/decisions/identificationMode",
-      );
-    if (mentionsChannel && decisions.surface === undefined)
-      pushUnique(diagnostics, "structured_decision_required", "/confirmations/decisions/surface");
-    if (mentionsOwnership && decisions.ownershipPolicy === undefined)
-      pushUnique(
-        diagnostics,
-        "structured_decision_required",
-        "/confirmations/decisions/ownershipPolicy",
-      );
-    if ((mentionsSecurity || question.affects === "security") && security === undefined)
-      pushUnique(diagnostics, "structured_decision_required", "/confirmations/security");
-
-    if (decisions.identificationMode !== undefined) {
-      const expected = decisions.identificationMode;
-      if (identifiedModes.length > 0 && identifiedModes.some((mode) => mode !== expected))
-        pushUnique(
-          diagnostics,
-          "framing_decision_contradiction",
-          `/confirmations/answers/${questionId}`,
-        );
-      if (
-        identifiedModes.includes("anonymous") &&
-        expected !== "anonymous" &&
-        identifiedModes.every((mode) => mode !== expected)
-      )
-        pushUnique(
-          diagnostics,
-          "framing_decision_contradiction",
-          `/confirmations/answers/${questionId}`,
-        );
-      if (
-        identifiedModes.includes("registered") &&
-        expected !== "registered" &&
-        identifiedModes.every((mode) => mode !== expected)
-      )
-        pushUnique(
-          diagnostics,
-          "framing_decision_contradiction",
-          `/confirmations/answers/${questionId}`,
-        );
-    }
-    if (decisions.surface !== undefined) {
-      if (/\bwidget\b/.test(content) && decisions.surface !== "widget")
-        pushUnique(
-          diagnostics,
-          "framing_decision_contradiction",
-          `/confirmations/answers/${questionId}`,
-        );
-      if (/\bpage\b/.test(content) && decisions.surface !== "page")
-        pushUnique(
-          diagnostics,
-          "framing_decision_contradiction",
-          `/confirmations/answers/${questionId}`,
-        );
-    }
-    if (decisions.ownershipPolicy !== undefined) {
-      if (mentionsOwner && !mentionsShared && decisions.ownershipPolicy !== "owner")
-        pushUnique(
-          diagnostics,
-          "framing_decision_contradiction",
-          `/confirmations/answers/${questionId}`,
-        );
-      if (mentionsShared && !mentionsOwner && decisions.ownershipPolicy !== "shared")
-        pushUnique(
-          diagnostics,
-          "framing_decision_contradiction",
-          `/confirmations/answers/${questionId}`,
-        );
-    }
-    if (security !== undefined) {
-      const negated2fa =
-        /\b(sans|pas de|aucune?|non|jamais)\b[^.;]{0,25}\b(2fa|deux facteurs|double authentification|two[- ]factor)\b/.test(
-          content,
-        ) || /\b1fa\b/.test(content);
-      const affirmative2fa =
-        /\b(2fa|deux facteurs|double authentification|two[- ]factor)\b/.test(content) &&
-        !negated2fa;
-      const negatedApproval =
-        /\b(sans|pas d['’]?|aucune?|non|jamais)\b[^.;]{0,25}\bapprobation\b/.test(content);
-      const affirmativeApproval = /\bapprobation\b/.test(content) && !negatedApproval;
-      if (
-        (security.twoFactorRequired && negated2fa) ||
-        (!security.twoFactorRequired && affirmative2fa) ||
-        (security.approvalRequired && negatedApproval) ||
-        (!security.approvalRequired && affirmativeApproval)
-      )
-        pushUnique(
-          diagnostics,
-          "security_decision_contradiction",
-          `/confirmations/answers/${questionId}`,
-        );
-    }
-  }
-  if (input.selectedTemplate.confirmed !== true)
-    diagnostics.push(diag("template_selection_unconfirmed", "/selectedTemplate"));
-  return diagnostics;
 }
 
 function compactParams(params: readonly TemplateParamSchema[]): unknown[] {
@@ -504,25 +230,46 @@ function buildBundle(input: {
   manifest: import("@/domain/entities/visual-template").TemplateManifest;
   manifestSha256: string;
   selected: GenerateProjectSpecInput["selectedTemplate"];
-  security: { approvalRequired: boolean; twoFactorRequired: boolean } | undefined;
   promptParams: TemplateParamSchema[];
 }): ProjectBundle {
-  const { framing, draft, manifest, manifestSha256, selected, security } = input;
+  const { framing, draft, manifest, manifestSha256, selected } = input;
+  const decisions = framing.framing.decisions;
+  const registrationDecision = decisions.find(
+    (entry): entry is Extract<ProjectDecision, { kind: "set_registration_policy" }> =>
+      entry.kind === "set_registration_policy",
+  );
+  const profileDecision = decisions.find(
+    (entry): entry is Extract<ProjectDecision, { kind: "set_profile_model" }> =>
+      entry.kind === "set_profile_model",
+  );
+  const security = registrationDecision ?? { approvalRequired: false, twoFactorRequired: false };
   const modelsByKey = new Map(draft.models.map((model) => [model.key, model]));
   const profileModels = draft.models.filter((model) => model.role === "profile");
-  const hasRegisteredChannel = framing.framing.criteria.identificationMode === "registered";
-  const hasOwnerModel = draft.models.some((model) => model.ownershipPolicy === "owner");
   if (profileModels.length > 1) throw new BadGatewayError("Modèle de profil multiple interdit.");
-  if (hasRegisteredChannel || hasOwnerModel) {
-    if (!security) throw new BadGatewayError("Décision de sécurité registered manquante.");
-    if (hasOwnerModel && framing.framing.criteria.identificationMode !== "registered")
-      throw new BadGatewayError("Modèle owner exige une page registered.");
-  }
-  const profile = profileModels[0] ?? null;
-  if (profile !== null && profile.ownershipPolicy !== "shared")
+  const profile = profileDecision
+    ? (modelsByKey.get(profileDecision.modelRef) ?? null)
+    : (profileModels[0] ?? null);
+  if (profileDecision !== undefined) {
+    if (profile === null || profile.role !== "profile" || profile.ownershipPolicy !== "shared")
+      throw new BadGatewayError("Cible de profil confirmée invalide.");
+    if (profileModels.some((model) => model.key !== profileDecision.modelRef))
+      throw new BadGatewayError("Modèle de profil non confirmé.");
+  } else if (profile !== null && profile.ownershipPolicy !== "shared") {
     throw new BadGatewayError("Modèle de profil doit être shared.");
-  if ((hasRegisteredChannel || hasOwnerModel) && profile === null)
-    throw new BadGatewayError("Modèle de profil shared requis pour registered/owner.");
+  }
+  const pageIdentification = channelIdentificationMode(framing.framing.criteria, decisions, "page");
+  const activeIdentification = effectiveCriteria(
+    framing.framing.criteria,
+    decisions,
+  ).identificationMode;
+  const hasOwnerModel = draft.models.some((model) => model.ownershipPolicy === "owner");
+  if (hasOwnerModel && pageIdentification !== "registered")
+    throw new BadGatewayError("Modèle owner exige une page registered confirmée.");
+  if (
+    (activeIdentification === "registered" || hasOwnerModel) &&
+    (registrationDecision === undefined || profileDecision === undefined || profile === null)
+  )
+    throw new BadGatewayError("Protections registered/profil non confirmées.");
 
   const schema = manifest.params as TemplateParamSchema[];
   for (const key of Object.keys(draft.project.templateParams))
@@ -535,12 +282,15 @@ function buildBundle(input: {
   const privacyPolicy = draft.project.privacy;
   const privacyRef = privacyPolicy === null ? null : "privacy-main";
   const enabledSurface = framing.framing.criteria.surface;
-  const identificationMode = framing.framing.criteria.identificationMode;
   const channel = (surface: "page" | "widget") =>
     surface === enabledSurface
       ? {
           enabled: true,
-          identificationMode,
+          identificationMode: channelIdentificationMode(
+            framing.framing.criteria,
+            decisions,
+            surface,
+          ),
           templateRef: TEMPLATE_REF,
           privacyRef,
           theme: {},
@@ -549,7 +299,11 @@ function buildBundle(input: {
         }
       : {
           enabled: false,
-          identificationMode: "anonymous",
+          identificationMode: channelIdentificationMode(
+            framing.framing.criteria,
+            decisions,
+            surface,
+          ),
           templateRef: null,
           privacyRef: null,
           theme: {},
@@ -780,10 +534,8 @@ function evaluateCoverage(input: {
   framing: ProjectFramingResult;
   draft: ProjectSpecGenerationDraft;
   manifest: import("@/domain/entities/visual-template").TemplateManifest;
-  security: { approvalRequired: boolean; twoFactorRequired: boolean } | undefined;
-  decisions: NonNullable<GenerateProjectSpecInput["confirmations"]["decisions"]>;
 }): import("@/domain/project-bundle/spec-generation").ProjectSpecCoverage {
-  const { framing, draft, manifest, security, decisions } = input;
+  const { framing, draft, manifest } = input;
   const blocking: { code: string; path: string; blocking: true }[] = [];
   const capabilities: { capability: string; covered: boolean; reason: string | null }[] = [];
   const mandatoryContracts: {
@@ -794,7 +546,9 @@ function evaluateCoverage(input: {
     via: string | null;
   }[] = [];
   const decisionChecks: { decision: string; consistent: boolean; reason: string | null }[] = [];
-  const criteria = framing.framing.criteria;
+  const decisions = framing.framing.decisions;
+  const resourceIntents = framing.framing.resourceIntents;
+  const criteria = effectiveCriteria(framing.framing.criteria, decisions);
   const templateCaps = manifest.capabilities as readonly string[];
   const dataModels = draft.models.filter(
     (model) => model.role !== "profile" && model.fields.length > 0,
@@ -802,6 +556,10 @@ function evaluateCoverage(input: {
   const profile = draft.models.find((model) => model.role === "profile") ?? null;
   const hasOwner = draft.models.some((model) => model.ownershipPolicy === "owner");
   const sourceEnabled = draft.sources.some((source) => source.enabled);
+  const registrationDecision = decisions.find(
+    (entry): entry is Extract<ProjectDecision, { kind: "set_registration_policy" }> =>
+      entry.kind === "set_registration_policy",
+  );
 
   const boundBusinessView = draft.views.some((view) => {
     if (!view.binding || !view.binding.attachment.enabled) return false;
@@ -844,6 +602,115 @@ function evaluateCoverage(input: {
         path: `/coverage/mandatoryContracts/${contract.key}`,
         blocking: true,
       });
+  }
+
+  const modelIntents = resourceIntents.filter((intent) => intent.kind === "model");
+  const viewIntents = resourceIntents.filter((intent) => intent.kind === "business_view");
+  const draftModelKeys = new Set(draft.models.map((model) => model.key));
+  const draftViewKeys = new Set(draft.views.map((view) => view.key));
+  for (const intent of resourceIntents) {
+    const consistent =
+      intent.kind === "model" ? draftModelKeys.has(intent.ref) : draftViewKeys.has(intent.ref);
+    decisionChecks.push({
+      decision: `resource_intent:${intent.kind}:${intent.ref}`,
+      consistent,
+      reason: consistent ? null : "resource_intent_missing",
+    });
+    if (!consistent)
+      blocking.push({
+        code: "resource_intent_not_covered",
+        path: `/coverage/resources/${intent.ref}`,
+        blocking: true,
+      });
+  }
+  for (const key of draftModelKeys) {
+    if (modelIntents.some((intent) => intent.ref === key)) continue;
+    decisionChecks.push({
+      decision: `model:${key}`,
+      consistent: false,
+      reason: "model_not_confirmed",
+    });
+    blocking.push({
+      code: "model_not_confirmed",
+      path: `/coverage/resources/${key}`,
+      blocking: true,
+    });
+  }
+  for (const key of draftViewKeys) {
+    if (viewIntents.some((intent) => intent.ref === key)) continue;
+    decisionChecks.push({
+      decision: `business_view:${key}`,
+      consistent: false,
+      reason: "business_view_not_confirmed",
+    });
+    blocking.push({
+      code: "business_view_not_confirmed",
+      path: `/coverage/resources/${key}`,
+      blocking: true,
+    });
+  }
+
+  for (const decision of decisions) {
+    if (decision.kind === "set_identification_mode") {
+      const consistent =
+        channelIdentificationMode(framing.framing.criteria, decisions, decision.surface) ===
+        decision.identificationMode;
+      decisionChecks.push({
+        decision: `set_identification_mode:${decision.surface}`,
+        consistent,
+        reason: consistent ? null : "channel_identification_mismatch",
+      });
+      if (!consistent)
+        blocking.push({
+          code: "decision_identification_contradiction",
+          path: `/coverage/decisions/identification/${decision.surface}`,
+          blocking: true,
+        });
+    } else if (decision.kind === "set_model_ownership") {
+      const model = draft.models.find((candidate) => candidate.key === decision.modelRef);
+      const consistent = model !== undefined && model.ownershipPolicy === decision.ownershipPolicy;
+      decisionChecks.push({
+        decision: `set_model_ownership:${decision.modelRef}`,
+        consistent,
+        reason: consistent
+          ? null
+          : model === undefined
+            ? "model_target_missing"
+            : "ownership_policy_mismatch",
+      });
+      if (!consistent)
+        blocking.push({
+          code:
+            model === undefined
+              ? "decision_model_target_missing"
+              : "decision_ownership_contradiction",
+          path: `/coverage/decisions/models/${decision.modelRef}`,
+          blocking: true,
+        });
+    } else if (decision.kind === "set_registration_policy") {
+      const consistent =
+        registrationDecision !== undefined &&
+        registrationDecision.approvalRequired === decision.approvalRequired &&
+        registrationDecision.twoFactorRequired === decision.twoFactorRequired;
+      decisionChecks.push({
+        decision: "set_registration_policy",
+        consistent,
+        reason: consistent ? null : "registration_policy_mismatch",
+      });
+    } else {
+      const consistent = profile !== null && profile.key === decision.modelRef;
+      decisionChecks.push({
+        decision: `set_profile_model:${decision.modelRef}`,
+        consistent,
+        reason: consistent ? null : "profile_model_mismatch",
+      });
+      if (!consistent)
+        blocking.push({
+          code: "decision_profile_contradiction",
+          path: `/coverage/decisions/profile`,
+          blocking: true,
+        });
+    }
   }
 
   for (const capability of framing.brief.requestedCapabilities) {
@@ -890,7 +757,7 @@ function evaluateCoverage(input: {
         covered =
           criteria.identificationMode === "registered" &&
           profile?.ownershipPolicy === "shared" &&
-          security !== undefined;
+          registrationDecision !== undefined;
         if (!covered) reason = "registered_profile_or_security_missing";
         break;
       case "media":
@@ -911,48 +778,6 @@ function evaluateCoverage(input: {
         blocking: true,
       });
   }
-
-  if (decisions.surface !== undefined)
-    decisionChecks.push({ decision: "surface", consistent: true, reason: null });
-  if (decisions.identificationMode !== undefined)
-    decisionChecks.push({ decision: "identificationMode", consistent: true, reason: null });
-  if (decisions.ownershipPolicy !== undefined) {
-    const consistent = decisions.ownershipPolicy === "owner" ? hasOwner : !hasOwner;
-    decisionChecks.push({
-      decision: "ownershipPolicy",
-      consistent,
-      reason: consistent
-        ? null
-        : decisions.ownershipPolicy === "owner"
-          ? "owner_model_missing"
-          : "owner_model_contradicts_shared",
-    });
-    if (!consistent)
-      blocking.push({
-        code:
-          decisions.ownershipPolicy === "owner"
-            ? "decision_ownership_not_covered"
-            : "decision_ownership_contradiction",
-        path: "/coverage/decisions/ownershipPolicy",
-        blocking: true,
-      });
-  }
-  if (decisions.profileModelKey !== undefined) {
-    const consistent = profile !== null && profile.key === decisions.profileModelKey;
-    decisionChecks.push({
-      decision: "profileModelKey",
-      consistent,
-      reason: consistent ? null : "profile_model_mismatch",
-    });
-    if (!consistent)
-      blocking.push({
-        code: "decision_profile_contradiction",
-        path: "/coverage/decisions/profileModelKey",
-        blocking: true,
-      });
-  }
-  if (security !== undefined)
-    decisionChecks.push({ decision: "security", consistent: true, reason: null });
   return {
     complete: blocking.length === 0,
     blocking,
@@ -1015,42 +840,22 @@ export async function generateProjectSpec(
   const input = rawInput;
   const sessionId = input.sessionId;
 
-  // 1) Charger le cadrage D2 persisté côté serveur (jamais fourni par le client).
-  let framingRequestHash: string;
-  let framing: ProjectFramingResult;
-  if (input.framingRequestHash !== undefined) {
-    const key: ProjectFramingStoreKey = {
-      organizationId,
-      actorId: actor.id,
-      sessionId,
-      requestHash: input.framingRequestHash,
-    };
-    const stored = await deps.framingStore.inspect(key);
-    if (stored?.state !== "completed")
-      return blocked(input, [diag("framing_not_ready", "/framing")]);
-    framingRequestHash = input.framingRequestHash;
-    framing = stored.result;
-  } else {
-    const found = await deps.framingStore.findCompletedBySession(
-      organizationId,
-      actor.id,
-      sessionId,
-    );
-    if (found === null) return blocked(input, [diag("framing_not_found", "/framing")]);
-    framingRequestHash = found.requestHash;
-    framing = found.result;
-  }
-
-  // 2) Confirmations explicites + réponses aux questions + sécurité.
-  const confirmationDiagnostics = confirmationsBlocked(framing, input);
-  if (confirmationDiagnostics.length > 0)
-    return blocked(input, confirmationDiagnostics, { framingRequestHash });
+  // 1) Charger la révision confirmée courante côté serveur (jamais fournie par le client).
+  const revision = await deps.revisions.getConfirmedCurrent(
+    organizationId,
+    actor.id,
+    sessionId,
+    input.revisionId,
+  );
+  if (revision === null) return blocked(input, [diag("confirmed_revision_required", "/revision")]);
+  const framingRequestHash = revision.framingRequestHash;
+  const framing = revisionToFramingResult(revision, false);
 
   // 3) Revérifier le template sélectionné (droits, disponibilité, version, manifeste).
   const catalog = await listProjectTemplateCatalog(
     deps.inventory.templates,
     actor,
-    framing.framing.criteria,
+    effectiveCriteria(framing.framing.criteria, framing.framing.decisions),
   );
   const selected = input.selectedTemplate;
   const entry = catalog.find(
@@ -1150,26 +955,15 @@ export async function generateProjectSpec(
 
   // 4) Empreinte de génération + réservation durable (aucun verrou pendant l'IA).
   const generationHash = sha256({
-    version: 1,
+    version: 2,
     organizationId,
     actorId: actor.id,
     sessionId,
-    framingRequestHash,
-    framing: sha256(framing),
-    confirmations: {
-      answers: [...(input.confirmations.answers ?? [])]
-        .map((answer) => ({
-          questionId: answer.questionId,
-          answer: answer.answer.trim(),
-        }))
-        .sort((a, b) => a.questionId.localeCompare(b.questionId)),
-      assumptions: [...(input.confirmations.assumptions ?? [])]
-        .map((decision) => ({
-          text: decision.text,
-          decision: decision.decision,
-        }))
-        .sort((a, b) => a.text.localeCompare(b.text)),
-      security: input.confirmations.security ?? null,
+    revision: {
+      id: revision.id,
+      number: revision.revisionNumber,
+      digest: revision.canonicalDigest,
+      framingRequestHash,
     },
     selectedTemplate: {
       publisherId: selected.publisherId,
@@ -1195,10 +989,11 @@ export async function generateProjectSpec(
       intentions: framing.framing.intentions,
       assumptions: framing.framing.assumptions,
       openQuestions: framing.framing.openQuestions,
-      criteria: framing.framing.criteria,
+      criteria: effectiveCriteria(framing.framing.criteria, framing.framing.decisions),
+      resourceIntents: framing.framing.resourceIntents,
+      decisions: framing.framing.decisions,
       feasibility: framing.framing.feasibility,
     },
-    confirmations: input.confirmations,
     selectedTemplate: {
       publisherId: selected.publisherId,
       key: selected.key,
@@ -1290,7 +1085,6 @@ export async function generateProjectSpec(
           manifest,
           manifestSha256: manifestSha256 as string,
           selected,
-          security: input.confirmations.security,
           promptParams: templateParams,
         });
       } catch {
@@ -1309,8 +1103,6 @@ export async function generateProjectSpec(
         framing,
         draft: parsed.value,
         manifest,
-        security: input.confirmations.security,
-        decisions: input.confirmations.decisions ?? {},
       });
       if (!coverage.complete && attempt < maxAttempts) continue;
       const preview = await deps.preview(actor, textBundle);

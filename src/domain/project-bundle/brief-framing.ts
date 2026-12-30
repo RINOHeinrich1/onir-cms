@@ -10,6 +10,16 @@ import {
 } from "@/domain/project-template-catalog";
 import type { TemplateParamType } from "@/domain/template-params";
 import type { TemplateRecommendation } from "@/domain/template-recommendation";
+import {
+  effectiveCriteria,
+  mergeProjectDecisions,
+  type ProjectDecision,
+  type ProjectResourceIntent,
+  parseProjectDecisionList,
+  parseProjectResourceIntents,
+  parseStructuredQuestionOptions,
+  validateDecisionsAgainstIntents,
+} from "./creation-decisions";
 
 export const PROJECT_BRIEF_ORIENTATIONS = ["assistant", "website", "business-monitoring"] as const;
 export type ProjectBriefOrientationValue = (typeof PROJECT_BRIEF_ORIENTATIONS)[number];
@@ -34,12 +44,17 @@ export type ProjectBriefCapability = (typeof PROJECT_BRIEF_CAPABILITIES)[number]
 
 export type ProjectFramingAffects = "project" | "data" | "security";
 export type ProjectFramingFeasibility = "supported" | "partial" | "unsupported";
+export type ProjectFramingQuestionOption = Readonly<{
+  id: string;
+  label: string;
+  decisions: readonly ProjectDecision[];
+}>;
 export type ProjectFramingQuestion = Readonly<{
   id: string;
   question: string;
   affects: ProjectFramingAffects;
   why: string;
-  options?: readonly string[];
+  options?: readonly ProjectFramingQuestionOption[];
 }>;
 export type ProjectFramingUnsupportedPromise = Readonly<{
   requested: string;
@@ -55,6 +70,8 @@ export type ProjectFramingDraft = Readonly<{
     openQuestions: readonly ProjectFramingQuestion[];
     unsupportedPromises: readonly ProjectFramingUnsupportedPromise[];
     feasibility: ProjectFramingFeasibility;
+    resourceIntents: readonly ProjectResourceIntent[];
+    decisions: readonly ProjectDecision[];
     criteria: CatalogCriteria;
   }>;
 }>;
@@ -127,6 +144,13 @@ export type ProjectFramingAiProvenance = Readonly<{
   attempts: readonly ProjectFramingAttemptUsage[];
 }>;
 
+export type ProjectFramingRevisionRef = Readonly<{
+  id: string;
+  revisionNumber: number;
+  status: "proposed" | "confirmed" | "superseded";
+  canonicalDigest: string;
+}>;
+
 export type ProjectFramingResult = Readonly<{
   version: 1;
   status: ProjectFramingStatus;
@@ -140,6 +164,7 @@ export type ProjectFramingResult = Readonly<{
     truncated: boolean;
   }>;
   ai: ProjectFramingAiProvenance;
+  revision: ProjectFramingRevisionRef;
   replayed: boolean;
 }>;
 
@@ -322,6 +347,8 @@ export function parseProjectFramingOutput(
         "openQuestions",
         "unsupportedPromises",
         "feasibility",
+        "resourceIntents",
+        "decisions",
         "criteria",
       ],
       [
@@ -331,6 +358,8 @@ export function parseProjectFramingOutput(
         "openQuestions",
         "unsupportedPromises",
         "feasibility",
+        "resourceIntents",
+        "decisions",
         "criteria",
       ],
     )
@@ -340,6 +369,17 @@ export function parseProjectFramingOutput(
   const feasibility = framingRaw.feasibility;
   if (feasibility !== "supported" && feasibility !== "partial" && feasibility !== "unsupported")
     add("framing.feasibility");
+
+  const resourceIntentsParsed = parseProjectResourceIntents(framingRaw.resourceIntents);
+  if (!resourceIntentsParsed.ok) add("framing.resourceIntents");
+  const resourceIntents = resourceIntentsParsed.ok ? resourceIntentsParsed.value : [];
+  const decisionsParsed = parseProjectDecisionList(framingRaw.decisions);
+  if (!decisionsParsed.ok) add("framing.decisions");
+  const baseDecisions = decisionsParsed.ok ? decisionsParsed.value : [];
+  if (decisionsParsed.ok && resourceIntentsParsed.ok) {
+    for (const error of validateDecisionsAgainstIntents(baseDecisions, resourceIntents))
+      add(`framing.decisions.${error}`);
+  }
 
   let orientations: ProjectBriefOrientationValue[] = [];
   if (
@@ -384,15 +424,16 @@ export function parseProjectFramingOutput(
         ? (item.affects as ProjectFramingAffects)
         : null;
       const parsedOptions =
-        item.options === undefined ? undefined : stringList(item.options, { max: 6, itemMax: 120 });
-      const options = parsedOptions ?? undefined;
+        item.options === undefined
+          ? undefined
+          : parseStructuredQuestionOptions(item.options, resourceIntents, baseDecisions);
       if (
         id === null ||
         ids.has(id) ||
         question === null ||
         why === null ||
         affects === null ||
-        (item.options !== undefined && parsedOptions === null)
+        (item.options !== undefined && (parsedOptions === undefined || !parsedOptions.ok))
       ) {
         add("framing.openQuestions.item");
         continue;
@@ -403,7 +444,9 @@ export function parseProjectFramingOutput(
         question,
         affects,
         why,
-        ...(options === undefined ? {} : { options }),
+        ...(parsedOptions === undefined || !parsedOptions.ok
+          ? {}
+          : { options: parsedOptions.value }),
       });
     }
   }
@@ -455,21 +498,23 @@ export function parseProjectFramingOutput(
   )
     add("brief.orientation");
 
-  const criteria = parseCatalogCriteria(framingRaw.criteria);
-  if (criteria === null) add("framing.criteria");
+  const baseCriteria = parseCatalogCriteria(framingRaw.criteria);
+  if (baseCriteria === null) add("framing.criteria");
   else {
     const contractSet = new Set(
       inventory.contracts.map((c) => `${c.provider}:${c.key}:${c.version}`),
     );
     if (
-      criteria.requiredContracts.some(
+      baseCriteria.requiredContracts.some(
         (contract) => !contractSet.has(`${contract.provider}:${contract.key}:${contract.version}`),
       )
     )
       add("framing.criteria.contracts");
     const paramSet = new Set(inventory.params.map((param) => `${param.key}:${param.type}`));
     if (
-      (criteria.requiredParams ?? []).some((param) => !paramSet.has(`${param.key}:${param.type}`))
+      (baseCriteria.requiredParams ?? []).some(
+        (param) => !paramSet.has(`${param.key}:${param.type}`),
+      )
     )
       add("framing.criteria.params");
   }
@@ -482,7 +527,7 @@ export function parseProjectFramingOutput(
     !Array.isArray(briefRaw.requestedCapabilities) ||
     intentions === null ||
     assumptions === null ||
-    criteria === null ||
+    baseCriteria === null ||
     (feasibility !== "supported" && feasibility !== "partial" && feasibility !== "unsupported")
   )
     return { ok: false, errors: ["framing.invalid"] };
@@ -508,7 +553,9 @@ export function parseProjectFramingOutput(
         openQuestions,
         unsupportedPromises,
         feasibility,
-        criteria,
+        resourceIntents,
+        decisions: baseDecisions,
+        criteria: effectiveCriteria(baseCriteria, baseDecisions),
       },
     },
   };

@@ -9,6 +9,7 @@ import type { ProjectFramingResult } from "@/domain/project-bundle/brief-framing
 import { executeProjectAiAttemptWithPool } from "@/infrastructure/ai/project-ai-execution";
 import { pgBusinessViewRepository } from "@/infrastructure/db/business-views/business-view-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
+import { pgProjectCreationRevisionStore } from "@/infrastructure/db/project-creation-revision-store";
 import { pgProjectFramingStore } from "@/infrastructure/db/project-framing-store";
 import { pgProjectTemplateCatalogReader } from "@/infrastructure/db/project-template-catalog-repository";
 
@@ -20,6 +21,7 @@ export function pgProjectFramingDependencies(pool: Pool): ProjectFramingDependen
       views: pgBusinessViewRepository(pool),
     },
     store: pgProjectFramingStore(pool),
+    revisions: pgProjectCreationRevisionStore(pool),
     executeAi: (input) => executeProjectAiAttemptWithPool(pool, input),
   };
 }

@@ -251,6 +251,8 @@ function framingOutput(
         requiredCapabilities: ["messages", "knowledge"],
         requiredContracts: [],
       },
+      resourceIntents: [],
+      decisions: [],
       ...overrides.framing,
     },
   };
@@ -333,7 +335,10 @@ describe("UI05-D2 — cadrage intelligent et recommandations de templates", () =
               question: "Quelles sources documentaires internes sont autorisées ?",
               affects: "data",
               why: "Le périmètre de connaissances change les données accessibles.",
-              options: ["Documents publics", "Documents internes"],
+              options: [
+                { id: "public", label: "Documents publics", decisions: [] },
+                { id: "internal", label: "Documents internes", decisions: [] },
+              ],
             },
           ],
         },

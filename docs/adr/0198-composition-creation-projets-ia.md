@@ -1542,3 +1542,92 @@ sans créer de deuxième moteur d'importation ni de provisioning.
   notifications signalés non couverts et bloquants, vues nécessitant mappings
   natifs signalés par les résolveurs, aucune installation/activation/plan/reçu/
   endpoint public/D4.
+
+#### UI05-D3-DECISIONS-FIX — révision autoritaire, décisions structurées et suppression des heuristiques
+
+- **A — Interprétation sans heuristique** : les heuristiques sémantiques/regex
+  `confirmationsBlocked` de D3 sont supprimées. La compréhension des réponses
+  libres (français/malagasy, négations, ambiguïtés) passe exclusivement par le
+  LLM via D1 (`executeProjectAiAttempt`, phase `project_creation.answer`,
+  tentative comptabilisée, clé de tentative dérivée du hash de réponse). Le
+  serveur ne déduit jamais une décision depuis des mots-clés ; seul le LLM
+  propose des `ProjectDecision` structurées, validées strictement contre les
+  `resourceIntents` et fusionnées sans contradiction. Une réponse ambiguë peut
+  produire `decisions=[]` et une question de suivi structurée à options
+  `{id,label,decisions[]}` ; une réponse tardive dont la révision attendue est
+  devenue obsolète est refusée en conflit sans écraser la révision plus récente
+  (CAS PostgreSQL), tout en conservant le coût D1 de l'appel.
+- **B — Contrat D2 décisions/resources** : le cadrage expose
+  `resourceIntents` (refs logiques stables de type `model` ou
+  `business_view`) et `decisions` (union discriminée fermée :
+  `set_identification_mode` ciblée `surface page|widget`,
+  `set_model_ownership` ciblée `modelRef`, `set_registration_policy`
+  `approvalRequired`/`twoFactorRequired`, `set_profile_model` ciblée
+  `modelRef`). Toute ref inconnue, cible invalide, opération supplémentaire,
+  clé inconnue, doublon de cible ou contradiction est refusé. Les options de
+  question sont structurées ; une sélection serveur
+  (`selectProjectCreationOption`) envoie uniquement `questionId`/`optionId` +
+  révision attendue, applique les décisions déjà persistées, recalcule
+  critères effectifs et recommandations, invalide l'ancienne révision et crée
+  une nouvelle révision proposée **sans aucun appel IA**.
+- **C — Révisions autoritaires** : migration
+  `0188_project_creation_revisions.sql` (`project_creation_revisions`, RLS
+  tenant, privilèges runtime explicites, unicité du numéro de révision par
+  session, unicité de la révision confirmée courante, unicité du hash de
+  réponse). Chaque révision persiste cadrage effectif, `resourceIntents`,
+  décisions, critères, recommandations, inventaire, provenance
+  (`framing|structured_selection|free_text_answer|confirmation`), empreinte
+  canonique et `source_answer_hash`. `frameProjectBrief` crée une révision
+  proposée au lieu de figer les confirmations dans le parseur ; la confirmation
+  exige une révision courante proposée, aucune question ouverte, toutes les
+  propriétés des modèles déclarés (`decision.ownership_missing` sinon), et les
+  protections registered/owner complètes (identification, registration policy,
+  profil shared). Un rejeu de réponse libre identique (même hash) retourne la
+  révision déjà produite (`replayed=true`) sans nouvel appel IA ; une révision
+  obsolète sans rejeu exact est refusée. Les anciens cadrages stockés sans
+  `resourceIntents`/`decisions`/révision sont rejetés (recadrage requis, aucune
+  conversion heuristique).
+- **D — D3 consomme la révision confirmée** : `GenerateProjectSpecInput` prend
+  `revisionId` (plus de `framingRequestHash` ni de `confirmations` libres) ;
+  `generateProjectSpec` charge côté serveur la révision confirmée courante via
+  `ProjectCreationRevisionStore.getConfirmedCurrent(org, acteur, session,
+  revisionId)` et refuse toute autre (`confirmed_revision_required`). Le hash
+  de génération intègre id/numéro/digest de révision ; le prompt et l'assemblage
+  utilisent critères effectifs, `resourceIntents` et décisions confirmées.
+  L'identification de chaque canal provient de la décision ciblée ; les
+  politiques d'approbation/2FA et le profil proviennent de leur décision
+  confirmée. Le contrôle global `hasOwner` est supprimé : un projet peut
+  mélanger plusieurs modèles `shared` et `owner` (ex. produits shared,
+  commandes owner) tant que page registered + registration policy + profil
+  shared sont confirmées. Chaque cible/valeur est vérifiée exactement dans la
+  spec : propriété par `modelRef` (`decision_model_target_missing` /
+  `decision_ownership_contradiction`), profil ciblé, et ressources générées
+  exactement limitées aux `resourceIntents` confirmés (`resource_intent_not_covered`,
+  `model_not_confirmed`, `business_view_not_confirmed`). Un brouillon
+  contradictoire reste intact (aucune rétrogradation owner→shared) et produit
+  `specValid=true`, `bundle` conservé, `status=blocked`, `coverage.complete=false`.
+  Un changement d'identification/sécurité (ex. registered) recalculé par une
+  nouvelle révision confirmée revalide le template chez D3
+  (`selected_template_incompatible` si le template ne couvre plus le mode).
+- **E — Couverture conservée** : capacités demandées, contrats obligatoires,
+  ressources confirmées et décisions sont vérifiés ; une spec schéma-valide
+  mais incomplète reste bloquante avec bundle conservé ; `resolved=false` et
+  `readyToProvision=false` restent distincts ; le format portable
+  `onir.project-bundle` v1, les résolveurs et `parseProjectBundle` sont
+  inchangés. Approbation/2FA/profil/confidentialité restent exactement les
+  valeurs confirmées ; toute modification de sécurité exige une nouvelle
+  révision confirmée.
+- **F — Tests et limites** : nouveaux tests PostgreSQL réels (runtime
+  `onir_app` NOBYPASSRLS, fournisseur HTTP déterministe) : sélection
+  structurée sans IA + invalidation/obsolescence + revalidation template ;
+  réponses libres françaises et malagasy via LLM + ambiguïté avec question de
+  suivi structurée + rejeu idempotent + conflit d'une réponse IA tardive avec
+  coût comptabilisé ; vérification exacte multi-owner/shared sans `hasOwner`
+  global, contradiction de propriété sans downgrade, cible/ressource manquante.
+  Les tests D2 (13) et D3 (12) et D1 sont exécutés sur PostgreSQL réel ; aucune
+  nouvelle qualification DeepSeek réelle n'est effectuée pour ce correctif, le
+  test réel existant est adapté au contrat révision confirmée et reste gated.
+  Limites inchangées : pas d'endpoint public, pas de création effective, pas de
+  D4, pas d'extension générale de couverture, pas de publication/déploiement.
+  Réserves S3 conservées : PUT distant tardif après nettoyage et monopolisation
+  des candidats du worker de récupération.

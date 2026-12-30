@@ -10,14 +10,14 @@ import type { ProjectSpecGenerationResult } from "@/domain/project-bundle/spec-g
 import { executeProjectAiAttemptWithPool } from "@/infrastructure/ai/project-ai-execution";
 import { pgBusinessViewRepository } from "@/infrastructure/db/business-views/business-view-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
-import { pgProjectFramingStore } from "@/infrastructure/db/project-framing-store";
+import { pgProjectCreationRevisionStore } from "@/infrastructure/db/project-creation-revision-store";
 import { pgProjectSpecGenerationStore } from "@/infrastructure/db/project-spec-generation-store";
 import { pgProjectTemplateCatalogReader } from "@/infrastructure/db/project-template-catalog-repository";
 import { projectPreviewDependencies } from "./preview-dependencies";
 
 export function pgProjectSpecGenerationDependencies(pool: Pool): ProjectSpecGenerationDependencies {
   return {
-    framingStore: pgProjectFramingStore(pool),
+    revisions: pgProjectCreationRevisionStore(pool),
     inventory: {
       templates: pgProjectTemplateCatalogReader(pool),
       models: pgFicheCollecteRepository(pool, { bypassCache: true }),

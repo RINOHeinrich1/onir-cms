@@ -20,7 +20,14 @@ const FAILURE_CODE = /^[a-z0-9_.:-]{1,80}$/;
 export function normalizeStoredFramingResult(raw: unknown): ProjectFramingResult | null {
   if (raw === null || typeof raw !== "object") return null;
   const result = raw as ProjectFramingResult;
-  if (result.version !== 1 || typeof result.status !== "string") return null;
+  if (
+    result.version !== 1 ||
+    typeof result.status !== "string" ||
+    !Array.isArray(result.framing?.resourceIntents) ||
+    !Array.isArray(result.framing?.decisions) ||
+    typeof result.revision?.id !== "string"
+  )
+    return null;
   const ai = result.ai;
   return {
     ...result,
