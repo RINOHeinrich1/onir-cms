@@ -8,6 +8,7 @@ import type {
   BusinessViewSurface,
 } from "@/domain/business-views/runtime-attachment";
 import type { VisualizationSpec } from "@/domain/business-views/visualization";
+import { AI_PROVIDER_PRESETS, type AiProviderPreset } from "@/domain/entities/ai-provider";
 import type { TemplateField } from "@/domain/entities/chat-template";
 import type { FieldUsage } from "@/domain/entities/chatbot-information";
 import { validateFicheCollecte } from "@/domain/entities/fiche-collecte";
@@ -31,6 +32,11 @@ export type ProjectSpecDraftModel = Readonly<{
   ownershipPolicy: "shared" | "owner";
   role: "profile" | null;
   retrieval?: unknown;
+  /** Renseignés côté serveur uniquement pour une ressource native réutilisée. */
+  scopeMode?: "global" | "restricted";
+  defaultScopeMode?: "global" | "restricted" | "none";
+  sourceVersion?: number;
+  reused?: boolean;
 }>;
 
 export type ProjectSpecDraftAttachment = Readonly<{
@@ -66,6 +72,13 @@ export type ProjectSpecDraftFicheBinding = Readonly<{
   maxRows?: number;
 }>;
 
+export type ProjectSpecDraftReuse = Readonly<{
+  resourceRef: string;
+  kind: "model" | "business_view" | "knowledge" | "media";
+  key: string;
+  role?: "profile" | null;
+}>;
+
 export type ProjectSpecDraftSource = Readonly<{
   modelKey: string;
   enabled: boolean;
@@ -99,11 +112,33 @@ export type ProjectSpecGenerationDraft = Readonly<{
     }>;
     privacy: Readonly<{ titre: string; texte: string; lien: string }> | null;
     templateParams: TemplateParamValues;
+    ai?: Readonly<
+      | { mode: "inherit" }
+      | {
+          mode: "preferred";
+          preset: AiProviderPreset;
+          model: string;
+          providerLabel?: string;
+          required: boolean;
+        }
+    >;
+    channels?: Readonly<{
+      page?: Readonly<{
+        enabled: boolean;
+        theme?: Readonly<Record<string, unknown>>;
+      }>;
+      widget?: Readonly<{
+        enabled: boolean;
+        theme?: Readonly<Record<string, unknown>>;
+        widgetConfig?: Readonly<Record<string, unknown>>;
+      }>;
+    }>;
   }>;
   models: readonly ProjectSpecDraftModel[];
   sources: readonly ProjectSpecDraftSource[];
   views: readonly ProjectSpecDraftView[];
   ficheBindings: readonly ProjectSpecDraftFicheBinding[];
+  reuse: readonly ProjectSpecDraftReuse[];
 }>;
 
 export type ProjectSpecGenerationAttemptUsage = Readonly<{
@@ -189,6 +224,12 @@ export type ProjectSpecGenerationResult = Readonly<{
 
 export type ProjectSpecGenerationDraftContext = Readonly<{
   surface: "page" | "widget";
+  authorizedResourceRefs?: readonly string[];
+  resourceModels?: readonly Readonly<{
+    ref: string;
+    fields: readonly TemplateField[];
+    statuses: readonly FicheStatusDefinition[];
+  }>[];
   templateContracts: readonly Readonly<{
     key: string;
     version: number;
@@ -216,12 +257,15 @@ const FIELD_USAGE: readonly FieldUsage[] = ["excluded", "context", "context_and_
 const SURFACES: readonly BusinessViewSurface[] = ["page", "widget", "chat"];
 const BINDING_SOURCES = ["system", "actor", "runtime", "template", "assistant"] as const;
 
-function containsModelIdOtherThan(value: unknown, expected: string): boolean {
-  if (Array.isArray(value)) return value.some((item) => containsModelIdOtherThan(item, expected));
+function unknownModelIds(value: unknown, modelIds: readonly string[]): boolean {
+  if (Array.isArray(value)) return value.some((item) => unknownModelIds(item, modelIds));
   if (!isRecord(value)) return false;
-  if (value.kind === "field" && value.modelId !== undefined && value.modelId !== expected)
-    return true;
-  return Object.values(value).some((child) => containsModelIdOtherThan(child, expected));
+  if (value.kind === "field" && typeof value.modelId === "string") {
+    const prefix = "model:";
+    const key = value.modelId.startsWith(prefix) ? value.modelId.slice(prefix.length) : null;
+    if (key === null || !modelIds.includes(key)) return true;
+  }
+  return Object.values(value).some((child) => unknownModelIds(child, modelIds));
 }
 
 function parseMappingItem(
@@ -285,6 +329,7 @@ function parseFicheMapping(
 function parseViewPlan(
   raw: unknown,
   modelKey: string,
+  modelKeys: ReadonlyMap<string, ProjectSpecDraftModel>,
   add: (code: string) => void,
 ): BusinessViewPlan | null {
   if (
@@ -317,11 +362,20 @@ function parseViewPlan(
     add("view.source");
     return null;
   }
-  if (Array.isArray(plan.joins) && plan.joins.length > 0) {
+  if (
+    plan.joins !== undefined &&
+    (!Array.isArray(plan.joins) ||
+      plan.joins.some(
+        (join) =>
+          !isRecord(join) ||
+          typeof join.relationId !== "string" ||
+          (join.type !== "inner" && join.type !== "left"),
+      ))
+  ) {
     add("view.joins");
     return null;
   }
-  if (containsModelIdOtherThan(plan, expectedModel)) {
+  if (unknownModelIds(plan, [...modelKeys.keys()])) {
     add("view.model_ref");
     return null;
   }
@@ -347,7 +401,7 @@ export function parseProjectSpecGenerationDraft(
     !isRecord(raw) ||
     !exactKeys(
       raw,
-      ["metadata", "project", "models", "sources", "views", "ficheBindings"],
+      ["metadata", "project", "models", "sources", "views", "ficheBindings", "reuse"],
       ["metadata", "project", "models", "sources", "views"],
     )
   ) {
@@ -388,6 +442,8 @@ export function parseProjectSpecGenerationDraft(
         "fallback",
         "privacy",
         "templateParams",
+        "channels",
+        "ai",
       ],
       [
         "label",
@@ -557,19 +613,125 @@ export function parseProjectSpecGenerationDraft(
       (p.mission === "collect" || p.mission === "inform" || p.mission === "hybrid") &&
       (p.behaviorMode === "guided" || p.behaviorMode === "expert") &&
       (p.collectionMode === "ai" || p.collectionMode === "semi_heuristic")
-    )
-      project = {
-        label,
-        mission: p.mission,
-        behaviorMode: p.behaviorMode,
-        collectionMode: p.collectionMode,
-        systemPrompt,
-        simple,
-        replyMaxTokens: p.replyMaxTokens as number,
-        fallback,
-        privacy,
-        templateParams,
-      };
+    ) {
+      let ai: ProjectSpecGenerationDraft["project"]["ai"];
+      if (p.ai !== undefined) {
+        if (!isRecord(p.ai)) add("project.ai");
+        else if (p.ai.mode === "inherit") {
+          if (!exactKeys(p.ai, ["mode"], ["mode"])) add("project.ai");
+          else ai = { mode: "inherit" };
+        } else if (p.ai.mode === "preferred") {
+          if (
+            !exactKeys(
+              p.ai,
+              ["mode", "preset", "model", "providerLabel", "required"],
+              ["mode", "preset", "model"],
+            ) ||
+            !(AI_PROVIDER_PRESETS as readonly unknown[]).includes(p.ai.preset) ||
+            typeof p.ai.model !== "string" ||
+            p.ai.model.trim() === "" ||
+            p.ai.model.length > 120 ||
+            (p.ai.providerLabel !== undefined &&
+              (typeof p.ai.providerLabel !== "string" ||
+                p.ai.providerLabel.trim() === "" ||
+                p.ai.providerLabel.length > 200)) ||
+            (p.ai.required !== undefined && typeof p.ai.required !== "boolean")
+          ) {
+            add("project.ai");
+          } else {
+            ai = {
+              mode: "preferred",
+              preset: p.ai.preset as AiProviderPreset,
+              model: p.ai.model.trim(),
+              required: p.ai.required === true,
+              ...(p.ai.providerLabel === undefined
+                ? {}
+                : { providerLabel: (p.ai.providerLabel as string).trim() }),
+            };
+          }
+        } else add("project.ai");
+      }
+      let channels: ProjectSpecGenerationDraft["project"]["channels"];
+      if (p.channels !== undefined) {
+        if (
+          !isRecord(p.channels) ||
+          !exactKeys(p.channels, ["page", "widget"], []) ||
+          (p.channels.page !== undefined &&
+            (!isRecord(p.channels.page) ||
+              !exactKeys(p.channels.page, ["enabled", "theme"], ["enabled"]) ||
+              typeof p.channels.page.enabled !== "boolean" ||
+              (p.channels.page.theme !== undefined && !isRecord(p.channels.page.theme)))) ||
+          (p.channels.widget !== undefined &&
+            (!isRecord(p.channels.widget) ||
+              !exactKeys(p.channels.widget, ["enabled", "theme", "widgetConfig"], ["enabled"]) ||
+              typeof p.channels.widget.enabled !== "boolean" ||
+              (p.channels.widget.theme !== undefined && !isRecord(p.channels.widget.theme)) ||
+              (p.channels.widget.widgetConfig !== undefined &&
+                !isRecord(p.channels.widget.widgetConfig))))
+        ) {
+          add("project.channels");
+        } else {
+          channels = {
+            ...(p.channels.page === undefined
+              ? {}
+              : {
+                  page: {
+                    enabled: p.channels.page.enabled as boolean,
+                    ...(p.channels.page.theme === undefined
+                      ? {}
+                      : { theme: p.channels.page.theme as Record<string, unknown> }),
+                  },
+                }),
+            ...(p.channels.widget === undefined
+              ? {}
+              : {
+                  widget: {
+                    enabled: p.channels.widget.enabled as boolean,
+                    ...(p.channels.widget.theme === undefined
+                      ? {}
+                      : { theme: p.channels.widget.theme as Record<string, unknown> }),
+                    ...(p.channels.widget.widgetConfig === undefined
+                      ? {}
+                      : {
+                          widgetConfig: p.channels.widget.widgetConfig as Record<string, unknown>,
+                        }),
+                  },
+                }),
+          };
+          if (channels.page?.enabled === false && channels.widget?.enabled === false)
+            add("project.channels");
+        }
+      }
+      project =
+        channels !== undefined && !errors.includes("project.channels")
+          ? {
+              ...(ai === undefined ? {} : { ai }),
+              label,
+              mission: p.mission,
+              behaviorMode: p.behaviorMode,
+              collectionMode: p.collectionMode,
+              systemPrompt,
+              simple,
+              replyMaxTokens: p.replyMaxTokens as number,
+              fallback,
+              privacy,
+              templateParams,
+              channels,
+            }
+          : {
+              ...(ai === undefined ? {} : { ai }),
+              label,
+              mission: p.mission,
+              behaviorMode: p.behaviorMode,
+              collectionMode: p.collectionMode,
+              systemPrompt,
+              simple,
+              replyMaxTokens: p.replyMaxTokens as number,
+              fallback,
+              privacy,
+              templateParams,
+            };
+    }
   }
 
   // models
@@ -670,6 +832,69 @@ export function parseProjectSpecGenerationDraft(
   for (const model of models)
     if (model.role === "profile" && model.ownershipPolicy !== "shared") add("models.profile");
 
+  const reuse: ProjectSpecDraftReuse[] = [];
+  const reuseKeys = new Set<string>();
+  if (raw.reuse !== undefined) {
+    if (!Array.isArray(raw.reuse) || raw.reuse.length > 20) add("reuse.list");
+    else {
+      const authorized = new Set(context.authorizedResourceRefs ?? []);
+      const resourceModels = new Map(
+        (context.resourceModels ?? []).map((resource) => [resource.ref, resource]),
+      );
+      const seenResourceRefs = new Set<string>();
+      for (const item of raw.reuse) {
+        if (
+          !isRecord(item) ||
+          !exactKeys(
+            item,
+            ["resourceRef", "kind", "key", "role"],
+            ["resourceRef", "kind", "key"],
+          ) ||
+          typeof item.resourceRef !== "string" ||
+          !["model", "business_view", "knowledge", "media"].includes(item.kind as string) ||
+          typeof item.key !== "string" ||
+          !KEY.test(item.key) ||
+          reuseKeys.has(item.key) ||
+          modelKeys.has(item.key) ||
+          seenResourceRefs.has(item.resourceRef) ||
+          !authorized.has(item.resourceRef) ||
+          (item.role !== undefined && item.role !== null && item.role !== "profile")
+        ) {
+          add("reuse.item");
+          continue;
+        }
+        const kind = item.kind as ProjectSpecDraftReuse["kind"];
+        if (kind !== "business_view") {
+          const resource = resourceModels.get(item.resourceRef);
+          if (!resource) {
+            add("reuse.resource");
+            continue;
+          }
+          modelKeys.set(item.key, {
+            key: item.key,
+            label: item.key,
+            description: "",
+            intent: "",
+            fields: [...resource.fields],
+            statuses: [...resource.statuses],
+            renderTemplate: "",
+            instructions: "",
+            ownershipPolicy: "shared",
+            role: item.role ?? null,
+          });
+        }
+        seenResourceRefs.add(item.resourceRef);
+        reuseKeys.add(item.key);
+        reuse.push({
+          resourceRef: item.resourceRef,
+          kind,
+          key: item.key,
+          ...(item.role === undefined ? {} : { role: item.role as "profile" | null }),
+        });
+      }
+    }
+  }
+
   // sources
   const sources: ProjectSpecDraftSource[] = [];
   if (!Array.isArray(raw.sources) || raw.sources.length > 40) add("sources.list");
@@ -761,7 +986,7 @@ export function parseProjectSpecGenerationDraft(
         add("views.item");
         continue;
       }
-      const plan = parseViewPlan(item.plan, item.modelKey, add);
+      const plan = parseViewPlan(item.plan, item.modelKey, modelKeys, add);
       if (plan === null) continue;
       const parameterContractVersion =
         item.parameterContractVersion === undefined ? 1 : item.parameterContractVersion;
@@ -909,5 +1134,8 @@ export function parseProjectSpecGenerationDraft(
   }
   if (errors.length > 0 || metadata === null || project === null)
     return { ok: false, errors: errors.length > 0 ? errors : ["draft.invalid"] };
-  return { ok: true, value: { metadata, project, models, sources, views, ficheBindings } };
+  return {
+    ok: true,
+    value: { metadata, project, models, sources, views, ficheBindings, reuse },
+  };
 }

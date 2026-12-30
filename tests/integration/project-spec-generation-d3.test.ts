@@ -521,10 +521,11 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     expect(parsed.bundle.spec.project.activationRequested).toBe(false);
     expect(parsed.bundle.spec.dependencies.models).toHaveLength(1);
     expect(parsed.bundle.spec.dependencies.modelVersions[0]?.retrievalState).toBe("declared");
-    expect(parsed.bundle.spec.dependencies.modelVersions[0]?.definition.retrieval).toMatchObject({
+    expect(parsed.bundle.spec.dependencies.models[0]?.definition.retrieval).toMatchObject({
       mode: "search_v2",
       indexFields: [{ name: "titre" }, { name: "contenu" }],
     });
+    expect(parsed.bundle.spec.dependencies.modelVersions[0]?.definition.retrieval).toBeUndefined();
     expect(parsed.bundle.spec.project.channels.page.params).toMatchObject({
       title: "Bienvenue",
     });

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Actor } from "@/application/actor";
 import { BadGatewayError, ForbiddenError } from "@/application/errors";
 import { frameProjectBrief } from "@/application/use-cases/project-bundle/frame-project-brief";
+import { projectResourceRef } from "@/application/use-cases/project-bundle/project-framing-inventory";
 import { parseProjectFramingOutput } from "@/domain/project-bundle/brief-framing";
 import { rankProjectTemplateRecommendations } from "@/domain/project-bundle/template-recommendations";
 import { pgBusinessViewRepository } from "@/infrastructure/db/business-views/business-view-repository";
@@ -724,6 +725,8 @@ describe("UI05-D2 — cadrage intelligent et recommandations de templates", () =
       )
     ).rows[0]!.id;
 
+    const modelRef = projectResourceRef(fixture.org, "model", createdModel.id);
+    const viewRef = projectResourceRef(fixture.org, "view", viewId);
     let capturedPrompt = "";
     handler = (body, res) => {
       const messages = body.messages as { role: string; content: string }[];
@@ -735,7 +738,7 @@ describe("UI05-D2 — cadrage intelligent et recommandations de templates", () =
           JSON.stringify(
             framingOutput({
               brief: {
-                existingResourceRefs: [`model:${createdModel.key}`, `view:${viewId}`],
+                existingResourceRefs: [modelRef, viewRef],
                 preferredTemplate: {
                   publisherId: "onirtech",
                   key: "visible-a",
@@ -752,15 +755,14 @@ describe("UI05-D2 — cadrage intelligent et recommandations de templates", () =
       request: "Assistant interne avec les ressources visibles existantes.",
       target: fixture.target,
     });
-    expect(result.brief.existingResourceRefs).toEqual([
-      `model:${createdModel.key}`,
-      `view:${viewId}`,
-    ]);
+    expect(result.brief.existingResourceRefs).toEqual([modelRef, viewRef]);
     expect(result.recommendations.some((entry) => entry.identity.key === "visible-a")).toBe(true);
     expect(result.recommendations.some((entry) => entry.identity.key === "private-b")).toBe(false);
     expect(capturedPrompt).toContain("visible-a");
-    expect(capturedPrompt).toContain(`model:${createdModel.key}`);
-    expect(capturedPrompt).toContain(`view:${viewId}`);
+    expect(capturedPrompt).toContain(modelRef);
+    expect(capturedPrompt).toContain(viewRef);
+    expect(capturedPrompt).not.toContain(createdModel.key);
+    expect(capturedPrompt).not.toContain(viewId);
     expect(capturedPrompt).not.toContain("private-b");
     expect(capturedPrompt).not.toContain("SECRET_FICHE_VALUE");
     expect(capturedPrompt).not.toContain("SECRET_MODEL_INSTRUCTIONS");
