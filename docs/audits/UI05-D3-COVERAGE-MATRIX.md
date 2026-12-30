@@ -88,3 +88,58 @@
    public, aucune activation, aucun D4, aucune publication ni déploiement, et conserve les
    réserves S3 (PUT distant tardif après nettoyage, monopolisation des candidats du worker
    de récupération).
+
+## Mise à jour R1 — finalisation du moteur de composition (base `17c73f0d`)
+
+Cette section met à jour la matrice après R1 sans modifier le contrat portable
+`onir.project-bundle` v1. Les références de ressources existantes exposées au LLM
+(modèles, versions, vues, connaissances, médias) sont désormais **opaques**
+(`res_<kind>_<hash>`, dérivées de l'organisation et de l'identité native) ; les
+identités de templates restent les métadonnées catalogue nécessaires à la
+sélection. Le serveur charge les définitions natives complètes et résout les
+alias ; le LLM ne reçoit ni UUID local, ni clé native de modèle/vue, ni secret,
+ni donnée privée, ni instruction de modèle, ni plan SQL.
+
+| # | Capacité | État R1 | Preuve / limite |
+|---|---|---|---|
+| 1 | Templates | D3 direct inchangé : sélection vérifiée, package local vérifié au commit ; pas d'installation automatique | Tests R1 S1–S4 via `commitFinalProjectPlan` ; package local vérifié (`template_local_package_verified`) |
+| 2 | Paramètres/thème/widget | D3 compose `project.templateParams` et `project.channels` (page/widget `enabled`, `theme`, `widgetConfig`) ; S4 active page+widget partageant template/params | Matrice ligne 2 ; `project.channels` validé schéma natif + `assertChannelCombination` ; thème/widgetConfig restent des objets portables, aucun générateur de template |
+| 4 | Projet / cycle de vie / IA | D3 compose `ai` (`inherit` ou `preferred` preset/modèle/required) et `metadata/project` autorisés ; quotas/expiration/userState restent valeurs sûres par défaut | S2–S4 avec `ai.preferred` réellement matérialisé (`ai_provider_id/ai_model`) ; quotas non inventés (permissions/décisions utilisateur) |
+| 8 | Owner/shared | Réutilisation modèle conserve ownership/scope natifs ; création owner + profil shared + registered fonctionne ; pas de downgrade | S1 : Produits shared réutilisé sans doublon, Commandes owner, Profil shared/none, `registered` approbation+2FA ; S2 réutilisation shared |
+| 9 | Modèles de fiches | D3 compose statuts natifs, champs, relations `fiche`/`tableau_de_fiches` avec `subFiches` cohérents, retrieval explicite ; réutilisation serveur des définitions natives par référence opaque | S3 modèles Clients/Ventes liés, statuts persistés, retrieval déclaré, `subFiches` valides ; S1/S2 réutilisation sans réinvention ; version d'historique sans retrieval (représentable) |
+| 10 | Versions historiques | D3 génère version initiale ; la définition de version n'embarque plus le retrieval (aligné résolveur natif) ; retrieval porté par le modèle courant | Correction test D3 associée ; version `v1` créée par provisioning ; réutilisation version existante inchangée |
+| 11 | Données / fiches | D3 n'invente toujours aucune donnée métier réelle ; aucun record synthétique facultatif n'est composé dans R1 | Différé explicitement : contrat de génération de données synthétiques/import à arbitrer ; les fiches existantes sont conservées lors du reuse (S2) |
+| 12 | Assets de fiches | D3 n'émet pas d'assets ni de `$asset` ; chaîne native `previewAssets/import_verified_asset` conservée | Différé explicitement : fourniture de bytes physiques et politique stockage hors LLM ; aucun fichier inventé |
+| 13 | Binding `fiche_model` | D3 compose mapping/conditions/maxRows vers modèle créé ou réutilisé ; alias réécrit vers clé native ; publication native vérifiée | S1 binding produits publié (`template_fiche_data_bindings`) ; S3 binding vue publié |
+| 14 | Vues DSL | D3 accepte joins déclaratifs (validés compilateur natif), `parameters`, `parameters/runtimeDefaults`, `orderBy/limit`, visualisation ; scope dérivé des modèles référencés ; adaptateur matériel préserve paramètres pour attachement | S3 vue avec filtre dynamique `statut`, visualisation, paramètres publiés et exécutables ; correction `materialize-project-final-plan` (définitions de paramètres lues depuis le plan compilé) |
+| 15/16 | Attachements / binding business_view | D3 compose attachement déclaré + binding ; le materializer valide désormais les paramètres dynamiques (bug corrigé) et publie attachement/binding | S3 : `business_views`, `business_view_attachments`, `template_business_view_bindings`, SQL compilé non vide |
+| 17 | Connaissances / sources | Inventaire expose `knowledge` via ref opaque vers le modèle `connaissances` ; D3 réutilise le modèle et configure les sources `dataSources.models` ; S2 conserve données existantes | S2 reuse + source all + fiche existante conservée ; sources legacy `connaissances`/`medias`/`modelSources` hors D3 restent partielles |
+| 18 | Médias | Inventaire expose `media` (modèles `photos`/`liens`) via refs opaques ; D3 peut réutiliser ces modèles comme ressources/sources sans générer d'octets | Pas de génération d'assets/médias ; capability `media` non couverte reste bloquante explicite |
+| 19 | Webhooks / secrets | Non composé par D3 ; le contrat/les résolveurs/le materializer natifs conservent `webhooks` désactivés et slots de secrets | Différé explicitement (arbitrage produit) : le LLM ne doit pas inventer destinations/secrets ; une extension de contrat D3 dédiée est requise, absente reste signalée `capability_not_covered` |
+| 21 | Préférence IA | D3 compose `ai.mode=preferred` (preset/modèle/required) ou inherit ; résolution native `assign_preferred_model`/`inherit_response_route` | S1–S4 `ai.preferred` + provider/model réellement liés ; inherit reste résolu selon route native |
+| 22 | Quotas / paramètres projet | Quotas projet non générés (null) : relèvent permissions/décisions utilisateur ; IA et canaux autorisés composés | S4 templateParams + channels ; aucune invention de quotas |
+| 24 | Réutilisation ressources | **Implémentée pour modèles/connaissances/médias** : choix `reuse[{resourceRef,kind,key,role}]`, alias logique, résolution serveur native, aucune duplication, ACL/scope/owner natifs conservés ; vues existantes exposées mais réutilisation non supportée par D3 (erreur explicite) | Tests R1 S1/S2 : un seul modèle produits/connaissances, données et instructions natives préservées ; `resolveProjectDraftResources` |
+| 25 | Matérialisation / provisioning | Quatre scénarios R1 exécutés jusqu'à création réelle locale via `commitFinalProjectPlan` (inactif), vérification SQL des ressources/configs/bindings/vues | `tests/integration/project-r1-scenarios.test.ts` S1–S4 ; pas d'endpoint public, pas d'activation/déploiement |
+
+### Fonctionnalités différées R1 (soumises à arbitrage produit)
+
+1. **Webhooks désactivés + emplacements de secrets** : la chaîne native
+   (`inspectWebhooksAndQuotas`, `previewWebhooks`, `create_webhook_disabled`,
+   `defer_secret_value`) existe, mais le contrat de brouillon D3 ne les compose
+   pas encore ; toute extension doit préserver l'interdiction d'inventer une
+   destination ou un secret et valider les mappings de champs par les schémas
+   natifs. Une demande explicite reste bloquée (`capability_not_covered`).
+2. **Assets et données synthétiques facultatives** : `assets`/`records` natifs
+   sont matérialisables mais D3 ne compose ni octets physiques ni données
+   métier réelles ; une politique de données synthétiques contrôlées et de
+   fourniture d'assets est à arbitrer avant composition.
+3. **Réutilisation de vue métier native** : l'inventaire expose les vues
+   (`res_view_*`) mais D3 refuse explicitement leur réutilisation ; il faut un
+   adaptateur de plan natif→ProjectSpec contrôlé (remappage des IDs modèles,
+   politique/contrat) plutôt qu'une réinvention LLM.
+4. **Sources legacy hors modèles** : `connaissances`/`medias`/`modelSources`
+   restent représentables partiellement dans `ProjectSpec`/V1 ; seules les
+   sources `dataSources.models` (y compris réutilisation des modèles
+   connaissances/photos/liens) sont composées.
+5. **Notifications, générateur de templates, UI, endpoints publics, D4** : hors
+   périmètre R1 comme demandé ; aucun développement correspondant.

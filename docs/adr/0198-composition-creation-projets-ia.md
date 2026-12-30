@@ -1692,3 +1692,51 @@ sans créer de deuxième moteur d'importation ni de provisioning.
   aucune extension générale de couverture, aucune création effective, aucun endpoint public,
   aucune publication ni déploiement. Réserves S3 conservées : PUT distant tardif après
   nettoyage et monopolisation des candidats du worker de récupération.
+
+### UI05-R1 — finalisation du moteur de composition (cadrage → provisioning)
+
+- **Inventaire et réutilisation** : `loadProjectAuthorizedInventory` expose des
+  références opaques (`res_<kind>_<hash>`) pour modèles, versions, vues,
+  connaissances (modèle `connaissances`) et médias (modèles `photos`/`liens`),
+  avec métadonnées bornées (champs, statuts, retrieval, ownership/scope,
+  versions). Les définitions natives complètes restent côté serveur. D3 accepte
+  `reuse: [{resourceRef, kind, key, role?}]` ; `resolveProjectDraftResources`
+  charge la définition native, préserve ownership/scope/ACL, réécrit les alias
+  logiques dans sources/vues/bindings/relations, refuse toute collision ou
+  duplication et refuse explicitement la réutilisation de vue native. Le LLM ne
+  réinvente pas une ressource existante.
+- **Composition D3 étendue** (contrat interne, portable `onir.project-bundle` v1
+  inchangé) : statuts natifs, relations `fiche`/`tableau_de_fiches` avec
+  `subFiches` cohérents, retrieval explicite ou défaut natif résolu serveur,
+  versions initiales sans retrieval dans l'historique (aligné résolveur),
+  sources `dataSources.models` (y compris modèles connaissances/photos/liens
+  réutilisés), vues DSL avec paramètres dynamiques/runtimeDefaults/joins
+  déclaratifs/orderBy/limit/visualisation, `project.channels` page+widget
+  (activation, thème, widgetConfig), `project.templateParams`, `project.ai`
+  (`inherit` ou `preferred` preset/modèle/required), confidentialité et
+  registration/owner/profile existants. Les secrets, fichiers physiques et
+  données métier réelles ne sont jamais inventés par le LLM ; les quotas ne sont
+  pas composés (permissions/décisions utilisateur).
+- **Adaptateur matérialisation** : correction de
+  `materialize-project-final-plan.ts` pour valider les paramètres d'attachement
+  à partir des définitions compilées de la vue (`view.definition`) et préserver
+  les paramètres du plan de vue ; la chaîne native
+  (`resolveProjectFinalPlan` → plan/reçu → `commitFinalProjectPlan` →
+  `materializeProjectFinalPlanInTransaction`) crée réellement les projets
+  inactifs, modèles, vues, attachements et bindings.
+- **Qualification locale réelle** :
+  `tests/integration/project-r1-scenarios.test.ts` exécute S1 Boutique,
+  S2 Assistant d'entreprise, S3 Observabilité et S4 Projet hybride jusqu'au
+  provisioning PostgreSQL réel (runtime `onir_app` NOBYPASSRLS, fournisseur IA
+  déterministe) et vérifie les ressources/configurations créées, la
+  réutilisation sans doublon, les bindings/vues, la sécurité owner/registered et
+  la conservation des données natives. Aucun nouvel appel DeepSeek réel.
+  Non-régression D1/D2/D3, unitaires, lint, typecheck et build.
+- **Différé / limites** : webhooks désactivés + slots de secrets, assets et
+  données synthétiques facultatives, réutilisation de vue native, sources
+  legacy hors `dataSources.models`, notifications/générateur de templates/UI
+  publique/D4/publication/déploiement restent hors R1 et documentés dans
+  `docs/audits/UI05-D3-COVERAGE-MATRIX.md` et
+  `docs/audits/UI05-R1-PASSATION.md` pour arbitrage produit. Réserves S3
+  conservées (PUT distant tardif après nettoyage, monopolisation des candidats
+  du worker de récupération), traitées séparément.
