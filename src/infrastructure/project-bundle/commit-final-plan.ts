@@ -77,6 +77,9 @@ export type ProjectFinalCommitOptions = Readonly<{
   materialize?: ProjectFinalCommitMaterializer;
   supplied?: ReadonlyMap<string, Buffer>;
   correlationId?: string;
+  /** Revalidation interne (ex. provenance de réutilisation R2) exécutée DANS
+   * la transaction sérialisable du commit, après vérification du plan. */
+  revalidateCommit?: (client: PoolClient, current: Actor) => Promise<void>;
   /** Internal test/worker seam; no HTTP route exposes these options. */
   storage?: PreparedMediaStorage;
   cache?: ImportCommitCache | null;
@@ -158,6 +161,7 @@ export async function commitFinalProjectPlan(
   const input = parseProjectFinalCommitInput(rawInput);
   const org = organizationOf(actor);
   const secret = sessionSecret();
+  const externalBundle = options.route === "bundle_import";
   const materialize = options.materialize ?? materializeProjectFinalPlanInTransaction;
   if (typeof materialize !== "function")
     throw new ValidationError("Matérialiseur de projet requis");
@@ -234,7 +238,7 @@ export async function commitFinalProjectPlan(
         assertExactProjectSecretSlots(prePlan.requiredSecretRefs, input.secretValues);
         assertBundleCommitActions(
           preActor,
-          requiredFinalProjectCommitActions(prePlan, options.route, true),
+          requiredFinalProjectCommitActions(prePlan, options.route, externalBundle),
           "Droits de provisionnement révoqués",
         );
         physical = await prepareProjectFinalArchive({
@@ -313,7 +317,7 @@ export async function commitFinalProjectPlan(
       const current = await revalidateBundleCommitActor(client, actor, session);
       assertBundleCommitActions(
         current,
-        requiredFinalProjectCommitActions({ operations: [] }, options.route, true),
+        requiredFinalProjectCommitActions({ operations: [] }, options.route, externalBundle),
         "Droits de provisionnement révoqués",
       );
       const requestMac = projectFinalCommitRequestMac(
@@ -410,8 +414,9 @@ export async function commitFinalProjectPlan(
         throw new ConflictError("Plan de projet modifié");
       }
       assertExactProjectSecretSlots(plan.requiredSecretRefs, input.secretValues);
-      const actions = requiredFinalProjectCommitActions(plan, options.route, true);
+      const actions = requiredFinalProjectCommitActions(plan, options.route, externalBundle);
       assertBundleCommitActions(current, actions, "Droits de provisionnement révoqués");
+      if (options.revalidateCommit !== undefined) await options.revalidateCommit(client, current);
       if (archive !== null) await lockProjectArchiveForCommit(client, archive.fence);
       const materialized = await materialize({
         client,

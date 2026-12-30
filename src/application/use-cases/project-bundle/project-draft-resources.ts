@@ -1,4 +1,8 @@
 import { BadGatewayError } from "@/application/errors";
+import {
+  type ProjectReusedResourceProvenance,
+  reuseModelFingerprint,
+} from "@/domain/project-bundle/reuse-provenance";
 import type {
   ProjectSpecDraftModel,
   ProjectSpecGenerationDraft,
@@ -8,6 +12,7 @@ import type { ProjectAuthorizedInventory } from "./project-framing-inventory";
 export type ResolvedProjectDraft = Readonly<{
   draft: ProjectSpecGenerationDraft;
   aliasToKey: ReadonlyMap<string, string>;
+  reusedResources: readonly ProjectReusedResourceProvenance[];
 }>;
 
 /**
@@ -23,7 +28,8 @@ export function resolveProjectDraftResources(
   const aliasToKey = new Map<string, string>();
   const resolvedModels: ProjectSpecDraftModel[] = [...draft.models];
   const existingKeys = new Set(draft.models.map((model) => model.key));
-  if (draft.reuse.length === 0) return { draft, aliasToKey };
+  const reusedResources: ProjectReusedResourceProvenance[] = [];
+  if (draft.reuse.length === 0) return { draft, aliasToKey, reusedResources };
   const resourceByRef = new Map<
     string,
     ProjectAuthorizedInventory["resources"]["models"][number]
@@ -56,6 +62,17 @@ export function resolveProjectDraftResources(
       throw new BadGatewayError("Collision de clé avec un modèle existant.");
     const reuseKey = reuse.key;
     aliasToKey.set(reuseKey, native.key);
+    reusedResources.push({
+      resourceRef: reuse.resourceRef,
+      kind: reuse.kind === "knowledge" ? "knowledge" : reuse.kind === "media" ? "media" : "model",
+      alias: reuseKey,
+      portableRef: native.key,
+      nativeId: native.id,
+      nativeKey: native.key,
+      version: native.version,
+      fingerprint: reuseModelFingerprint(native),
+      intention: "reuse",
+    });
     // Une réutilisation peut utiliser un alias logique différent de la clé
     // native ; toutes les références du brouillon sont réécrites ci-dessous.
     const effectiveKey = native.key;
@@ -125,5 +142,5 @@ export function resolveProjectDraftResources(
           }),
     })),
   };
-  return { draft: resolved, aliasToKey };
+  return { draft: resolved, aliasToKey, reusedResources };
 }

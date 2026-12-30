@@ -19,6 +19,7 @@ import {
   type TemplateParamValues,
   validateTemplateParamValues,
 } from "@/domain/template-params";
+import type { ProjectReusedResourceProvenance } from "./reuse-provenance";
 
 export type ProjectSpecDraftModel = Readonly<{
   key: string;
@@ -211,7 +212,7 @@ export type ProjectSpecGenerationResult = Readonly<{
     key: string;
     version: string;
     manifestSha256: string | null;
-  }>;
+  }> | null;
   specHash: string | null;
   bundle: ProjectBundle | null;
   resolutionStatus: "blocked" | "choices_required" | null;
@@ -219,6 +220,9 @@ export type ProjectSpecGenerationResult = Readonly<{
   diagnostics: readonly ProjectResolutionDiagnostic[];
   coverage: ProjectSpecCoverage;
   ai: ProjectSpecGenerationAiProvenance | null;
+  /** Provenance interne serveur des ressources explicitement réutilisées ;
+   * jamais incluse dans le bundle portable. */
+  reusedResources: readonly ProjectReusedResourceProvenance[];
   replayed: boolean;
 }>;
 

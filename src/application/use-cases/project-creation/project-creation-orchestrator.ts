@@ -1,0 +1,1024 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { type Actor, organizationOf } from "@/application/actor";
+import { ConflictError, ForbiddenError, ValidationError } from "@/application/errors";
+import type {
+  ProjectCreationFlow,
+  ProjectCreationFlowStore,
+  ProjectCreationRendering,
+  ProjectCreationStatus,
+} from "@/application/ports/project-creation-flow-store";
+import type { ProjectSpecGenerationStoreKey } from "@/application/ports/project-spec-generation-store";
+import type { Session } from "@/application/ports/session-repository";
+import {
+  frameProjectBrief,
+  type ProjectFramingDependencies,
+} from "@/application/use-cases/project-bundle/frame-project-brief";
+import {
+  type GenerateProjectSpecInput,
+  generateProjectSpec,
+  type ProjectSpecGenerationDependencies,
+} from "@/application/use-cases/project-bundle/generate-project-spec";
+import type { ProjectPreviewDependencies } from "@/application/use-cases/project-bundle/preview-resolution";
+import type {
+  AnswerProjectCreationQuestionInput,
+  ConfirmProjectCreationRevisionInput,
+  SelectProjectCreationOptionInput,
+} from "@/application/use-cases/project-bundle/project-creation-revisions";
+import {
+  answerProjectCreationQuestion,
+  confirmProjectCreationRevision,
+  selectProjectCreationOption,
+} from "@/application/use-cases/project-bundle/project-creation-revisions";
+import { resolveProjectFinalPlan } from "@/application/use-cases/project-bundle/resolve-final-plan";
+import type {
+  ProjectFramingResult,
+  ProjectFramingRevisionRef,
+  ProjectTemplateRecommendation,
+} from "@/domain/project-bundle/brief-framing";
+import { effectiveCriteria } from "@/domain/project-bundle/creation-decisions";
+import type { ProjectCreationRevision } from "@/domain/project-bundle/creation-revision";
+import type { ProjectDecisionChoice } from "@/domain/project-bundle/decision-draft";
+import type { ProjectPlanReceipt, ProjectResolutionPlan } from "@/domain/project-bundle/final-plan";
+import type { ProjectSpecGenerationResult } from "@/domain/project-bundle/spec-generation";
+
+const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+const IDEMPOTENCY = /^[A-Za-z0-9_.:-]{8,160}$/;
+const SHA256 = /^[a-f0-9]{64}$/;
+
+export type ProjectCreationCommitPort = (input: {
+  actor: Actor;
+  session: Session;
+  rawInput: unknown;
+  options: {
+    route: "ai_creation";
+    revalidateCommit: (client: unknown, current: Actor) => Promise<void>;
+  };
+}) => Promise<{
+  projectId: string;
+  planHash: string;
+  warnings: readonly string[];
+  replayed: boolean;
+}>;
+
+export type ProjectCreationOrchestratorDependencies = Readonly<{
+  flows: ProjectCreationFlowStore;
+  framing: ProjectFramingDependencies;
+  generation: ProjectSpecGenerationDependencies;
+  preview: ProjectPreviewDependencies;
+  signPlanReceipt: (
+    actor: Actor,
+    authSessionId: string,
+    planHash: string,
+  ) => Promise<ProjectPlanReceipt>;
+  commit: ProjectCreationCommitPort;
+}>;
+
+const TEMPLATE_STATE_LABEL: Record<ProjectTemplateRecommendation["bucket"], string> = {
+  installed_compatible: "Installé et compatible",
+  available_install_required: "Disponible — installation autorisée",
+  requires_permission: "Disponible — permission d'installation requise",
+  known_without_package: "Connu mais package absent",
+  incompatible_or_unavailable: "Incompatible ou indisponible",
+};
+
+const ACTION_LABEL: Record<string, string> = {
+  create_project_inactive: "Créer le projet (inactif)",
+  preserve_access_policy: "Conserver la politique d'accès",
+  reuse_template: "Utiliser le modèle sélectionné",
+  install_template: "Installer et utiliser le modèle",
+  create_model: "Créer le modèle",
+  reuse_model: "Réutiliser le modèle existant",
+  create_model_version: "Créer la version du modèle",
+  reuse_model_version: "Réutiliser la version existante",
+  create_privacy_policy: "Créer la politique de confidentialité",
+  reuse_privacy_policy: "Réutiliser la politique de confidentialité",
+  assign_profile: "Associer le modèle de profil",
+  create_record: "Créer les données de démonstration",
+  preserve_source_disabled: "Conserver la source désactivée",
+  preserve_empty_selection: "Conserver la sélection vide",
+  expose_declared_source: "Exposer la source autorisée",
+  preserve_legacy_sources: "Conserver les sources historiques",
+  create_view: "Créer la vue métier",
+  create_attachment: "Attacher la vue",
+  preserve_attachment_disabled: "Conserver l'attachement désactivé",
+  publish_binding: "Publier le binding",
+  mask_default_binding: "Masquer le binding par défaut",
+  leave_binding_unbound: "Laisser le binding non lié",
+  reuse_template_package: "Réutiliser le package vérifié",
+  create_webhook_disabled: "Créer le webhook désactivé",
+  inherit_response_route: "Hériter de la route IA",
+  assign_preferred_model: "Utiliser le modèle IA choisi",
+  materialize_configuration: "Appliquer la configuration",
+  import_verified_asset: "Importer les fichiers vérifiés",
+  defer_secret_value: "Fournir les secrets plus tard",
+  recheck_project_capacity: "Revérifier la capacité projet",
+  recheck_storage_capacity: "Revérifier le stockage",
+};
+
+const CAPABILITY_LABEL: Record<string, string> = {
+  assistant: "Assistant IA",
+  public_chat: "Chat public",
+  website: "Site web",
+  lead_capture: "Capture de prospects",
+  data_collection: "Collecte de données",
+  business_models: "Modèles métier",
+  business_views: "Vues métier",
+  activity_monitoring: "Suivi d'activité",
+  knowledge: "Connaissances",
+  registered_users: "Utilisateurs inscrits",
+  media: "Médias",
+  webhooks: "Webhooks",
+  notifications: "Notifications",
+};
+
+function publicTemplateOption(rec: ProjectTemplateRecommendation) {
+  return {
+    publisherId: rec.identity.publisherId,
+    key: rec.identity.key,
+    version: rec.identity.version,
+    name: rec.name,
+    description: rec.description,
+    state: TEMPLATE_STATE_LABEL[rec.bucket],
+    bucket: rec.bucket,
+    selectable:
+      rec.bucket === "installed_compatible" ||
+      (rec.bucket === "available_install_required" && rec.installationAllowed),
+    installationRequired: rec.installationRequired,
+    selectableHint:
+      rec.bucket === "requires_permission"
+        ? "Demandez la permission d'installation à un administrateur."
+        : rec.bucket === "known_without_package"
+          ? "Le package de ce modèle n'est pas disponible."
+          : rec.bucket === "incompatible_or_unavailable"
+            ? "Ce modèle n'est pas compatible avec le besoin confirmé."
+            : null,
+  };
+}
+
+function nativeRendering(revision: ProjectCreationRevision) {
+  const criteria = effectiveCriteria(revision.framing.criteria, revision.framing.decisions);
+  const excluded = revision.brief.requestedCapabilities.filter((capability) =>
+    [
+      "website",
+      "business_views",
+      "activity_monitoring",
+      "media",
+      "webhooks",
+      "notifications",
+    ].includes(capability),
+  );
+  const reasons: string[] = [];
+  if (criteria.surface !== "page")
+    reasons.push("Le rendu natif n'est disponible que sur une page.");
+  if (criteria.requiredContracts.length > 0)
+    reasons.push("Le besoin exige un contrat de template.");
+  if (revision.framing.feasibility !== "supported")
+    reasons.push("Le cadrage doit d'abord être finalisé.");
+  if (excluded.length > 0)
+    reasons.push(
+      `Le rendu natif simple ne couvre pas : ${excluded
+        .map((entry) => CAPABILITY_LABEL[entry] ?? entry)
+        .join(", ")}.`,
+    );
+  return { available: reasons.length === 0, reason: reasons[0] ?? null };
+}
+
+function blockersFromGeneration(result: ProjectSpecGenerationResult): string[] {
+  const messages: string[] = [];
+  for (const gap of result.coverage.blocking) {
+    if (gap.code === "capability_not_covered") {
+      const capability = gap.path.split("/").pop() ?? "";
+      messages.push(
+        `Fonctionnalité non prise en charge par le socle actuel : ${
+          CAPABILITY_LABEL[capability] ?? capability
+        }.`,
+      );
+    } else if (gap.code === "mandatory_contract_unbound") {
+      messages.push(`Le contrat obligatoire « ${gap.path.split("/").pop() ?? ""} » n'est pas lié.`);
+    } else if (gap.code === "resource_intent_not_covered") {
+      messages.push(
+        `La ressource « ${gap.path.split("/").pop() ?? ""} » n'est pas représentée dans le projet.`,
+      );
+    } else if (gap.code === "widget_template_required") {
+      messages.push(
+        "Un widget nécessite un modèle visuel : choisissez un template ou désactivez le widget.",
+      );
+    } else if (gap.code === "native_rendering_contracts_unsupported") {
+      messages.push("Le rendu natif ne peut pas satisfaire un contrat de données de template.");
+    } else if (gap.code === "model_not_confirmed" || gap.code === "business_view_not_confirmed") {
+      messages.push("Une ressource générée ne figure pas dans les ressources confirmées.");
+    } else if (
+      gap.code === "decision_ownership_contradiction" ||
+      gap.code === "decision_model_target_missing" ||
+      gap.code === "decision_profile_contradiction" ||
+      gap.code === "decision_identification_contradiction"
+    ) {
+      messages.push("Une décision confirmée n'est pas respectée exactement dans le projet généré.");
+    } else {
+      messages.push(
+        "Un point bloquant empêche la préparation du projet (voir l'étape précédente).",
+      );
+    }
+  }
+  return [...new Set(messages)];
+}
+
+function planSummary(plan: ProjectResolutionPlan): string[] {
+  if (!("operations" in plan)) return [];
+  return plan.operations.map((operation) => {
+    const action = ACTION_LABEL[operation.action] ?? "Appliquer l'opération prévue";
+    const subject = operation.subject;
+    const detail =
+      "ref" in subject && typeof subject.ref === "string" && subject.ref.length > 0
+        ? ` « ${subject.ref} »`
+        : "";
+    return `${action}${detail}`;
+  });
+}
+
+function publicChoices(result: Awaited<ReturnType<typeof resolveProjectFinalPlan>>) {
+  if (!result.ok) return [];
+  const choices: {
+    key: string;
+    subject: string;
+    options: { action: string; label: string }[];
+  }[] = [];
+  for (const decision of result.draft.decisions) {
+    if (decision.state !== "choice_required") continue;
+    const subject =
+      "ref" in decision.subject && typeof decision.subject.ref === "string"
+        ? `${decision.subject.kind} « ${decision.subject.ref} »`
+        : decision.subject.kind;
+    choices.push({
+      key: decision.key,
+      subject,
+      options: decision.allowedActions.map((action) => ({
+        action,
+        label: ACTION_LABEL[action] ?? "Appliquer le choix recommandé",
+      })),
+    });
+  }
+  return choices;
+}
+
+function statusForRevision(revision: ProjectCreationRevision): ProjectCreationStatus {
+  if (revision.status === "confirmed") return "confirmed";
+  return revision.framing.openQuestions.length > 0 ? "needs_clarification" : "revision_ready";
+}
+function statusForFramingResult(
+  result: Pick<ProjectFramingResult, "revision" | "framing">,
+): ProjectCreationStatus {
+  if (result.revision.status === "confirmed") return "confirmed";
+  return result.framing.openQuestions.length > 0 ? "needs_clarification" : "revision_ready";
+}
+
+export type ProjectCreationPublicState = Readonly<{
+  flowId: string;
+  status: ProjectCreationStatus;
+  request: string;
+  revision: Readonly<{
+    id: string;
+    number: number;
+    status: "proposed" | "confirmed" | "superseded";
+    brief: ProjectCreationRevision["brief"];
+    framing: ProjectCreationRevision["framing"];
+    changes: ProjectCreationRevision["provenance"]["changes"] extends undefined
+      ? []
+      : NonNullable<ProjectCreationRevision["provenance"]["changes"]>;
+    acceptedDeferred: ProjectCreationRevision["deferredAccepted"];
+    templateOptions: readonly ReturnType<typeof publicTemplateOption>[];
+    nativeRendering: ReturnType<typeof nativeRendering>;
+  }> | null;
+  composition: Readonly<{
+    ready: boolean;
+    rendering: "template" | "native" | null;
+    template: Readonly<{ publisherId: string; key: string; version: string }> | null;
+    blockers: readonly string[];
+    resources: Readonly<{
+      models: readonly string[];
+      views: readonly string[];
+      reusedModels: readonly string[];
+    }>;
+  }> | null;
+  plan: Readonly<{
+    status: "choices_required" | "plan_ready";
+    choices: readonly {
+      key: string;
+      subject: string;
+      options: { action: string; label: string }[];
+    }[];
+    summary: readonly string[];
+  }> | null;
+  project: Readonly<{
+    id: string;
+    previewPath: string;
+    configurationPath: string;
+    activationPath: string;
+  }> | null;
+}>;
+
+function generationKey(
+  organizationId: string,
+  actorId: string,
+  sessionId: string,
+  generationHash: string,
+): ProjectSpecGenerationStoreKey {
+  return { organizationId, actorId, sessionId, generationHash };
+}
+
+export async function createProjectCreation(
+  deps: ProjectCreationOrchestratorDependencies,
+  actor: Actor,
+  authSession: Session,
+  rawInput: unknown,
+  headerIdempotencyKey?: string | null,
+): Promise<ProjectCreationPublicState> {
+  const organizationId = organizationOf(actor);
+  if (
+    rawInput === null ||
+    typeof rawInput !== "object" ||
+    Array.isArray(rawInput) ||
+    Object.keys(rawInput as Record<string, unknown>).some(
+      (key) => !["request", "orientation"].includes(key),
+    )
+  )
+    throw new ValidationError("Demande de création invalide");
+  const request = String((rawInput as { request?: unknown }).request ?? "").trim();
+  if (request.length < 5 || request.length > 4000)
+    throw new ValidationError("Décrivez votre besoin en quelques phrases (5 à 4000 caractères).");
+  const orientationRaw = (rawInput as { orientation?: unknown }).orientation;
+  const orientation =
+    orientationRaw === undefined || orientationRaw === null
+      ? null
+      : ["assistant", "website", "business-monitoring"].includes(String(orientationRaw))
+        ? String(orientationRaw)
+        : null;
+  if (orientationRaw !== undefined && orientationRaw !== null && orientation === null)
+    throw new ValidationError("Orientation de projet invalide");
+  const idempotencyKey =
+    headerIdempotencyKey !== undefined &&
+    headerIdempotencyKey !== null &&
+    headerIdempotencyKey !== ""
+      ? headerIdempotencyKey
+      : (await import("node:crypto"))
+          .createHash("sha256")
+          .update(`${organizationId}:${actor.id}:${request}`)
+          .digest("hex");
+  if (!IDEMPOTENCY.test(idempotencyKey))
+    throw new ValidationError("Clé d'idempotence de parcours invalide");
+  const created = await deps.flows.createIdempotent({
+    id: randomUUID(),
+    organizationId,
+    actorId: actor.id,
+    authSessionId: authSession.id,
+    request: orientation === null ? request : `${request}\nOrientation souhaitée : ${orientation}`,
+    idempotencyKey,
+    commitIdempotencyKey: randomUUID(),
+  });
+  let flow = created.flow;
+  if (flow.authSessionId !== authSession.id) throw new ForbiddenError();
+  if (flow.projectId !== null) return publicState(deps, actor, flow);
+  const current = await deps.framing.revisions.getCurrent(organizationId, actor.id, flow.id);
+  if (current === null && (flow.status === "described" || flow.status === "failed")) {
+    const framed = await frameProjectBrief(deps.framing, actor, {
+      sessionId: flow.id,
+      request: flow.request,
+      target: null,
+    });
+    flow =
+      (await deps.flows.update(organizationId, actor.id, flow.id, {
+        revisionId: framed.revision.id,
+        revisionNumber: framed.revision.revisionNumber,
+        revisionDigest: framed.revision.canonicalDigest,
+        status: framed.framing.openQuestions.length > 0 ? "needs_clarification" : "revision_ready",
+        errorCode: null,
+      })) ?? flow;
+  } else if (current !== null && flow.revisionId !== current.id) {
+    flow =
+      (await deps.flows.update(organizationId, actor.id, flow.id, {
+        revisionId: current.id,
+        revisionNumber: current.revisionNumber,
+        revisionDigest: current.canonicalDigest,
+        status: statusForRevision(current),
+        errorCode: null,
+      })) ?? flow;
+  } else if (current !== null && flow.status === "failed" && flow.projectId === null) {
+    flow =
+      (await deps.flows.update(organizationId, actor.id, flow.id, {
+        status: statusForRevision(current),
+        errorCode: null,
+      })) ?? flow;
+  }
+  return publicState(deps, actor, flow);
+}
+
+async function loadFlow(
+  deps: ProjectCreationOrchestratorDependencies,
+  actor: Actor,
+  flowId: string,
+): Promise<ProjectCreationFlow> {
+  const organizationId = organizationOf(actor);
+  if (!UUID.test(flowId)) throw new ValidationError("Parcours de création invalide");
+  const flow = await deps.flows.get(organizationId, actor.id, flowId);
+  if (flow === null) throw new ForbiddenError();
+  return flow;
+}
+
+export async function getProjectCreation(
+  deps: ProjectCreationOrchestratorDependencies,
+  actor: Actor,
+  flowId: string,
+): Promise<ProjectCreationPublicState> {
+  const flow = await loadFlow(deps, actor, flowId);
+  if (
+    flow.status === "plan_ready" &&
+    flow.generationHash !== null &&
+    flow.planBasisHash !== null &&
+    flow.planHash !== null
+  ) {
+    const generation = await deps.generation.store.find(
+      generationKey(organizationOf(actor), actor.id, flow.id, flow.generationHash),
+    );
+    if (generation?.bundle !== null && generation?.bundle !== undefined) {
+      const resolved = await resolveProjectFinalPlan(
+        deps.preview,
+        actor,
+        flow.authSessionId,
+        JSON.stringify({
+          bundle: generation.bundle,
+          choices: flow.choices,
+          basisHash: flow.planBasisHash,
+        }),
+        undefined,
+        (planHash) => deps.signPlanReceipt(actor, flow.authSessionId, planHash),
+      );
+      if (resolved.ok) return publicState(deps, actor, flow, { resolved });
+    }
+  }
+  return publicState(deps, actor, flow);
+}
+
+export async function answerProjectCreation(
+  deps: ProjectCreationOrchestratorDependencies,
+  actor: Actor,
+  flowId: string,
+  rawInput: unknown,
+): Promise<ProjectCreationPublicState> {
+  const flow = await loadFlow(deps, actor, flowId);
+  if (
+    rawInput === null ||
+    typeof rawInput !== "object" ||
+    Array.isArray(rawInput) ||
+    Object.keys(rawInput as Record<string, unknown>).some(
+      (key) => !["expectedRevision", "questionId", "answer"].includes(key),
+    )
+  )
+    throw new ValidationError("Réponse de clarification invalide");
+  const input = rawInput as Partial<AnswerProjectCreationQuestionInput>;
+  if (
+    !Number.isInteger(input.expectedRevision) ||
+    typeof input.questionId !== "string" ||
+    typeof input.answer !== "string"
+  )
+    throw new ValidationError("Réponse de clarification invalide");
+  const result = await answerProjectCreationQuestion(deps.framing, actor, {
+    sessionId: flow.id,
+    expectedRevision: input.expectedRevision as number,
+    questionId: input.questionId,
+    answer: input.answer,
+  });
+  const updated =
+    (await deps.flows.update(organizationOf(actor), actor.id, flow.id, {
+      revisionId: result.revision.id,
+      revisionNumber: result.revision.revisionNumber,
+      revisionDigest: result.revision.canonicalDigest,
+      status: statusForFramingResult(result),
+      generationHash: null,
+      planBasisHash: null,
+      planHash: null,
+      choices: [],
+      errorCode: null,
+    })) ?? flow;
+  return publicState(deps, actor, updated);
+}
+
+export async function selectProjectCreation(
+  deps: ProjectCreationOrchestratorDependencies,
+  actor: Actor,
+  flowId: string,
+  rawInput: unknown,
+): Promise<ProjectCreationPublicState> {
+  const flow = await loadFlow(deps, actor, flowId);
+  if (
+    rawInput === null ||
+    typeof rawInput !== "object" ||
+    Array.isArray(rawInput) ||
+    Object.keys(rawInput as Record<string, unknown>).some(
+      (key) => !["expectedRevision", "questionId", "optionId"].includes(key),
+    )
+  )
+    throw new ValidationError("Choix de clarification invalide");
+  const input = rawInput as Partial<SelectProjectCreationOptionInput>;
+  if (
+    !Number.isInteger(input.expectedRevision) ||
+    typeof input.questionId !== "string" ||
+    typeof input.optionId !== "string"
+  )
+    throw new ValidationError("Choix de clarification invalide");
+  const result = await selectProjectCreationOption(deps.framing, actor, {
+    sessionId: flow.id,
+    expectedRevision: input.expectedRevision as number,
+    questionId: input.questionId,
+    optionId: input.optionId,
+  });
+  const updated =
+    (await deps.flows.update(organizationOf(actor), actor.id, flow.id, {
+      revisionId: result.revision.id,
+      revisionNumber: result.revision.revisionNumber,
+      revisionDigest: result.revision.canonicalDigest,
+      status: statusForFramingResult(result),
+      generationHash: null,
+      planBasisHash: null,
+      planHash: null,
+      choices: [],
+      errorCode: null,
+    })) ?? flow;
+  return publicState(deps, actor, updated);
+}
+
+export async function confirmProjectCreation(
+  deps: ProjectCreationOrchestratorDependencies,
+  actor: Actor,
+  flowId: string,
+  rawInput: unknown,
+): Promise<ProjectCreationPublicState> {
+  const flow = await loadFlow(deps, actor, flowId);
+  if (
+    rawInput === null ||
+    typeof rawInput !== "object" ||
+    Array.isArray(rawInput) ||
+    Object.keys(rawInput as Record<string, unknown>).some(
+      (key) => !["revisionId", "expectedRevision", "acceptedDeferred"].includes(key),
+    )
+  )
+    throw new ValidationError("Confirmation de cadrage invalide");
+  const input = rawInput as Partial<ConfirmProjectCreationRevisionInput>;
+  if (
+    typeof input.revisionId !== "string" ||
+    !Number.isInteger(input.expectedRevision) ||
+    (input.acceptedDeferred !== undefined &&
+      (!Array.isArray(input.acceptedDeferred) ||
+        input.acceptedDeferred.some((entry) => typeof entry !== "string")))
+  )
+    throw new ValidationError("Confirmation de cadrage invalide");
+  const result = await confirmProjectCreationRevision(deps.framing, actor, {
+    sessionId: flow.id,
+    revisionId: input.revisionId,
+    expectedRevision: input.expectedRevision as number,
+    ...(input.acceptedDeferred === undefined ? {} : { acceptedDeferred: input.acceptedDeferred }),
+  });
+  const updated =
+    (await deps.flows.update(organizationOf(actor), actor.id, flow.id, {
+      revisionId: result.revision.id,
+      revisionNumber: result.revision.revisionNumber,
+      revisionDigest: result.revision.canonicalDigest,
+      status: "confirmed",
+      generationHash: null,
+      planBasisHash: null,
+      planHash: null,
+      choices: [],
+      errorCode: null,
+    })) ?? flow;
+  return publicState(deps, actor, updated);
+}
+
+export async function composeProjectCreation(
+  deps: ProjectCreationOrchestratorDependencies,
+  actor: Actor,
+  flowId: string,
+  rawInput: unknown,
+): Promise<ProjectCreationPublicState> {
+  const organizationId = organizationOf(actor);
+  const flow = await loadFlow(deps, actor, flowId);
+  if (
+    rawInput === null ||
+    typeof rawInput !== "object" ||
+    Array.isArray(rawInput) ||
+    Object.keys(rawInput as Record<string, unknown>).some(
+      (key) => !["revisionId", "rendering"].includes(key),
+    )
+  )
+    throw new ValidationError("Composition de projet invalide");
+  const input = rawInput as { revisionId?: unknown; rendering?: unknown };
+  if (typeof input.revisionId !== "string" || !UUID.test(input.revisionId))
+    throw new ValidationError("Composition de projet invalide");
+  let rendering: ProjectCreationRendering;
+  if (
+    input.rendering !== null &&
+    typeof input.rendering === "object" &&
+    !Array.isArray(input.rendering) &&
+    (input.rendering as { mode?: unknown }).mode === "native" &&
+    Object.keys(input.rendering as Record<string, unknown>).length === 1
+  ) {
+    rendering = { mode: "native" };
+  } else if (
+    input.rendering !== null &&
+    typeof input.rendering === "object" &&
+    !Array.isArray(input.rendering) &&
+    (input.rendering as { mode?: unknown }).mode === "template" &&
+    ["publisherId", "key", "version"].every(
+      (key) => typeof (input.rendering as Record<string, unknown>)[key] === "string",
+    ) &&
+    Object.keys(input.rendering as Record<string, unknown>).every((key) =>
+      ["mode", "publisherId", "key", "version"].includes(key),
+    )
+  ) {
+    const source = input.rendering as {
+      publisherId: string;
+      key: string;
+      version: string;
+    };
+    rendering = {
+      mode: "template",
+      publisherId: source.publisherId,
+      key: source.key,
+      version: source.version,
+    };
+  } else throw new ValidationError("Mode de rendu de projet invalide");
+  const current = await deps.framing.revisions.getConfirmedCurrent(
+    organizationId,
+    actor.id,
+    flow.id,
+    input.revisionId,
+  );
+  if (current === null)
+    throw new ConflictError("La révision confirmée n'est plus courante. Rechargez le parcours.");
+  const generationInput: GenerateProjectSpecInput = {
+    sessionId: flow.id,
+    revisionId: current.id,
+    ...(rendering.mode === "template"
+      ? {
+          selectedTemplate: {
+            publisherId: rendering.publisherId,
+            key: rendering.key,
+            version: rendering.version,
+            confirmed: true,
+          },
+        }
+      : {}),
+  };
+  const generated = await generateProjectSpec(deps.generation, actor, generationInput);
+  if (generated.generationHash === null) {
+    const blockers = blockersFromGeneration(generated);
+    await deps.flows.update(organizationId, actor.id, flow.id, {
+      status: "failed",
+      errorCode: "composition_blocked",
+    });
+    throw new ValidationError(blockers[0] ?? "Le projet ne peut pas être préparé avec ces choix.");
+  }
+  const updated =
+    (await deps.flows.update(organizationId, actor.id, flow.id, {
+      generationHash: generated.generationHash,
+      revisionId: current.id,
+      revisionNumber: current.revisionNumber,
+      revisionDigest: generated.revision?.canonicalDigest ?? current.canonicalDigest,
+      rendering: rendering.mode,
+      selectedTemplate:
+        rendering.mode === "template"
+          ? {
+              publisherId: rendering.publisherId,
+              key: rendering.key,
+              version: rendering.version,
+            }
+          : null,
+      status: "composed",
+      planBasisHash: null,
+      planHash: null,
+      choices: [],
+      errorCode: null,
+    })) ?? flow;
+  await deps.flows.saveReuseProvenance(
+    organizationId,
+    actor.id,
+    flow.id,
+    current.id,
+    generated.generationHash,
+    generated.reusedResources ?? [],
+  );
+  return publicState(deps, actor, updated);
+}
+
+export async function resolveProjectCreation(
+  deps: ProjectCreationOrchestratorDependencies,
+  actor: Actor,
+  authSession: Session,
+  flowId: string,
+  rawInput: unknown,
+): Promise<ProjectCreationPublicState> {
+  const organizationId = organizationOf(actor);
+  const flow = await loadFlow(deps, actor, flowId);
+  if (flow.generationHash === null || flow.revisionId === null || flow.revisionDigest === null)
+    throw new ConflictError("Composez d'abord le projet.");
+  if (
+    rawInput === null ||
+    typeof rawInput !== "object" ||
+    Array.isArray(rawInput) ||
+    Object.keys(rawInput as Record<string, unknown>).some((key) => !["choices"].includes(key))
+  )
+    throw new ValidationError("Résolution de projet invalide");
+  const rawChoices = (rawInput as { choices?: unknown }).choices;
+  if (
+    rawChoices !== undefined &&
+    (!Array.isArray(rawChoices) ||
+      rawChoices.some(
+        (choice) =>
+          choice === null ||
+          typeof choice !== "object" ||
+          Array.isArray(choice) ||
+          typeof (choice as { key?: unknown }).key !== "string" ||
+          typeof (choice as { action?: unknown }).action !== "string",
+      ))
+  )
+    throw new ValidationError("Choix de résolution invalides");
+  const choices = (rawChoices ?? []) as ProjectDecisionChoice[];
+  if (choices.length > 0 && flow.planBasisHash === null)
+    throw new ConflictError("Résolvez d'abord les dépendances du projet.");
+  const current = await deps.framing.revisions.getConfirmedCurrent(
+    organizationId,
+    actor.id,
+    flow.id,
+    flow.revisionId,
+  );
+  if (current === null || current.canonicalDigest !== flow.revisionDigest)
+    throw new ConflictError("La révision confirmée n'est plus courante.");
+  const generation = await deps.generation.store.find(
+    generationKey(organizationId, actor.id, flow.id, flow.generationHash),
+  );
+  if (generation === null || generation.bundle === null || generation.status !== "spec_valid")
+    throw new ConflictError("La génération persistée n'est plus disponible ou valide.");
+  if (
+    generation.revision?.id !== flow.revisionId ||
+    generation.revision.canonicalDigest !== flow.revisionDigest ||
+    !generation.revision.current
+  )
+    throw new ConflictError("La génération ne correspond plus à la révision confirmée.");
+  const text = JSON.stringify({
+    bundle: generation.bundle,
+    choices,
+    ...(choices.length > 0 && flow.planBasisHash !== null ? { basisHash: flow.planBasisHash } : {}),
+  });
+  const resolved = await resolveProjectFinalPlan(
+    deps.preview,
+    actor,
+    authSession.id,
+    text,
+    undefined,
+    (planHash) => deps.signPlanReceipt(actor, authSession.id, planHash),
+  );
+  if (!resolved.ok) {
+    if (resolved.status === 409)
+      throw new ConflictError("Le plan a changé. Rechargez le parcours.");
+    throw new ValidationError("Le projet ne peut pas être résolu avec ces choix.");
+  }
+  if (resolved.plan.status === "blocked" || resolved.plan.status === "resolution_required") {
+    throw new ValidationError("Une vérification native bloque encore la préparation du projet.");
+  }
+  if (resolved.plan.status === "choices_required") {
+    const updated =
+      (await deps.flows.update(organizationId, actor.id, flow.id, {
+        planBasisHash: resolved.draft.basisHash,
+        planHash: null,
+        choices: [],
+        status: "choices_required",
+        errorCode: null,
+      })) ?? flow;
+    return publicState(deps, actor, updated, {
+      resolved,
+    });
+  }
+  if (resolved.plan.status === "confirmation_required") {
+    const updated =
+      (await deps.flows.update(organizationId, actor.id, flow.id, {
+        planBasisHash: resolved.draft.basisHash,
+        planHash: resolved.plan.planHash,
+        choices,
+        status: "plan_ready",
+        errorCode: null,
+      })) ?? flow;
+    return publicState(deps, actor, updated, { resolved });
+  }
+  throw new ValidationError("Le plan final doit être confirmé via le parcours de création.");
+}
+
+export async function commitProjectCreation(
+  deps: ProjectCreationOrchestratorDependencies,
+  actor: Actor,
+  authSession: Session,
+  flowId: string,
+): Promise<ProjectCreationPublicState> {
+  const organizationId = organizationOf(actor);
+  const flow = await loadFlow(deps, actor, flowId);
+  if (flow.projectId !== null) return publicState(deps, actor, flow);
+  if (
+    flow.status !== "plan_ready" ||
+    flow.planHash === null ||
+    flow.planBasisHash === null ||
+    flow.generationHash === null ||
+    flow.revisionId === null ||
+    flow.revisionNumber === null ||
+    flow.revisionDigest === null
+  )
+    throw new ConflictError("Le plan final n'est pas prêt à être confirmé.");
+  const current = await deps.framing.revisions.getConfirmedCurrent(
+    organizationId,
+    actor.id,
+    flow.id,
+    flow.revisionId,
+  );
+  if (
+    current === null ||
+    current.revisionNumber !== flow.revisionNumber ||
+    current.canonicalDigest !== flow.revisionDigest
+  )
+    throw new ConflictError("La révision confirmée a changé. Relancez la préparation.");
+  const generation = await deps.generation.store.find(
+    generationKey(organizationId, actor.id, flow.id, flow.generationHash),
+  );
+  if (generation === null || generation.bundle === null || generation.status !== "spec_valid")
+    throw new ConflictError("La génération persistée n'est plus disponible.");
+  if (
+    generation.revision?.id !== flow.revisionId ||
+    generation.revision.canonicalDigest !== flow.revisionDigest ||
+    !generation.revision.current
+  )
+    throw new ConflictError("La génération ne correspond plus à la révision confirmée.");
+  const choices = flow.choices as ProjectDecisionChoice[];
+  const body = {
+    bundle: generation.bundle,
+    choices,
+    basisHash: flow.planBasisHash,
+    confirmPlanHash: flow.planHash,
+  };
+  const confirmed = await resolveProjectFinalPlan(
+    deps.preview,
+    actor,
+    authSession.id,
+    JSON.stringify(body),
+    undefined,
+    (planHash) => deps.signPlanReceipt(actor, authSession.id, planHash),
+  );
+  if (!confirmed.ok) throw new ConflictError("Le plan final a changé. Rechargez le parcours.");
+  if (
+    (confirmed.plan.status !== "ready" && confirmed.plan.status !== "confirmed_requires_secrets") ||
+    confirmed.plan.planHash !== flow.planHash ||
+    confirmed.plan.confirmation === undefined
+  )
+    throw new ConflictError("Le plan final n'est plus confirmable.");
+  if (confirmed.plan.requiredSecretRefs.length > 0)
+    throw new ValidationError(
+      "Des secrets sont requis ; leur saisie n'est pas disponible dans ce parcours.",
+    );
+  await deps.flows.update(organizationId, actor.id, flow.id, {
+    status: "creating",
+    errorCode: null,
+  });
+  try {
+    const result = await deps.commit({
+      actor,
+      session: authSession,
+      rawInput: {
+        bundle: generation.bundle,
+        choices,
+        basisHash: flow.planBasisHash,
+        planHash: flow.planHash,
+        confirmation: confirmed.plan.confirmation,
+        idempotencyKey: flow.commitIdempotencyKey,
+        secretValues: [],
+      },
+      options: {
+        route: "ai_creation",
+        revalidateCommit: async (client, currentActor) => {
+          await deps.flows.revalidateCommitFacts(
+            client as Parameters<ProjectCreationFlowStore["revalidateCommitFacts"]>[0],
+            {
+              organizationId,
+              actorId: currentActor.id,
+              flowId: flow.id,
+              revisionId: flow.revisionId as string,
+              revisionNumber: flow.revisionNumber as number,
+              revisionDigest: flow.revisionDigest as string,
+              generationHash: flow.generationHash as string,
+            },
+          );
+        },
+      },
+    });
+    const updated =
+      (await deps.flows.update(organizationId, actor.id, flow.id, {
+        status: "created",
+        projectId: result.projectId,
+        errorCode: null,
+      })) ?? flow;
+    return publicState(deps, actor, updated);
+  } catch (error) {
+    await deps.flows.update(organizationId, actor.id, flow.id, {
+      status: "failed",
+      errorCode:
+        error instanceof ConflictError
+          ? "commit_conflict"
+          : error instanceof ValidationError
+            ? "commit_validation"
+            : "commit_failed",
+    });
+    throw error;
+  }
+}
+
+async function publicState(
+  deps: ProjectCreationOrchestratorDependencies,
+  actor: Actor,
+  flow: ProjectCreationFlow,
+  transient?: { resolved?: Awaited<ReturnType<typeof resolveProjectFinalPlan>> },
+): Promise<ProjectCreationPublicState> {
+  const organizationId = organizationOf(actor);
+  let revision: ProjectCreationRevision | null = null;
+  if (flow.revisionId !== null) {
+    revision = await deps.framing.revisions.getById(
+      organizationId,
+      actor.id,
+      flow.id,
+      flow.revisionId,
+    );
+  }
+  let revisionPublic: ProjectCreationPublicState["revision"] = null;
+  if (revision !== null) {
+    revisionPublic = {
+      id: revision.id,
+      number: revision.revisionNumber,
+      status: revision.status,
+      brief: revision.brief,
+      framing: revision.framing,
+      changes: revision.provenance.changes ?? [],
+      acceptedDeferred: revision.deferredAccepted,
+      templateOptions: revision.recommendations.map(publicTemplateOption),
+      nativeRendering: nativeRendering(revision),
+    };
+  }
+  let composition: ProjectCreationPublicState["composition"] = null;
+  let plan: ProjectCreationPublicState["plan"] = null;
+  if (transient?.resolved?.ok) {
+    const resolved = transient.resolved;
+    const choices = publicChoices(resolved);
+    if (resolved.plan.status === "choices_required") {
+      plan = { status: "choices_required", choices, summary: [] };
+    } else if (resolved.plan.status === "confirmation_required") {
+      plan = { status: "plan_ready", choices: [], summary: planSummary(resolved.plan) };
+    }
+  }
+  if (flow.generationHash !== null) {
+    const generation = await deps.generation.store.find(
+      generationKey(organizationId, actor.id, flow.id, flow.generationHash),
+    );
+    if (generation !== null) {
+      const spec = generation.bundle?.spec;
+      composition = {
+        ready: generation.status === "spec_valid",
+        rendering: flow.rendering,
+        template: flow.selectedTemplate,
+        blockers: blockersFromGeneration(generation),
+        resources: {
+          models: spec?.dependencies.models.map((model) => model.definition.label) ?? [],
+          views: spec?.businessViews.map((view) => view.title) ?? [],
+          reusedModels:
+            generation.reusedResources
+              ?.filter((resource) => resource.kind === "model")
+              .map((resource) => resource.nativeKey) ?? [],
+        },
+      };
+    }
+  }
+  if (plan === null && flow.planHash !== null && transient === undefined) {
+    plan = {
+      status: "plan_ready",
+      choices: [],
+      summary: ["Plan final prêt à confirmer."],
+    };
+  }
+  return {
+    flowId: flow.id,
+    status: flow.status,
+    request: flow.request,
+    revision: revisionPublic,
+    composition,
+    plan,
+    project:
+      flow.projectId === null
+        ? null
+        : {
+            id: flow.projectId,
+            previewPath: `/liens/${flow.projectId}/apercu`,
+            configurationPath: `/liens/${flow.projectId}/modifier`,
+            activationPath: `/liens/${flow.projectId}`,
+          },
+  };
+}

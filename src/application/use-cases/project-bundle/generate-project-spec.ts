@@ -81,12 +81,13 @@ export type GenerateProjectSpecInput = {
   sessionId: string;
   /** Révision confirmée courante (chargée côté serveur, jamais fournie en contenu). */
   revisionId: string;
-  selectedTemplate: {
+  /** Absent ou null = rendu natif ONIR-CMS (sans faux template). */
+  selectedTemplate?: {
     publisherId: string;
     key: string;
     version: string;
     confirmed: boolean;
-  };
+  } | null;
   maxAttempts?: number;
   waitTimeoutMs?: number;
   limits?: ProjectAiExecutionLimitsInput;
@@ -147,12 +148,15 @@ function blocked(
     generationHash: extra.generationHash ?? null,
     framingRequestHash: extra.framingRequestHash ?? null,
     revision: extra.revision ?? null,
-    selectedTemplate: {
-      publisherId: input.selectedTemplate.publisherId,
-      key: input.selectedTemplate.key,
-      version: input.selectedTemplate.version,
-      manifestSha256: extra.manifestSha256 ?? null,
-    },
+    selectedTemplate:
+      input.selectedTemplate === undefined || input.selectedTemplate === null
+        ? null
+        : {
+            publisherId: input.selectedTemplate.publisherId,
+            key: input.selectedTemplate.key,
+            version: input.selectedTemplate.version,
+            manifestSha256: extra.manifestSha256 ?? null,
+          },
     specHash: null,
     bundle: null,
     resolutionStatus: null,
@@ -171,6 +175,7 @@ function blocked(
       decisions: [],
     },
     ai: extra.ai ?? null,
+    reusedResources: [],
     replayed: false,
   };
 }
@@ -182,14 +187,15 @@ function validateShape(input: GenerateProjectSpecInput): void {
     throw new ValidationError("Révision de cadrage invalide");
   const selected = input.selectedTemplate;
   if (
-    !selected ||
-    typeof selected.publisherId !== "string" ||
-    !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,80}$/.test(selected.publisherId) ||
-    typeof selected.key !== "string" ||
-    !/^[a-z][a-z0-9-]{0,79}$/.test(selected.key) ||
-    typeof selected.version !== "string" ||
-    !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(selected.version) ||
-    typeof selected.confirmed !== "boolean"
+    selected !== undefined &&
+    selected !== null &&
+    (typeof selected.publisherId !== "string" ||
+      !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,80}$/.test(selected.publisherId) ||
+      typeof selected.key !== "string" ||
+      !/^[a-z][a-z0-9-]{0,79}$/.test(selected.key) ||
+      typeof selected.version !== "string" ||
+      !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(selected.version) ||
+      typeof selected.confirmed !== "boolean")
   )
     throw new ValidationError("Sélection de template invalide");
   if (input.maxAttempts !== undefined) {
@@ -237,9 +243,9 @@ function buildBundle(input: {
   framing: ProjectFramingResult;
   draft: ProjectSpecGenerationDraft;
   aliasToKey: ReadonlyMap<string, string>;
-  manifest: import("@/domain/entities/visual-template").TemplateManifest;
-  manifestSha256: string;
-  selected: GenerateProjectSpecInput["selectedTemplate"];
+  manifest: import("@/domain/entities/visual-template").TemplateManifest | null;
+  manifestSha256: string | null;
+  selected: NonNullable<GenerateProjectSpecInput["selectedTemplate"]> | null;
   promptParams: TemplateParamSchema[];
 }): ProjectBundle {
   const { framing, draft, aliasToKey, manifest, manifestSha256, selected } = input;
@@ -286,7 +292,7 @@ function buildBundle(input: {
   )
     throw new BadGatewayError("Protections registered/profil non confirmées.");
 
-  const schema = manifest.params as TemplateParamSchema[];
+  const schema = (manifest?.params ?? []) as TemplateParamSchema[];
   for (const key of Object.keys(draft.project.templateParams))
     if (!schema.some((param) => param.key === key))
       throw new BadGatewayError("Paramètre template inconnu.");
@@ -303,7 +309,7 @@ function buildBundle(input: {
     return {
       enabled,
       identificationMode: channelIdentificationMode(framing.framing.criteria, decisions, surface),
-      templateRef: enabled ? TEMPLATE_REF : null,
+      templateRef: enabled && selected !== null ? TEMPLATE_REF : null,
       privacyRef: enabled ? privacyRef : null,
       theme: enabled ? (configured?.theme ?? {}) : {},
       params: enabled ? resolvedParams : {},
@@ -403,6 +409,8 @@ function buildBundle(input: {
     retrievalState: "declared" as const,
   }));
 
+  if (selected === null && draft.views.some((view) => view.binding !== null))
+    throw new BadGatewayError("Binding business_view exige un template.");
   const businessViews = draft.views.map((view, index) => {
     const referenced = new Set<string>([view.modelKey]);
     const visit = (value: unknown): void => {
@@ -540,15 +548,18 @@ function buildBundle(input: {
       },
     },
     dependencies: {
-      templates: [
-        {
-          ref: TEMPLATE_REF,
-          publisherId: selected.publisherId,
-          key: selected.key,
-          version: selected.version,
-          manifestSha256,
-        },
-      ],
+      templates:
+        selected === null || manifestSha256 === null
+          ? []
+          : [
+              {
+                ref: TEMPLATE_REF,
+                publisherId: selected.publisherId,
+                key: selected.key,
+                version: selected.version,
+                manifestSha256,
+              },
+            ],
       models: modelDependencies,
       modelVersions: versionDependencies,
       privacyPolicies:
@@ -581,7 +592,7 @@ function evaluateCoverage(input: {
   framing: ProjectFramingResult;
   draft: ProjectSpecGenerationDraft;
   aliasToKey: ReadonlyMap<string, string>;
-  manifest: import("@/domain/entities/visual-template").TemplateManifest;
+  manifest: import("@/domain/entities/visual-template").TemplateManifest | null;
 }): import("@/domain/project-bundle/spec-generation").ProjectSpecCoverage {
   const { framing, draft, aliasToKey, manifest } = input;
   const blocking: { code: string; path: string; blocking: true }[] = [];
@@ -597,7 +608,7 @@ function evaluateCoverage(input: {
   const decisions = framing.framing.decisions;
   const resourceIntents = framing.framing.resourceIntents;
   const criteria = effectiveCriteria(framing.framing.criteria, decisions);
-  const templateCaps = manifest.capabilities as readonly string[];
+  const templateCaps = (manifest?.capabilities ?? ["messages"]) as readonly string[];
   const dataModels = draft.models.filter(
     (model) => model.role !== "profile" && model.fields.length > 0,
   );
@@ -616,14 +627,14 @@ function evaluateCoverage(input: {
   const boundBusinessView = draft.views.some((view) => {
     if (!view.binding || !view.binding.attachment.enabled) return false;
     if (view.binding.surface !== criteria.surface) return false;
-    return manifest.dataContracts.some(
+    return (manifest?.dataContracts ?? []).some(
       (contract) =>
         (contract.provider ?? "fiche_model") === "business_view" &&
         contract.key === view.binding?.contractKey,
     );
   });
 
-  for (const contract of manifest.dataContracts) {
+  for (const contract of manifest?.dataContracts ?? []) {
     const provider = contract.provider ?? "fiche_model";
     let via: string | null = null;
     if (provider === "business_view") {
@@ -833,6 +844,18 @@ function evaluateCoverage(input: {
         blocking: true,
       });
   }
+  if (manifest === null && framing.framing.criteria.requiredContracts.length > 0)
+    blocking.push({
+      code: "native_rendering_contracts_unsupported",
+      path: "/coverage/rendering",
+      blocking: true,
+    });
+  if (manifest === null && draft.project.channels?.widget?.enabled === true)
+    blocking.push({
+      code: "widget_template_required",
+      path: "/coverage/channels/widget",
+      blocking: true,
+    });
   return {
     complete: blocking.length === 0,
     blocking,
@@ -938,115 +961,126 @@ export async function generateProjectSpec(
     ];
   });
 
-  // 3) Revérifier le template sélectionné (droits, disponibilité, version, manifeste).
-  const catalog = await listProjectTemplateCatalog(
-    deps.inventory.templates,
-    actor,
-    effectiveCriteria(framing.framing.criteria, framing.framing.decisions),
-  );
-  const selected = input.selectedTemplate;
-  const entry = catalog.find(
-    (candidate) =>
-      candidate.publisherId === selected.publisherId &&
-      candidate.key === selected.key &&
-      candidate.version === selected.version,
-  );
-  if (entry === undefined)
-    return blocked(input, [diag("selected_template_unknown", "/selectedTemplate")], {
-      framingRequestHash,
-      revision: revisionRef,
-    });
-  const manifestSha256 = entry.manifestSha256;
-  const templateBlocked: ProjectResolutionDiagnostic[] = [];
-  if (entry.knowledge !== "verified_manifest")
-    templateBlocked.push(diag("selected_template_package_missing", "/selectedTemplate"));
-  if (entry.compatibility !== "compatible") {
-    templateBlocked.push(diag("selected_template_incompatible", "/selectedTemplate"));
-    for (const code of entry.diagnostics)
-      templateBlocked.push(diag(`selected_template_${code}`, "/selectedTemplate"));
-  }
-  if (
-    entry.availability === "known_without_package" ||
-    entry.availability === "unavailable" ||
-    entry.availability === "unresolved"
-  )
-    templateBlocked.push(diag("selected_template_unavailable", "/selectedTemplate"));
-  if (entry.availability === "available" && !entry.installationAllowed)
-    templateBlocked.push(
-      diag("selected_template_installation_permission_required", "/selectedTemplate"),
+  // 3) Revérifier le template sélectionné (ou choisir explicitement le rendu natif).
+  const nativeRendering = input.selectedTemplate === undefined || input.selectedTemplate === null;
+  const selected = nativeRendering ? null : input.selectedTemplate!;
+  let manifest: import("@/domain/entities/visual-template").TemplateManifest | null = null;
+  let manifestSha256: string | null = null;
+  let entry: (typeof inventory.entries)[number] | undefined;
+  let templateContracts: {
+    key: string;
+    version: number;
+    provider: "fiche_model" | "business_view";
+  }[] = [];
+  let templateParams: TemplateParamSchema[] = [];
+  if (selected !== null) {
+    const catalog = await listProjectTemplateCatalog(
+      deps.inventory.templates,
+      actor,
+      effectiveCriteria(framing.framing.criteria, framing.framing.decisions),
     );
-  if (entry.availability === "installed" && !entry.selectable)
-    templateBlocked.push(diag("selected_template_not_selectable", "/selectedTemplate"));
-  if (entry.healthStatus !== null && entry.healthStatus !== "ok")
-    templateBlocked.push(diag("selected_template_unhealthy", "/selectedTemplate"));
-  if (manifestSha256 === null)
-    templateBlocked.push(diag("selected_template_manifest_missing", "/selectedTemplate"));
-  if (templateBlocked.length > 0)
-    return blocked(input, templateBlocked, {
-      framingRequestHash,
-      revision: revisionRef,
-      manifestSha256,
-    });
+    entry = catalog.find(
+      (candidate) =>
+        candidate.publisherId === selected.publisherId &&
+        candidate.key === selected.key &&
+        candidate.version === selected.version,
+    );
+    if (entry === undefined)
+      return blocked(input, [diag("selected_template_unknown", "/selectedTemplate")], {
+        framingRequestHash,
+        revision: revisionRef,
+      });
+    manifestSha256 = entry.manifestSha256;
+    const templateBlocked: ProjectResolutionDiagnostic[] = [];
+    if (entry.knowledge !== "verified_manifest")
+      templateBlocked.push(diag("selected_template_package_missing", "/selectedTemplate"));
+    if (entry.compatibility !== "compatible") {
+      templateBlocked.push(diag("selected_template_incompatible", "/selectedTemplate"));
+      for (const code of entry.diagnostics)
+        templateBlocked.push(diag(`selected_template_${code}`, "/selectedTemplate"));
+    }
+    if (
+      entry.availability === "known_without_package" ||
+      entry.availability === "unavailable" ||
+      entry.availability === "unresolved"
+    )
+      templateBlocked.push(diag("selected_template_unavailable", "/selectedTemplate"));
+    if (entry.availability === "available" && !entry.installationAllowed)
+      templateBlocked.push(
+        diag("selected_template_installation_permission_required", "/selectedTemplate"),
+      );
+    if (entry.availability === "installed" && !entry.selectable)
+      templateBlocked.push(diag("selected_template_not_selectable", "/selectedTemplate"));
+    if (entry.healthStatus !== null && entry.healthStatus !== "ok")
+      templateBlocked.push(diag("selected_template_unhealthy", "/selectedTemplate"));
+    if (manifestSha256 === null)
+      templateBlocked.push(diag("selected_template_manifest_missing", "/selectedTemplate"));
+    if (templateBlocked.length > 0)
+      return blocked(input, templateBlocked, {
+        framingRequestHash,
+        revision: revisionRef,
+        manifestSha256,
+      });
 
-  const versions = await deps.inventory.templates.listVisibleVersions(organizationId);
-  const version = versions.find((candidate) =>
-    candidate.key === selected.key &&
-    candidate.version === selected.version &&
-    candidate.ownerOrganizationId !== null &&
-    candidate.ownerOrganizationId === organizationId
-      ? candidate.manifestSha256 === manifestSha256
-      : candidate.key === selected.key &&
-        candidate.version === selected.version &&
-        candidate.ownerOrganizationId === null &&
-        candidate.manifestSha256 === manifestSha256,
-  );
-  if (
-    version === undefined ||
-    version.templateDisabled ||
-    version.versionDisabled ||
-    version.healthStatus !== "ok" ||
-    version.manifestSha256 !== manifestSha256 ||
-    (version.ownerOrganizationId !== null && version.ownerOrganizationId !== organizationId)
-  )
-    return blocked(input, [diag("selected_template_stale", "/selectedTemplate")], {
-      framingRequestHash,
-      revision: revisionRef,
-      manifestSha256,
-    });
-  const manifest = validatedCatalogManifest(version);
-  if (
-    manifest === null ||
-    manifest.id !== selected.key ||
-    manifest.version !== selected.version ||
-    manifest.publisher.id !== selected.publisherId
-  )
-    return blocked(input, [diag("selected_template_manifest_invalid", "/selectedTemplate")], {
-      framingRequestHash,
-      revision: revisionRef,
-      manifestSha256,
-    });
-  const storedRecommendation = framing.recommendations.find(
-    (recommendation) =>
-      recommendation.identity.publisherId === selected.publisherId &&
-      recommendation.identity.key === selected.key &&
-      recommendation.identity.version === selected.version,
-  );
-  if (
-    storedRecommendation !== undefined &&
-    canonicalBundleJson(storedRecommendation.technical) !== canonicalBundleJson(entry.technical)
-  )
-    return blocked(input, [diag("framing_stale_template_changed", "/selectedTemplate")], {
-      framingRequestHash,
-      revision: revisionRef,
-      manifestSha256,
-    });
-
-  const templateContracts = manifest.dataContracts.map((contract) => ({
-    key: contract.key,
-    version: contract.version,
-    provider: contract.provider ?? ("fiche_model" as const),
-  }));
-  const templateParams = manifest.params as TemplateParamSchema[];
+    const versions = await deps.inventory.templates.listVisibleVersions(organizationId);
+    const version = versions.find((candidate) =>
+      candidate.key === selected.key &&
+      candidate.version === selected.version &&
+      candidate.ownerOrganizationId !== null &&
+      candidate.ownerOrganizationId === organizationId
+        ? candidate.manifestSha256 === manifestSha256
+        : candidate.key === selected.key &&
+          candidate.version === selected.version &&
+          candidate.ownerOrganizationId === null &&
+          candidate.manifestSha256 === manifestSha256,
+    );
+    if (
+      version === undefined ||
+      version.templateDisabled ||
+      version.versionDisabled ||
+      version.healthStatus !== "ok" ||
+      version.manifestSha256 !== manifestSha256 ||
+      (version.ownerOrganizationId !== null && version.ownerOrganizationId !== organizationId)
+    )
+      return blocked(input, [diag("selected_template_stale", "/selectedTemplate")], {
+        framingRequestHash,
+        revision: revisionRef,
+        manifestSha256,
+      });
+    manifest = validatedCatalogManifest(version);
+    if (
+      manifest === null ||
+      manifest.id !== selected.key ||
+      manifest.version !== selected.version ||
+      manifest.publisher.id !== selected.publisherId
+    )
+      return blocked(input, [diag("selected_template_manifest_invalid", "/selectedTemplate")], {
+        framingRequestHash,
+        revision: revisionRef,
+        manifestSha256,
+      });
+    const storedRecommendation = framing.recommendations.find(
+      (recommendation) =>
+        recommendation.identity.publisherId === selected.publisherId &&
+        recommendation.identity.key === selected.key &&
+        recommendation.identity.version === selected.version,
+    );
+    if (
+      storedRecommendation !== undefined &&
+      canonicalBundleJson(storedRecommendation.technical) !== canonicalBundleJson(entry.technical)
+    )
+      return blocked(input, [diag("framing_stale_template_changed", "/selectedTemplate")], {
+        framingRequestHash,
+        revision: revisionRef,
+        manifestSha256,
+      });
+    templateContracts = manifest.dataContracts.map((contract) => ({
+      key: contract.key,
+      version: contract.version,
+      provider: contract.provider ?? ("fiche_model" as const),
+    }));
+    templateParams = manifest.params as TemplateParamSchema[];
+  }
 
   // 4) Empreinte de génération + réservation durable (aucun verrou pendant l'IA).
   const generationHash = sha256({
@@ -1060,12 +1094,16 @@ export async function generateProjectSpec(
       digest: revision.canonicalDigest,
       framingRequestHash,
     },
-    selectedTemplate: {
-      publisherId: selected.publisherId,
-      key: selected.key,
-      version: selected.version,
-      manifestSha256,
-    },
+    rendering: nativeRendering ? "native" : "template",
+    selectedTemplate:
+      selected === null
+        ? null
+        : {
+            publisherId: selected.publisherId,
+            key: selected.key,
+            version: selected.version,
+            manifestSha256,
+          },
   });
   const storeKey: ProjectSpecGenerationStoreKey = {
     organizationId,
@@ -1110,16 +1148,20 @@ export async function generateProjectSpec(
       feasibility: framing.framing.feasibility,
     },
     authorizedInventory: inventory.prompt,
-    selectedTemplate: {
-      publisherId: selected.publisherId,
-      key: selected.key,
-      version: selected.version,
-      surfaces: entry.technical?.surfaces ?? [framing.framing.criteria.surface],
-      capabilities: manifest.capabilities,
-      identificationModes: manifest.identificationModes ?? [],
-      contracts: templateContracts,
-      params: compactParams(templateParams),
-    },
+    rendering: nativeRendering ? "native" : "template",
+    selectedTemplate:
+      selected === null || manifest === null
+        ? null
+        : {
+            publisherId: selected.publisherId,
+            key: selected.key,
+            version: selected.version,
+            surfaces: entry?.technical?.surfaces ?? [framing.framing.criteria.surface],
+            capabilities: manifest.capabilities,
+            identificationModes: manifest.identificationModes ?? [],
+            contracts: templateContracts,
+            params: compactParams(templateParams),
+          },
   });
   const aiLimits =
     input.limits === undefined
@@ -1210,7 +1252,7 @@ export async function generateProjectSpec(
           draft: resolvedDraft.draft,
           aliasToKey: resolvedDraft.aliasToKey,
           manifest,
-          manifestSha256: manifestSha256 as string,
+          manifestSha256,
           selected,
           promptParams: templateParams,
         });
@@ -1276,12 +1318,15 @@ export async function generateProjectSpec(
         generationHash,
         framingRequestHash,
         revision: currentRef,
-        selectedTemplate: {
-          publisherId: selected.publisherId,
-          key: selected.key,
-          version: selected.version,
-          manifestSha256,
-        },
+        selectedTemplate:
+          selected === null
+            ? null
+            : {
+                publisherId: selected.publisherId,
+                key: selected.key,
+                version: selected.version,
+                manifestSha256,
+              },
         specHash: parsedBundle.specHash,
         bundle: parsedBundle.bundle,
         resolutionStatus: preview.ok ? preview.preview.status : "blocked",
@@ -1289,6 +1334,7 @@ export async function generateProjectSpec(
         diagnostics: [...previewDiagnostics, ...coverageDiagnostics, ...revisionDiagnostics],
         coverage,
         ai: aiProvenance,
+        reusedResources: resolvedDraft.reusedResources,
         replayed: false,
       };
       try {

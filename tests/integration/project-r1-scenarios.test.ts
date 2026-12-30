@@ -7,18 +7,27 @@ import { join } from "node:path";
 import { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type Actor, organizationOf } from "@/application/actor";
+import { ConflictError } from "@/application/errors";
 import type { Session } from "@/application/ports/session-repository";
 import { frameProjectBrief } from "@/application/use-cases/project-bundle/frame-project-brief";
 import { generateProjectSpec } from "@/application/use-cases/project-bundle/generate-project-spec";
 import { confirmProjectCreationRevision } from "@/application/use-cases/project-bundle/project-creation-revisions";
 import { projectResourceRef } from "@/application/use-cases/project-bundle/project-framing-inventory";
 import { resolveProjectFinalPlan } from "@/application/use-cases/project-bundle/resolve-final-plan";
+import {
+  commitProjectCreation,
+  composeProjectCreation,
+  confirmProjectCreation,
+  createProjectCreation,
+  resolveProjectCreation,
+} from "@/application/use-cases/project-creation/project-creation-orchestrator";
 import { mimeByExtension } from "@/domain/entities/visual-template";
 import { sessionSecret } from "@/infrastructure/config/app-secrets";
 import { pgAiUsageRepository } from "@/infrastructure/db/ai-usage-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { pgOrganizationAiQuotaRepository } from "@/infrastructure/db/organization-ai-quota-repository";
+import { pgProjectCreationFlowStore } from "@/infrastructure/db/project-creation-flow-store";
 import { commitFinalProjectPlan } from "@/infrastructure/project-bundle/commit-final-plan";
 import { issueProjectPlanReceipt } from "@/infrastructure/project-bundle/plan-receipt";
 import { projectPreviewDependencies } from "@/infrastructure/project-bundle/preview-dependencies";
@@ -462,6 +471,62 @@ async function commitGenerated(fixture: Fixture, bundle: unknown) {
     supplied,
   });
   return { first, review, confirmed, rawInput, result };
+}
+
+function orchestratorDependencies() {
+  return {
+    flows: pgProjectCreationFlowStore(runtime),
+    framing: pgProjectFramingDependencies(runtime),
+    generation: pgProjectSpecGenerationDependencies(runtime),
+    preview: projectPreviewDependencies(true, runtime),
+    signPlanReceipt: async (actor: Actor, authSessionId: string, planHash: string) =>
+      issueProjectPlanReceipt(sessionSecret(), { actor, sessionId: authSessionId, planHash }),
+    commit: async ({
+      actor,
+      session,
+      rawInput,
+      options,
+    }: {
+      actor: Actor;
+      session: Session;
+      rawInput: unknown;
+      options: {
+        route: "ai_creation";
+        revalidateCommit: (client: unknown, current: Actor) => Promise<void>;
+      };
+    }) => {
+      const result = await commitFinalProjectPlan(runtime, actor, session, rawInput, {
+        route: options.route,
+        revalidateCommit: (client, current) => options.revalidateCommit(client, current),
+      });
+      return {
+        projectId: result.projectId,
+        planHash: result.planHash,
+        warnings: result.warnings,
+        replayed: result.replayed,
+      };
+    },
+  };
+}
+
+async function resolveAllChoices(
+  deps: ReturnType<typeof orchestratorDependencies>,
+  fixture: Fixture,
+  flowId: string,
+) {
+  let state = await resolveProjectCreation(deps, fixture.actor, fixture.session, flowId, {
+    choices: [],
+  });
+  for (let round = 0; round < 5 && state.plan?.status === "choices_required"; round += 1) {
+    const choices = state.plan.choices.map((choice) => ({
+      key: choice.key,
+      action: choice.options[0]!.action,
+    }));
+    state = await resolveProjectCreation(deps, fixture.actor, fixture.session, flowId, {
+      choices,
+    });
+  }
+  return state;
 }
 
 describe("R1 — moteur de composition de bout en bout", () => {
@@ -1033,5 +1098,227 @@ describe("R1 — moteur de composition de bout en bout", () => {
     ]);
     const models = await pgFicheCollecteRepository(owner, { bypassCache: true }).list(fixture.org);
     expect(models.filter((model) => model.key === "support")).toHaveLength(1);
+  });
+  it("R2 — orchestrateur + rendu natif assistant simple jusqu'à la création réelle", async () => {
+    const fixture = await makeFixture();
+    const deps = orchestratorDependencies();
+    requests = [];
+    handler = respond(
+      framingOutput({
+        capabilities: ["assistant"],
+        identificationMode: "internal",
+        resourceIntents: [{ ref: "support", kind: "model", label: "Support" }],
+        decisions: [
+          { kind: "set_model_ownership", modelRef: "support", ownershipPolicy: "shared" },
+        ],
+      }),
+      90,
+      50,
+      40,
+    );
+    const idempotency = "r2-native-flow-key-0001";
+    const created = await createProjectCreation(
+      deps,
+      fixture.actor,
+      fixture.session,
+      {
+        request: "Créer un assistant interne simple pour répondre aux questions de l'équipe.",
+      },
+      idempotency,
+    );
+    expect(created.flowId).toBeTruthy();
+    expect(created.revision?.nativeRendering.available).toBe(true);
+    expect(requests).toHaveLength(1);
+    const replay = await createProjectCreation(
+      deps,
+      fixture.actor,
+      fixture.session,
+      {
+        request: "Créer un assistant interne simple pour répondre aux questions de l'équipe.",
+      },
+      idempotency,
+    );
+    expect(replay.flowId).toBe(created.flowId);
+    expect(requests).toHaveLength(1);
+    const confirmed = await confirmProjectCreation(deps, fixture.actor, created.flowId, {
+      revisionId: created.revision!.id,
+      expectedRevision: created.revision!.number,
+    });
+    expect(confirmed.status).toBe("confirmed");
+    requests = [];
+    handler = respond(
+      draftOutput({
+        models: [
+          {
+            key: "support",
+            label: "Support",
+            description: "Réponses support",
+            intent: "Répondre aux questions internes",
+            fields: [{ name: "question", label: "Question", type: "textarea", required: true }],
+            statuses: [],
+            renderTemplate: "{{question}}",
+            instructions: "Répondre de façon synthétique.",
+            ownershipPolicy: "shared",
+            role: null,
+            retrieval: {
+              mode: "index",
+              indexFields: [{ name: "question" }],
+              maxCandidates: 40,
+              maxResults: 5,
+            },
+          },
+        ],
+      }),
+      80,
+      50,
+      30,
+    );
+    const composed = await composeProjectCreation(deps, fixture.actor, created.flowId, {
+      revisionId: confirmed.revision!.id,
+      rendering: { mode: "native" },
+    });
+    expect(composed.status).toBe("composed");
+    expect(composed.composition).toMatchObject({
+      ready: true,
+      rendering: "native",
+      template: null,
+    });
+    expect(composed.composition?.resources.models).toContain("Support");
+    const resolved = await resolveAllChoices(deps, fixture, created.flowId);
+    expect(resolved.plan?.status).toBe("plan_ready");
+    expect(resolved.plan?.summary.length).toBeGreaterThan(0);
+    const committed = await commitProjectCreation(
+      deps,
+      fixture.actor,
+      fixture.session,
+      created.flowId,
+    );
+    expect(committed.status).toBe("created");
+    expect(committed.project?.id).toBeTruthy();
+    const replayCommit = await commitProjectCreation(
+      deps,
+      fixture.actor,
+      fixture.session,
+      created.flowId,
+    );
+    expect(replayCommit.project?.id).toBe(committed.project?.id);
+    const channels = (
+      await owner.query<{ channel: string; enabled: boolean; template_id: string | null }>(
+        `SELECT c.channel, c.enabled, c.visual_template_id AS template_id
+           FROM chat_link_channels c WHERE c.link_id=$1 ORDER BY c.channel`,
+        [committed.project?.id],
+      )
+    ).rows;
+    expect(channels).toEqual([
+      { channel: "page", enabled: true, template_id: null },
+      { channel: "widget", enabled: false, template_id: null },
+    ]);
+    const link = (
+      await owner.query<{ actif: boolean }>("SELECT actif FROM chat_links WHERE id=$1", [
+        committed.project?.id,
+      ])
+    ).rows[0];
+    expect(link?.actif).toBe(false);
+  });
+
+  it("R2 — refuse le commit si une ressource réutilisée est modifiée (pas de fallback create)", async () => {
+    const fixture = await makeFixture();
+    await seedTemplate({
+      org: fixture.org,
+      key: "r2-reuse-guard",
+      capabilities: ["messages", "knowledge"],
+      identificationModes: ["internal"],
+    });
+    const deps = orchestratorDependencies();
+    const source = await pgFicheCollecteRepository(owner, { bypassCache: true }).create(
+      fixture.org,
+      {
+        key: `source-r2-${randomUUID().slice(0, 8)}`,
+        label: "Source R2",
+        description: "Source existante",
+        intent: "Répondre",
+        fields: functionalModel().fields,
+        statuses: [],
+        renderTemplate: functionalModel().renderTemplate,
+        instructions: "Ne pas modifier",
+        ownershipPolicy: "shared",
+      },
+      null,
+    );
+    await pgFicheCollecteRepository(owner, { bypassCache: true }).setRetrieval(
+      fixture.org,
+      source.id,
+      functionalModel().retrieval!,
+    );
+    const sourceRef = projectResourceRef(fixture.org, "model", source.id);
+    requests = [];
+    handler = respond(
+      framingOutput({
+        capabilities: ["assistant", "knowledge"],
+        resourceIntents: [{ ref: "source-r2", kind: "model", label: "Source R2" }],
+        decisions: [
+          { kind: "set_model_ownership", modelRef: "source-r2", ownershipPolicy: "shared" },
+        ],
+      }),
+      90,
+      50,
+      40,
+    );
+    const created = await createProjectCreation(
+      deps,
+      fixture.actor,
+      fixture.session,
+      { request: "Créer un assistant qui utilise la source existante." },
+      "r2-reuse-guard-flow",
+    );
+    const confirmed = await confirmProjectCreation(deps, fixture.actor, created.flowId, {
+      revisionId: created.revision!.id,
+      expectedRevision: created.revision!.number,
+    });
+    requests = [];
+    handler = respond(
+      draftOutput({
+        reuse: [{ resourceRef: sourceRef, kind: "model", key: "source-r2" }],
+        sources: [
+          {
+            modelKey: "source-r2",
+            enabled: true,
+            mode: "all",
+            fieldUsage: { nom: "context_and_source", prix: "context", description: "context" },
+          },
+        ],
+      }),
+      80,
+      50,
+      30,
+    );
+    await composeProjectCreation(deps, fixture.actor, created.flowId, {
+      revisionId: confirmed.revision!.id,
+      rendering: {
+        mode: "template",
+        publisherId: "onirtech",
+        key: "r2-reuse-guard",
+        version: "1.0.0",
+      },
+    });
+    const resolved = await resolveAllChoices(deps, fixture, created.flowId);
+    expect(resolved.plan?.status).toBe("plan_ready");
+    await owner.query(
+      "UPDATE fiche_collectes SET label='Source modifiée' WHERE organization_id=$1 AND id=$2",
+      [fixture.org, source.id],
+    );
+    await expect(
+      commitProjectCreation(deps, fixture.actor, fixture.session, created.flowId),
+    ).rejects.toBeInstanceOf(ConflictError);
+    const count = await owner.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM chat_links WHERE organization_id=$1",
+      [fixture.org],
+    );
+    expect(count.rows[0]?.n).toBe(0);
+    const provenance = await owner.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM project_creation_reuse_provenance WHERE organization_id=$1 AND flow_id=$2",
+      [fixture.org, created.flowId],
+    );
+    expect(provenance.rows[0]?.n).toBe(1);
   });
 });
