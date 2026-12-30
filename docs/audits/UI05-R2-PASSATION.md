@@ -138,3 +138,30 @@ finalisation, réponse perdue, provenance manquante). La recette Chromium
 complète, les usages réels S1–S4 et les réserves S3/BFCache restent à qualifier.
 Aucun déploiement, changement de RBAC/RLS, appel fournisseur réel ou
 publication npm dans le correctif.
+
+## 8. Harnais Playwright R2 — qualification fonctionnelle
+
+- Harnais : `tests/e2e/project-creation-r2.spec.ts` ; runner reproductible :
+  `scripts/run-r2-functional-e2e.sh` (PostgreSQL 16 jetable `onir_ui05_r1_test`,
+  migration 0191, runtime Next `onir_app` non-owner/NOBYPASSRLS, Valkey 8,
+  Next dev réel, authentification HTTP réelle, templates importés avec assets,
+  fournisseur IA HTTP local déterministe ; seules les réponses fournisseur sont
+  simulées).
+- Exécution locale du runner : 5 tests PASS — S1 Boutique (réutilisation
+  Produits sans doublon, Commandes owner, Profil shared, registered approbation
+  + 2FA, binding fiche_model, activation), S2 Assistant (rendu natif
+  templateRef=null sans Starter, modèle/source existants réutilisés, fiche
+  conservée, relecture sans appel IA, activation), S3 Observabilité (Clients/
+  Ventes liés, statuts, vue paramétrée, attachement/binding, exécution native
+  réelle de la vue avec paramètre `statut=payee` et résultat exact Client A),
+  S4 Hybride (canaux page+widget actifs, template/paramètres, modèle partagé,
+  activation), Robustesse (état obsolète 409, réponse commit perdue puis reprise
+  avec exactement un projet, aucun appel IA supplémentaire, isolation croisée,
+  lecteur HTTP 403).
+- Captures générées : étapes A/B/C S1 en desktop 1440 clair/sombre et mobile 390
+  clair/sombre, plus résultats S1–S4 et robustesse (`E2E_R2_ARTIFACTS_DIR`).
+- Différé / non revendiqué PASS : conversation publique S2 réellement exercée
+  avec le fournisseur déterministe (les tours chat natifs n'ont pas été
+  simulés par le handler local) et usage runtime complet de la page/widget S4
+  après activation ; les créations, ressources, bindings et activations sont
+  vérifiés en base et par API native.
