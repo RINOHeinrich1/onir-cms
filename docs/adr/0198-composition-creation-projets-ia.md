@@ -1835,6 +1835,8 @@ UI05-R2 pour les preuves et les limites de qualification.
 - Import `POST /api/project-bundles/commit` : `route="bundle_import"` forcée,
   plan/reçu via `/api/project-bundles/plan/final`, aucune activation automatique.
 - Guide agent externe : `docs/project-bundle-v1-format.md`.
-- Limites : round-trips deux organisations S1–S4 non exécutés dans ce lot ;
-  records/assets/packages et UI d'import projet restent différés ; aucune
-  déclaration PASS sans exécution. Réserves S3/BFCache conservées.
+- Qualifié sur PostgreSQL réel : export natif puis import dans un second tenant
+  pour S1/S2/S3/S4 (hors tables R2), export d'un projet importé et d'une vue
+  modifiée après création. Limites restantes : records/assets/packages, UI
+  import/export projet et projets strictement manuels non couverts séparément.
+  Réserves S3/BFCache conservées.

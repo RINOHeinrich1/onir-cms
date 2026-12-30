@@ -164,7 +164,9 @@ export async function readProjectBundleExport(
           question: row.question,
           scope: portablePlan.models.map((m) => ({
             modelRef: m.key,
-            modelVersionRef: `${m.key}-v1`,
+            modelVersionRef:
+              graph.modelVersions.find((version) => version.modelRef === m.key)?.ref ??
+              `${m.key}-v1`,
           })),
           parameterContractVersion: row.parameter_contract_version ?? 1,
           plan: portablePlan.plan,
@@ -282,9 +284,7 @@ export async function readProjectBundleExport(
         legacySources,
         config: {
           ...graph.config,
-          fiches: graph.recordSnapshots,
-          dataSelection: { mode: "all", ficheIds: [] },
-          searchTool: undefined,
+          fiches: graph.config.fiches,
         },
       },
       dependencies: {
@@ -308,7 +308,8 @@ export async function readProjectBundleExport(
     const checked = parseProjectBundle(text);
     if (!checked.ok)
       throw new ValidationError(
-        "Le projet contient une capacité non représentable dans le contrat portable.",
+        "Le projet contient une capacité non représentable dans le contrat portable: " +
+          checked.issues.map((issue) => `${issue.code}@${issue.path}`).join(","),
       );
     return {
       text,

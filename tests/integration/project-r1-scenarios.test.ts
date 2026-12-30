@@ -31,6 +31,8 @@ import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { pgOrganizationAiQuotaRepository } from "@/infrastructure/db/organization-ai-quota-repository";
 import { pgProjectCreationFlowStore } from "@/infrastructure/db/project-creation-flow-store";
 import { commitFinalProjectPlan } from "@/infrastructure/project-bundle/commit-final-plan";
+import { readProjectBundleExport } from "@/infrastructure/project-bundle/export-project-bundle";
+import { parseProjectBundle } from "@/infrastructure/project-bundle/parse-project-bundle";
 import { issueProjectPlanReceipt } from "@/infrastructure/project-bundle/plan-receipt";
 import { projectPreviewDependencies } from "@/infrastructure/project-bundle/preview-dependencies";
 import { pgProjectFramingDependencies } from "@/infrastructure/project-bundle/project-framing";
@@ -1458,5 +1460,559 @@ describe("R1 — moteur de composition de bout en bout", () => {
       [fixture.org, created.flowId],
     );
     expect(provenance.rows[0]?.n).toBe(1);
+  });
+  it("R3 — export natif courant sans tables R2 puis import réel dans un second tenant", async () => {
+    const fixture = await makeFixture();
+    const repo = pgFicheCollecteRepository(owner, { bypassCache: true });
+    const source = await repo.create(
+      fixture.org,
+      {
+        key: `base-r3-${randomUUID().slice(0, 8)}`,
+        label: "Base R3",
+        description: "Données existantes",
+        intent: "Répondre",
+        fields: functionalModel().fields,
+        statuses: [],
+        renderTemplate: functionalModel().renderTemplate,
+        instructions: "Instructions R3 natives",
+        ownershipPolicy: "shared",
+      },
+      null,
+    );
+    await repo.setRetrieval(fixture.org, source.id, functionalModel().retrieval!);
+    const sourceRef = projectResourceRef(fixture.org, "model", source.id);
+    const framed = await frameAndConfirm(
+      fixture,
+      framingOutput({
+        capabilities: ["assistant"],
+        identificationMode: "internal",
+        resourceIntents: [{ ref: "base-r3", kind: "model", label: "Base R3" }],
+        decisions: [
+          { kind: "set_model_ownership", modelRef: "base-r3", ownershipPolicy: "shared" },
+        ],
+      }),
+    );
+    requests = [];
+    handler = respond(
+      draftOutput({
+        reuse: [{ resourceRef: sourceRef, kind: "model", key: "base-r3" }],
+        sources: [
+          {
+            modelKey: "base-r3",
+            enabled: true,
+            mode: "all",
+            fieldUsage: {
+              nom: "context_and_source",
+              prix: "context",
+              description: "context",
+            },
+          },
+        ],
+      }),
+      80,
+      50,
+      30,
+    );
+    const generated = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      {
+        sessionId: fixture.sessionId,
+        revisionId: framed.revision.id,
+        selectedTemplate: null,
+      },
+    );
+    expect(generated.status, JSON.stringify(generated.diagnostics)).toBe("spec_valid");
+    const created = await commitGenerated(fixture, generated.bundle);
+    expect(created.result.projectId).toBeTruthy();
+    // No R2 orchestration rows are needed by native export.
+    const flows = await owner.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM project_creations WHERE organization_id=$1 AND project_id=$2",
+      [fixture.org, created.result.projectId],
+    );
+    expect(flows.rows[0]?.n).toBe(0);
+    const exported = await readProjectBundleExport(
+      runtime,
+      fixture.actor,
+      created.result.projectId,
+      {
+        acknowledgeSensitiveContent: true,
+        includeRecords: false,
+      },
+    );
+    const parsed = parseProjectBundle(exported.text);
+    expect(parsed.ok, JSON.stringify(parsed)).toBe(true);
+    if (!parsed.ok) throw new Error("export invalide");
+    expect(parsed.bundle.spec.project.activationRequested).toBe(false);
+    expect(parsed.bundle.spec.project.channels.page.templateRef).toBeNull();
+    expect(parsed.bundle.spec.records).toEqual([]);
+    expect(
+      parsed.bundle.spec.dependencies.models.some((m) => m.definition.key === source.key),
+    ).toBe(true);
+    // Round-trip HTTP-like native commit into another tenant.
+    const other = await makeFixture();
+    const imported = await commitGenerated(other, parsed.bundle);
+    expect(imported.result.projectId).toBeTruthy();
+    const otherLink = await owner.query<{ actif: boolean; identification_mode: string }>(
+      "SELECT actif, identification_mode FROM chat_links WHERE id=$1",
+      [imported.result.projectId],
+    );
+    expect(otherLink.rows[0]).toEqual({ actif: false, identification_mode: "internal" });
+    const otherModels = await pgFicheCollecteRepository(owner, { bypassCache: true }).list(
+      other.org,
+    );
+    expect(otherModels.filter((m) => m.key === source.key)).toHaveLength(1);
+    const otherExport = await readProjectBundleExport(
+      runtime,
+      other.actor,
+      imported.result.projectId,
+      {
+        acknowledgeSensitiveContent: true,
+        includeRecords: false,
+      },
+    );
+    expect(parseProjectBundle(otherExport.text).ok).toBe(true);
+  });
+  it("R3 — export natif d'une vue/attachement/binding et import avec template dans un second tenant", async () => {
+    const fixture = await makeFixture();
+    const seeded = await seedTemplate({
+      org: fixture.org,
+      key: "r3-s3-template",
+      capabilities: ["messages", "data"],
+      identificationModes: ["internal"],
+      contracts: [viewContract()],
+    });
+    const framed = await frameAndConfirm(
+      fixture,
+      framingOutput({
+        capabilities: ["business_views", "activity_monitoring"],
+        requiredContracts: [{ key: "sales", version: 1, provider: "business_view" }],
+        resourceIntents: [
+          { ref: "ventes", kind: "model", label: "Ventes" },
+          { ref: "ventes-view", kind: "business_view", label: "Vue ventes" },
+        ],
+        decisions: [{ kind: "set_model_ownership", modelRef: "ventes", ownershipPolicy: "shared" }],
+      }),
+    );
+    requests = [];
+    handler = respond(
+      draftOutput({
+        models: [
+          {
+            key: "ventes",
+            label: "Ventes",
+            description: "Ventes",
+            intent: "Suivre",
+            fields: [
+              { name: "nom", label: "Client", type: "text", required: true },
+              { name: "montant", label: "Montant", type: "number", required: true },
+              { name: "statut", label: "Statut", type: "text", required: true },
+            ],
+            statuses: [],
+            renderTemplate: "{{nom}}",
+            instructions: "Ventes.",
+            ownershipPolicy: "shared",
+            role: null,
+            retrieval: {
+              mode: "index",
+              indexFields: [{ name: "nom" }],
+              maxCandidates: 40,
+              maxResults: 5,
+            },
+          },
+        ],
+        views: [
+          {
+            key: "ventes-view",
+            title: "Ventes R3",
+            question: "Ventes par statut ?",
+            modelKey: "ventes",
+            parameterContractVersion: 1,
+            plan: {
+              dslVersion: 1,
+              kind: "plan",
+              plan: {
+                source: { modelId: "model:ventes" },
+                where: [
+                  {
+                    kind: "compare",
+                    op: "eq",
+                    left: { kind: "field", field: "statut" },
+                    right: { kind: "param", name: "statut" },
+                  },
+                ],
+                select: [
+                  { alias: "nom", expr: { kind: "field", field: "nom" } },
+                  { alias: "montant", expr: { kind: "field", field: "montant" } },
+                ],
+                parameters: [
+                  {
+                    name: "statut",
+                    type: "string",
+                    label: "Statut",
+                    required: false,
+                    allowedSources: ["runtime"],
+                  },
+                ],
+                orderBy: [{ target: "nom", direction: "asc" }],
+                limit: 50,
+              },
+              testVariables: { statut: "payee" },
+              runtimeDefaults: { statut: "payee" },
+            },
+            visualization: { version: 1, kind: "bar", x: "nom", y: "montant" },
+            binding: {
+              contractKey: "sales",
+              surface: "page",
+              attachment: {
+                enabled: true,
+                surfaces: ["page"],
+                parameterBindings: [{ parameter: "statut", source: "runtime" }],
+                runtimeDefaults: { statut: "payee" },
+                exposedColumns: ["nom", "montant"],
+                cacheTtlSeconds: 30,
+              },
+            },
+          },
+        ],
+      }),
+      120,
+      80,
+      40,
+    );
+    const generated = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      {
+        sessionId: fixture.sessionId,
+        revisionId: framed.revision.id,
+        selectedTemplate: {
+          publisherId: "onirtech",
+          key: "r3-s3-template",
+          version: "1.0.0",
+          confirmed: true,
+        },
+      },
+    );
+    expect(generated.status, JSON.stringify(generated.diagnostics)).toBe("spec_valid");
+    const created = await commitGenerated(fixture, generated.bundle);
+    await owner.query(
+      "UPDATE business_views SET title='Ventes R3 modifiée' WHERE organization_id=$1",
+      [fixture.org],
+    );
+    const exported = await readProjectBundleExport(
+      runtime,
+      fixture.actor,
+      created.result.projectId,
+      { acknowledgeSensitiveContent: true, includeRecords: false },
+    );
+    const parsed = parseProjectBundle(exported.text);
+    expect(parsed.ok, JSON.stringify(parsed)).toBe(true);
+    if (!parsed.ok) throw new Error("export S3 invalide");
+    expect(parsed.bundle.spec.businessViews).toHaveLength(1);
+    expect(parsed.bundle.spec.businessViews[0]?.title).toBe("Ventes R3 modifiée");
+    expect(parsed.bundle.spec.attachments).toHaveLength(1);
+    expect(
+      parsed.bundle.spec.bindings.some(
+        (b) => b.mode === "business_view" && b.contractKey === "sales",
+      ),
+    ).toBe(true);
+    const other = await makeFixture();
+    await owner.query(
+      "INSERT INTO organization_visual_templates(organization_id,template_id) SELECT $1, template_id FROM visual_template_versions WHERE id=$2",
+      [other.org, seeded.versionId],
+    );
+    const imported = await commitGenerated(other, parsed.bundle);
+    expect(imported.result.projectId).toBeTruthy();
+    const otherView = await owner.query<{ title: string; status: string }>(
+      "SELECT title,status FROM business_views WHERE organization_id=$1",
+      [other.org],
+    );
+    expect(otherView.rows).toEqual([{ title: "Ventes R3 modifiée", status: "active" }]);
+    const otherAttachment = await owner.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM business_view_attachments WHERE organization_id=$1 AND chat_link_id=$2",
+      [other.org, imported.result.projectId],
+    );
+    expect(otherAttachment.rows[0]?.n).toBe(1);
+    const otherBinding = await owner.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM template_business_view_bindings WHERE organization_id=$1 AND link_id=$2",
+      [other.org, imported.result.projectId],
+    );
+    expect(otherBinding.rows[0]?.n).toBe(1);
+  });
+  it("R3 — export/import hybride page+widget avec template et paramètres", async () => {
+    const fixture = await makeFixture();
+    const seeded = await seedTemplate({
+      org: fixture.org,
+      key: "r3-s4-template",
+      capabilities: ["messages", "theme"],
+      identificationModes: ["internal", "anonymous"],
+      widget: true,
+    });
+    const framed = await frameAndConfirm(
+      fixture,
+      framingOutput({
+        capabilities: ["assistant", "website"],
+        identificationMode: "anonymous",
+        resourceIntents: [{ ref: "support", kind: "model", label: "Support" }],
+        decisions: [
+          { kind: "set_model_ownership", modelRef: "support", ownershipPolicy: "shared" },
+          { kind: "set_identification_mode", surface: "page", identificationMode: "anonymous" },
+          { kind: "set_identification_mode", surface: "widget", identificationMode: "anonymous" },
+        ],
+      }),
+    );
+    requests = [];
+    handler = respond(
+      draftOutput({
+        project: {
+          ...draftOutput().project,
+          templateParams: { title: "Hybride R3" },
+          channels: {
+            page: { enabled: true, theme: {} },
+            widget: { enabled: true, theme: {}, widgetConfig: {} },
+          },
+        },
+        models: [
+          {
+            key: "support",
+            label: "Support",
+            description: "Support",
+            intent: "Répondre",
+            fields: [{ name: "question", label: "Question", type: "textarea", required: true }],
+            statuses: [],
+            renderTemplate: "{{question}}",
+            instructions: "Support.",
+            ownershipPolicy: "shared",
+            role: null,
+            retrieval: {
+              mode: "index",
+              indexFields: [{ name: "question" }],
+              maxCandidates: 40,
+              maxResults: 5,
+            },
+          },
+        ],
+      }),
+      80,
+      50,
+      30,
+    );
+    const generated = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      {
+        sessionId: fixture.sessionId,
+        revisionId: framed.revision.id,
+        selectedTemplate: {
+          publisherId: "onirtech",
+          key: "r3-s4-template",
+          version: "1.0.0",
+          confirmed: true,
+        },
+      },
+    );
+    expect(generated.status, JSON.stringify(generated.diagnostics)).toBe("spec_valid");
+    const created = await commitGenerated(fixture, generated.bundle);
+    const exported = await readProjectBundleExport(
+      runtime,
+      fixture.actor,
+      created.result.projectId,
+      { acknowledgeSensitiveContent: true, includeRecords: false },
+    );
+    const parsed = parseProjectBundle(exported.text);
+    expect(parsed.ok, JSON.stringify(parsed)).toBe(true);
+    if (!parsed.ok) throw new Error("export S4 invalide");
+    expect(parsed.bundle.spec.project.channels.page.enabled).toBe(true);
+    expect(parsed.bundle.spec.project.channels.widget.enabled).toBe(true);
+    const other = await makeFixture();
+    await owner.query(
+      "INSERT INTO organization_visual_templates(organization_id,template_id) SELECT $1, template_id FROM visual_template_versions WHERE id=$2",
+      [other.org, seeded.versionId],
+    );
+    const imported = await commitGenerated(other, parsed.bundle);
+    const channels = await owner.query<{ channel: string; enabled: boolean }>(
+      "SELECT channel, enabled FROM chat_link_channels WHERE link_id=$1 ORDER BY channel",
+      [imported.result.projectId],
+    );
+    expect(channels.rows).toEqual([
+      { channel: "page", enabled: true },
+      { channel: "widget", enabled: true },
+    ]);
+  });
+  it("R3 — export/import boutique : owner/registered/profil/binding conservés sans fuite de données", async () => {
+    const fixture = await makeFixture();
+    const seeded = await seedTemplate({
+      org: fixture.org,
+      key: "r3-s1-template",
+      capabilities: ["messages", "modelForm", "data", "theme"],
+      identificationModes: ["registered", "anonymous", "internal"],
+      contracts: [ficheContract()],
+    });
+    const repo = pgFicheCollecteRepository(owner, { bypassCache: true });
+    const source = await repo.create(
+      fixture.org,
+      {
+        key: `produits-r3-${randomUUID().slice(0, 6)}`,
+        label: "Produits R3",
+        description: "Catalogue",
+        intent: "Lister",
+        fields: functionalModel().fields,
+        statuses: [],
+        renderTemplate: functionalModel().renderTemplate,
+        instructions: "Produits natifs",
+        ownershipPolicy: "shared",
+      },
+      null,
+    );
+    await repo.setRetrieval(fixture.org, source.id, functionalModel().retrieval!);
+    const ref = projectResourceRef(fixture.org, "model", source.id);
+    const framed = await frameAndConfirm(
+      fixture,
+      framingOutput({
+        capabilities: ["assistant", "data_collection", "registered_users"],
+        identificationMode: "registered",
+        requiredContracts: [{ key: "products", version: 1, provider: "fiche_model" }],
+        resourceIntents: [
+          { ref: "produits", kind: "model", label: "Produits" },
+          { ref: "commandes", kind: "model", label: "Commandes" },
+          { ref: "profil", kind: "model", label: "Profil" },
+        ],
+        decisions: [
+          { kind: "set_identification_mode", surface: "page", identificationMode: "registered" },
+          { kind: "set_registration_policy", approvalRequired: true, twoFactorRequired: true },
+          { kind: "set_profile_model", modelRef: "profil" },
+          { kind: "set_model_ownership", modelRef: "produits", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "commandes", ownershipPolicy: "owner" },
+          { kind: "set_model_ownership", modelRef: "profil", ownershipPolicy: "shared" },
+        ],
+      }),
+    );
+    requests = [];
+    handler = respond(
+      draftOutput({
+        reuse: [{ resourceRef: ref, kind: "model", key: "produits" }],
+        models: [
+          {
+            key: "commandes",
+            label: "Commandes",
+            description: "Commandes",
+            intent: "Collecter",
+            fields: [
+              { name: "nom", label: "Client", type: "text", required: true },
+              { name: "prix", label: "Montant", type: "number", required: true },
+              { name: "description", label: "Statut", type: "text", required: false },
+            ],
+            statuses: [],
+            renderTemplate: "{{nom}}",
+            instructions: "Privé.",
+            ownershipPolicy: "owner",
+            role: null,
+            retrieval: {
+              mode: "index",
+              indexFields: [{ name: "nom" }],
+              maxCandidates: 40,
+              maxResults: 5,
+            },
+          },
+          {
+            key: "profil",
+            label: "Profil",
+            description: "Profil",
+            intent: "Profil",
+            fields: [{ name: "nom", label: "Nom", type: "text", required: true }],
+            statuses: [],
+            renderTemplate: "{{nom}}",
+            instructions: "",
+            ownershipPolicy: "shared",
+            role: "profile",
+          },
+        ],
+        ficheBindings: [
+          {
+            contractKey: "products",
+            surface: "page",
+            modelKey: "produits",
+            mapping: {
+              collection: "items",
+              item: {
+                name: { kind: "field", field: "nom" },
+                price: { kind: "field", field: "prix" },
+              },
+            },
+            maxRows: 50,
+          },
+        ],
+      }),
+      110,
+      70,
+      40,
+    );
+    const generated = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      {
+        sessionId: fixture.sessionId,
+        revisionId: framed.revision.id,
+        selectedTemplate: {
+          publisherId: "onirtech",
+          key: "r3-s1-template",
+          version: "1.0.0",
+          confirmed: true,
+        },
+      },
+    );
+    expect(generated.status, JSON.stringify(generated.diagnostics)).toBe("spec_valid");
+    const created = await commitGenerated(fixture, generated.bundle);
+    const exported = await readProjectBundleExport(
+      runtime,
+      fixture.actor,
+      created.result.projectId,
+      { acknowledgeSensitiveContent: true, includeRecords: false },
+    );
+    const parsed = parseProjectBundle(exported.text);
+    expect(parsed.ok, JSON.stringify(parsed)).toBe(true);
+    if (!parsed.ok) throw new Error("export S1 invalide");
+    expect(parsed.bundle.spec.project.registration).toMatchObject({
+      kind: "explicit",
+      approvalRequired: true,
+      twoFactorRequired: true,
+      profileModelRef: "profil",
+    });
+    expect(
+      parsed.bundle.spec.dependencies.models.find((m) => m.definition.key === "commandes")
+        ?.ownershipPolicy,
+    ).toBe("owner");
+    expect(parsed.bundle.spec.records).toEqual([]);
+    const other = await makeFixture();
+    await owner.query(
+      "INSERT INTO organization_visual_templates(organization_id,template_id) SELECT $1, template_id FROM visual_template_versions WHERE id=$2",
+      [other.org, seeded.versionId],
+    );
+    const imported = await commitGenerated(other, parsed.bundle);
+    const link = await owner.query<{
+      identification_mode: string;
+      registration_requires_approval: boolean;
+      registration_two_factor_required: boolean;
+      profile_model_id: string | null;
+    }>(
+      "SELECT identification_mode, registration_requires_approval, registration_two_factor_required, profile_model_id FROM chat_links WHERE id=$1",
+      [imported.result.projectId],
+    );
+    expect(link.rows[0]).toMatchObject({
+      identification_mode: "registered",
+      registration_requires_approval: true,
+      registration_two_factor_required: true,
+    });
+    expect(link.rows[0]?.profile_model_id).toBeTruthy();
+    const otherModels = await pgFicheCollecteRepository(owner, { bypassCache: true }).list(
+      other.org,
+    );
+    expect(otherModels.find((m) => m.key === "commandes")?.ownershipPolicy).toBe("owner");
+    const binding = await owner.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM template_fiche_data_bindings WHERE organization_id=$1 AND chat_link_id=$2",
+      [other.org, imported.result.projectId],
+    );
+    expect(binding.rows[0]?.n).toBe(1);
   });
 });

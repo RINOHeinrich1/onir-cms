@@ -161,5 +161,6 @@ ni donnée privée, ni instruction de modèle, ni plan SQL.
   READ ONLY (modèles, sources, vues/attachements/bindings par IDs liés, template,
   canaux, registered/owner, confidentialité) ; import via
   `/api/project-bundles/commit` en `bundle_import`.
-- Limites : round-trips deux organisations S1–S4 non exécutés ; records/assets/
-  packages et UI d'import projet différés. Voir passation R2 §9.
+- Round-trips PostgreSQL réels S1–S4 deux tenants exécutés (dont vue modifiée et
+  projet importé) ; limites restantes : records/assets/packages, UI import/export
+  projet et projets strictement manuels. Voir passation R2 §9.

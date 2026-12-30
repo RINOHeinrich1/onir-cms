@@ -181,6 +181,10 @@ publication npm dans le correctif.
 - Import : `POST /api/project-bundles/commit` force `bundle_import` avec
   `commitFinalProjectPlan` ; plan/reçu via `/api/project-bundles/plan/final` ;
   aucune activation automatique, V1 standard inchangé (registered refusé).
-- Limites explicites : les round-trips automatisés deux organisations S1–S4 ne
-  sont pas exécutés/qualifiés dans ce lot ; la connexion UI de l'import projet
-  et les records/assets/packages restent différés (diagnostic/omission explicite).
+- Qualifié PostgreSQL réel (`tests/integration/project-r1-scenarios.test.ts`, 4 tests
+  `R3 —`) : export natif S1/S2/S3/S4 depuis projets créés hors tables R2 puis import
+  réel dans un second tenant (template, owner/registered/profil, binding fiche,
+  vues/attachements/bindings, canaux page+widget) ; export d'un projet importé ;
+  export d'une vue renommée après création (état courant). Limites restantes :
+  records shared/assets/packages non raccordés, UI import/export projet non
+  branchée, projets manuels sans passage par D3/commit non testés séparément.
