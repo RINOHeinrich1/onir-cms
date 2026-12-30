@@ -1712,6 +1712,108 @@ describe("R1 — moteur de composition de bout en bout", () => {
       "UPDATE business_views SET title='Ventes R3 modifiée' WHERE organization_id=$1",
       [fixture.org],
     );
+    // Deux vues homonymes doivent rester distinguées par leur identité native.
+    const originalView = (
+      await owner.query<{ id: string }>(
+        "SELECT id FROM business_views WHERE organization_id=$1 LIMIT 1",
+        [fixture.org],
+      )
+    ).rows[0]!.id;
+    const originalAttachment = (
+      await owner.query<{ id: string }>(
+        "SELECT id FROM business_view_attachments WHERE organization_id=$1 AND business_view_id=$2",
+        [fixture.org, originalView],
+      )
+    ).rows[0]!.id;
+    const originalBinding = (
+      await owner.query<{
+        id: string;
+        template_version_id: string;
+        link_id: string;
+        surface: string;
+        validated_contract_version: number;
+        validated_contract_hash: string;
+        validated_semantic_hash: string;
+        created_by: string | null;
+      }>(
+        "SELECT id, template_version_id, link_id, surface, validated_contract_version, validated_contract_hash, validated_semantic_hash, created_by FROM template_business_view_bindings WHERE organization_id=$1 AND attachment_id=$2",
+        [fixture.org, originalAttachment],
+      )
+    ).rows[0]!;
+    const clonedView = (
+      await owner.query<{ id: string }>(
+        `INSERT INTO business_views
+          (organization_id,title,question,scope,scope_hash,dsl_version,plan,test_variables,
+           compiled_sql,plan_hash,sql_hash,compiler_version,model_versions,status,created_by,
+           visualization,visualization_source,parameter_contract_version,parameter_contract_hash,
+           parameter_semantic_hash,runtime_defaults)
+         SELECT organization_id,title,question,scope,scope_hash,dsl_version,plan,test_variables,
+                compiled_sql,plan_hash || '-clone',sql_hash,compiler_version,model_versions,status,
+                created_by,visualization,visualization_source,parameter_contract_version,
+                parameter_contract_hash,parameter_semantic_hash,runtime_defaults
+           FROM business_views WHERE id=$1 RETURNING id`,
+        [originalView],
+      )
+    ).rows[0]!.id;
+    const clonedAttachment = (
+      await owner.query<{ id: string }>(
+        `INSERT INTO business_view_attachments
+          (organization_id,business_view_id,chat_link_id,enabled,surfaces,parameter_bindings,
+           runtime_defaults,exposed_columns,cache_ttl_seconds,validated_contract_version,
+           validated_contract_hash,validated_semantic_hash,created_by)
+         SELECT $1,$3,chat_link_id,enabled,surfaces,parameter_bindings,
+                runtime_defaults,exposed_columns,cache_ttl_seconds,validated_contract_version,
+                validated_contract_hash,validated_semantic_hash,created_by
+           FROM business_view_attachments WHERE id=$2 AND organization_id=$1 RETURNING id`,
+        [fixture.org, originalAttachment, clonedView],
+      )
+    ).rows[0]!.id;
+    await owner.query(
+      `INSERT INTO template_business_view_bindings
+        (organization_id,template_version_id,contract_key,link_id,surface,attachment_id,
+         validated_contract_version,validated_contract_hash,validated_semantic_hash,
+         published_at,created_by)
+       VALUES ($1,$2,'sales-homonym',$3,$4,$5,$6,$7,$8,now(),$9)`,
+      [
+        fixture.org,
+        originalBinding.template_version_id,
+        originalBinding.link_id,
+        originalBinding.surface,
+        clonedAttachment,
+        originalBinding.validated_contract_version,
+        originalBinding.validated_contract_hash,
+        originalBinding.validated_semantic_hash,
+        originalBinding.created_by,
+      ],
+    );
+    const homonyms = await readProjectBundleExport(
+      runtime,
+      fixture.actor,
+      created.result.projectId,
+      { acknowledgeSensitiveContent: true, includeRecords: false },
+    );
+    const homonymParsed = parseProjectBundle(homonyms.text);
+    expect(homonymParsed.ok, JSON.stringify(homonyms)).toBe(true);
+    if (!homonymParsed.ok) throw new Error("export homonymes invalide");
+    expect(homonymParsed.bundle.spec.businessViews).toHaveLength(2);
+    expect(new Set(homonymParsed.bundle.spec.businessViews.map((v) => v.ref)).size).toBe(2);
+    expect(homonymParsed.bundle.spec.businessViews.map((v) => v.title)).toEqual([
+      "Ventes R3 modifiée",
+      "Ventes R3 modifiée",
+    ]);
+    expect(homonymParsed.bundle.spec.attachments).toHaveLength(2);
+    await owner.query(
+      "DELETE FROM template_business_view_bindings WHERE organization_id=$1 AND contract_key='sales-homonym'",
+      [fixture.org],
+    );
+    await owner.query("DELETE FROM business_view_attachments WHERE organization_id=$1 AND id=$2", [
+      fixture.org,
+      clonedAttachment,
+    ]);
+    await owner.query("DELETE FROM business_views WHERE organization_id=$1 AND id=$2", [
+      fixture.org,
+      clonedView,
+    ]);
     const exported = await readProjectBundleExport(
       runtime,
       fixture.actor,
