@@ -1,0 +1,143 @@
+.project-ai-page {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 4rem;
+  color: var(--fg);
+}
+.project-ai-header {
+  display: grid;
+  gap: 0.4rem;
+  margin-bottom: 1.25rem;
+}
+.project-ai-header h1 {
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  margin: 0;
+}
+.project-ai-header p {
+  color: var(--muted, var(--fg));
+  margin: 0;
+}
+.project-ai-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0 0 1.25rem;
+  padding: 0;
+}
+.project-ai-steps li {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 0.65rem 0.8rem;
+  background: var(--surface);
+  font-size: 0.9rem;
+}
+.project-ai-steps li[aria-current="step"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.project-ai-card {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 1rem;
+  background: var(--surface);
+  display: grid;
+  gap: 0.85rem;
+}
+.project-ai-card + .project-ai-card {
+  margin-top: 0.85rem;
+}
+.project-ai-card h2 {
+  font-size: 1.15rem;
+  margin: 0;
+}
+.project-ai-field {
+  display: grid;
+  gap: 0.35rem;
+}
+.project-ai-field textarea,
+.project-ai-field input {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 0.65rem;
+  background: var(--surface-raised, var(--surface));
+  color: var(--fg);
+  font: inherit;
+}
+.project-ai-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+.project-ai-options {
+  display: grid;
+  gap: 0.55rem;
+}
+.project-ai-option {
+  display: flex;
+  gap: 0.65rem;
+  align-items: flex-start;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 0.7rem;
+  background: var(--surface);
+  color: var(--fg);
+  cursor: pointer;
+}
+.project-ai-option[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.project-ai-option:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+.project-ai-option strong,
+.project-ai-option small {
+  display: block;
+}
+.project-ai-option small {
+  color: var(--muted, var(--fg));
+}
+.project-ai-chip {
+  display: inline-block;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.15rem 0.55rem;
+  font-size: 0.8rem;
+  margin: 0.15rem 0.25rem 0.15rem 0;
+}
+.project-ai-alert {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--r-md);
+  padding: 0.7rem 0.9rem;
+  background: var(--surface);
+}
+.project-ai-error {
+  color: var(--danger, #b42318);
+}
+.project-ai-list {
+  margin: 0;
+  padding-left: 1.2rem;
+  display: grid;
+  gap: 0.25rem;
+}
+.project-ai-success {
+  border-color: var(--accent);
+}
+@media (max-width: 720px) {
+  .project-ai-page {
+    padding: 0.75rem 0.5rem 3rem;
+  }
+  .project-ai-steps {
+    grid-template-columns: 1fr;
+  }
+  .project-ai-actions .btn {
+    flex: 1 1 auto;
+  }
+}

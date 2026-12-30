@@ -103,7 +103,13 @@ test("UI01/UI02 — liste réelle, trois entrées et quatre variantes visuelles"
   await page.goto("/liens");
   await create.click();
   await modal.getByRole("button", { name: /Créer avec l’IA/ }).click();
-  await expect(page.getByRole("dialog", { name: "Créer un chatbot avec l’IA" })).toBeVisible();
+  await expect(page).toHaveURL(/\/projets\/nouveau$/);
+  await expect(
+    page.getByRole("heading", { name: "Créer mon projet avec l’IA", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "Étapes de création du projet" }),
+  ).toBeVisible();
   await expect(modal).toHaveCount(0);
   // No generation, no provider call, no publication.
 });

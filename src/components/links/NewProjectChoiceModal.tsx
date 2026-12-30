@@ -116,7 +116,10 @@ export function NewProjectChoiceModal({
             </span>
             <span>
               <strong>Créer avec l’IA</strong>
-              <small>Décrivez votre besoin. L’IA vous aide à préparer un assistant.</small>
+              <small>
+                Décrivez votre besoin. L’IA prépare un assistant, un site dynamique, un espace de
+                suivi ou un projet hybride.
+              </small>
             </span>
           </button>
           {onImport !== undefined ? (

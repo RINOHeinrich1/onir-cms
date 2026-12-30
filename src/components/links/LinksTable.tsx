@@ -3,7 +3,6 @@
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
-import { useChatbotBuilder } from "@/components/chatbot-builder/ChatbotBuilderProvider";
 import {
   pruneSelection,
   selectionState,
@@ -315,7 +314,6 @@ export function LinksTable({
 }) {
   const router = useRouter();
   const toast = useToast();
-  const { openBuilder } = useChatbotBuilder();
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [links, setLinks] = useState<ChatLinkRow[]>(initialLinks);
   const [drafts, setDrafts] = useState<ChatbotDraftRow[]>(initialDrafts);
@@ -1357,7 +1355,7 @@ export function LinksTable({
           onClose={() => setNewProjectOpen(false)}
           onAi={() => {
             setNewProjectOpen(false);
-            openBuilder();
+            router.push("/projets/nouveau");
           }}
           onManual={(orientation) => {
             setNewProjectOpen(false);

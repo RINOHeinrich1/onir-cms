@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -214,7 +215,8 @@ function ArrowIcon() {
 
 /** Compagnon flottant disponible sur toutes les pages du dashboard. */
 export function AssistantWidget() {
-  const { openBuilder, builderOpen } = useChatbotBuilder();
+  const router = useRouter();
+  const { builderOpen } = useChatbotBuilder();
   const displayContext = useDisplayAssistantContext();
   const [open, setOpen] = useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
@@ -511,7 +513,7 @@ export function AssistantWidget() {
                   className="assistant-option"
                   onClick={() => {
                     close();
-                    openBuilder();
+                    router.push("/projets/nouveau");
                   }}
                 >
                   <span className="assistant-option-icon">
