@@ -1822,3 +1822,20 @@ résultat de parcours. La reprise est actor/tenant-scopée et la confirmation
 reste liée à la session authentifiée courante. Le contrat portable v1,
 les droits natifs et les protections C3 restent inchangés. Voir la passation
 UI05-R2 pour les preuves et les limites de qualification.
+
+### UI05-R3 — Export/import portable (incrément initial)
+
+- Export `POST /api/links/[id]/export/project` : JSON `onir.project-bundle` v1
+  depuis état natif courant superposé à la génération canonique persistée ;
+  records/owner exclus par défaut (omission explicite) ; erreurs explicites sur
+  ressource supprimée ; permissions `links:export`/`project:read`.
+- Import : `POST /api/project-bundles/commit` réutilise
+  `commitFinalProjectPlan` en forçant `route="bundle_import"` (jamais
+  `ai_creation` fourni par le client), plan/reçu via
+  `/api/project-bundles/plan/final` ; aucune activation automatique ni
+  contournement des permissions natives.
+- Guide agent externe : `docs/project-bundle-v1-format.md`.
+- Limites : round-trip deux organisations S1–S4 non qualifié dans ce lot ;
+  projection complète des projets hors parcours R2 et des capacités avancées
+  (records/assets/packages/vues natives réutilisées) différée ; V1 standard
+  conservé (refus registered maintenu). Réserves S3/BFCache conservées.

@@ -155,3 +155,11 @@ ni donnée privée, ni instruction de modèle, ni plan SQL.
 - Orchestration : API `/api/project-creations` et UI `/projets/nouveau` (3 étapes)
   remplacent l'entrée historique « Créer avec l'IA » ; imports et création
   manuelle inchangés. Voit `docs/audits/UI05-R2-PASSATION.md`.
+
+## Mise à jour R3 — export/import (incrément initial)
+- Export portable JSON `onir.project-bundle` v1 ajouté depuis l'état natif
+  courant (overlay sur génération R2) ; records/owner exclus par défaut ;
+  import via `/api/project-bundles/commit` en `bundle_import`.
+- Limites : round-trip S1–S4 non exécuté ; projets hors parcours R2 sans
+  projection complète ; records/assets/packages/vues natives réutilisées
+  restent différés. Voir passation R2 §9.

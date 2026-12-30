@@ -165,3 +165,21 @@ publication npm dans le correctif.
   simulés par le handler local) et usage runtime complet de la page/widget S4
   après activation ; les créations, ressources, bindings et activations sont
   vérifiés en base et par API native.
+
+## 9. R3 — Export/import portable (implémentation initiale)
+
+- Export natif courant : `POST /api/links/[id]/export/project` construit un
+  `onir.project-bundle` v1 depuis la génération canonique persistée du parcours
+  R2 puis superpose l'état natif courant (lien, canaux, template, enregistrement,
+  profil, confidentialité, modèles, sources, vues) ; les records/données owner
+  sont exclus par défaut avec omission explicite ; une ressource supprimée ou un
+  modèle absent du contrat lève une erreur explicite.
+- Import : `POST /api/project-bundles/commit` expose le commit transactionnel
+  existant en forçant `bundle_import` (permissions `links:import` et dérivées
+  natives) ; `/api/project-bundles/plan/final` reste la résolution/revue avec
+  reçu ; aucune activation automatique.
+- Guide contrat : `docs/project-bundle-v1-format.md` pour un agent externe.
+- Limite explicite : le round-trip automatisé S1–S4 deux organisations n'est
+  pas encore exécuté/qualifié dans ce lot ; l'export s'appuie sur une génération
+  de parcours R2 persistée (un projet créé hors parcours R2 n'a pas encore de
+  projection portable complète) et les V1 historiques restent inchangés.
