@@ -99,7 +99,7 @@ describe("R4 — transport archive projet", () => {
     doc.spec.records = [
       {
         ref: "record-1",
-        modelRef: "connaissances",
+        modelRef: "connaissances-assistant",
         data: { titre: "T", contenu: "C", photo: { $asset: "asset-1" } },
         scope: { mode: "global" },
       },
