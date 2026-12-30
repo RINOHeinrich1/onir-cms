@@ -193,7 +193,8 @@ describe("Espace projets — création, permissions et liste", () => {
     }
     await click("Nouveau projet");
     await click("Créer avec l’IA", dialog());
-    expect(navigation.openBuilder).toHaveBeenCalledTimes(1);
+    expect(navigation.push).toHaveBeenLastCalledWith("/projets/nouveau");
+    expect(navigation.openBuilder).not.toHaveBeenCalled();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
