@@ -1802,6 +1802,39 @@ describe("R1 — moteur de composition de bout en bout", () => {
       "Ventes R3 modifiée",
     ]);
     expect(homonymParsed.bundle.spec.attachments).toHaveLength(2);
+    // Two published consumers may point at one native attachment. The other
+    // view remains attached only to chat without any template publication.
+    await owner.query(
+      "UPDATE template_business_view_bindings SET attachment_id=$2 WHERE organization_id=$1 AND contract_key='sales-homonym'",
+      [fixture.org, originalAttachment],
+    );
+    await owner.query(
+      "UPDATE business_view_attachments SET surfaces=ARRAY['chat'], runtime_defaults=$3::jsonb WHERE organization_id=$1 AND id=$2",
+      [fixture.org, clonedAttachment, JSON.stringify({ statut: "en_attente" })],
+    );
+    const mixed = await readProjectBundleExport(runtime, fixture.actor, created.result.projectId, {
+      acknowledgeSensitiveContent: true,
+      includeRecords: false,
+    });
+    const mixedParsed = parseProjectBundle(mixed.text);
+    if (!mixedParsed.ok) throw new Error("Export multi-consommateur invalide");
+    const portable = mixedParsed.bundle.spec;
+    expect(portable.businessViews).toHaveLength(2);
+    expect(portable.attachments).toHaveLength(2);
+    const chat = portable.attachments.find(
+      (a) => a.kind === "declared" && a.surfaces.includes("chat"),
+    );
+    if (chat?.kind !== "declared") throw new Error("Attachement chat perdu");
+    expect(chat.runtimeDefaults).toEqual({ statut: "en_attente" });
+    expect(
+      portable.businessViews.find((v) => v.ref === chat.viewRef)?.plan.runtimeDefaults,
+    ).toEqual({ statut: "payee" });
+    const bound = portable.attachments.find((a) => a.ref !== chat.ref);
+    if (!bound) throw new Error("Attachement partagé perdu");
+    const refs = portable.bindings.flatMap((b) =>
+      b.mode === "business_view" ? [b.attachmentRef] : [],
+    );
+    expect(refs).toEqual([bound.ref, bound.ref]);
     await owner.query(
       "DELETE FROM template_business_view_bindings WHERE organization_id=$1 AND contract_key='sales-homonym'",
       [fixture.org],

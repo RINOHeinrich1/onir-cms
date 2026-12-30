@@ -107,6 +107,20 @@ export async function readProjectBundleExport(
       { allowRegistered: true },
     );
     const channels = channelsForLink(link);
+    // A project may use different versions on page and widget. Historical
+    // publications on another version must never be rebound to the current one.
+    const activeVersion = async (surface: "page" | "widget") => {
+      const c = channels[surface];
+      if (c.visualTemplateId === null || c.visualTemplateVersion === null) return null;
+      const version = await templates.findVersionForOrganization(
+        org,
+        c.visualTemplateId,
+        c.visualTemplateVersion,
+      );
+      if (!version) throw new ValidationError("Version de modèle visuel absente");
+      return version;
+    };
+    const versions = { page: await activeVersion("page"), widget: await activeVersion("widget") };
     const extraModels: { modelId: string; modelVersion: number }[] = [];
     if (link.profileModelId) {
       const profile = await models.findById(org, link.profileModelId);
@@ -119,7 +133,8 @@ export async function readProjectBundleExport(
       question: string;
       plan: unknown;
       scope: unknown;
-      test_variables: unknown;
+      view_defaults: unknown;
+      current_contract: boolean;
       runtime_defaults: unknown;
       visualization: unknown;
       parameter_contract_version: number | null;
@@ -129,28 +144,34 @@ export async function readProjectBundleExport(
       parameter_bindings: unknown;
       exposed_columns: string[];
       cache_ttl_seconds: number;
-      contract_key: string;
-      surface: "page" | "widget";
-      template_version_id: string;
+      contract_key: string | null;
+      surface: "page" | "widget" | null;
     }>(
-      `SELECT v.id AS view_id, v.title, v.question, v.plan, v.scope, v.test_variables,
-              v.runtime_defaults, v.visualization, v.parameter_contract_version,
+      `SELECT v.id AS view_id, v.title, v.question, v.plan, v.scope,
+              v.runtime_defaults AS view_defaults, a.runtime_defaults,
+              (a.validated_contract_version=v.parameter_contract_version AND
+               a.validated_contract_hash=v.parameter_contract_hash AND
+               a.validated_semantic_hash=v.parameter_semantic_hash) AS current_contract, v.visualization, v.parameter_contract_version,
               a.id AS attachment_id, a.enabled, a.surfaces, a.parameter_bindings,
-              a.exposed_columns, a.cache_ttl_seconds, b.contract_key, b.surface,
-              b.template_version_id
+              a.exposed_columns, a.cache_ttl_seconds, b.contract_key, b.surface
          FROM business_view_attachments a
          JOIN business_views v ON v.id=a.business_view_id AND v.organization_id=a.organization_id
-         JOIN template_business_view_bindings b ON b.attachment_id=a.id
+         LEFT JOIN template_business_view_bindings b ON b.attachment_id=a.id
           AND b.organization_id=a.organization_id AND b.link_id=a.chat_link_id
           AND b.published_at IS NOT NULL
+          AND ((b.surface='page' AND b.template_version_id=$3::uuid)
+            OR (b.surface='widget' AND b.template_version_id=$4::uuid))
         WHERE a.organization_id=$1 AND a.chat_link_id=$2 AND v.status='active'
+          AND (b.id IS NOT NULL OR 'chat'=ANY(a.surfaces))
         ORDER BY v.id, b.surface, b.contract_key`,
-      [org, linkId],
+      [org, linkId, versions.page?.id ?? null, versions.widget?.id ?? null],
     );
     const allModels = await models.list(org);
     for (const row of viewRows.rows) {
+      if (row.enabled && !row.current_contract)
+        throw new ValidationError("Vue métier à revalider avant export");
       const scope = row.scope as { type?: string; ids?: string[] } | null;
-      if (!scope || !Array.isArray(scope.ids))
+      if (scope?.type !== "models" || !Array.isArray(scope.ids))
         throw new ValidationError("Périmètre de vue non portable");
       for (const id of scope.ids) {
         const found = allModels.find((m) => m.id === id);
@@ -198,6 +219,7 @@ export async function readProjectBundleExport(
       .map((binding) => binding as Record<string, unknown>);
     const businessViews: Record<string, unknown>[] = [];
     const attachments: Record<string, unknown>[] = [];
+    const seenAttachment = new Map<string, string>();
     const seenView = new Map<string, string>();
     for (const row of viewRows.rows) {
       const scope = row.scope as { ids: string[] };
@@ -221,29 +243,40 @@ export async function readProjectBundleExport(
           ref: viewRef,
           title: row.title,
           question: row.question,
-          scope: portablePlan.models.map((m) => ({
-            modelRef: m.key,
-            modelVersionRef:
-              graph.modelVersions.find((version) => version.modelRef === m.key)?.ref ??
-              `${m.key}-v1`,
-          })),
+          scope: portablePlan.models.map((m) => {
+            const current = allModels.find((model) => model.key === m.key);
+            const version = graph.modelVersions.find(
+              (v) => v.modelRef === m.key && v.sourceVersion === current?.version,
+            );
+            if (!version) throw new ValidationError("Version de modèle de vue absente");
+            return { modelRef: m.key, modelVersionRef: version.ref };
+          }),
           parameterContractVersion: row.parameter_contract_version ?? 1,
-          plan: portablePlan.plan,
+          plan: {
+            ...(portablePlan.plan as Record<string, unknown>),
+            runtimeDefaults: row.view_defaults ?? {},
+          },
           visualization: row.visualization ?? null,
         });
       }
-      const attachmentRef = `attachment-${attachments.length + 1}`;
-      attachments.push({
-        ref: attachmentRef,
-        kind: "declared",
-        viewRef,
-        enabled: row.enabled,
-        surfaces: row.surfaces,
-        parameterBindings: row.parameter_bindings ?? [],
-        runtimeDefaults: row.runtime_defaults ?? {},
-        exposedColumns: row.exposed_columns ?? [],
-        cacheTtlSeconds: row.cache_ttl_seconds,
-      });
+      let attachmentRef = seenAttachment.get(row.attachment_id);
+      if (attachmentRef === undefined) {
+        attachmentRef = `attachment-${attachments.length + 1}`;
+        seenAttachment.set(row.attachment_id, attachmentRef);
+        attachments.push({
+          ref: attachmentRef,
+          kind: "declared",
+          viewRef,
+          enabled: row.enabled,
+          surfaces: row.surfaces,
+          parameterBindings: row.parameter_bindings ?? [],
+          runtimeDefaults: row.runtime_defaults ?? {},
+          exposedColumns: row.exposed_columns ?? [],
+          cacheTtlSeconds: row.cache_ttl_seconds,
+        });
+      }
+      // Chat consumes the attachment directly, without a template binding.
+      if (row.surface === null || row.contract_key === null) continue;
       const channelProjection = projection.chatbot.channels[row.surface];
       if (!channelProjection || channelProjection.templateRef === null)
         throw new ValidationError("Template de binding de vue absent");
@@ -264,15 +297,7 @@ export async function readProjectBundleExport(
             ? "widget"
             : null;
       if (surface === null) throw new ValidationError("Template du projet introuvable");
-      const nativeChannel = channels[surface];
-      const version =
-        nativeChannel.visualTemplateId !== null && nativeChannel.visualTemplateVersion !== null
-          ? await templates.findVersionForOrganization(
-              org,
-              nativeChannel.visualTemplateId,
-              nativeChannel.visualTemplateVersion,
-            )
-          : null;
+      const version = versions[surface];
       if (version === null) throw new ValidationError("Template du projet introuvable");
       templateDeps.push({
         ref: template.ref,
