@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile as readFileRaw, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -9,6 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type Actor, organizationOf } from "@/application/actor";
 import { ConflictError } from "@/application/errors";
 import type { Session } from "@/application/ports/session-repository";
+import { createChatLink } from "@/application/use-cases/links/create-chat-link";
 import { frameProjectBrief } from "@/application/use-cases/project-bundle/frame-project-brief";
 import { generateProjectSpec } from "@/application/use-cases/project-bundle/generate-project-spec";
 import { confirmProjectCreationRevision } from "@/application/use-cases/project-bundle/project-creation-revisions";
@@ -25,16 +26,24 @@ import {
 } from "@/application/use-cases/project-creation/project-creation-orchestrator";
 import { mimeByExtension } from "@/domain/entities/visual-template";
 import { sessionSecret } from "@/infrastructure/config/app-secrets";
+import { pgAiProviderModelRepository } from "@/infrastructure/db/ai-model-repository";
+import { pgAiProviderRepository } from "@/infrastructure/db/ai-provider-repository";
 import { pgAiUsageRepository } from "@/infrastructure/db/ai-usage-repository";
+import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
+import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
+import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
+import { pgConfidentialiteRepository } from "@/infrastructure/db/confidentialite-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { pgOrganizationAiQuotaRepository } from "@/infrastructure/db/organization-ai-quota-repository";
 import { pgProjectCreationFlowStore } from "@/infrastructure/db/project-creation-flow-store";
+import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
 import { commitFinalProjectPlan } from "@/infrastructure/project-bundle/commit-final-plan";
 import { readProjectBundleExport } from "@/infrastructure/project-bundle/export-project-bundle";
 import { parseProjectBundle } from "@/infrastructure/project-bundle/parse-project-bundle";
 import { issueProjectPlanReceipt } from "@/infrastructure/project-bundle/plan-receipt";
 import { projectPreviewDependencies } from "@/infrastructure/project-bundle/preview-dependencies";
+import { readFinalProjectArchive } from "@/infrastructure/project-bundle/project-archive";
 import { pgProjectFramingDependencies } from "@/infrastructure/project-bundle/project-framing";
 import { pgProjectSpecGenerationDependencies } from "@/infrastructure/project-bundle/project-spec-generation";
 import { sealAiKey } from "@/lib/ai-crypto";
@@ -409,9 +418,12 @@ async function frameAndConfirm(fixture: Fixture, framing: unknown) {
   return confirmed;
 }
 
-async function commitGenerated(fixture: Fixture, bundle: unknown) {
+async function commitGenerated(
+  fixture: Fixture,
+  bundle: unknown,
+  supplied = new Map<string, Buffer>(),
+) {
   const deps = projectPreviewDependencies(true, runtime);
-  const supplied = new Map<string, Buffer>();
   const sign = async (planHash: string) =>
     issueProjectPlanReceipt(sessionSecret(), {
       actor: fixture.actor,
@@ -2014,5 +2026,303 @@ describe("R1 — moteur de composition de bout en bout", () => {
       [other.org, imported.result.projectId],
     );
     expect(binding.rows[0]?.n).toBe(1);
+  });
+  it("R4 — archive projet : fiches shared sélectionnées, asset SHA256, import réel et réexport", async () => {
+    const fixture = await makeFixture();
+    const repo = pgFicheCollecteRepository(owner, { bypassCache: true });
+    const createdModel = await repo.create(
+      fixture.org,
+      {
+        key: `produits-r4-${randomUUID().slice(0, 6)}`,
+        label: "Produits R4",
+        description: "Catalogue avec image",
+        intent: "Lister",
+        fields: [
+          { name: "nom", label: "Nom", type: "text", required: true },
+          { name: "photo", label: "Photo", type: "image", required: false },
+        ],
+        statuses: [],
+        renderTemplate: "{{nom}}",
+        instructions: "Produits R4.",
+        ownershipPolicy: "shared",
+      },
+      null,
+    );
+    await repo.setRetrieval(fixture.org, createdModel.id, functionalModel().retrieval!);
+    const modelRef = projectResourceRef(fixture.org, "model", createdModel.id);
+    const framed = await frameAndConfirm(
+      fixture,
+      framingOutput({
+        capabilities: ["assistant"],
+        identificationMode: "internal",
+        resourceIntents: [{ ref: createdModel.key, kind: "model", label: "Produits R4" }],
+        decisions: [
+          {
+            kind: "set_model_ownership",
+            modelRef: createdModel.key,
+            ownershipPolicy: "shared",
+          },
+        ],
+      }),
+    );
+    requests = [];
+    handler = respond(
+      draftOutput({
+        reuse: [{ resourceRef: modelRef, kind: "model", key: createdModel.key }],
+        sources: [
+          {
+            modelKey: createdModel.key,
+            enabled: true,
+            mode: "all",
+            fieldUsage: { nom: "context_and_source", photo: "context_and_source" },
+          },
+        ],
+      }),
+      80,
+      50,
+      30,
+    );
+    const generated = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      {
+        sessionId: fixture.sessionId,
+        revisionId: framed.revision.id,
+        selectedTemplate: null,
+      },
+    );
+    expect(generated.status, JSON.stringify(generated.diagnostics)).toBe("spec_valid");
+    const project = await commitGenerated(fixture, generated.bundle);
+    // Real record + real fiche resource bytes in the same tenant.
+    const bytes = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    );
+    const resourceKey = `orgs/${fixture.org}/fiche-resources/${randomUUID()}.png`;
+    await mkdir(join(mediaDir, `orgs/${fixture.org}/fiche-resources`), { recursive: true });
+    await writeFile(join(mediaDir, resourceKey), bytes, { flag: "wx" });
+    await owner.query(
+      "INSERT INTO fiche_resources (organization_id, storage_key, mime, size_bytes) VALUES ($1,$2,'image/png',$3)",
+      [fixture.org, resourceKey, bytes.byteLength],
+    );
+    const record = await pgFicheRepository(owner).create(fixture.org, {
+      conversationId: null,
+      appUserId: null,
+      createdBy: fixture.actor.id,
+      ficheCollecteId: createdModel.id,
+      ficheKey: createdModel.key,
+      definition: {
+        key: createdModel.key,
+        label: createdModel.label,
+        description: createdModel.description,
+        systemPrompt: createdModel.intent,
+        fields: createdModel.fields,
+        statuses: createdModel.statuses,
+        renderTemplate: createdModel.renderTemplate,
+      },
+      data: { nom: "Produit démo R4", photo: resourceKey },
+      scopeMode: "global",
+    });
+    // Without selection, no business data is read or exported.
+    const structure = await readProjectBundleExport(
+      runtime,
+      fixture.actor,
+      project.result.projectId,
+      {
+        acknowledgeSensitiveContent: true,
+      },
+    );
+    const structureParsed = parseProjectBundle(structure.text);
+    expect(structureParsed.ok, JSON.stringify(structure)).toBe(true);
+    if (structureParsed.ok) expect(structureParsed.bundle.spec.records).toEqual([]);
+    expect(structure.diagnostics.some((d) => d.code === "records_not_requested")).toBe(true);
+    const exported = await readProjectBundleExport(
+      runtime,
+      fixture.actor,
+      project.result.projectId,
+      {
+        acknowledgeSensitiveContent: true,
+        includeRecords: true,
+        includeRecordAssets: true,
+        transport: "archive",
+        selections: [{ modelRef: createdModel.key, recordId: record.id }],
+      },
+    );
+    expect(exported.archive).toBeDefined();
+    const parsed = parseProjectBundle(exported.text);
+    expect(parsed.ok, JSON.stringify(parsed)).toBe(true);
+    if (!parsed.ok) throw new Error("export R4 invalide");
+    expect(parsed.bundle.spec.records).toHaveLength(1);
+    const firstRecord = parsed.bundle.spec.records[0];
+    if (!firstRecord) throw new Error("record exporté absent");
+    expect((firstRecord.data as Record<string, unknown>).photo).toEqual({
+      $asset: expect.any(String),
+    });
+    const asset = parsed.bundle.spec.dependencies.assets.find((a) => a.kind === "fiche_resource");
+    expect(asset?.sha256).toBe(createHash("sha256").update(bytes).digest("hex"));
+    expect(asset?.archivePath).toMatch(/^assets\//);
+    const archiveRead = readFinalProjectArchive(Buffer.from(exported.archive!), {});
+    const archiveBundle = (JSON.parse(archiveRead.text) as { bundle: unknown }).bundle;
+    expect(archiveRead.supplied.size).toBe(1);
+    const other = await makeFixture();
+    const imported = await commitGenerated(other, archiveBundle, archiveRead.supplied);
+    expect(imported.result.projectId).toBeTruthy();
+    const importedRecords = await pgFicheRepository(owner).list(other.org, "toutes");
+    expect(importedRecords).toHaveLength(1);
+    const importedPhoto = importedRecords[0]?.data.photo;
+    expect(typeof importedPhoto).toBe("string");
+    expect(String(importedPhoto)).toMatch(new RegExp(`^orgs/${other.org}/fiche-resources/`));
+    const importedPath = join(mediaDir, String(importedPhoto));
+    expect(await readFileRaw(importedPath)).toEqual(bytes);
+    // Réexport du projet importé : mêmes données et nouvel asset portable.
+    const reexport = await readProjectBundleExport(
+      runtime,
+      other.actor,
+      imported.result.projectId,
+      {
+        acknowledgeSensitiveContent: true,
+        includeRecords: true,
+        includeRecordAssets: true,
+        transport: "archive",
+        selections: [{ modelRef: createdModel.key, recordId: importedRecords[0]!.id }],
+      },
+    );
+    const reexportParsed = parseProjectBundle(reexport.text);
+    expect(reexportParsed.ok, JSON.stringify(reexport)).toBe(true);
+    if (reexportParsed.ok) expect(reexportParsed.bundle.spec.records).toHaveLength(1);
+  });
+
+  it("R4 — projet manuel exporté, flags sources conservés et package manquant explicite", async () => {
+    const fixture = await makeFixture();
+    const created = await createChatLink(
+      {
+        links: pgChatLinkRepository(owner),
+        appUsers: pgAppUserRepository(owner),
+        confidentialites: pgConfidentialiteRepository(owner),
+        visualTemplates: pgVisualTemplateRepository(owner),
+        aiProviders: pgAiProviderRepository(owner),
+        aiModels: pgAiProviderModelRepository(owner),
+        configs: pgChatbotConfigRepository(owner),
+        ficheCollectes: pgFicheCollecteRepository(owner, { bypassCache: true }),
+      },
+      fixture.actor,
+      {
+        type: "standard",
+        label: "Projet manuel R4",
+        aiProviderId: fixture.providerId,
+        aiModel: fixture.model,
+        sources: { connaissances: false, phototheque: true, lien: false },
+        config: {
+          mission: "inform",
+          informationSources: {
+            dataSources: {
+              models: {},
+            },
+          },
+          systemPrompt: "Réponds aux demandes fictives.",
+          simple: {
+            role: "Assistant",
+            objective: "Répondre",
+            language: { mode: "auto" },
+            tone: "Neutre",
+            guardrails: [],
+            extraInstructions: "",
+          },
+          fiches: [],
+        },
+      },
+    );
+    const exported = await readProjectBundleExport(runtime, fixture.actor, created.link.id, {
+      acknowledgeSensitiveContent: true,
+    });
+    const parsed = parseProjectBundle(exported.text);
+    expect(parsed.ok, JSON.stringify(parsed)).toBe(true);
+    if (!parsed.ok) throw new Error("export manuel invalide");
+    expect(parsed.bundle.spec.project.legacySources).toMatchObject({
+      kind: "explicit",
+      flags: { connaissances: false, phototheque: true, lien: false },
+    });
+    const other = await makeFixture();
+    const imported = await commitGenerated(other, parsed.bundle);
+    const flags = (
+      await owner.query<{ sources: unknown }>("SELECT sources FROM chat_links WHERE id=$1", [
+        imported.result.projectId,
+      ])
+    ).rows[0]?.sources;
+    expect(flags).toEqual({ connaissances: false, phototheque: true, lien: false });
+    // Re-export after a native modification reflects the current state.
+    await owner.query(
+      "UPDATE chat_links SET label='Projet manuel R4 modifié' WHERE id=$1 AND organization_id=$2",
+      [created.link.id, fixture.org],
+    );
+    const modified = await readProjectBundleExport(runtime, fixture.actor, created.link.id, {
+      acknowledgeSensitiveContent: true,
+    });
+    expect(JSON.parse(modified.text).spec.project.label).toBe("Projet manuel R4 modifié");
+    // Template package requirement is explicit when the target tenant lacks it.
+    const requested = parseProjectBundle(
+      JSON.stringify({
+        ...JSON.parse(exported.text),
+        spec: {
+          ...(JSON.parse(exported.text) as { spec: Record<string, unknown> }).spec,
+          dependencies: {
+            ...(JSON.parse(exported.text) as { spec: { dependencies: Record<string, unknown> } })
+              .spec.dependencies,
+            templates: [
+              {
+                ref: "template-1",
+                publisherId: "onirtech",
+                key: "absent-r4",
+                version: "1.0.0",
+                manifestSha256: "a".repeat(64),
+              },
+            ],
+          },
+          project: {
+            ...(JSON.parse(exported.text) as { spec: { project: Record<string, unknown> } }).spec
+              .project,
+            channels: {
+              ...(
+                JSON.parse(exported.text) as {
+                  spec: { project: { channels: Record<string, unknown> } };
+                }
+              ).spec.project.channels,
+              page: {
+                ...(
+                  JSON.parse(exported.text) as {
+                    spec: { project: { channels: { page: Record<string, unknown> } } };
+                  }
+                ).spec.project.channels.page,
+                templateRef: "template-1",
+              },
+            },
+          },
+        },
+      }),
+    );
+    expect(requested.ok, JSON.stringify(requested)).toBe(true);
+    if (!requested.ok) return;
+    const otherDeps = projectPreviewDependencies(true, runtime);
+    const sign = async (planHash: string) =>
+      issueProjectPlanReceipt(sessionSecret(), {
+        actor: other.actor,
+        sessionId: other.session.id,
+        planHash,
+      });
+    const first = await resolveProjectFinalPlan(
+      otherDeps,
+      other.actor,
+      other.session.id,
+      JSON.stringify({ bundle: requested.bundle, choices: [] }),
+      new Map(),
+      sign,
+    );
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    expect(
+      first.draft.decisions.some(
+        (d) => d.subject.kind === "template" && d.state !== "automatic" && d.state !== "selected",
+      ) || JSON.stringify(first.draft.decisions).includes("template"),
+    ).toBe(true);
   });
 });

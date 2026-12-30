@@ -13,13 +13,20 @@ export function BundleExportPage({
   canExportData,
   canExportAi,
   canExportWebhooks,
+  canExportAssets = false,
+  canExportTemplates = false,
 }: {
   linkId: string;
   label: string | null;
   canExportData: boolean;
   canExportAi: boolean;
   canExportWebhooks: boolean;
+  canExportAssets?: boolean;
+  canExportTemplates?: boolean;
 }) {
+  const [exportKind, setExportKind] = useState<"legacy" | "project">("legacy");
+  const [includeTemplatePackages, setIncludeTemplatePackages] = useState(false);
+  const [includePresentationAssets, setIncludePresentationAssets] = useState(false);
   const [data, setData] = useState(false);
   const [ai, setAi] = useState(false);
   const [webhooks, setWebhooks] = useState(canExportWebhooks);
@@ -113,22 +120,30 @@ export function BundleExportPage({
     setError(false);
     setMessage("");
     try {
-      const response = await fetch(`/api/links/${encodeURIComponent(linkId)}/export`, {
-        method: "POST",
-        cache: "no-store",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          acknowledgeSensitiveContent: true,
-          includeRecords: data && canExportData,
-          includeAiPreference: ai && canExportAi,
-          includeWebhooks: webhooks && canExportWebhooks,
-          includeAssets: false,
-          includeRecordAssets: data && canExportData && includeRecordAssets,
-          includeTemplatePackages: false,
-          transport: format,
-          selections: data && canExportData ? selections : [],
-        }),
-      });
+      const projectExport = exportKind === "project";
+      const response = await fetch(
+        `/api/links/${encodeURIComponent(linkId)}/export${projectExport ? "/project" : ""}`,
+        {
+          method: "POST",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            acknowledgeSensitiveContent: true,
+            includeRecords: data && canExportData,
+            includeAiPreference: ai && canExportAi,
+            includeWebhooks: webhooks && canExportWebhooks,
+            includeAssets: projectExport && includePresentationAssets && canExportAssets,
+            includeRecordAssets: data && canExportData && includeRecordAssets,
+            includeTemplatePackages:
+              projectExport &&
+              includeTemplatePackages &&
+              canExportTemplates &&
+              format === "archive",
+            transport: format,
+            selections: data && canExportData ? selections : [],
+          }),
+        },
+      );
       if (!response.ok) {
         setError(true);
         const diagnostic: unknown = await response.json().catch(() => null);
@@ -148,7 +163,14 @@ export function BundleExportPage({
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = format === "archive" ? "chatbot.onir-chatbot" : "chatbot.chatbot.json";
+      anchor.download =
+        exportKind === "project"
+          ? format === "archive"
+            ? "project.onir-project"
+            : "project.onir-project.json"
+          : format === "archive"
+            ? "chatbot.onir-chatbot"
+            : "chatbot.chatbot.json";
       document.body.append(anchor);
       anchor.click();
       anchor.remove();
@@ -178,6 +200,26 @@ export function BundleExportPage({
         <fieldset disabled={busy}>
           <legend>Contenu du bundle</legend>
           <label className="field">
+            Type d’export
+            <UiSelect
+              value={exportKind}
+              onChange={(e) => {
+                setExportKind(e.target.value as "legacy" | "project");
+                setAck(false);
+                setMessage("");
+              }}
+            >
+              <option value="legacy">Assistant historique (.onir-chatbot)</option>
+              <option value="project">Projet portable (onir.project-bundle)</option>
+            </UiSelect>
+          </label>
+          {exportKind === "project" ? (
+            <p className="hint">
+              Le projet portable réutilise la structure, les données et les accès du projet. Par
+              défaut, aucune donnée métier ni fichier n’est inclus.
+            </p>
+          ) : null}
+          <label className="field">
             Format
             <UiSelect
               value={format}
@@ -186,8 +228,14 @@ export function BundleExportPage({
                 setAck(false);
               }}
             >
-              <option value="json">JSON portable</option>
-              <option value="archive">Archive .onir-chatbot</option>
+              <option value="json">
+                {exportKind === "project" ? "JSON projet" : "JSON portable"}
+              </option>
+              <option value="archive">
+                {exportKind === "project"
+                  ? "Archive projet (.onir-project)"
+                  : "Archive .onir-chatbot"}
+              </option>
             </UiSelect>
           </label>
           <label className="inbox-group-toggle">
@@ -248,6 +296,36 @@ export function BundleExportPage({
             <span className="inbox-group-toggle-track" aria-hidden="true" />
             <span>Inclure les assets des fiches (images locales)</span>
           </label>
+          {exportKind === "project" ? (
+            <>
+              <label className="inbox-group-toggle">
+                <input
+                  type="checkbox"
+                  checked={includePresentationAssets}
+                  disabled={!canExportAssets || format !== "archive"}
+                  onChange={(e) => {
+                    setIncludePresentationAssets(e.target.checked);
+                    setAck(false);
+                  }}
+                />
+                <span className="inbox-group-toggle-track" aria-hidden="true" />
+                <span>Inclure les fichiers de présentation du template (archive)</span>
+              </label>
+              <label className="inbox-group-toggle">
+                <input
+                  type="checkbox"
+                  checked={includeTemplatePackages}
+                  disabled={!canExportTemplates || format !== "archive"}
+                  onChange={(e) => {
+                    setIncludeTemplatePackages(e.target.checked);
+                    setAck(false);
+                  }}
+                />
+                <span className="inbox-group-toggle-track" aria-hidden="true" />
+                <span>Inclure les packages des modèles visuels (archive)</span>
+              </label>
+            </>
+          ) : null}
           {assetBlocked ? (
             <p role="alert" className="alert error">
               Certaines fiches sélectionnées contiennent des images locales. Activez « Inclure les
@@ -365,7 +443,7 @@ export function BundleExportPage({
             disabled={!ack || assetBlocked || selections.some((s) => !s.modelRef || !s.recordId)}
             onClick={() => void download()}
           >
-            Télécharger le JSON
+            {exportKind === "project" ? "Télécharger le projet" : "Télécharger le JSON"}
           </button>
         </fieldset>
         {message && <p role={error ? "alert" : "status"}>{message}</p>}

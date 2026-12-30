@@ -28,6 +28,8 @@ export default async function ExporterPage({ params }: { params: Promise<{ id: s
       canExportData={actorCan(actor, "links:export_data")}
       canExportAi={actorCan(actor, "ai:read")}
       canExportWebhooks={actorCan(actor, "webhooks:read") && actorCan(actor, "webhooks:update")}
+      canExportAssets={actorCan(actor, "links:update")}
+      canExportTemplates={actorCan(actor, "visualtemplates:read")}
     />
   );
 }

@@ -407,6 +407,10 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
           Décrivez votre besoin en langage naturel. Vous gardez le contrôle : aucune création n’a
           lieu avant votre confirmation finale.
         </p>
+        <p>
+          Vous avez déjà un projet portable ?{" "}
+          <Link href="/liens/importer">Réutiliser un projet existant</Link>
+        </p>
       </header>
       <nav aria-label="Étapes de création du projet">
         <ol className="project-ai-steps">

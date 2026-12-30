@@ -19,10 +19,32 @@ describe("export projet portable — garde-fous", () => {
     expect(parseProjectBundleExportOptions({ acknowledgeSensitiveContent: true })).toEqual({
       acknowledgeSensitiveContent: true,
       includeRecords: false,
+      includeAssets: false,
+      includeRecordAssets: false,
+      includeTemplatePackages: false,
+      includeAiPreference: true,
+      includeWebhooks: true,
+      transport: "json",
+      selections: [],
     });
+    expect(
+      parseProjectBundleExportOptions({
+        acknowledgeSensitiveContent: true,
+        includeRecords: true,
+      }),
+    ).toMatchObject({ acknowledgeSensitiveContent: true, includeRecords: true });
     expect(() => parseProjectBundleExportOptions({})).toThrow(ValidationError);
     expect(() =>
-      parseProjectBundleExportOptions({ acknowledgeSensitiveContent: true, includeRecords: true }),
+      parseProjectBundleExportOptions({
+        acknowledgeSensitiveContent: true,
+        includeRecordAssets: true,
+      }),
+    ).toThrow(ValidationError);
+    expect(() =>
+      parseProjectBundleExportOptions({
+        acknowledgeSensitiveContent: true,
+        includeTemplatePackages: true,
+      }),
     ).toThrow(ValidationError);
   });
 

@@ -1,7 +1,6 @@
 import type { Pool } from "pg";
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { NotFoundError, ValidationError } from "@/application/errors";
-import { exportConfigurationGraph } from "@/application/use-cases/chatbot-bundle/export-configuration-graph";
 import { exportLinkDependencies } from "@/application/use-cases/chatbot-bundle/export-link-dependencies";
 import { exportTemplateBindings } from "@/application/use-cases/chatbot-bundle/export-template-bindings";
 import type {
@@ -9,9 +8,13 @@ import type {
   ProjectBundleExportResult,
 } from "@/application/use-cases/project-bundle/export-project-bundle";
 import { portableBusinessViewPlan } from "@/domain/business-views/portable-plan";
-import { channelsForLink, DEFAULT_CHAT_LINK_QUOTA } from "@/domain/entities/chat";
+import { channelsForLink, DEFAULT_CHAT_LINK_QUOTA, parseLinkSources } from "@/domain/entities/chat";
+import { defaultChatbotInformationSources } from "@/domain/entities/chatbot-information";
 import { bundleViews } from "@/infrastructure/chatbot-bundle/business-view-policy";
+import { presentationAssetReader } from "@/infrastructure/chatbot-bundle/read-presentation-asset";
+import { recordAssetReader } from "@/infrastructure/chatbot-bundle/read-record-asset";
 import { withBundleReadSnapshot } from "@/infrastructure/chatbot-bundle/read-snapshot";
+import { templatePackageReader } from "@/infrastructure/chatbot-bundle/read-template-package";
 import { packageManifestDigest } from "@/infrastructure/chatbot-bundle/verify-template-package";
 import { pgAiProviderModelRepository } from "@/infrastructure/db/ai-model-repository";
 import { pgAiProviderRepository } from "@/infrastructure/db/ai-provider-repository";
@@ -19,10 +22,14 @@ import { readChatLinkForBundle } from "@/infrastructure/db/chat-link-repository"
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgConfidentialiteRepository } from "@/infrastructure/db/confidentialite-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
+import { bundleRecordReader } from "@/infrastructure/db/fiche-repository";
+import { pgFicheResourceRepository } from "@/infrastructure/db/fiche-resource-repository";
 import { pgTemplateFicheBindingRepository } from "@/infrastructure/db/template-fiche-data-repository";
 import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
 import { pgWebhookEndpointRepository } from "@/infrastructure/db/webhook-endpoint-repository";
+import { mediaStorage } from "@/infrastructure/storage";
 import { parseProjectBundle } from "./parse-project-bundle";
+import { createProjectArchiveCapture } from "./project-archive";
 
 /** Projection portable depuis le graphe natif courant, dans un snapshot
  * REPEATABLE READ READ ONLY tenant (aucune dépendance aux tables R2). */
@@ -37,6 +44,23 @@ export async function readProjectBundleExport(
   assertCan(actor, "links:list");
   assertCan(actor, "project:read");
   assertCan(actor, "fiches_collecte:read");
+  const includeRecords = options.includeRecords === true;
+  const includeAssets = options.includeAssets === true;
+  const includeRecordAssets = options.includeRecordAssets === true;
+  const includeTemplatePackages = options.includeTemplatePackages === true;
+  const includeAiPreference = options.includeAiPreference !== false;
+  const includeWebhooks = options.includeWebhooks !== false;
+  const transport = options.transport === "archive" ? "archive" : "json";
+  const selections = options.selections ?? [];
+  if (includeRecordAssets && !includeRecords)
+    throw new ValidationError("Options d'export projet invalides");
+  if (includeTemplatePackages && transport !== "archive")
+    throw new ValidationError("Les packages de template exigent une archive ZIP");
+  if (!includeRecords && selections.length > 0)
+    throw new ValidationError("Options d'export projet invalides");
+  if (includeRecords) assertCan(actor, "links:export_data");
+  if (includeAssets) assertCan(actor, "links:update");
+  if (includeTemplatePackages) assertCan(actor, "visualtemplates:read");
   return withBundleReadSnapshot(pool, org, async (db) => {
     const link = await readChatLinkForBundle(db, org, linkId);
     if (link === null || link.organizationId !== org) throw new NotFoundError("Projet introuvable");
@@ -46,6 +70,9 @@ export async function readProjectBundleExport(
     );
     if (config === null || config.chatLinkId !== linkId)
       throw new ValidationError("Configuration courante absente");
+    const storage =
+      includeAssets || includeRecordAssets || includeTemplatePackages ? mediaStorage(org) : null;
+    const capture = transport === "archive" ? createProjectArchiveCapture() : undefined;
     const templates = pgVisualTemplateRepository(db);
     const models = pgFicheCollecteRepository(db, { bypassCache: true });
     const privacy = pgConfidentialiteRepository(db);
@@ -56,14 +83,26 @@ export async function readProjectBundleExport(
         aiProviders: pgAiProviderRepository(db),
         aiModels: pgAiProviderModelRepository(db),
         webhooks: pgWebhookEndpointRepository(db),
+        ...(includeAssets && storage !== null
+          ? { presentationAssets: presentationAssetReader(db, storage, capture?.capture) }
+          : {}),
+        ...(includeTemplatePackages && storage !== null
+          ? {
+              templatePackages: templatePackageReader(
+                templates,
+                storage,
+                capture?.capture ?? (() => undefined),
+              ),
+            }
+          : {}),
       },
       actor,
       link,
       {
-        includeAiPreference: true,
-        includeWebhooks: true,
-        includeAssets: false,
-        includeTemplatePackages: false,
+        includeAiPreference,
+        includeWebhooks,
+        includeAssets,
+        includeTemplatePackages,
       },
       { allowRegistered: true },
     );
@@ -119,7 +158,7 @@ export async function readProjectBundleExport(
         extraModels.push({ modelId: found.id, modelVersion: found.version });
       }
     }
-    const projected = await exportTemplateBindings(
+    const composed = await exportTemplateBindings(
       {
         templates,
         fiches: pgTemplateFicheBindingRepository(db),
@@ -130,11 +169,31 @@ export async function readProjectBundleExport(
       link,
       config,
       projection,
-      undefined,
+      includeRecords
+        ? {
+            reader: bundleRecordReader(db),
+            options: {
+              includeRecords: true,
+              includeRecordAssets,
+              selections,
+            },
+            ...(includeRecordAssets && storage !== null
+              ? {
+                  assets: recordAssetReader(
+                    {
+                      registry: pgFicheResourceRepository(db),
+                      storage,
+                    },
+                    capture?.capture,
+                  ),
+                }
+              : {}),
+          }
+        : undefined,
       { allowOwner: true, extraModels },
     );
-    const graph = projected.graph;
-    const bindings: Record<string, unknown>[] = projected.bindings
+    const graph = composed.graph;
+    const bindings: Record<string, unknown>[] = composed.bindings
       .filter((binding) => binding.mode !== "business_view")
       .map((binding) => binding as Record<string, unknown>);
     const businessViews: Record<string, unknown>[] = [];
@@ -198,7 +257,13 @@ export async function readProjectBundleExport(
     }
     const templateDeps: Record<string, unknown>[] = [];
     for (const template of projection.templates) {
-      const surface = channels.page.visualTemplateId !== null ? "page" : "widget";
+      const surface =
+        projection.chatbot.channels.page.templateRef === template.ref
+          ? "page"
+          : projection.chatbot.channels.widget.templateRef === template.ref
+            ? "widget"
+            : null;
+      if (surface === null) throw new ValidationError("Template du projet introuvable");
       const nativeChannel = channels[surface];
       const version =
         nativeChannel.visualTemplateId !== null && nativeChannel.visualTemplateVersion !== null
@@ -215,6 +280,9 @@ export async function readProjectBundleExport(
         key: template.key,
         version: template.version,
         manifestSha256: packageManifestDigest(version.manifest),
+        ...(template.packageAssetRef === undefined
+          ? {}
+          : { packageAssetRef: template.packageAssetRef }),
       });
     }
     let profileModelRef: string | null = null;
@@ -234,29 +302,47 @@ export async function readProjectBundleExport(
       },
     };
     const quota = link.quotas ?? DEFAULT_CHAT_LINK_QUOTA;
+    const info = config.informationSources ?? defaultChatbotInformationSources();
+    if (
+      info.connaissances.selection.ids.length > 0 ||
+      info.medias.selection.ids.length > 0 ||
+      (info.modelSources !== undefined && info.modelSources !== null)
+    )
+      throw new ValidationError("Sélection de sources historiques non portable");
+    const modelRefByKey = new Map(graph.models.map((m) => [m.definition.key, m.ref]));
+    const fichesModelRefs = info.fiches.ficheTypes.map((key) => {
+      const ref = modelRefByKey.get(key);
+      if (!ref) throw new ValidationError("Modèle de source historique absent du projet");
+      return ref;
+    });
     const legacySources = {
       kind: "explicit",
-      flags: { connaissances: false, phototheque: false, lien: false },
+      flags: parseLinkSources(link.sources),
       fiches: {
-        enabled: false,
-        modelRefs: [],
-        statusMode: "all",
-        fixedStatusKeys: [],
-        sortMode: "relevance",
-        label: "Fiches",
-        usageHint: "",
-        matchMode: "strict",
+        enabled: info.fiches.enabled,
+        modelRefs: fichesModelRefs,
+        statusMode: info.fiches.statusMode,
+        fixedStatusKeys: info.fiches.fixedStatusKeys,
+        sortMode: info.fiches.sortMode,
+        label: info.fiches.label,
+        usageHint: info.fiches.usageHint,
+        matchMode: info.fiches.matchMode,
       },
-      connaissances: { enabled: false, selection: { mode: "selected", refs: [] }, maxEntries: 10 },
+      connaissances: {
+        enabled: info.connaissances.enabled,
+        selection: { mode: info.connaissances.selection.mode, refs: [] },
+        maxEntries: info.connaissances.maxEntries,
+      },
       medias: {
-        enabled: false,
-        types: ["photo"],
-        selection: { mode: "selected", refs: [] },
-        access: "on_demand",
-        maxResults: 3,
+        enabled: info.medias.enabled,
+        types: info.medias.types,
+        selection: { mode: info.medias.selection.mode, refs: [] },
+        access: info.medias.access,
+        maxResults: info.medias.maxResults,
       },
       modelSources: null,
     };
+    const assets = [...projection.assets, ...composed.assets];
     const spec = {
       specVersion: 1,
       metadata: { name: link.label, description: "Projet exporté", language: "fr" },
@@ -292,12 +378,12 @@ export async function readProjectBundleExport(
         models: graph.models,
         modelVersions: graph.modelVersions,
         privacyPolicies: projection.privacyPolicies,
-        assets: projection.assets,
+        assets,
         recordReferences: graph.recordReferences,
         secrets: projection.secrets,
         sourceResources: [],
       },
-      records: [],
+      records: composed.records,
       bindings,
       webhooks: projection.webhooks,
       businessViews,
@@ -311,15 +397,43 @@ export async function readProjectBundleExport(
         "Le projet contient une capacité non représentable dans le contrat portable: " +
           checked.issues.map((issue) => `${issue.code}@${issue.path}`).join(","),
       );
+    const diagnostics = [...projection.warnings, ...projection.omissions, ...graph.warnings].map(
+      (entry) => ({ code: entry.code, path: entry.path, message: entry.message }),
+    );
+    if (!includeRecords)
+      diagnostics.push({
+        code: "records_not_requested",
+        path: "/spec/records",
+        message: "Données métier non demandées ; aucune lecture de fiche effectuée.",
+      });
+    if (projection.templates.length > 0 && !includeTemplatePackages)
+      diagnostics.push({
+        code: "template_packages_not_included",
+        path: "/spec/dependencies/templates",
+        message:
+          "Versions exactes des templates à installer dans l'organisation cible si absentes (packages non inclus).",
+      });
+    const output =
+      capture === undefined
+        ? { text, archive: undefined, archiveDigest: undefined }
+        : capture.assemble(text);
     return {
-      text,
+      text: output.text,
       format: "onir.project-bundle" as const,
       formatVersion: 1 as const,
-      diagnostics: projection.omissions.map((o) => ({
-        code: o.code,
-        path: o.path,
-        message: o.message,
-      })),
+      diagnostics:
+        output.archive === undefined
+          ? diagnostics
+          : diagnostics.filter(
+              (entry) =>
+                entry.code !== "presentation_assets_required" &&
+                entry.code !== "record_assets_required",
+            ),
+      ...(output.archive === undefined
+        ? {}
+        : { archive: output.archive, archiveDigest: output.archiveDigest }),
+      recordCount: composed.records.length,
+      assetCount: assets.length,
     };
   });
 }

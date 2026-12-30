@@ -17,6 +17,8 @@ export async function POST(
   context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
   try {
+    if (request.headers.get("sec-fetch-site") === "cross-site")
+      throw new AppError("Requête refusée", 403);
     const current = await requireUser(request);
     let options: unknown;
     try {
@@ -30,6 +32,19 @@ export async function POST(
       (await context.params).id,
       options,
     );
+    if (result.archive !== undefined) {
+      return new NextResponse(Buffer.from(result.archive), {
+        status: 200,
+        headers: {
+          ...HEADERS,
+          "Content-Type": "application/zip",
+          "Content-Disposition": 'attachment; filename="project.onir-project"',
+          ...(result.diagnostics.length > 0
+            ? { "X-Onir-Export-Diagnostics": String(result.diagnostics.length) }
+            : {}),
+        },
+      });
+    }
     return new NextResponse(result.text, {
       status: 200,
       headers: {
