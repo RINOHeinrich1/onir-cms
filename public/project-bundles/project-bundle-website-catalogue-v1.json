@@ -135,7 +135,8 @@
                 "label": "Nouvelle",
                 "order": 0,
                 "isDefault": true,
-                "archivedAt": null
+                "archivedAt": null,
+                "updatedAt": "2026-01-01T00:00:00.000Z"
               }
             ],
             "renderTemplate": "{{nom}} — {{produit}}",
@@ -248,11 +249,22 @@
                 "label": "Nouvelle",
                 "order": 0,
                 "isDefault": true,
-                "archivedAt": null
+                "archivedAt": null,
+                "updatedAt": "2026-01-01T00:00:00.000Z"
               }
             ],
             "renderTemplate": "{{nom}} — {{produit}}",
-            "instructions": "Ne confirmer aucune commande réelle."
+            "instructions": "Ne confirmer aucune commande réelle.",
+            "retrieval": {
+              "mode": "index",
+              "indexFields": [
+                {
+                  "name": "produit"
+                }
+              ],
+              "maxCandidates": 40,
+              "maxResults": 5
+            }
           },
           "scope": {
             "mode": "global"
@@ -296,23 +308,7 @@
             ],
             "statuses": [],
             "renderTemplate": "# {{nom}}\n{{description}}\nPrix : {{prix}} Ar",
-            "instructions": "Présenter les produits fictifs.",
-            "retrieval": {
-              "mode": "index",
-              "indexFields": [
-                {
-                  "name": "nom"
-                },
-                {
-                  "name": "prix"
-                },
-                {
-                  "name": "description"
-                }
-              ],
-              "maxCandidates": 40,
-              "maxResults": 5
-            }
+            "instructions": "Présenter les produits fictifs."
           },
           "retrievalState": "declared"
         },
@@ -345,7 +341,8 @@
                 "label": "Nouvelle",
                 "order": 0,
                 "isDefault": true,
-                "archivedAt": null
+                "archivedAt": null,
+                "updatedAt": "2026-01-01T00:00:00.000Z"
               }
             ],
             "renderTemplate": "{{nom}} — {{produit}}",

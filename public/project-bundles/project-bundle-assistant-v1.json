@@ -202,20 +202,7 @@
             ],
             "statuses": [],
             "renderTemplate": "{{titre}}",
-            "instructions": "Répondre uniquement avec les connaissances fournies.",
-            "retrieval": {
-              "mode": "index",
-              "indexFields": [
-                {
-                  "name": "titre"
-                },
-                {
-                  "name": "contenu"
-                }
-              ],
-              "maxCandidates": 40,
-              "maxResults": 5
-            }
+            "instructions": "Répondre uniquement avec les connaissances fournies."
           },
           "retrievalState": "declared"
         }

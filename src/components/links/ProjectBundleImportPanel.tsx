@@ -310,7 +310,8 @@ export function ProjectBundleImportPanel({
     setBusy(true);
     setError("");
     try {
-      const actions = choiceDecisions.length > 0 ? selectedChoices : [];
+      // Resolved decisions are now "selected". Reuse the exact choices reviewed by the user.
+      const actions = selectedChoices;
       const payload =
         sourceMode === "archive"
           ? {

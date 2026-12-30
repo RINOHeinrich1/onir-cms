@@ -220,23 +220,7 @@
             ],
             "statuses": [],
             "renderTemplate": "{{client}} — {{montant}} Ar",
-            "instructions": "Suivre les ventes fictives.",
-            "retrieval": {
-              "mode": "index",
-              "indexFields": [
-                {
-                  "name": "client"
-                },
-                {
-                  "name": "montant"
-                },
-                {
-                  "name": "statut"
-                }
-              ],
-              "maxCandidates": 40,
-              "maxResults": 5
-            }
+            "instructions": "Suivre les ventes fictives."
           },
           "retrievalState": "declared"
         }
