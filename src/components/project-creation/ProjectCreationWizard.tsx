@@ -44,6 +44,7 @@ type CreationState = {
   stateToken: string;
   status: string;
   request: string;
+  useExistingResources: boolean;
   revision: null | {
     id: string;
     number: number;
@@ -133,6 +134,8 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
   const [state, setState] = useState<CreationState | null>(null);
   const [viewStep, setViewStep] = useState<"describe" | "prepare" | "create">("describe");
   const [request, setRequest] = useState("");
+  const [useExistingResources, setUseExistingResources] = useState(false);
+  const [retryAnalysis, setRetryAnalysis] = useState(false);
   const [orientation, setOrientation] = useState<string | null>(null);
   const [selectedRendering, setSelectedRendering] = useState<RenderingSelection>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -148,7 +151,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
   const [loading, setLoading] = useState(false);
   const [loadingLabel, setLoadingLabel] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const keyRef = useRef<string>(newIdempotencyKey());
+  const keyRef = useRef<{ body: string; key: string } | null>(null);
   const loadedFlowRef = useRef<string | null>(null);
 
   const activeStep = useMemo<"describe" | "prepare" | "create">(() => {
@@ -164,7 +167,16 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
 
   async function readError(response: Response): Promise<string> {
     try {
-      const body = (await response.json()) as { error?: string };
+      const body = (await response.json()) as { error?: string; code?: string };
+      // Une erreur réseau ou un 502 générique ne doit jamais renouveler la clé.
+      if (body.code === "invalid_project_framing") {
+        keyRef.current = null;
+        setRetryAnalysis(true);
+        setFlowId(null);
+        setState(null);
+        setViewStep("describe");
+        if (flowId) router.replace("/projets/nouveau", { scroll: false });
+      }
       return body.error ?? "L'opération n'a pas abouti. Veuillez réessayer.";
     } catch {
       return "L'opération n'a pas abouti. Veuillez réessayer.";
@@ -192,6 +204,8 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
       setSelectedRendering(savedRendering(next));
       setFlowId(next.flowId);
       setRequest(next.request);
+      setUseExistingResources(next.useExistingResources === true);
+      setRetryAnalysis(false);
       setOrientation(null);
       if (next.project) setViewStep("create");
       else if (next.revision) setViewStep("prepare");
@@ -281,11 +295,17 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
     setLoadingLabel("Analyse de votre besoin…");
     setError(null);
     try {
+      const body = JSON.stringify({
+        request: text,
+        ...(orientation === null ? {} : { orientation }),
+        useExistingResources,
+      });
+      if (keyRef.current?.body !== body) keyRef.current = { body, key: newIdempotencyKey() };
       const response = await fetch("/api/project-creations", {
         method: "POST",
-        headers: { "content-type": "application/json", "idempotency-key": keyRef.current },
+        headers: { "content-type": "application/json", "idempotency-key": keyRef.current.key },
         credentials: "same-origin",
-        body: JSON.stringify({ request: text, ...(orientation === null ? {} : { orientation }) }),
+        body,
       });
       if (!response.ok) {
         setError(await readError(response));
@@ -375,7 +395,9 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
     await post("commit", {}, "Création de votre projet…");
   }
   function resetToDescribe(): void {
-    keyRef.current = newIdempotencyKey();
+    keyRef.current = null;
+    setRetryAnalysis(false);
+    setUseExistingResources(false);
     loadedFlowRef.current = null;
     setFlowId(null);
     setState(null);
@@ -460,7 +482,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
               rows={6}
               maxLength={4000}
               value={request}
-              readOnly={flowId !== null}
+              readOnly={flowId !== null || loading}
               onChange={(event) => setRequest(event.target.value)}
               placeholder="Ex. Je vends des produits et je veux gérer les commandes de mes clients inscrits."
               required
@@ -470,7 +492,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
               suivi d’activité, ou site avec widget assistant.
             </small>
             <fieldset
-              disabled={flowId !== null}
+              disabled={flowId !== null || loading}
               className="project-ai-options"
               style={{ border: 0, padding: 0, margin: 0 }}
             >
@@ -498,9 +520,28 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
                 </button>
               ))}
             </fieldset>
+            <label>
+              <input
+                type="checkbox"
+                checked={useExistingResources}
+                disabled={flowId !== null || loading}
+                onChange={(event) => setUseExistingResources(event.target.checked)}
+              />{" "}
+              Proposer mes ressources existantes à l’IA
+            </label>
+            {useExistingResources ? (
+              <small>
+                L’IA peut consulter les noms des modèles et vues, les champs et les statuts. Les
+                fiches restent privées.
+              </small>
+            ) : null}
             <div className="project-ai-actions">
               <button type="submit" className="btn" disabled={loading}>
-                {flowId ? "Reprendre la préparation" : "Continuer"}
+                {flowId
+                  ? "Reprendre la préparation"
+                  : retryAnalysis
+                    ? "Relancer l’analyse"
+                    : "Continuer"}
               </button>
               {flowId ? (
                 <button

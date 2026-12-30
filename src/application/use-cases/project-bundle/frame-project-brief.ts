@@ -15,6 +15,7 @@ import { canonicalBundleJson } from "@/application/use-cases/chatbot-bundle/insp
 import { listProjectTemplateCatalog } from "@/application/use-cases/visual-templates/project-template-catalog";
 import { extractAiJsonObject } from "@/domain/chatbot-ai-draft";
 import type { AiUsage } from "@/domain/entities/ai-usage";
+import { TEMPLATE_CAPABILITIES } from "@/domain/entities/visual-template";
 import type { ProjectAiExecutionLimitsInput } from "@/domain/project-ai-execution";
 import {
   PROJECT_BRIEF_CAPABILITIES,
@@ -34,6 +35,7 @@ import { rankProjectTemplateRecommendations } from "@/domain/project-bundle/temp
 import {
   loadProjectAuthorizedInventory,
   type ProjectFramingInventoryDependencies,
+  projectPromptInventory,
 } from "./project-framing-inventory";
 
 export const PROJECT_FRAMING_PHASE = "project_creation.brief";
@@ -53,6 +55,9 @@ export type ProjectFramingDependencies = {
 };
 
 export type FrameProjectBriefInput = {
+  useExistingResources?: boolean;
+  /** Réservé au parcours serveur immuable, hors recadrage. */
+  initialFlow?: boolean;
   /** Session de composition serveur (UUID), base de la reprise sans régénération. */
   sessionId: string;
   request: string;
@@ -93,7 +98,7 @@ Réponds UNIQUEMENT par un objet JSON strict, sans texte ni markdown, avec exact
     "criteria": {
       "surface": "page" | "widget",
       "identificationMode": "contact" | "anonymous" | "otp" | "internal" | "registered",
-      "requiredCapabilities": [capacités techniques de template striktement nécessaires],
+      "requiredCapabilities": [capacités techniques de template strictement nécessaires],
       "requiredParams": [{"key":"...","type":"..."}] (optionnel),
       "requiredContracts": [{"key":"...","version":1,"provider":"fiche_model"|"business_view"}] (optionnel)
     }
@@ -107,10 +112,15 @@ ProjectDecision (union stricte, aucune autre opération) :
 - {"kind":"set_profile_model","modelRef":"<ref resourceIntents kind=model>"}
 
 Règles strictes :
+- Si previousValidationCodes est fourni, corrige ces erreurs dans ta nouvelle proposition. Le catalogue des templates peut être partiel. Le serveur assure le classement final.
+- Distingue brief.requestedCapabilities (besoins métier) et framing.criteria.requiredCapabilities (uniquement parmi ${TEMPLATE_CAPABILITIES.join(", ")}). "website" ne va jamais dans requiredCapabilities. Utilise [] si aucune capacité technique précise n’est nécessaire.
+- Pour une vitrine simple sans ressource demandée, propose une page. Ne choisis pas de modèle de fiches ni de template existant par défaut. Exemple de critères pour une page ouverte sans dépendance : {"surface":"page","identificationMode":"anonymous","requiredCapabilities":[],"requiredContracts":[]}. Respecte toujours les demandes d’accès restreint.
+- Si aucun élément n’est nécessaire, renvoie [] pour chaque liste. preferredTemplate peut être null. Si une ressource existante demandée est absente de l’inventaire, pose une question, sans simuler sa réutilisation.
+- resourceIntents.ref : lettre minuscule puis minuscules ASCII, chiffres ou tirets, 80 caractères maximum. Identifiants de question et option courts (q1, o1). Une seule orientation implique brief.orientation identique. Une décision par cible. Les décisions de propriété ne visent que les modèles déclarés.
 - Si currentDraft est fourni (recadrage), produis une proposition complète qui préserve ses décisions, ressources, intentions et besoins précédemment confirmés, sauf ce que la nouvelle demande modifie explicitement ; le serveur calcule le diff pour reconfirmation.
 - Aucune clé supplémentaire. resourceIntents déclare les ressources logiques stables envisagées (modèles et vues) ; decisions propose les configurations techniques structurées (identification, propriété par modèle, registration policy, profil) et n'utilise que des refs déclarées. Les options de question contiennent uniquement {id,label,decisions[]} avec des décisions structurées validées. Ne pose pas de question sur un paramètre technique que tu peux proposer toi-même ; ne pose une question que si un choix utilisateur réel (sécurité, accès, propriété) reste nécessaire. Aucune référence, identité de template, capability de template, contrat ou paramètre inventé : copie exactement les identifiants de authorizedInventory pour existingResourceRefs, preferredTemplate, requiredContracts et requiredParams.
 - criteria.requiredContracts est TOUJOURS présent (tableau JSON, [] si aucun contrat requis) ; requiredParams est optionnel.
-- Les métadonnées recommendation sont descriptives et facultatives : n'en déduis jamais une capacité runtime ; les capacités/contrats viennent uniquement de technical du manifeste vérifié.
+- Les capacités et contrats viennent uniquement de technical du manifeste vérifié.
 - Ne privilégie jamais un template par défaut (pas de choix forcé vers Starter). preferredTemplate reste une simple préférence si pertinente, sinon null.
 - Trois orientations: assistant (interne/public), website (site dynamique), business-monitoring (suivi d'activité/vues métier), hybrides possibles.
 - Pose uniquement des questions qui changent réellement le projet, les données ou la sécurité (affects = project|data|security), au maximum 5 ; rien de cosmétique ; chaque option doit fournir les décisions structurées correspondantes.
@@ -132,13 +142,21 @@ function framingAttemptId(
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
+export class InvalidProjectFramingError extends BadGatewayError {
+  constructor() {
+    super(
+      "L’IA n’a pas pu préparer une proposition valide. Aucun projet créé. Une nouvelle analyse consommera des tokens.",
+    );
+  }
+}
+
 function failureForCode(code: string | null): BadGatewayError {
   if (code === "ai_uncertain" || code === "persist_uncertain")
     return new BadGatewayError(
       "Tentative IA de cadrage incertaine : réconciliation requise, aucun nouvel appel automatique.",
     );
   if (code === "invalid_framing_output" || code === "invalid_json")
-    return new BadGatewayError("Le cadrage IA ne respecte pas le contrat strict attendu.");
+    return new InvalidProjectFramingError();
   if (code === "ai_failed") return new BadGatewayError("L'appel IA de cadrage a échoué.");
   if (code === "attempt_already_recorded")
     return new BadGatewayError(
@@ -286,17 +304,33 @@ export async function frameProjectBrief(
   assertCan(actor, "visualtemplates:list");
   assertCan(actor, "fiches_collecte:list");
   const input = validateInput(actor, rawInput);
-  const inventory = await loadProjectAuthorizedInventory(actor, deps.inventory);
-  const requestHash = fingerprint({
-    organizationId,
-    actorId: actor.id,
-    sessionId: input.sessionId,
-    request: input.request,
-    inventoryHash: inventory.inventoryHash,
-    target: input.target,
-    routingUsage: input.routingUsage,
-    expectedRevision: input.expectedRevision ?? null,
-  });
+  const inventory = await loadProjectAuthorizedInventory(
+    actor,
+    deps.inventory,
+    rawInput.useExistingResources === true,
+  );
+  // Une reprise ne peut pas déclencher une nouvelle dépense suite à un changement de catalogue
+  // ou de version du moteur. Retrouver également les réservations antérieures à 0192.
+  const initial = rawInput.initialFlow === true && input.expectedRevision === undefined;
+  const previousHash = initial
+    ? await deps.store.firstRequestHash(organizationId, actor.id, input.sessionId)
+    : null;
+  const requestHash =
+    previousHash ??
+    fingerprint({
+      organizationId,
+      actorId: actor.id,
+      sessionId: input.sessionId,
+      request: input.request,
+      inventoryHash: initial
+        ? rawInput.useExistingResources
+          ? "flow-reuse-v1"
+          : "flow-new-v1"
+        : inventory.inventoryHash,
+      target: input.target,
+      routingUsage: input.routingUsage,
+      expectedRevision: input.expectedRevision ?? null,
+    });
   const storeKey: ProjectFramingStoreKey = {
     organizationId,
     actorId: actor.id,
@@ -341,15 +375,15 @@ export async function frameProjectBrief(
     return result;
   }
 
-  const userContent = JSON.stringify({
+  const userContent = {
     request: input.request,
-    authorizedInventory: inventory.prompt,
+    authorizedInventory: projectPromptInventory(inventory, "brief"),
     recadrage: currentRevision !== null,
     currentDraft:
       currentRevision === null
         ? null
         : { brief: currentRevision.brief, framing: currentRevision.framing },
-  });
+  };
   const aiLimits =
     rawInput.limits === undefined
       ? {
@@ -363,6 +397,7 @@ export async function frameProjectBrief(
     let knownTokens = 0;
     let unknownAttempts = 0;
     let lastError: BadGatewayError | null = null;
+    let diagnostics: string[] = [];
 
     for (let attempt = 1; attempt <= input.maxAttempts; attempt += 1) {
       const attemptId = framingAttemptId(
@@ -383,7 +418,15 @@ export async function frameProjectBrief(
         routingUsage: input.routingUsage,
         target: input.target,
         system: FRAMING_SYSTEM_PROMPT,
-        messages: [{ role: "user", content: userContent }],
+        messages: [
+          {
+            role: "user",
+            content: JSON.stringify({
+              ...userContent,
+              ...(diagnostics.length ? { previousValidationCodes: diagnostics } : {}),
+            }),
+          },
+        ],
         structured: true,
         maxTokens: MAX_OUTPUT_TOKENS,
         limits: aiLimits,
@@ -421,16 +464,18 @@ export async function frameProjectBrief(
 
       const rawJson = extractAiJsonObject(ai.content);
       if (rawJson === null) {
+        diagnostics = ["invalid_json"];
         lastError = failureForCode("invalid_json");
         if (attempt < input.maxAttempts) continue;
-        await deps.store.fail(storeKey, "invalid_json");
+        await deps.store.fail(storeKey, "invalid_json", diagnostics);
         throw lastError;
       }
       const parsed = parseProjectFramingOutput(rawJson, inventory.context);
       if (!parsed.ok) {
+        diagnostics = parsed.errors;
         lastError = failureForCode("invalid_framing_output");
         if (attempt < input.maxAttempts) continue;
-        await deps.store.fail(storeKey, "invalid_framing_output");
+        await deps.store.fail(storeKey, "invalid_framing_output", diagnostics);
         throw lastError;
       }
       const recommendationEntries = await listProjectTemplateCatalog(

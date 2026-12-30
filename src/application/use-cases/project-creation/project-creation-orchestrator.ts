@@ -300,6 +300,7 @@ export type ProjectCreationPublicState = Readonly<{
   stateToken: string;
   status: ProjectCreationStatus;
   request: string;
+  useExistingResources: boolean;
   revision: Readonly<{
     id: string;
     number: number;
@@ -363,10 +364,14 @@ export async function createProjectCreation(
     typeof rawInput !== "object" ||
     Array.isArray(rawInput) ||
     Object.keys(rawInput as Record<string, unknown>).some(
-      (key) => !["request", "orientation"].includes(key),
+      (key) => !["request", "orientation", "useExistingResources"].includes(key),
     )
   )
     throw new ValidationError("Demande de création invalide");
+  const reuse = (rawInput as { useExistingResources?: unknown }).useExistingResources;
+  if (reuse !== undefined && typeof reuse !== "boolean")
+    throw new ValidationError("Choix de réutilisation invalide");
+  const useExistingResources = reuse === true;
   const rawRequest = (rawInput as { request?: unknown }).request;
   if (typeof rawRequest !== "string") throw new ValidationError("Demande de création invalide");
   const request = rawRequest.trim();
@@ -389,7 +394,14 @@ export async function createProjectCreation(
     headerIdempotencyKey !== ""
       ? headerIdempotencyKey
       : createHash("sha256")
-          .update(JSON.stringify([organizationId, actor.id, canonicalRequest]))
+          .update(
+            JSON.stringify([
+              organizationId,
+              actor.id,
+              canonicalRequest,
+              ...(useExistingResources ? [true] : []),
+            ]),
+          )
           .digest("hex");
   if (!IDEMPOTENCY.test(idempotencyKey))
     throw new ValidationError("Clé d'idempotence de parcours invalide");
@@ -399,6 +411,7 @@ export async function createProjectCreation(
     actorId: actor.id,
     authSessionId: authSession.id,
     request: canonicalRequest,
+    useExistingResources,
     idempotencyKey,
     commitIdempotencyKey: randomUUID(),
   });
@@ -419,6 +432,8 @@ async function resumeFraming(
     const framed = await frameProjectBrief(deps.framing, actor, {
       sessionId: flow.id,
       request: flow.request,
+      initialFlow: true,
+      useExistingResources: flow.useExistingResources,
       target: null,
     });
     flow = await deps.flows.update(organizationId, actor.id, flow.id, flow.stateToken, {
@@ -597,6 +612,7 @@ export async function answerProjectCreation(
     expectedRevision: input.expectedRevision as number,
     questionId: input.questionId,
     answer: input.answer,
+    useExistingResources: flow.useExistingResources,
   });
   const updated = await deps.flows.update(
     organizationOf(actor),
@@ -783,6 +799,7 @@ export async function composeProjectCreation(
   if (current === null)
     throw new ConflictError("La révision confirmée n'est plus courante. Rechargez le parcours.");
   const generationInput: GenerateProjectSpecInput = {
+    useExistingResources: flow.useExistingResources,
     sessionId: flow.id,
     revisionId: current.id,
     ...(rendering.mode === "template"
@@ -1150,6 +1167,7 @@ async function publicState(
     stateToken: flow.stateToken,
     status: flow.status,
     request: flow.request,
+    useExistingResources: flow.useExistingResources,
     revision: revisionPublic,
     composition,
     plan,

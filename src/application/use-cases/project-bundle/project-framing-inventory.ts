@@ -165,6 +165,7 @@ const promptStatuses = (statuses: FicheCollecte["statuses"]) =>
 export async function loadProjectAuthorizedInventory(
   actor: Actor,
   deps: ProjectFramingInventoryDependencies,
+  useExistingResources = false,
 ): Promise<ProjectAuthorizedInventory> {
   const organizationId = organizationOf(actor);
   const allEntries = await listProjectTemplateCatalog(deps.templates, actor);
@@ -207,7 +208,7 @@ export async function loadProjectAuthorizedInventory(
   const models: ProjectAuthorizedModelPrompt[] = [];
   const modelResources: ProjectAuthorizedModelResource[] = [];
   let modelsTruncated = false;
-  if (actorCan(actor, "fiches_collecte:list")) {
+  if (useExistingResources && actorCan(actor, "fiches_collecte:list")) {
     const allModels = await deps.models.list(organizationId);
     const sorted = [...allModels].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     modelsTruncated = sorted.length > MAX_MODELS;
@@ -258,7 +259,7 @@ export async function loadProjectAuthorizedInventory(
   const businessViews: ProjectAuthorizedViewPrompt[] = [];
   const viewResources: ProjectAuthorizedViewResource[] = [];
   let viewsTruncated = false;
-  if (actorCan(actor, "project:read")) {
+  if (useExistingResources && actorCan(actor, "project:read")) {
     const allViews = await deps.views.list(organizationId);
     const sorted = [...allViews].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     viewsTruncated = sorted.length > MAX_VIEWS;
@@ -324,5 +325,67 @@ export async function loadProjectAuthorizedInventory(
         viewsTruncated ||
         modelResources.some((resource) => resource.versions.length === MAX_VERSIONS),
     },
+  };
+}
+
+/** Projection fournisseur distincte des faits de validation internes.
+ * Le cadrage ne nécessite ni historique des champs, ni règles de recherche.
+ * Le rendu sélectionné est déjà fourni séparément lors de la composition. */
+export function projectPromptInventory(
+  inventory: ProjectAuthorizedInventory,
+  phase: "brief" | "spec",
+) {
+  const { templates, models, businessViews, knowledge, media } = inventory.prompt;
+  // Le classement côté serveur garde tout le catalogue. N’envoyer que des
+  // descripteurs entiers, sans libellés ni valeurs des paramètres.
+  const visibleTemplates = [];
+  let remaining = 6000;
+  if (phase === "brief") {
+    for (const { ref, publisherId, key, version, technical } of templates) {
+      const item = {
+        ref,
+        publisherId,
+        key,
+        version,
+        ...(technical && {
+          technical: {
+            capabilities: technical.capabilities,
+            contracts: technical.contracts.map(({ key, provider, version }) => ({
+              key,
+              provider,
+              version,
+            })),
+            params: technical.params?.map(({ key, type }) => ({ key, type })),
+          },
+        }),
+      };
+      const size = JSON.stringify(item).length + 1;
+      if (size > remaining) continue;
+      visibleTemplates.push(item);
+      remaining -= size;
+    }
+  }
+  return {
+    templates: visibleTemplates,
+    templatesTruncated:
+      phase === "brief" &&
+      (visibleTemplates.length < templates.length || inventory.summary.truncated),
+    models: models.map(
+      ({ ref, name, category, version, ownershipPolicy, fields, statuses, versions }) => ({
+        ref,
+        name,
+        category,
+        version,
+        ownershipPolicy,
+        ...(phase === "spec" && {
+          fields,
+          statuses,
+          versions: versions.map(({ ref, version }) => ({ ref, version })),
+        }),
+      }),
+    ),
+    businessViews,
+    knowledge: knowledge.map(({ ref, modelRef, name }) => ({ ref, modelRef, name })),
+    media: media.map(({ ref, modelRef, name, kind }) => ({ ref, modelRef, name, kind })),
   };
 }

@@ -50,6 +50,7 @@ import { resolveProjectDraftResources } from "./project-draft-resources";
 import {
   loadProjectAuthorizedInventory,
   type ProjectFramingInventoryDependencies,
+  projectPromptInventory,
 } from "./project-framing-inventory";
 
 export const PROJECT_SPEC_GENERATION_PHASE = "project_creation.spec";
@@ -78,6 +79,7 @@ export type ProjectSpecGenerationDependencies = {
 };
 
 export type GenerateProjectSpecInput = {
+  useExistingResources?: boolean;
   sessionId: string;
   /** Révision confirmée courante (chargée côté serveur, jamais fournie en contenu). */
   revisionId: string;
@@ -947,7 +949,11 @@ export async function generateProjectSpec(
       framingRequestHash,
       revision: revisionRef,
     });
-  const inventory = await loadProjectAuthorizedInventory(actor, deps.inventory);
+  const inventory = await loadProjectAuthorizedInventory(
+    actor,
+    deps.inventory,
+    input.useExistingResources === true,
+  );
   const resourceModels = inventory.resources.models.flatMap((resource) => {
     const item = {
       ref: resource.ref,
@@ -1147,7 +1153,7 @@ export async function generateProjectSpec(
       decisions: framing.framing.decisions,
       feasibility: framing.framing.feasibility,
     },
-    authorizedInventory: inventory.prompt,
+    authorizedInventory: projectPromptInventory(inventory, "spec"),
     rendering: nativeRendering ? "native" : "template",
     selectedTemplate:
       selected === null || manifest === null

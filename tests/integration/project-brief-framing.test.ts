@@ -753,6 +753,7 @@ describe("UI05-D2 — cadrage intelligent et recommandations de templates", () =
     const result = await frameProjectBrief(pgProjectFramingDependencies(owner), fixture.actor, {
       sessionId: fixture.sessionId,
       request: "Assistant interne avec les ressources visibles existantes.",
+      useExistingResources: true,
       target: fixture.target,
     });
     expect(result.brief.existingResourceRefs).toEqual([modelRef, viewRef]);

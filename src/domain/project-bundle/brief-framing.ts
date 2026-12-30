@@ -1,6 +1,7 @@
-import type {
-  TemplateCapability,
-  TemplateIdentificationMode,
+import {
+  TEMPLATE_CAPABILITIES,
+  type TemplateCapability,
+  type TemplateIdentificationMode,
 } from "@/domain/entities/visual-template";
 import type { ProjectBrief, ProjectOrientation } from "@/domain/project-bundle/contracts";
 import {
@@ -504,8 +505,22 @@ export function parseProjectFramingOutput(
     add("brief.orientation");
 
   const baseCriteria = parseCatalogCriteria(framingRaw.criteria);
-  if (baseCriteria === null) add("framing.criteria");
-  else {
+  if (baseCriteria === null) {
+    add("framing.criteria");
+    const criteria = framingRaw.criteria;
+    if (isRecord(criteria)) {
+      const capabilities = criteria.requiredCapabilities;
+      if (
+        !Array.isArray(capabilities) ||
+        capabilities.some(
+          (value) => !(TEMPLATE_CAPABILITIES as readonly unknown[]).includes(value),
+        ) ||
+        new Set(capabilities).size !== capabilities.length
+      )
+        add("framing.criteria.requiredCapabilities");
+      if (!Array.isArray(criteria.requiredContracts)) add("framing.criteria.requiredContracts");
+    }
+  } else {
     const contractSet = new Set(
       inventory.contracts.map((c) => `${c.provider}:${c.key}:${c.version}`),
     );

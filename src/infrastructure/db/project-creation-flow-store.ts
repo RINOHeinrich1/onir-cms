@@ -20,6 +20,7 @@ type FlowRow = {
   actor_id: string;
   auth_session_id: string;
   request: string;
+  use_existing_resources: boolean;
   idempotency_key: string;
   status: ProjectCreationStatus;
   revision_id: string | null;
@@ -38,7 +39,7 @@ type FlowRow = {
   updated_at: Date | string;
 };
 const COLUMNS =
-  "id, state_token, organization_id, actor_id, auth_session_id, request, idempotency_key, status, revision_id, revision_number, revision_digest, generation_hash, rendering, selected_template, plan_basis_hash, plan_hash, choices, commit_idempotency_key, project_id, error_code, created_at, updated_at";
+  "id, state_token, organization_id, actor_id, auth_session_id, request, use_existing_resources, idempotency_key, status, revision_id, revision_number, revision_digest, generation_hash, rendering, selected_template, plan_basis_hash, plan_hash, choices, commit_idempotency_key, project_id, error_code, created_at, updated_at";
 const iso = (value: Date | string) => new Date(value).toISOString();
 function toFlow(row: FlowRow): ProjectCreationFlow {
   const selected =
@@ -54,6 +55,7 @@ function toFlow(row: FlowRow): ProjectCreationFlow {
     actorId: row.actor_id,
     authSessionId: row.auth_session_id,
     request: row.request,
+    useExistingResources: row.use_existing_resources,
     idempotencyKey: row.idempotency_key,
     status: row.status,
     revisionId: row.revision_id,
@@ -104,8 +106,8 @@ export function pgProjectCreationFlowStore(pool: Pool): TransactionalFlowStore {
         const inserted = await client.query<FlowRow>(
           `INSERT INTO project_creations
              (id, organization_id, actor_id, auth_session_id, request, idempotency_key,
-              status, commit_idempotency_key)
-           VALUES ($1,$2,$3,$4,$5,$6,'described',$7)
+              status, commit_idempotency_key, use_existing_resources)
+           VALUES ($1,$2,$3,$4,$5,$6,'described',$7,$8)
            ON CONFLICT (organization_id, actor_id, idempotency_key) DO NOTHING
            RETURNING ${COLUMNS}`,
           [
@@ -116,6 +118,7 @@ export function pgProjectCreationFlowStore(pool: Pool): TransactionalFlowStore {
             input.request,
             input.idempotencyKey,
             input.commitIdempotencyKey,
+            input.useExistingResources,
           ],
         );
         if (inserted.rows[0] !== undefined)
@@ -127,7 +130,10 @@ export function pgProjectCreationFlowStore(pool: Pool): TransactionalFlowStore {
         );
         if (existing.rows[0] === undefined)
           throw new ConflictError("Parcours de création introuvable après verrouillage");
-        if (existing.rows[0].request !== input.request)
+        if (
+          existing.rows[0].request !== input.request ||
+          existing.rows[0].use_existing_resources !== input.useExistingResources
+        )
           throw new ConflictError("Clé de parcours réutilisée avec une demande différente");
         return { kind: "existing" as const, flow: toFlow(existing.rows[0]) };
       });

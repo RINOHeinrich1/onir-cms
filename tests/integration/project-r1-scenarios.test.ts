@@ -619,6 +619,7 @@ describe("R1 — moteur de composition de bout en bout", () => {
       pgProjectSpecGenerationDependencies(runtime),
       fixture.actor,
       {
+        useExistingResources: true,
         sessionId: fixture.sessionId,
         revisionId: confirmed.revision.id,
         selectedTemplate: {
@@ -767,6 +768,7 @@ describe("R1 — moteur de composition de bout en bout", () => {
       pgProjectSpecGenerationDependencies(runtime),
       fixture.actor,
       {
+        useExistingResources: true,
         sessionId: fixture.sessionId,
         revisionId: confirmed.revision.id,
         selectedTemplate: {
@@ -1114,6 +1116,100 @@ describe("R1 — moteur de composition de bout en bout", () => {
     const models = await pgFicheCollecteRepository(owner, { bypassCache: true }).list(fixture.org);
     expect(models.filter((model) => model.key === "support")).toHaveLength(1);
   });
+  it("Mécanicien • pas de catalogue métier implicite, refus traçable et nouvelle analyse explicite", async () => {
+    const fixture = await makeFixture();
+    const deps = orchestratorDependencies();
+    const request = "landingPage pour mécanicien";
+    // Un test sur une organisation vide ne prouverait pas le cloisonnement.
+    const unexpectedRead = async (): Promise<never> => {
+      throw new Error("Lecture métier implicite");
+    };
+    const scoped = {
+      ...deps,
+      framing: {
+        ...deps.framing,
+        inventory: {
+          ...deps.framing.inventory,
+          models: { list: unexpectedRead, listVersions: unexpectedRead },
+          views: { list: unexpectedRead },
+        },
+      },
+    };
+
+    const run = (key: string, extra: Record<string, unknown> = {}) =>
+      createProjectCreation(
+        scoped,
+        fixture.actor,
+        fixture.session,
+        { request, orientation: "website", ...extra },
+        key,
+      );
+    const output = framingOutput({
+      capabilities: ["website"],
+      identificationMode: "anonymous",
+      resourceIntents: [],
+      decisions: [],
+    });
+    output.brief.orientation = "website";
+    output.framing.orientations = ["website"];
+    output.framing.criteria.requiredCapabilities = ["website"];
+    output.brief.name = "MARQUEUR_CONFIDENTIEL";
+    handler = respond(output);
+    await expect(
+      run("mechanic-invalid-01", { useExistingResources: "true" }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(requests).toHaveLength(0);
+    for (let n = 0; n < 2; n++)
+      await expect(run("mechanic-invalid-01")).rejects.toMatchObject({ status: 502 });
+    expect(requests).toHaveLength(1);
+    const messages = requests[0]?.messages as { role: string; content: string }[];
+    const payload = JSON.parse(messages.find((m) => m.role === "user")?.content ?? "{}");
+    expect(payload.authorizedInventory).toMatchObject({
+      models: [],
+      businessViews: [],
+      knowledge: [],
+      media: [],
+    });
+    expect(payload.request).toContain(request);
+    expect(messages.map((m) => m.content).join("")).not.toContain("res_model_");
+    // Simuler une empreinte déjà enregistrée avant le changement de politique.
+    await owner.query(
+      "UPDATE project_brief_framings SET request_hash=repeat('f',64) WHERE organization_id=$1",
+      [fixture.org],
+    );
+    await expect(run("mechanic-invalid-01")).rejects.toMatchObject({ status: 502 });
+    expect(requests).toHaveLength(1);
+    const failure = await owner.query(
+      "SELECT failure_code,validation_codes,attempts_used,result FROM project_brief_framings WHERE organization_id=$1",
+      [fixture.org],
+    );
+    expect(failure.rows).toEqual([
+      {
+        failure_code: "invalid_framing_output",
+        validation_codes: ["framing.criteria", "framing.criteria.requiredCapabilities"],
+        attempts_used: 1,
+        result: null,
+      },
+    ]);
+    await expect(run("mechanic-invalid-01", { useExistingResources: true })).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(requests).toHaveLength(1);
+    output.brief.name = "Garage";
+    output.framing.criteria.requiredCapabilities = [];
+    handler = respond(output);
+    const next = await run("mechanic-retry-02");
+    expect(next.revision?.brief.name).toBe("Garage");
+    expect(next.useExistingResources).toBe(false);
+    expect(next.project).toBeNull();
+    expect((await run("mechanic-retry-02")).flowId).toBe(next.flowId);
+    expect(requests).toHaveLength(2);
+    const usage = await owner.query(
+      "SELECT count(*)::int AS n FROM ai_usage_events WHERE organization_id=$1",
+      [fixture.org],
+    );
+    expect(usage.rows[0]?.n).toBe(2);
+  });
   it("R2 — orchestrateur + rendu natif assistant simple jusqu'à la création réelle", async () => {
     const fixture = await makeFixture();
     const deps = orchestratorDependencies();
@@ -1195,6 +1291,7 @@ describe("R1 — moteur de composition de bout en bout", () => {
       rendering: { mode: "native" },
     });
     expect(composed.status).toBe("composed");
+    expect(JSON.stringify(requests)).not.toContain("res_model_");
     expect(composed.composition).toMatchObject({
       ready: true,
       rendering: "native",
@@ -1389,9 +1486,14 @@ describe("R1 — moteur de composition de bout en bout", () => {
       deps,
       fixture.actor,
       fixture.session,
-      { request: "Créer un assistant qui utilise la source existante." },
+      {
+        request: "Créer un assistant qui utilise la source existante.",
+        useExistingResources: true,
+      },
       "r2-reuse-guard-flow",
     );
+    expect(created.useExistingResources).toBe(true);
+    expect(JSON.stringify(requests)).toContain(sourceRef);
     const confirmed = await confirmProjectCreation(deps, fixture.actor, created.flowId, {
       expectedState: created.stateToken,
       revisionId: created.revision!.id,
@@ -1529,6 +1631,7 @@ describe("R1 — moteur de composition de bout en bout", () => {
       pgProjectSpecGenerationDependencies(runtime),
       fixture.actor,
       {
+        useExistingResources: true,
         sessionId: fixture.sessionId,
         revisionId: framed.revision.id,
         selectedTemplate: null,
@@ -2232,6 +2335,7 @@ describe("R1 — moteur de composition de bout en bout", () => {
       pgProjectSpecGenerationDependencies(runtime),
       fixture.actor,
       {
+        useExistingResources: true,
         sessionId: fixture.sessionId,
         revisionId: framed.revision.id,
         selectedTemplate: {
@@ -2354,6 +2458,7 @@ describe("R1 — moteur de composition de bout en bout", () => {
       pgProjectSpecGenerationDependencies(runtime),
       fixture.actor,
       {
+        useExistingResources: true,
         sessionId: fixture.sessionId,
         revisionId: framed.revision.id,
         selectedTemplate: null,

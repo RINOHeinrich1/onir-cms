@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { type Actor, assertCan } from "@/application/actor";
 import { AppError, ForbiddenError, ValidationError } from "@/application/errors";
 import type { Session } from "@/application/ports/session-repository";
+import { InvalidProjectFramingError } from "@/application/use-cases/project-bundle/frame-project-brief";
 import { readCatalogBody } from "./project-template-catalog-body";
 import { type RequestSession, requireUser } from "./require-user";
 
@@ -33,6 +34,12 @@ export async function readProjectCreationBody(request: Request): Promise<unknown
 }
 
 export function projectCreationError(error: unknown): NextResponse {
+  if (error instanceof InvalidProjectFramingError) {
+    return NextResponse.json(
+      { code: "invalid_project_framing", error: error.message },
+      { status: error.status, headers: projectCreationHeaders },
+    );
+  }
   const status = error instanceof AppError ? error.status : 500;
   const message =
     error instanceof AppError && error.status < 500

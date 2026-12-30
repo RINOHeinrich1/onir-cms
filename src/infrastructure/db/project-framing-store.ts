@@ -92,6 +92,17 @@ export function pgProjectFramingStore(pool: Pool): ProjectFramingStore {
     ).rows[0] ?? null;
 
   return {
+    async firstRequestHash(organizationId, actorId, sessionId) {
+      return withOrgTx(organizationId, async (client) => {
+        const row = await client.query<{ request_hash: string }>(
+          `SELECT request_hash FROM project_brief_framings
+            WHERE organization_id=$1 AND actor_id=$2 AND session_id=$3
+            ORDER BY created_at, request_hash LIMIT 1`,
+          [organizationId, actorId, sessionId],
+        );
+        return row.rows[0]?.request_hash ?? null;
+      });
+    },
     async inspect(key) {
       return withOrgTx(key.organizationId, async (client) => {
         const row = await selectRow(client, key);
@@ -159,15 +170,22 @@ export function pgProjectFramingStore(pool: Pool): ProjectFramingStore {
         throw new Error("Résultat de cadrage non persisté");
       });
     },
-    async fail(key, failureCode) {
+    async fail(key, failureCode, validationCodes = []) {
       const code = FAILURE_CODE.test(failureCode) ? failureCode : "framing_failed";
       await withOrgTx(key.organizationId, async (client) => {
         await client.query(
           `UPDATE project_brief_framings
-              SET state='failed', result=NULL, failure_code=$5
+              SET state='failed', result=NULL, failure_code=$5, validation_codes=$6::text[]
             WHERE organization_id=$1 AND actor_id=$2 AND session_id=$3 AND request_hash=$4
               AND state='reserved'`,
-          [key.organizationId, key.actorId, key.sessionId, key.requestHash, code],
+          [
+            key.organizationId,
+            key.actorId,
+            key.sessionId,
+            key.requestHash,
+            code,
+            validationCodes.slice(0, 24),
+          ],
         );
       });
     },

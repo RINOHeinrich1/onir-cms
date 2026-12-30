@@ -23,6 +23,7 @@ export type ProjectCreationFlow = Readonly<{
   actorId: string;
   authSessionId: string;
   request: string;
+  useExistingResources: boolean;
   idempotencyKey: string;
   status: ProjectCreationStatus;
   revisionId: string | null;
@@ -47,6 +48,7 @@ export type CreateProjectCreationFlowInput = Readonly<{
   actorId: string;
   authSessionId: string;
   request: string;
+  useExistingResources: boolean;
   idempotencyKey: string;
   commitIdempotencyKey: string;
 }>;

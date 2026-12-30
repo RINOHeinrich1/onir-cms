@@ -29,6 +29,7 @@ function fixture(overrides: Partial<ProjectCreationFlow> = {}) {
     actorId: actor.id,
     authSessionId: session.id,
     request: "Un assistant simple",
+    useExistingResources: false,
     idempotencyKey: "creation-key",
     status: "plan_ready",
     revisionId: null,

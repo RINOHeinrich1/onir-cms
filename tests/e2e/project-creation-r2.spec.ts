@@ -671,6 +671,9 @@ async function runWizard(
   await expect(page.getByRole("heading", { name: "A. Décrire votre besoin" })).toBeVisible();
   if (scenario === "S1") await capture(page, testInfo, `S1-etape-A`);
   await page.getByLabel("Décrivez votre projet").fill(request);
+  const reuse = page.getByRole("checkbox", { name: "Proposer mes ressources existantes à l’IA" });
+  await expect(reuse).not.toBeChecked();
+  if (scenario === "S1" || scenario === "S2") await reuse.check();
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Confirmer le cadrage" })).toBeVisible();
   if (scenario === "S1") await capture(page, testInfo, `S1-etape-B`);

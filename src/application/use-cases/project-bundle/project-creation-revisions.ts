@@ -9,6 +9,7 @@ import type {
 import { listProjectTemplateCatalog } from "@/application/use-cases/visual-templates/project-template-catalog";
 import { extractAiJsonObject } from "@/domain/chatbot-ai-draft";
 import type { AiUsage } from "@/domain/entities/ai-usage";
+import { TEMPLATE_CAPABILITIES } from "@/domain/entities/visual-template";
 import type { ProjectAiExecutionLimitsInput } from "@/domain/project-ai-execution";
 import {
   PROJECT_BRIEF_CAPABILITIES,
@@ -32,7 +33,10 @@ import {
 } from "@/domain/project-bundle/creation-revision";
 import { rankProjectTemplateRecommendations } from "@/domain/project-bundle/template-recommendations";
 import type { ProjectFramingDependencies } from "./frame-project-brief";
-import { loadProjectAuthorizedInventory } from "./project-framing-inventory";
+import {
+  loadProjectAuthorizedInventory,
+  projectPromptInventory,
+} from "./project-framing-inventory";
 
 export const PROJECT_ANSWER_PHASE = "project_creation.answer";
 const MAX_ATTEMPTS = 3;
@@ -309,6 +313,7 @@ export async function confirmProjectCreationRevision(
 }
 
 export type AnswerProjectCreationQuestionInput = {
+  useExistingResources?: boolean;
   sessionId: string;
   expectedRevision: number;
   questionId: string;
@@ -346,7 +351,7 @@ Réponds UNIQUEMENT par un objet JSON strict, sans texte ni markdown, avec exact
     "criteria": {
       "surface": "page" | "widget",
       "identificationMode": "contact" | "anonymous" | "otp" | "internal" | "registered",
-      "requiredCapabilities": [...],
+      "requiredCapabilities": [uniquement parmi ${TEMPLATE_CAPABILITIES.join(", ")} ou tableau vide],
       "requiredContracts": [{"key":"...","version":1,"provider":"fiche_model"|"business_view"}],
       "requiredParams": [{"key":"...","type":"..."}]
     }
@@ -472,12 +477,15 @@ export async function answerProjectCreationQuestion(
   if (existing !== null) return revisionToFramingResult(existing, true);
   if (replayStale) throw new ConflictError("Révision de cadrage obsolète.");
 
-  const inventory = await loadProjectAuthorizedInventory(actor, deps.inventory);
+  const inventory = await loadProjectAuthorizedInventory(
+    actor,
+    deps.inventory,
+    rawInput.useExistingResources === true,
+  );
   const userContent = JSON.stringify({
-    sessionId,
     revisionNumber: current.revisionNumber,
     currentDraft: { brief: current.brief, framing: current.framing },
-    authorizedInventory: inventory.prompt,
+    authorizedInventory: projectPromptInventory(inventory, "brief"),
     question,
     answer,
   });

@@ -17,6 +17,11 @@ export type ProjectFramingReserveResult =
   | Readonly<{ kind: "existing"; reservation: ProjectFramingReservation }>;
 
 export interface ProjectFramingStore {
+  firstRequestHash(
+    organizationId: string,
+    actorId: string,
+    sessionId: string,
+  ): Promise<string | null>;
   inspect(key: ProjectFramingStoreKey): Promise<ProjectFramingReservation | null>;
   reserve(key: ProjectFramingStoreKey): Promise<ProjectFramingReserveResult>;
   beginAttempt(key: ProjectFramingStoreKey, attemptId: string): Promise<number>;
@@ -24,7 +29,11 @@ export interface ProjectFramingStore {
     key: ProjectFramingStoreKey,
     result: ProjectFramingResult,
   ): Promise<ProjectFramingResult>;
-  fail(key: ProjectFramingStoreKey, failureCode: string): Promise<void>;
+  fail(
+    key: ProjectFramingStoreKey,
+    failureCode: string,
+    validationCodes?: readonly string[],
+  ): Promise<void>;
   find(key: ProjectFramingStoreKey): Promise<ProjectFramingResult | null>;
   findCompletedBySession(
     organizationId: string,
