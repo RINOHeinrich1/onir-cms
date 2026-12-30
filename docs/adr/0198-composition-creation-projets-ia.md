@@ -1740,3 +1740,72 @@ sans créer de deuxième moteur d'importation ni de provisioning.
   `docs/audits/UI05-R1-PASSATION.md` pour arbitrage produit. Réserves S3
   conservées (PUT distant tardif après nettoyage, monopolisation des candidats
   du worker de récupération), traitées séparément.
+
+### UI05-R2 — intégration complète du moteur de création IA (backoffice + orchestration)
+
+- **Orchestration applicative** : `src/application/use-cases/project-creation/project-creation-orchestrator.ts`
+  expose `createProjectCreation`, `getProjectCreation`, `answerProjectCreation`,
+  `selectProjectCreation`, `confirmProjectCreation`, `composeProjectCreation`,
+  `resolveProjectCreation`, `commitProjectCreation`. Ports :
+  `ProjectCreationFlowStore` ; adaptateur : `pgProjectCreationFlowStore`
+  (migration `0190_project_creations.sql`) ; wiring :
+  `src/infrastructure/project-creation/container.ts`. Les fonctions existantes
+  D2/D3/C3 sont réutilisées sans reconstruction ; la session de composition est
+  `flow.id` (UUID serveur) et reste distincte de la session d'authentification.
+- **Cycle de vie persistant** : `project_creations` persiste demande, statut,
+  révision (id/numéro/digest), génération canonique, rendu (natif/template),
+  template sélectionné, base/plan de résolution, choix, clé d'idempotence de
+  commit et projet créé. Toutes les requêtes sont tenant/acteur-scopées (RLS +
+  filtres). Création idempotente par clé `Idempotency-Key` (ou hash de demande),
+  reprise après réponse perdue/reload via GET, rejeu de réponse libre D1 et CAS
+  de révision existants. Un double clic de commit réutilise la même clé
+  d'idempotence serveur et ne crée jamais un second projet.
+- **Rendu natif ou template** : `generateProjectSpec` accepte l'absence de
+  `selectedTemplate` (rendu natif ONIR-CMS sans faux template/manifeste) ; le
+  rendu natif est explicitement proposé par l'orchestrateur lorsque les canaux
+  le permettent (page, sans contrat de template, capacités compatibles) ;
+  widget sans template reste refusé (`widget_template_required`). D2 continue
+  d'exposer les recommandations avec leurs états distincts (installé,
+  installation autorisée, permission requise, package absent, incompatible) ;
+  aucune installation implicite, aucun Starter imposé.
+- **API backoffice** : routes fines sous `/api/project-creations`
+  (`POST/GET`, `[id] GET`, `answers`, `select`, `confirm-revision`, `compose`,
+  `resolve`, `commit`) ; authentification `requireUser`, permissions
+  `links:create`/`project:read`/`project:write`, contrôle cross-site, corps
+  borné, erreurs assainies. Le navigateur ne fournit jamais de bundle, de
+  provenance ni de plan : résolution et commit reconstruisent le bundle depuis
+  la génération canonique persistée et la révision confirmée courante.
+- **Droits distincts IA/import** : `commitFinalProjectPlan` utilise
+  explicitement `bundle_import` (externe ⇒ `links:import`) ou `ai_creation`
+  interne (pas de `links:import`) ; le parcours R2 utilise `ai_creation`.
+  Matrice RBAC inchangée ; politiques RLS inchangées.
+- **Réutilisation et provenance serveur** : D3 expose
+  `reusedResources` (ref opaque, alias, ref portable, identité native, clé,
+  version, empreinte, intention `reuse`). L'orchestrateur persiste ces faits
+  dans `project_creation_reuse_provenance` (distinct du bundle portable).
+  `revalidateCommitFacts` est exécuté DANS la transaction sérialisable du
+  commit (hook `revalidateCommit`) : révision confirmée courante + digest +
+  génération + chaque ressource native (existence, clé, version, empreinte
+  définition/retrieval/ownership/scope/ACL) sont revérifiés ; toute
+  suppression/remplacement/modification provoque un conflit explicite, sans
+  fallback reuse→create ni extension ACL.
+- **Confirmation et création** : le plan final est reconstruit depuis la
+  génération persistée ; la confirmation native reste liée au contexte
+  authentifié et au plan exact ; le projet est créé inactif, l'activation reste
+  explicite par les mécanismes existants. L'interface `/projets/nouveau`
+  (composant `ProjectCreationWizard`) remplace l'entrée « Créer avec l'IA »
+  depuis `/liens` et `AssistantWidget` ; parcours en 3 étapes A/B/C, réponses
+  libres/choix FR-MG, options de templates et rendu natif, acceptation
+  explicite des fonctionnalités différées, choix restants, récapitulatif du
+  plan réel, confirmation explicite et accès configuration/test/activation ;
+  aucune règle métier/JSON/DSL/hash/diagnostic interne dans React.
+- **Qualification** : tests PostgreSQL réels orchestrateur (assistant simple
+  rendu natif jusqu'à création, garde de réutilisation modifiée sans fallback)
+  ajoutés à `tests/integration/project-r1-scenarios.test.ts` ; non-régression
+  D1/D2/D3/R1, tests unitaires, lint, typecheck, build. La recette Chromium
+  complète et les captures desktop/mobile clair/sombre restent à exécuter dans
+  l'environnement Next+PostgreSQL jetable (voir rapport R2 : BLOCKED
+  environnemental, non livré comme PASS).
+- **Limites conservées** : pas de R3/R4, pas de capacités différées R1
+  fictives (webhooks/secrets/assets/vues natives réutilisées/notifications),
+  pas de publication npm ni déploiement ; réserves S3 et BFCache conservées.

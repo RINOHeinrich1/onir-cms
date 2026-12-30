@@ -143,3 +143,15 @@ ni donnée privée, ni instruction de modèle, ni plan SQL.
    connaissances/photos/liens) sont composées.
 5. **Notifications, générateur de templates, UI, endpoints publics, D4** : hors
    périmètre R1 comme demandé ; aucun développement correspondant.
+
+## Mise à jour R2 — intégration backoffice et rendu natif
+
+- Rendu natif : `generateProjectSpec` accepte l'absence de template ; le rendu
+  natif est explicite pour une page simple compatible, sans Starter imposé ;
+  un widget sans template reste bloqué.
+- Réutilisation : provenance serveur persistée (`project_creation_reuse_provenance`)
+  et revalidée dans la transaction de commit ; modification/suppression/remplacement
+  ⇒ conflit explicite, jamais de fallback reuse→create.
+- Orchestration : API `/api/project-creations` et UI `/projets/nouveau` (3 étapes)
+  remplacent l'entrée historique « Créer avec l'IA » ; imports et création
+  manuelle inchangés. Voit `docs/audits/UI05-R2-PASSATION.md`.

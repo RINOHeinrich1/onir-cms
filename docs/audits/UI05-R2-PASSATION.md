@@ -1,0 +1,106 @@
+# UI05 R2 — Fiche de passation R3
+
+- Base : `5b665361` — branche `review/ui01-ui02`.
+- Objet : intégration backoffice du moteur de création IA (orchestrateur
+  applicatif, API authentifiées `/api/project-creations`, assistant simple en
+  rendu natif, provenance serveur de réutilisation revalidée au commit,
+  parcours UI 3 étapes).
+- Références : `docs/adr/0198-composition-creation-projets-ia.md`,
+  `docs/audits/UI05-R1-PASSATION.md`, `docs/audits/UI05-D3-COVERAGE-MATRIX.md`.
+
+## 1. Points d'entrée et responsabilités des couches
+
+| Couche | Fichier / service | Responsabilité |
+|---|---|---|
+| Domaine | `spec-generation.ts`, `reuse-provenance.ts`, `creation-revision.ts` | Contrat interne de brouillon D3 (statuts, relations, retrieval, reuse, channels, ai, vues), empreinte serveur de réutilisation, révisions. |
+| Application — orchestration | `src/application/use-cases/project-creation/project-creation-orchestrator.ts` | Unique orchestrateur : création/reprise, réponses/choix, confirmation de révision, composition, résolution, commit. Ne contient aucun accès SQL direct. |
+| Application — ports | `project-creation-flow-store.ts` | Persistance du parcours, provenance de réutilisation, revalidation transactionnelle des faits de commit. |
+| Application — moteur existant | `frameProjectBrief`, `answerProjectCreationQuestion`, `selectProjectCreationOption`, `confirmProjectCreationRevision`, `generateProjectSpec`, `resolveProjectFinalPlan`, `commitFinalProjectPlan` | Réutilisés sans reconstruction ; `generateProjectSpec` accepte le rendu natif sans `selectedTemplate`. |
+| Infrastructure | `src/infrastructure/project-creation/container.ts`, `project-creation-flow-store.ts`, `commit-final-plan.ts`, `materialize-project-final-plan.ts` | Wiring, persistance PostgreSQL RLS, hook transactionnel `revalidateCommit`, commit `ai_creation` sans `links:import`. |
+| HTTP | `src/app/api/project-creations/**/route.ts`, `src/app/api/_lib/project-creation-http.ts` | Adaptateurs minces : auth, permissions, corps borné, erreurs assainies ; aucune règle métier. |
+| UI | `src/app/(fullscreen)/projets/nouveau/page.tsx`, `src/components/project-creation/ProjectCreationWizard.tsx` | Parcours 3 étapes A/B/C ; aucun JSON/DSL/hash/diagnostic interne ; `LinksTable` et `AssistantWidget` redirigent vers `/projets/nouveau`. |
+
+### Endpoints (authentifiés, tenant/acteur-scopés)
+- `POST /api/project-creations` : décrire le besoin (idempotence par header
+  `idempotency-key`/`x-idempotency-key`, sinon hash serveur de la demande).
+- `GET /api/project-creations/[id]` (et `GET ?parcours=`) : reprise/reload.
+- `POST /api/project-creations/[id]/answers` : réponse libre D2 FR/MG (D1).
+- `POST /api/project-creations/[id]/select` : choix structuré D2.
+- `POST /api/project-creations/[id]/confirm-revision` : confirmation du cadrage
+  (+ `acceptedDeferred` pour `partial`).
+- `POST /api/project-creations/[id]/compose` : D3 avec rendu
+  `{mode:"template",publisherId,key,version}` ou `{mode:"native"}`.
+- `POST /api/project-creations/[id]/resolve` : résolution native C3 depuis la
+  génération persistée ; `choices` pour résoudre les décisions restantes.
+- `POST /api/project-creations/[id]/commit` : reconstruction du plan exact,
+  reçu natif, commit transactionnel `ai_creation`, projet créé inactif.
+
+## 2. Persistance (migration 0190)
+- `project_creations` : parcours serveur (`id` = session de composition,
+  `auth_session_id` distincte), demande, statut (`described` →
+  `needs_clarification`/`revision_ready` → `confirmed` → `composed` →
+  `choices_required`/`plan_ready` → `creating` → `created`/`failed`), révision
+  id/numéro/digest, génération, rendu/template, planHash/basisHash, choix, clé
+  d'idempotence de commit stable, projet. RLS tenant, index unique
+  `(organization_id, actor_id, idempotency_key)`.
+- `project_creation_reuse_provenance` : pour chaque ressource explicitement
+  réutilisée (modèle/connaissance/média) : ref opaque, alias, ref portable,
+  identité native, clé, version, empreinte, intention ; distincte du bundle
+  portable ; RLS tenant.
+
+## 3. Protections et concurrence
+- Session d'authentification (`requireUser`) séparée de la session de
+  composition ; toutes les opérations filtrent organisation + acteur ; RLS
+  inchangée ; aucun rôle RBAC inventé.
+- Aucun nouvel appel IA inutile : création idempotente ; reprise GET après
+  reload/réponse perdue ; réponses D1 rejouées par hash ; sélections/reconfirmations
+  sans IA ; composition réservée par génération canonique.
+- Double clic commit : clé d'idempotence UUID stockée dans le parcours +
+  contrainte native `project_final_plan_commits` ; un seul projet.
+- `revalidateCommit` s'exécute dans la transaction SERIALIZABLE du commit et
+  revérifie le parcours, la révision confirmée courante (id/numéro/digest) et
+  chaque ressource réutilisée (`FOR SHARE`) avant matérialisation. Toute
+  modification/suppression/remplacement lève un conflit et annule la transaction ;
+  aucun fallback reuse→create ni élargissement ACL.
+- Permissions : import externe = `bundle_import` ⇒ `links:import` requis ;
+  IA = `ai_creation` ⇒ pas de `links:import`, permissions natives des opérations
+  conservées. Le navigateur ne fournit ni bundle ni plan ni provenance.
+
+## 4. Rendu natif / templates
+- D2 expose les recommandations par états distincts ; pas d'installation
+  implicite, pas de Starter imposé.
+- `ProjectFramingResult.nativeRendering` (calculé serveur) indique si le rendu
+  natif est disponible (page, sans contrat de template, capacités compatibles) ;
+  l'UI l'affiche comme choix explicite.
+- D3 sans `selectedTemplate` construit un `ProjectSpec` avec
+  `templateRef=null`, sans dépendance template fictive ; un widget sans template
+  reste bloqué (`widget_template_required`) et un contrat exigeant un template
+  bloque le rendu natif (`native_rendering_contracts_unsupported`).
+
+## 5. Tests et reproductibilité
+- Services internes : `tests/integration/project-r1-scenarios.test.ts`
+  (S1–S4 réels R1 + 2 tests R2 : assistant simple rendu natif → création réelle
+  inactive ; ressource réutilisée modifiée → commit refusé, aucun projet créé,
+  provenance persistée).
+- Non-régression : D1/D2/D3/R1, suites commit C3, unitaires, lint, typecheck,
+  build.
+- Commande PostgreSQL réel :
+  `TEST_DATABASE_URL=postgres://.../onir_ui05_r1_test ONIR_UI05_R1_ALLOW_RESET=1 npx vitest run --config vitest.integration.config.mts tests/integration/project-r1-scenarios.test.ts`
+- **À compléter dans l'environnement de recette** : exécution Playwright
+  Chromium réelle du nouveau parcours `/projets/nouveau` (login, provider IA
+  local, template seedé) avec captures desktop/mobile clair/sombre ; le test
+  d'entrée `tests/e2e/project-entry.spec.ts` attend désormais
+  `/projets/nouveau`. Cette recette n'a pas été exécutée dans le conteneur de
+  développement de ce lot (serveur Next+base jetable dédiés requis) : elle est
+  déclarée BLOCKED dans le rapport R2, pas présentée comme PASS.
+
+## 6. Limites / passation R3
+- Capacités différées R1 conservées : webhooks/secrets, assets/données
+  synthétiques, réutilisation de vue native, sources legacy hors
+  `dataSources.models`, notifications, générateur de templates, UI publique/D4.
+- Le wizard permet réponse libre, choix structurés, confirmation, choix de
+  rendu/template, résolution des choix, récapitulatif et commit ; l'édition
+  avancée d'une révision déjà confirmée se fait par « Réécrire mon besoin »
+  (nouveau parcours) ou par les services internes de clarification/cadrage.
+- Réserves S3 et BFCache conservées, traitées séparément. Aucun déploiement,
+  aucune publication npm, aucun nouvel appel DeepSeek réel.
