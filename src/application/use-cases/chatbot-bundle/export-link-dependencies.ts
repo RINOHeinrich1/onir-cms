@@ -180,6 +180,7 @@ export async function exportLinkDependencies(
   actor: Actor,
   link: ChatLink,
   options: LinkDependencyOptions,
+  constraints: Readonly<{ allowRegistered?: boolean }> = {},
 ) {
   assertCan(actor, "links:export");
   assertCan(actor, "links:list");
@@ -219,11 +220,12 @@ export async function exportLinkDependencies(
   // Disabled channels can be re-enabled later. Also reject stored account
   // policies on a different identification mode rather than losing them.
   if (
-    registeredBundleV1Issues(channels).length > 0 ||
-    link.identificationMode === "registered" ||
-    link.registrationRequiresApproval === true ||
-    link.registrationTwoFactorRequired === true ||
-    link.profileModelId != null
+    constraints.allowRegistered !== true &&
+    (registeredBundleV1Issues(channels).length > 0 ||
+      link.identificationMode === "registered" ||
+      link.registrationRequiresApproval === true ||
+      link.registrationTwoFactorRequired === true ||
+      link.profileModelId != null)
   )
     throw new RegisteredBundleV1Error();
   const assetProjection = presentationAssetProjection(

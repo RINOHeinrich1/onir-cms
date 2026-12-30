@@ -79,6 +79,10 @@ export async function exportTemplateBindings(
     options: RecordExportOptions;
     assets?: RecordAssetReader;
   },
+  options: Readonly<{
+    allowOwner?: boolean;
+    extraModels?: readonly { modelId: string; modelVersion: number }[];
+  }> = {},
 ) {
   assertCan(actor, "links:export");
   assertCan(actor, "links:list");
@@ -107,6 +111,7 @@ export async function exportTemplateBindings(
   function seed(id: string, version: number) {
     seeds.set(JSON.stringify([id, version]), { modelId: id, modelVersion: version });
   }
+  for (const entry of options.extraModels ?? []) seed(entry.modelId, entry.modelVersion);
   const channels = channelsForLink(link);
   for (const surface of ["page", "widget"] as const) {
     const channel = channels[surface];
@@ -237,6 +242,7 @@ export async function exportTemplateBindings(
       config,
       [...seeds.values()],
       definitions,
+      { ...(options.allowOwner === true ? { allowOwner: true } : {}) },
     );
   const initialGraph = await buildGraph();
   const { graph, records, assets } =

@@ -1,244 +1,324 @@
 import type { Pool } from "pg";
-import { type Actor, organizationOf } from "@/application/actor";
+import { type Actor, assertCan, organizationOf } from "@/application/actor";
 import { NotFoundError, ValidationError } from "@/application/errors";
-import { canonicalBundleJson } from "@/application/use-cases/chatbot-bundle/inspect-structural-dependencies";
+import { exportConfigurationGraph } from "@/application/use-cases/chatbot-bundle/export-configuration-graph";
+import { exportLinkDependencies } from "@/application/use-cases/chatbot-bundle/export-link-dependencies";
+import { exportTemplateBindings } from "@/application/use-cases/chatbot-bundle/export-template-bindings";
 import type {
   ProjectBundleExportOptions,
   ProjectBundleExportResult,
 } from "@/application/use-cases/project-bundle/export-project-bundle";
-import { pgBusinessViewRepository } from "@/infrastructure/db/business-views/business-view-repository";
+import { portableBusinessViewPlan } from "@/domain/business-views/portable-plan";
+import { channelsForLink, DEFAULT_CHAT_LINK_QUOTA } from "@/domain/entities/chat";
+import { bundleViews } from "@/infrastructure/chatbot-bundle/business-view-policy";
+import { withBundleReadSnapshot } from "@/infrastructure/chatbot-bundle/read-snapshot";
+import { packageManifestDigest } from "@/infrastructure/chatbot-bundle/verify-template-package";
+import { pgAiProviderModelRepository } from "@/infrastructure/db/ai-model-repository";
+import { pgAiProviderRepository } from "@/infrastructure/db/ai-provider-repository";
 import { readChatLinkForBundle } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
+import { pgConfidentialiteRepository } from "@/infrastructure/db/confidentialite-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
+import { pgTemplateFicheBindingRepository } from "@/infrastructure/db/template-fiche-data-repository";
+import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
+import { pgWebhookEndpointRepository } from "@/infrastructure/db/webhook-endpoint-repository";
 import { parseProjectBundle } from "./parse-project-bundle";
 
-type FlowRow = {
-  id: string;
-  actor_id: string;
-  generation_hash: string | null;
-  selected_template: { publisherId: string; key: string; version: string } | null;
-};
-type ModelScale = Record<string, unknown>;
-
-/** Projection portable depuis l'état natif courant. La génération canonique
- * fournit le squelette portable (sécurité/versions/relations) mais toutes les
- * faits natifs courants (lien, canaux, enregistrement, profil, confidentialité,
- * modèles, sources, vues, template) sont relus et superposés ; aucune donnée
- * owner/records/session/conversation n'est exportée par défaut. */
+/** Projection portable depuis le graphe natif courant, dans un snapshot
+ * REPEATABLE READ READ ONLY tenant (aucune dépendance aux tables R2). */
 export async function readProjectBundleExport(
   pool: Pool,
   actor: Actor,
   linkId: string,
   options: ProjectBundleExportOptions,
 ): Promise<ProjectBundleExportResult> {
-  void options;
   const org = organizationOf(actor);
-  const link = await readChatLinkForBundle(pool, org, linkId);
-  if (link === null || link.organizationId !== org) throw new NotFoundError("Projet introuvable");
-  const flowResult = await pool.query<FlowRow>(
-    `SELECT id, actor_id, generation_hash, selected_template
-       FROM project_creations
-      WHERE organization_id=$1 AND project_id=$2 AND generation_hash IS NOT NULL
-      ORDER BY updated_at DESC LIMIT 1`,
-    [org, linkId],
-  );
-  const flow = flowResult.rows[0];
-  if (flow === undefined)
-    throw new ValidationError("Ce projet ne possède pas de génération portable exportable.");
-  const generation = await pool.query<{ result: unknown }>(
-    `SELECT result FROM project_spec_generations
-      WHERE organization_id=$1 AND actor_id=$2 AND session_id=$3 AND generation_hash=$4 AND state='completed'`,
-    [org, flow.actor_id, flow.id, flow.generation_hash],
-  );
-  const raw = generation.rows[0]?.result as
-    | { bundle?: { spec?: Record<string, unknown> } }
-    | undefined;
-  if (raw?.bundle?.spec === undefined) throw new ValidationError("Génération portable absente");
-  const spec = JSON.parse(JSON.stringify(raw.bundle.spec)) as Record<string, unknown>;
-  const project = spec.project as Record<string, unknown>;
-  const diagnostics: { code: string; path: string; message: string }[] = [];
-  project.label = link.label;
-  project.type = link.type;
-  project.expiresAt = link.expiresAt;
-  project.activationRequested = false;
-  project.userStateEnabled = link.userStateEnabled;
-  project.quotas = link.quotas
-    ? {
-        maxFiches: link.quotas.maxFiches,
-        maxTokens: link.quotas.maxTokens,
-        tokenResetMode: link.quotas.tokenResetMode,
-        tokenResetDays: link.quotas.tokenResetDays,
-      }
-    : (project.quotas ?? null);
-  const dependencies = spec.dependencies as Record<string, unknown>;
-  const templates = Array.isArray(dependencies.templates)
-    ? (dependencies.templates as Record<string, unknown>[])
-    : [];
-  const nativeChannels = link.channels;
-  const specChannels = project.channels as Record<string, Record<string, unknown>>;
-  const templateRef = templates[0]?.ref ?? null;
-  for (const surface of ["page", "widget"] as const) {
-    const native = nativeChannels?.[surface];
-    const target = specChannels[surface];
-    if (!native || !target) continue;
-    target.enabled = native.enabled;
-    target.identificationMode = native.identificationMode;
-    target.templateRef = native.enabled && link.visualTemplateId !== null ? templateRef : null;
-    target.privacyRef = native.enabled && link.confidentialiteId !== null ? "privacy-main" : null;
-  }
-  if (link.visualTemplateId !== null) {
-    const template = await pool.query<{ key: string; publisher_id: string; manifest_sha: string }>(
-      `SELECT t.key, t.owner_organization_id AS owner, v.version, v.manifest_sha256 AS manifest_sha,
-              COALESCE(v.manifest->'publisher'->>'id','onirtech') AS publisher_id
-         FROM visual_templates t JOIN visual_template_versions v ON v.template_id=t.id
-        WHERE t.id=$1 AND v.version=$2`,
-      [link.visualTemplateId, link.visualTemplateVersion],
+  assertCan(actor, "links:export");
+  assertCan(actor, "links:list");
+  assertCan(actor, "project:read");
+  assertCan(actor, "fiches_collecte:read");
+  return withBundleReadSnapshot(pool, org, async (db) => {
+    const link = await readChatLinkForBundle(db, org, linkId);
+    if (link === null || link.organizationId !== org) throw new NotFoundError("Projet introuvable");
+    const config = await pgChatbotConfigRepository(db, { bypassCache: true }).currentForLink(
+      org,
+      linkId,
     );
-    const row = template.rows[0];
-    if (row === undefined) throw new ValidationError("Template du projet introuvable");
-    if (templates[0]) {
-      templates[0].key = row.key;
-      templates[0].publisherId = row.publisher_id;
-      templates[0].version = link.visualTemplateVersion;
-      templates[0].manifestSha256 = row.manifest_sha;
-    }
-  }
-  if (link.identificationMode === "registered") {
-    project.registration = {
-      kind: "explicit",
-      approvalRequired: link.registrationRequiresApproval === true,
-      twoFactorRequired: link.registrationTwoFactorRequired === true,
-      profileModelRef: null,
-    };
-    if (link.profileModelId) {
-      const profile = await pool.query<{ key: string }>(
-        "SELECT key FROM fiche_collectes WHERE organization_id=$1 AND id=$2",
-        [org, link.profileModelId],
-      );
-      if (profile.rows[0] === undefined) throw new ValidationError("Modèle de profil supprimé");
-      (project.registration as Record<string, unknown>).profileModelRef = profile.rows[0].key;
-    }
-  }
-  const privacyRows = await pool.query<{
-    titre: string;
-    texte: string;
-    lien: string;
-    actif: boolean;
-  }>("SELECT titre, texte, lien, actif FROM confidentialites WHERE organization_id=$1 AND id=$2", [
-    org,
-    link.confidentialiteId,
-  ]);
-  dependencies.privacyPolicies = privacyRows.rows[0]
-    ? [{ ref: "privacy-main", ...privacyRows.rows[0] }]
-    : [];
-  if (link.confidentialiteId !== null && privacyRows.rows[0] === undefined)
-    throw new ValidationError("Confidentialité du projet introuvable");
-  const models = await pgFicheCollecteRepository(pool, { bypassCache: true }).list(org);
-  const modelByKey = new Map(models.map((m) => [m.key, m]));
-  const specModels = Array.isArray(dependencies.models)
-    ? (dependencies.models as ModelScale[])
-    : [];
-  for (const entry of specModels) {
-    const def = entry.definition as Record<string, unknown>;
-    const native = modelByKey.get(String(def.key));
-    if (native === undefined)
-      throw new ValidationError(`Modèle « ${String(def.key)} » supprimé : export impossible`);
-    def.label = native.label;
-    def.description = native.description;
-    def.intent = native.intent;
-    def.fields = native.fields;
-    def.statuses = native.statuses;
-    def.renderTemplate = native.renderTemplate;
-    def.instructions = native.instructions;
-    def.retrieval = native.retrieval;
-    entry.ownershipPolicy = native.ownershipPolicy ?? "shared";
-    entry.scope =
-      native.scopeMode === "restricted"
-        ? { mode: "restricted", links: ["self"] }
-        : { mode: "global" };
-    entry.defaultScope =
-      native.defaultScopeMode === "none"
-        ? { mode: "none" }
-        : native.defaultScopeMode === "restricted"
-          ? { mode: "restricted", links: ["self"] }
-          : { mode: "global" };
-  }
-  const config = await pgChatbotConfigRepository(pool, { bypassCache: true }).currentForLink(
-    org,
-    linkId,
-  );
-  if (config !== null) {
-    const nativeSources = config.informationSources?.dataSources?.models ?? {};
-    const specConfig = (project.config ?? {}) as Record<string, unknown>;
-    const specInfo = (specConfig.informationSources ?? {}) as Record<string, unknown>;
-    const specSources = ((specInfo.dataSources ?? {}) as Record<string, unknown>).models as
-      | Record<string, Record<string, unknown>>
-      | undefined;
-    if (specSources) {
-      const byKey = new Map(
-        specModels.map((entry) => [
-          String((entry.definition as Record<string, unknown>).key),
-          String(entry.ref),
-        ]),
-      );
-      const remapped: Record<string, Record<string, unknown>> = {};
-      for (const [key, value] of Object.entries(nativeSources)) {
-        const portableRef = byKey.get(key);
-        if (portableRef === undefined) {
-          diagnostics.push({
-            code: "source_model_omitted",
-            path: `/source/${key}`,
-            message: "Source modèle absente du contrat portable",
-          });
-          continue;
-        }
-        remapped[portableRef] = value as Record<string, unknown>;
-      }
-      if (specSources) {
-        specInfo.dataSources = {
-          ...(specInfo.dataSources as Record<string, unknown>),
-          models: remapped,
-        };
-      }
-      specConfig.informationSources = specInfo;
-    }
-  }
-  const nativeViews = await pgBusinessViewRepository(pool).list(org);
-  const specViews = Array.isArray(spec.businessViews)
-    ? (spec.businessViews as Record<string, unknown>[])
-    : [];
-  for (const view of specViews) {
-    const native = nativeViews.find((candidate) => candidate.title === view.title);
-    if (native && native.plan !== null) {
-      view.plan = native.plan;
-      view.testVariables = native.testVariables ?? {};
-      view.visualization = native.visualization ?? null;
-      view.parameterContractVersion =
-        native.parameterContractVersion ?? view.parameterContractVersion;
-    }
-  }
-  spec.records = [];
-  spec.project = project;
-  const report = {
-    complete: false,
-    warnings: [],
-    omissions: [
+    if (config === null || config.chatLinkId !== linkId)
+      throw new ValidationError("Configuration courante absente");
+    const templates = pgVisualTemplateRepository(db);
+    const models = pgFicheCollecteRepository(db, { bypassCache: true });
+    const privacy = pgConfidentialiteRepository(db);
+    const projection = await exportLinkDependencies(
       {
-        code: "records_not_exported",
-        path: "/records",
-        message: "Données métier/owner non exportées par défaut.",
+        templates,
+        privacy,
+        aiProviders: pgAiProviderRepository(db),
+        aiModels: pgAiProviderModelRepository(db),
+        webhooks: pgWebhookEndpointRepository(db),
       },
-    ],
-  } as unknown as Record<string, unknown>;
-  spec.exportReport = report;
-  const bundle = { format: "onir.project-bundle", formatVersion: 1, spec };
-  const text = JSON.stringify(bundle);
-  const parsed = parseProjectBundle(text);
-  if (!parsed.ok)
-    throw new ValidationError(
-      "Le projet contient une capacité non représentable dans le contrat portable.",
+      actor,
+      link,
+      {
+        includeAiPreference: true,
+        includeWebhooks: true,
+        includeAssets: false,
+        includeTemplatePackages: false,
+      },
+      { allowRegistered: true },
     );
-  // Ensure stable canonical round-trip bytes.
-  const canonical = JSON.stringify(JSON.parse(canonicalBundleJson(bundle)));
-  return { text: canonical, format: "onir.project-bundle", formatVersion: 1, diagnostics };
+    const channels = channelsForLink(link);
+    const extraModels: { modelId: string; modelVersion: number }[] = [];
+    if (link.profileModelId) {
+      const profile = await models.findById(org, link.profileModelId);
+      if (!profile) throw new ValidationError("Modèle de profil supprimé");
+      extraModels.push({ modelId: profile.id, modelVersion: profile.version });
+    }
+    const viewRows = await db.query<{
+      view_id: string;
+      title: string;
+      question: string;
+      plan: unknown;
+      scope: unknown;
+      test_variables: unknown;
+      runtime_defaults: unknown;
+      visualization: unknown;
+      parameter_contract_version: number | null;
+      attachment_id: string;
+      enabled: boolean;
+      surfaces: string[];
+      parameter_bindings: unknown;
+      exposed_columns: string[];
+      cache_ttl_seconds: number;
+      contract_key: string;
+      surface: "page" | "widget";
+      template_version_id: string;
+    }>(
+      `SELECT v.id AS view_id, v.title, v.question, v.plan, v.scope, v.test_variables,
+              v.runtime_defaults, v.visualization, v.parameter_contract_version,
+              a.id AS attachment_id, a.enabled, a.surfaces, a.parameter_bindings,
+              a.exposed_columns, a.cache_ttl_seconds, b.contract_key, b.surface,
+              b.template_version_id
+         FROM business_view_attachments a
+         JOIN business_views v ON v.id=a.business_view_id AND v.organization_id=a.organization_id
+         JOIN template_business_view_bindings b ON b.attachment_id=a.id
+          AND b.organization_id=a.organization_id AND b.link_id=a.chat_link_id
+          AND b.published_at IS NOT NULL
+        WHERE a.organization_id=$1 AND a.chat_link_id=$2 AND v.status='active'
+        ORDER BY v.id, b.surface, b.contract_key`,
+      [org, linkId],
+    );
+    const allModels = await models.list(org);
+    for (const row of viewRows.rows) {
+      const scope = row.scope as { type?: string; ids?: string[] } | null;
+      if (!scope || !Array.isArray(scope.ids))
+        throw new ValidationError("Périmètre de vue non portable");
+      for (const id of scope.ids) {
+        const found = allModels.find((m) => m.id === id);
+        if (!found) throw new ValidationError("Modèle de vue supprimé");
+        extraModels.push({ modelId: found.id, modelVersion: found.version });
+      }
+    }
+    const projected = await exportTemplateBindings(
+      {
+        templates,
+        fiches: pgTemplateFicheBindingRepository(db),
+        businessViews: bundleViews(db),
+        models,
+      },
+      actor,
+      link,
+      config,
+      projection,
+      undefined,
+      { allowOwner: true, extraModels },
+    );
+    const graph = projected.graph;
+    const bindings: Record<string, unknown>[] = projected.bindings
+      .filter((binding) => binding.mode !== "business_view")
+      .map((binding) => binding as Record<string, unknown>);
+    const businessViews: Record<string, unknown>[] = [];
+    const attachments: Record<string, unknown>[] = [];
+    const seenView = new Map<string, string>();
+    for (const row of viewRows.rows) {
+      const scope = row.scope as { ids: string[] };
+      const scopeModels = scope.ids.map((id) => {
+        const model = allModels.find((m) => m.id === id);
+        if (!model) throw new ValidationError("Modèle de vue supprimé");
+        return {
+          id: model.id,
+          key: model.key,
+          ownership_policy:
+            model.ownershipPolicy === "owner" ? ("owner" as const) : ("shared" as const),
+        };
+      });
+      const portablePlan = portableBusinessViewPlan(row.plan, scopeModels);
+      if (portablePlan === null) throw new ValidationError("Plan de vue non portable");
+      let viewRef = seenView.get(row.view_id);
+      if (viewRef === undefined) {
+        viewRef = `view-${businessViews.length + 1}`;
+        seenView.set(row.view_id, viewRef);
+        businessViews.push({
+          ref: viewRef,
+          title: row.title,
+          question: row.question,
+          scope: portablePlan.models.map((m) => ({
+            modelRef: m.key,
+            modelVersionRef: `${m.key}-v1`,
+          })),
+          parameterContractVersion: row.parameter_contract_version ?? 1,
+          plan: portablePlan.plan,
+          visualization: row.visualization ?? null,
+        });
+      }
+      const attachmentRef = `attachment-${attachments.length + 1}`;
+      attachments.push({
+        ref: attachmentRef,
+        kind: "declared",
+        viewRef,
+        enabled: row.enabled,
+        surfaces: row.surfaces,
+        parameterBindings: row.parameter_bindings ?? [],
+        runtimeDefaults: row.runtime_defaults ?? {},
+        exposedColumns: row.exposed_columns ?? [],
+        cacheTtlSeconds: row.cache_ttl_seconds,
+      });
+      const channelProjection = projection.chatbot.channels[row.surface];
+      if (!channelProjection || channelProjection.templateRef === null)
+        throw new ValidationError("Template de binding de vue absent");
+      bindings.push({
+        mode: "business_view",
+        surface: row.surface,
+        templateRef: channelProjection.templateRef,
+        contractKey: row.contract_key,
+        attachmentRef,
+      });
+    }
+    const templateDeps: Record<string, unknown>[] = [];
+    for (const template of projection.templates) {
+      const surface = channels.page.visualTemplateId !== null ? "page" : "widget";
+      const nativeChannel = channels[surface];
+      const version =
+        nativeChannel.visualTemplateId !== null && nativeChannel.visualTemplateVersion !== null
+          ? await templates.findVersionForOrganization(
+              org,
+              nativeChannel.visualTemplateId,
+              nativeChannel.visualTemplateVersion,
+            )
+          : null;
+      if (version === null) throw new ValidationError("Template du projet introuvable");
+      templateDeps.push({
+        ref: template.ref,
+        publisherId: template.publisherId,
+        key: template.key,
+        version: template.version,
+        manifestSha256: packageManifestDigest(version.manifest),
+      });
+    }
+    let profileModelRef: string | null = null;
+    if (link.profileModelId) {
+      const profile = allModels.find((m) => m.id === link.profileModelId);
+      if (!profile) throw new ValidationError("Modèle de profil supprimé");
+      profileModelRef = profile.key;
+    }
+    const projectChannels = {
+      page: {
+        ...projection.chatbot.channels.page,
+        templateRef: projection.chatbot.channels.page.templateRef,
+      },
+      widget: {
+        ...projection.chatbot.channels.widget,
+        templateRef: projection.chatbot.channels.widget.templateRef,
+      },
+    };
+    const quota = link.quotas ?? DEFAULT_CHAT_LINK_QUOTA;
+    const legacySources = {
+      kind: "explicit",
+      flags: { connaissances: false, phototheque: false, lien: false },
+      fiches: {
+        enabled: false,
+        modelRefs: [],
+        statusMode: "all",
+        fixedStatusKeys: [],
+        sortMode: "relevance",
+        label: "Fiches",
+        usageHint: "",
+        matchMode: "strict",
+      },
+      connaissances: { enabled: false, selection: { mode: "selected", refs: [] }, maxEntries: 10 },
+      medias: {
+        enabled: false,
+        types: ["photo"],
+        selection: { mode: "selected", refs: [] },
+        access: "on_demand",
+        maxResults: 3,
+      },
+      modelSources: null,
+    };
+    const spec = {
+      specVersion: 1,
+      metadata: { name: link.label, description: "Projet exporté", language: "fr" },
+      project: {
+        label: link.label,
+        type: link.type,
+        orientation: null,
+        activationRequested: false,
+        expiresAt: link.expiresAt,
+        quotas: {
+          maxFiches: quota.maxFiches,
+          maxTokens: quota.maxTokens,
+          tokenResetMode: quota.tokenResetMode,
+          tokenResetDays: quota.tokenResetDays,
+        },
+        ai: projection.chatbot.ai,
+        userStateEnabled: link.userStateEnabled,
+        channels: projectChannels,
+        registration: {
+          kind: "explicit",
+          approvalRequired: link.registrationRequiresApproval === true,
+          twoFactorRequired: link.registrationTwoFactorRequired === true,
+          profileModelRef,
+        },
+        legacySources,
+        config: {
+          ...graph.config,
+          fiches: graph.recordSnapshots,
+          dataSelection: { mode: "all", ficheIds: [] },
+          searchTool: undefined,
+        },
+      },
+      dependencies: {
+        templates: templateDeps,
+        models: graph.models,
+        modelVersions: graph.modelVersions,
+        privacyPolicies: projection.privacyPolicies,
+        assets: projection.assets,
+        recordReferences: graph.recordReferences,
+        secrets: projection.secrets,
+        sourceResources: [],
+      },
+      records: [],
+      bindings,
+      webhooks: projection.webhooks,
+      businessViews,
+      attachments,
+    };
+    const bundle = { format: "onir.project-bundle", formatVersion: 1, spec };
+    const text = JSON.stringify(bundle);
+    const checked = parseProjectBundle(text);
+    if (!checked.ok)
+      throw new ValidationError(
+        "Le projet contient une capacité non représentable dans le contrat portable.",
+      );
+    return {
+      text,
+      format: "onir.project-bundle" as const,
+      formatVersion: 1 as const,
+      diagnostics: projection.omissions.map((o) => ({
+        code: o.code,
+        path: o.path,
+        message: o.message,
+      })),
+    };
+  });
 }

@@ -100,6 +100,7 @@ export async function exportConfigurationGraph(
   config: ChatbotConfig,
   additionalModels: readonly { modelId: string; modelVersion: number }[] = [],
   recordDefinitions: readonly TemplateDefinition[] = [],
+  options: Readonly<{ allowOwner?: boolean }> = {},
 ) {
   assertCan(actor, "links:export");
   assertCan(actor, "links:list");
@@ -148,7 +149,7 @@ export async function exportConfigurationGraph(
     return register(model);
   }
   async function visit(model: FicheCollecte, ancestors: string[] = []): Promise<void> {
-    if (model.ownershipPolicy === "owner")
+    if (model.ownershipPolicy === "owner" && options.allowOwner !== true)
       throw new ValidationError("Export d’un modèle individuel non pris en charge");
     if (ancestors.includes(model.key) || ancestors.length > 3)
       throw new ValidationError("Composition de modèles non portable");

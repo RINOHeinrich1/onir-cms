@@ -1823,19 +1823,18 @@ reste liée à la session authentifiée courante. Le contrat portable v1,
 les droits natifs et les protections C3 restent inchangés. Voir la passation
 UI05-R2 pour les preuves et les limites de qualification.
 
-### UI05-R3 — Export/import portable (incrément initial)
+### UI05-R3 — Export/import portable (projecteur natif courant)
 
-- Export `POST /api/links/[id]/export/project` : JSON `onir.project-bundle` v1
-  depuis état natif courant superposé à la génération canonique persistée ;
-  records/owner exclus par défaut (omission explicite) ; erreurs explicites sur
-  ressource supprimée ; permissions `links:export`/`project:read`.
-- Import : `POST /api/project-bundles/commit` réutilise
-  `commitFinalProjectPlan` en forçant `route="bundle_import"` (jamais
-  `ai_creation` fourni par le client), plan/reçu via
-  `/api/project-bundles/plan/final` ; aucune activation automatique ni
-  contournement des permissions natives.
+- Export `POST /api/links/[id]/export/project` : projection `onir.project-bundle`
+  v1 depuis snapshot natif `REPEATABLE READ READ ONLY` tenant
+  (`withBundleReadSnapshot`, repositories transactionnels), sans dépendance aux
+  tables R2 (`project_creations`/`project_spec_generations`). Réutilise les
+  projecteurs historiques avec options explicites (`allowOwner`/`allowRegistered`)
+  sans modifier le refus V1 registered ; empreinte manifeste native ; vues,
+  attachements et bindings lus par identifiants/scope natifs rattachés au lien.
+- Import `POST /api/project-bundles/commit` : `route="bundle_import"` forcée,
+  plan/reçu via `/api/project-bundles/plan/final`, aucune activation automatique.
 - Guide agent externe : `docs/project-bundle-v1-format.md`.
-- Limites : round-trip deux organisations S1–S4 non qualifié dans ce lot ;
-  projection complète des projets hors parcours R2 et des capacités avancées
-  (records/assets/packages/vues natives réutilisées) différée ; V1 standard
-  conservé (refus registered maintenu). Réserves S3/BFCache conservées.
+- Limites : round-trips deux organisations S1–S4 non exécutés dans ce lot ;
+  records/assets/packages et UI d'import projet restent différés ; aucune
+  déclaration PASS sans exécution. Réserves S3/BFCache conservées.
