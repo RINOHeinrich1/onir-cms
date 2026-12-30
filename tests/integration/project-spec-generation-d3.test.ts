@@ -23,6 +23,7 @@ import {
   importedRow,
   recommendation,
 } from "../helpers/project-template-catalog";
+import { ficheContract } from "../helpers/project-views";
 import { addMembership, makeOrganization, makeUser, setupDb, testDatabaseUrl } from "./helpers/db";
 
 const SECRET_API_KEY = "sk-d3-secret-provider-key";
@@ -501,6 +502,12 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
       unknownAttempts: 0,
       attemptCount: 1,
     });
+    expect(result.coverage.complete).toBe(true);
+    expect(result.coverage.blocking).toEqual([]);
+    expect(result.coverage.capabilities).toEqual([
+      { capability: "assistant", covered: true, reason: null },
+      { capability: "knowledge", covered: true, reason: null },
+    ]);
     expect(requests).toHaveLength(1);
     const after = await owner.query<Record<string, number>>(
       `SELECT
@@ -973,6 +980,12 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
             },
           ],
           security: { approvalRequired: true, twoFactorRequired: true },
+          decisions: {
+            surface: "page",
+            identificationMode: "registered",
+            ownershipPolicy: "owner",
+            profileModelKey: "profil-client",
+          },
         },
       }),
     );
@@ -1009,6 +1022,8 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     expect(spec.records).toEqual([]);
     expect(spec.dependencies.secrets).toEqual([]);
     expect(spec.webhooks).toEqual([]);
+    expect(complete.coverage.complete).toBe(true);
+    expect(complete.coverage.decisions.every((decision) => decision.consistent)).toBe(true);
   });
 
   it("refuse template inconnu, incompatible/désactivé ou sans droit d'installation, et permissions insuffisantes", async () => {
@@ -1446,5 +1461,481 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     expect(lossReplay.replayed).toBe(true);
     expect(lossReplay.bundle).toEqual(recovered.bundle);
     expect(requests).toHaveLength(1);
+  });
+
+  it("structure les décisions d'accès/canal/identification/propriété et bloque contradictions/rétrogradations", async () => {
+    const fixture = await makeFixture();
+    await seedTemplate({
+      key: "decision-d3",
+      org: fixture.org,
+      assignedTo: fixture.org,
+      extra: {
+        capabilities: ["messages", "modelForm", "theme"],
+        identificationModes: ["anonyme", "anonymous", "contact", "registered"].filter(
+          (m) => m === "anonymous",
+        ),
+        recommendation: { scope: "generalist", orientations: ["assistant"] },
+      },
+    });
+    await seedTemplate({
+      key: "decision-registered-d3",
+      org: fixture.org,
+      assignedTo: fixture.org,
+      extra: {
+        capabilities: ["messages", "modelForm", "theme"],
+        identificationModes: ["anonymous", "contact", "registered"],
+        recommendation: { scope: "generalist", orientations: ["assistant"] },
+      },
+    });
+    await frame(
+      fixture,
+      framingOutput({
+        criteria: { identificationMode: "registered", requiredCapabilities: ["messages"] },
+        capabilities: ["assistant", "registered_users"],
+        openQuestions: [
+          {
+            id: "q1",
+            question: "Quel mode d'identification pour les utilisateurs ?",
+            affects: "security",
+            why: "L'identification change les accès et le profil.",
+          },
+        ],
+      }),
+    );
+    // Réponse modifiant l'identification sans décision structurée : recadrage requis, aucun appel IA.
+    const unstructured = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      generationInput(fixture, "decision-registered-d3", {
+        confirmations: {
+          answers: [
+            {
+              questionId: "q1",
+              answer: "Les utilisateurs doivent rester anonymes.",
+              confirmed: true,
+            },
+          ],
+          assumptions: [],
+          security: { approvalRequired: true, twoFactorRequired: true },
+        },
+      }),
+    );
+    expect(unstructured.status).toBe("blocked");
+    expect(unstructured.diagnostics.map((d) => d.code)).toContain("structured_decision_required");
+    expect(requests).toHaveLength(0);
+
+    // Décision structurée contradictoire avec la réponse : refus, aucune rétrogradation silencieuse.
+    const contradiction = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      generationInput(fixture, "decision-registered-d3", {
+        confirmations: {
+          answers: [
+            {
+              questionId: "q1",
+              answer: "Les utilisateurs doivent rester anonymes.",
+              confirmed: true,
+            },
+          ],
+          assumptions: [],
+          security: { approvalRequired: true, twoFactorRequired: true },
+          decisions: { identificationMode: "registered" },
+        },
+      }),
+    );
+    expect(contradiction.status).toBe("blocked");
+    expect(contradiction.diagnostics.map((d) => d.code)).toContain(
+      "framing_decision_contradiction",
+    );
+    expect(requests).toHaveLength(0);
+
+    // Décision structurée différente des critères de catalogue : recadrage requis.
+    const changedAccess = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      generationInput(fixture, "decision-registered-d3", {
+        confirmations: {
+          answers: [
+            {
+              questionId: "q1",
+              answer: "Les utilisateurs doivent rester anonymes.",
+              confirmed: true,
+            },
+          ],
+          assumptions: [],
+          security: { approvalRequired: true, twoFactorRequired: true },
+          decisions: { identificationMode: "anonymous" },
+        },
+      }),
+    );
+    expect(changedAccess.status).toBe("blocked");
+    expect(changedAccess.diagnostics.map((d) => d.code)).toContain("reframing_required");
+    expect(requests).toHaveLength(0);
+
+    // Contradiction de propriété : décision shared alors que le brouillon owner
+    // est conservé tel quel et bloqué (jamais de downgrade silencieux).
+    const ownerFixture = await makeFixture();
+    await seedTemplate({
+      key: "owner-contradiction",
+      org: ownerFixture.org,
+      assignedTo: ownerFixture.org,
+      extra: {
+        capabilities: ["messages", "modelForm", "theme"],
+        identificationModes: ["registered"],
+        recommendation: { scope: "generalist", orientations: ["assistant"] },
+      },
+    });
+    await frame(
+      ownerFixture,
+      framingOutput({
+        criteria: { identificationMode: "registered", requiredCapabilities: ["messages"] },
+        capabilities: ["assistant", "registered_users"],
+      }),
+    );
+    handler = respond(
+      draftOutput({
+        project: { privacy: { titre: "Confidentialité", texte: "Texte synthétique.", lien: "" } },
+        models: [
+          {
+            key: "profil-client",
+            label: "Profil",
+            description: "Profil synthétique",
+            intent: "Profil",
+            fields: [{ name: "nom", label: "Nom", type: "text", required: true }],
+            statuses: [],
+            renderTemplate: "{{nom}}",
+            instructions: "",
+            ownershipPolicy: "shared",
+            role: "profile",
+          },
+          {
+            key: "donnees-privees",
+            label: "Données privées",
+            description: "Données privées synthétiques",
+            intent: "Collecter en privé",
+            fields: [{ name: "note", label: "Note", type: "text", required: true }],
+            statuses: [],
+            renderTemplate: "{{note}}",
+            instructions: "",
+            ownershipPolicy: "owner",
+            role: null,
+          },
+        ],
+        sources: [
+          {
+            modelKey: "donnees-privees",
+            enabled: true,
+            mode: "all",
+            fieldUsage: { note: "context" },
+          },
+        ],
+      }),
+      80,
+      50,
+      30,
+    );
+    const blockedOwner = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      ownerFixture.actor,
+      generationInput(ownerFixture, "owner-contradiction", {
+        confirmations: {
+          answers: [],
+          assumptions: [],
+          security: { approvalRequired: true, twoFactorRequired: true },
+          decisions: { ownershipPolicy: "shared", profileModelKey: "profil-client" },
+        },
+      }),
+    );
+    expect(blockedOwner.status).toBe("blocked");
+    expect(blockedOwner.specValid).toBe(true);
+    expect(blockedOwner.bundle).not.toBeNull();
+    expect(blockedOwner.coverage.complete).toBe(false);
+    expect(
+      blockedOwner.coverage.blocking.some((gap) => gap.code === "decision_ownership_contradiction"),
+    ).toBe(true);
+    const ownerSpec = blockedOwner.bundle?.spec;
+    expect(
+      ownerSpec?.dependencies.models.find((m) => m.ref === "donnees-privees")?.ownershipPolicy,
+    ).toBe("owner");
+  });
+
+  it("génère et qualifie un binding natif fiche_model de catalogue produits sans vue métier de contournement", async () => {
+    const fixture = await makeFixture();
+    await seedTemplate({
+      key: "catalogue-produits-d3",
+      org: fixture.org,
+      assignedTo: fixture.org,
+      extra: {
+        capabilities: ["messages", "modelForm", "theme", "data"],
+        identificationModes: ["anonymous", "contact"],
+        recommendation: {
+          scope: "specialized",
+          orientations: ["website"],
+          useCases: ["Catalogue produits"],
+          keywords: ["produits", "catalogue"],
+        },
+        data: {
+          contracts: [
+            {
+              ...ficheContract(),
+              description: "Catalogue produits synthétique",
+            },
+          ],
+        },
+      },
+    });
+    await frame(
+      fixture,
+      framingOutput({
+        name: "Catalogue produits",
+        orientation: "website",
+        orientations: ["website"],
+        capabilities: ["website", "data_collection"],
+        criteria: {
+          surface: "page",
+          identificationMode: "anonymous",
+          requiredCapabilities: ["messages", "modelForm", "data"],
+          requiredContracts: [{ key: "products", version: 1, provider: "fiche_model" }],
+        },
+      }),
+    );
+    handler = respond(
+      draftOutput({
+        project: { label: "Catalogue produits synthétique", mission: "inform" },
+        models: [
+          {
+            key: "produits",
+            label: "Produits synthétiques",
+            description: "Catalogue synthétique",
+            intent: "Présenter les produits",
+            fields: [
+              { name: "nom", label: "Nom", type: "text", required: true },
+              { name: "prix", label: "Prix", type: "number", required: true },
+            ],
+            statuses: [],
+            renderTemplate: "# {{nom}} — {{prix}}",
+            instructions: "Données synthétiques uniquement.",
+            ownershipPolicy: "shared",
+            role: null,
+            retrieval: {
+              mode: "index",
+              indexFields: [{ name: "nom" }, { name: "prix" }],
+              maxCandidates: 40,
+              maxResults: 5,
+            },
+          },
+        ],
+        sources: [
+          {
+            modelKey: "produits",
+            enabled: true,
+            mode: "all",
+            fieldUsage: { nom: "context_and_source", prix: "context" },
+          },
+        ],
+        views: [],
+      }),
+      100,
+      60,
+      40,
+    );
+    // Ajoute ficheBindings au-dessus de la réponse standard (clé optionnelle).
+    const baseHandler = handler;
+    handler = (body, res, index) => {
+      void baseHandler;
+      json(res, 200, {
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                ...draftOutput({
+                  project: { label: "Catalogue produits synthétique", mission: "inform" },
+                  models: [
+                    {
+                      key: "produits",
+                      label: "Produits synthétiques",
+                      description: "Catalogue synthétique",
+                      intent: "Présenter les produits",
+                      fields: [
+                        { name: "nom", label: "Nom", type: "text", required: true },
+                        { name: "prix", label: "Prix", type: "number", required: true },
+                      ],
+                      statuses: [],
+                      renderTemplate: "# {{nom}} — {{prix}}",
+                      instructions: "Données synthétiques uniquement.",
+                      ownershipPolicy: "shared",
+                      role: null,
+                      retrieval: {
+                        mode: "index",
+                        indexFields: [{ name: "nom" }, { name: "prix" }],
+                        maxCandidates: 40,
+                        maxResults: 5,
+                      },
+                    },
+                  ],
+                  sources: [
+                    {
+                      modelKey: "produits",
+                      enabled: true,
+                      mode: "all",
+                      fieldUsage: { nom: "context_and_source", prix: "context" },
+                    },
+                  ],
+                  views: [],
+                }),
+                ficheBindings: [
+                  {
+                    contractKey: "products",
+                    surface: "page",
+                    modelKey: "produits",
+                    mapping: {
+                      collection: "items",
+                      item: {
+                        name: { kind: "field", field: "nom" },
+                        price: { kind: "field", field: "prix" },
+                      },
+                    },
+                    maxRows: 100,
+                  },
+                ],
+              }),
+            },
+            finish_reason: "stop",
+          },
+        ],
+        usage: { prompt_tokens: 60, completion_tokens: 40, total_tokens: 100 },
+      });
+    };
+    const result = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      generationInput(fixture, "catalogue-produits-d3"),
+    );
+    expect(result.status, JSON.stringify(result.coverage)).toBe("spec_valid");
+    expect(result.specValid).toBe(true);
+    expect(result.bundle).not.toBeNull();
+    const parsed = parseProjectBundle(JSON.stringify(result.bundle));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues));
+    expect(parsed.bundle.spec.businessViews).toEqual([]);
+    expect(parsed.bundle.spec.attachments).toEqual([]);
+    expect(parsed.bundle.spec.bindings).toEqual([
+      {
+        surface: "page",
+        templateRef: "template-main",
+        contractKey: "products",
+        mode: "fiche_model",
+        modelRef: "produits",
+        modelVersionRef: "produits-v1",
+        mapping: {
+          collection: "items",
+          item: {
+            name: { kind: "field", field: "nom" },
+            price: { kind: "field", field: "prix" },
+          },
+        },
+        maxRows: 100,
+      },
+    ]);
+    expect(result.coverage.complete).toBe(true);
+    expect(result.coverage.mandatoryContracts).toEqual([
+      { key: "products", version: 1, provider: "fiche_model", bound: true, via: "fiche-model-1" },
+    ]);
+    expect(
+      result.diagnostics.some(
+        (diagnostic) =>
+          diagnostic.code === "binding_fiche_model_mapping_required" ||
+          diagnostic.code === "binding_fiche_native_recompile_required",
+      ),
+    ).toBe(true);
+    // Preuve rouge/verte : le template déclare un contrat obligatoire ; sans
+    // binding fiche_model, la couverture est bloquante (aucune vue de contournement).
+    const missingFixture = await makeFixture();
+    await seedTemplate({
+      key: "catalogue-sans-binding-d3",
+      org: missingFixture.org,
+      assignedTo: missingFixture.org,
+      extra: {
+        capabilities: ["messages", "modelForm", "theme", "data"],
+        identificationModes: ["anonymous", "contact"],
+        data: { contracts: [{ ...ficheContract(), description: "Catalogue synthétique" }] },
+      },
+    });
+    await frame(
+      missingFixture,
+      framingOutput({
+        name: "Catalogue sans binding",
+        orientation: "website",
+        orientations: ["website"],
+        capabilities: ["website", "data_collection"],
+        criteria: {
+          surface: "page",
+          identificationMode: "anonymous",
+          requiredCapabilities: ["messages", "modelForm", "data"],
+          requiredContracts: [{ key: "products", version: 1, provider: "fiche_model" }],
+        },
+      }),
+    );
+    requests = [];
+    handler = respond(draftOutput({ project: { mission: "inform" } }), 70, 40, 30);
+    const missing = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      missingFixture.actor,
+      generationInput(missingFixture, "catalogue-sans-binding-d3"),
+    );
+    expect(missing.status).toBe("blocked");
+    expect(missing.specValid).toBe(true);
+    expect(missing.coverage.complete).toBe(false);
+    expect(missing.coverage.blocking.some((gap) => gap.code === "mandatory_contract_unbound")).toBe(
+      true,
+    );
+  });
+
+  it("signale toute capacité demandée non représentée comme couverture bloquante", async () => {
+    const fixture = await makeFixture();
+    await seedTemplate({
+      key: "coverage-d3",
+      org: fixture.org,
+      assignedTo: fixture.org,
+      extra: {
+        capabilities: ["messages", "knowledge"],
+        identificationModes: ["internal"],
+        recommendation: { scope: "generalist", orientations: ["assistant"] },
+      },
+    });
+    await frame(
+      fixture,
+      framingOutput({
+        capabilities: ["assistant", "knowledge", "webhooks"],
+      }),
+    );
+    handler = respond(draftOutput(), 90, 50, 40);
+    const result = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      generationInput(fixture, "coverage-d3"),
+    );
+    expect(result.status).toBe("blocked");
+    expect(result.specValid).toBe(true);
+    expect(result.bundle).not.toBeNull();
+    expect(parseProjectBundle(JSON.stringify(result.bundle)).ok).toBe(true);
+    expect(result.coverage.complete).toBe(false);
+    expect(result.coverage.capabilities).toEqual(
+      expect.arrayContaining([
+        { capability: "assistant", covered: true, reason: null },
+        { capability: "knowledge", covered: true, reason: null },
+        { capability: "webhooks", covered: false, reason: "capability_not_represented" },
+      ]),
+    );
+    expect(result.coverage.blocking).toEqual(
+      expect.arrayContaining([
+        {
+          code: "capability_not_covered",
+          path: "/coverage/capabilities/webhooks",
+          blocking: true,
+        },
+      ]),
+    );
+    expect(result.diagnostics.map((d) => d.code)).toContain("capability_not_covered");
   });
 });

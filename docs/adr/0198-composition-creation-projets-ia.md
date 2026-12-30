@@ -1478,3 +1478,67 @@ sans créer de deuxième moteur d'importation ni de provisioning.
   plan/reçu de provisioning ni activation. Réserves S3 conservées : PUT
   distant tardif après nettoyage et monopolisation des candidats du worker de
   récupération.
+
+### UI05-D3-FINAL — décisions structurées, bindings fiche_model et couverture
+
+- **A — Décisions utilisateur** : `confirmations.decisions` structuré
+  (`surface`, `identificationMode`, `ownershipPolicy`, `profileModelKey`)
+  complète les réponses/hypothèses/sécurité. Toute réponse qui touche l'accès,
+  l'identification, les canaux ou la propriété (mots-clés normalisés) exige la
+  décision structurée correspondante, sinon `structured_decision_required`
+  (recadrage). Une décision différente des critères de cadrage impose
+  `reframing_required` ; une réponse contradictoire avec la décision
+  structurée ou la sécurité confirmée (approbation/2FA) produit
+  `framing_decision_contradiction`/`security_decision_contradiction`. Une
+  capacité `registered_users` avec identification non registered exige aussi un
+  recadrage. Les rétrogradations registered→anonymous ou owner→shared sont
+  impossibles : les canaux/critères sont liés, le modèle owner reste owner, le
+  profil confirmé reste shared et `decision_ownership_contradiction` /
+  `decision_profile_contradiction` bloquent toute incohérence avec le brouillon.
+  Approbation, 2FA et profil confirmés sont conservés dans la registration.
+- **B — Bindings fiche_model** : le brouillon D3 accepte `ficheBindings`
+  (`contractKey` provider `fiche_model` uniquement, surface active, `modelKey`
+  généré, mapping portable validé récursivement — `field`/`meta`/`constant`/
+  `object`/`array`, refs `modelRef`/`modelVersionRef` uniquement sur les
+  modèles générés, `conditions`, `maxRows`) et l'assemble en binding natif
+  `mode='fiche_model'` avec `modelRef/modelVersionRef/mapping`. Les validateurs
+  natifs existants (`parseProjectBundle`, `validate-bundle` mapping,
+  `compileFicheMapping` via `previewProjectResolution`) valident champs,
+  contrat, schéma, conditions et provider. Aucune vue métier n'est créée pour
+  contourner un contrat `fiche_model` ; un template déclarant un contrat
+  `products` fiche_model est qualifié avec mapping produits réel (nom/prix) et
+  zéro businessView/attachment.
+- **C — Couverture fonctionnelle** : le résultat expose `specValid` (schéma +
+  validateurs) séparément de `coverage` (`complete`, `blocking`, `warnings`,
+  `capabilities[]`, `mandatoryContracts[]`, `decisions[]`). Sont vérifiés :
+  capacités demandées (assistant/public_chat/website/data_collection/
+  business_models/business_views/activity_monitoring/knowledge/registered_users
+  couvertes par template/contrats/modèles/sources/profil/sécurité ; media/
+  webhooks/notifications non représentés = `capability_not_covered`),
+  contrats obligatoires du template (`mandatory_contract_unbound` si non lié),
+  décisions structurées (`decision_ownership_*`, `decision_profile_*`). Une
+  spec schéma-valide mais à couverture incomplète retourne `status=blocked`,
+  `specValid=true`, `bundle` conservé, `coverage.complete=false` et les lacunes
+  dans `diagnostics` (aucun abandon silencieux). Les omissions de sécurité et
+  dépendances obligatoires sont bloquantes ; `resolved=false` et
+  `readyToProvision=false` restent distincts.
+- **D — Preuves** : tests D3 (10 tests, PostgreSQL réel runtime `onir_app`
+  NOBYPASSRLS, fournisseur HTTP déterministe) ajoutent rouge/vert : décision
+  structurée requise, contradiction de réponse, recadrage sur changement
+  d'identification, contradiction owner/shared sans downgrade silencieux,
+  binding fiche_model catalogue produits + contrat obligatoire non lié
+  bloquant, capacité non représentée bloquante, en plus des scénarios D3
+  existants (assistants, site, vues, registered/owner, template, isolation,
+  concurrence, reprise, comptabilité). Qualification DeepSeek réelle finale
+  locale synthétique : 1 appel réel `deepseek-flash` pour D3, prompt 1378 +
+  completion 2596 = 3974 tokens mesurés, journal=budget/allocation=3974,
+  rejeu sans appel/débit. Cumul D3 réel total (calibration antérieure incluse) :
+  8 appels réels, complétions cumulées 17009 tokens, prompts connus 3820,
+  minimum observé 20829 tokens (5 prompts de calibration antérieurs non
+  journalisés après reset DB) ; aucune clé dans logs/archives.
+- Réserves S3 conservées : PUT distant tardif après nettoyage et monopolisation
+  des candidats du worker de récupération. Limites D3 inchangées : pas
+  d'assets physiques/webhooks/secrets/records métier générés, média/webhooks/
+  notifications signalés non couverts et bloquants, vues nécessitant mappings
+  natifs signalés par les résolveurs, aucune installation/activation/plan/reçu/
+  endpoint public/D4.

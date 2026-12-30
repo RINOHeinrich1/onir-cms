@@ -57,6 +57,15 @@ export type ProjectSpecDraftView = Readonly<{
   }>;
 }>;
 
+export type ProjectSpecDraftFicheBinding = Readonly<{
+  contractKey: string;
+  surface: "page" | "widget";
+  modelKey: string;
+  mapping: Readonly<Record<string, unknown>>;
+  conditions?: readonly Readonly<Record<string, unknown>>[];
+  maxRows?: number;
+}>;
+
 export type ProjectSpecDraftSource = Readonly<{
   modelKey: string;
   enabled: boolean;
@@ -94,6 +103,7 @@ export type ProjectSpecGenerationDraft = Readonly<{
   models: readonly ProjectSpecDraftModel[];
   sources: readonly ProjectSpecDraftSource[];
   views: readonly ProjectSpecDraftView[];
+  ficheBindings: readonly ProjectSpecDraftFicheBinding[];
 }>;
 
 export type ProjectSpecGenerationAttemptUsage = Readonly<{
@@ -117,6 +127,34 @@ export type ProjectSpecGenerationAiProvenance = Readonly<{
   attempts: readonly ProjectSpecGenerationAttemptUsage[];
 }>;
 
+export type ProjectSpecCoverageGap = Readonly<{
+  code: string;
+  path: string;
+  blocking: true;
+}>;
+export type ProjectSpecCoverage = Readonly<{
+  complete: boolean;
+  blocking: readonly ProjectSpecCoverageGap[];
+  warnings: readonly { code: string; path: string }[];
+  capabilities: readonly Readonly<{
+    capability: string;
+    covered: boolean;
+    reason: string | null;
+  }>[];
+  mandatoryContracts: readonly Readonly<{
+    key: string;
+    version: number;
+    provider: "fiche_model" | "business_view";
+    bound: boolean;
+    via: string | null;
+  }>[];
+  decisions: readonly Readonly<{
+    decision: string;
+    consistent: boolean;
+    reason: string | null;
+  }>[];
+}>;
+
 export type ProjectSpecGenerationResult = Readonly<{
   version: 1;
   status: "blocked" | "spec_valid";
@@ -136,11 +174,13 @@ export type ProjectSpecGenerationResult = Readonly<{
   resolutionStatus: "blocked" | "choices_required" | null;
   previewHash: string | null;
   diagnostics: readonly ProjectResolutionDiagnostic[];
+  coverage: ProjectSpecCoverage;
   ai: ProjectSpecGenerationAiProvenance | null;
   replayed: boolean;
 }>;
 
 export type ProjectSpecGenerationDraftContext = Readonly<{
+  surface: "page" | "widget";
   templateContracts: readonly Readonly<{
     key: string;
     version: number;
@@ -174,6 +214,64 @@ function containsModelIdOtherThan(value: unknown, expected: string): boolean {
   if (value.kind === "field" && value.modelId !== undefined && value.modelId !== expected)
     return true;
   return Object.values(value).some((child) => containsModelIdOtherThan(child, expected));
+}
+
+function parseMappingItem(
+  raw: unknown,
+  modelKeys: ReadonlyMap<string, ProjectSpecDraftModel>,
+  depth: number,
+): boolean {
+  if (depth > 8 || !isRecord(raw)) return false;
+  for (const node of Object.values(raw)) {
+    if (!isRecord(node) || typeof node.kind !== "string") return false;
+    if (node.kind === "field") {
+      if (!exactKeys(node, ["kind", "field"], ["kind", "field"]) || typeof node.field !== "string")
+        return false;
+    } else if (node.kind === "meta") {
+      if (
+        !exactKeys(node, ["kind", "key"], ["kind", "key"]) ||
+        (node.key !== "id" && node.key !== "index")
+      )
+        return false;
+    } else if (node.kind === "constant") {
+      if (
+        !exactKeys(node, ["kind", "value"], ["kind", "value"]) ||
+        !["string", "boolean", "number"].includes(typeof node.value) ||
+        (typeof node.value === "number" && !Number.isFinite(node.value))
+      )
+        return false;
+    } else if (node.kind === "object" || node.kind === "array") {
+      if (
+        !exactKeys(
+          node,
+          ["kind", "field", "modelRef", "modelVersionRef", "item"],
+          ["kind", "field", "modelRef", "modelVersionRef", "item"],
+        ) ||
+        typeof node.field !== "string" ||
+        typeof node.modelRef !== "string" ||
+        typeof node.modelVersionRef !== "string" ||
+        !modelKeys.has(node.modelRef) ||
+        node.modelVersionRef !== `${node.modelRef}-v1` ||
+        !parseMappingItem(node.item, modelKeys, depth + 1)
+      )
+        return false;
+    } else return false;
+  }
+  return true;
+}
+
+function parseFicheMapping(
+  raw: unknown,
+  modelKeys: ReadonlyMap<string, ProjectSpecDraftModel>,
+): boolean {
+  if (
+    !isRecord(raw) ||
+    !exactKeys(raw, ["collection", "constants", "item"], ["collection", "item"])
+  )
+    return false;
+  if (typeof raw.collection !== "string" || raw.collection.trim() === "") return false;
+  if (raw.constants !== undefined && !isRecord(raw.constants)) return false;
+  return parseMappingItem(raw.item, modelKeys, 0);
 }
 
 function parseViewPlan(
@@ -241,7 +339,7 @@ export function parseProjectSpecGenerationDraft(
     !isRecord(raw) ||
     !exactKeys(
       raw,
-      ["metadata", "project", "models", "sources", "views"],
+      ["metadata", "project", "models", "sources", "views", "ficheBindings"],
       ["metadata", "project", "models", "sources", "views"],
     )
   ) {
@@ -754,7 +852,54 @@ export function parseProjectSpecGenerationDraft(
     }
   }
 
+  const ficheBindings: ProjectSpecDraftFicheBinding[] = [];
+  if (raw.ficheBindings !== undefined) {
+    if (!Array.isArray(raw.ficheBindings) || raw.ficheBindings.length > 20)
+      add("ficheBindings.list");
+    else {
+      for (const item of raw.ficheBindings) {
+        if (
+          !isRecord(item) ||
+          !exactKeys(
+            item,
+            ["contractKey", "surface", "modelKey", "mapping", "conditions", "maxRows"],
+            ["contractKey", "surface", "modelKey", "mapping"],
+          ) ||
+          typeof item.contractKey !== "string" ||
+          !context.templateContracts.some(
+            (contract) => contract.key === item.contractKey && contract.provider === "fiche_model",
+          ) ||
+          (item.surface !== "page" && item.surface !== "widget") ||
+          item.surface !== context.surface ||
+          typeof item.modelKey !== "string" ||
+          !modelKeys.has(item.modelKey) ||
+          !parseFicheMapping(item.mapping, modelKeys) ||
+          (item.conditions !== undefined &&
+            (!Array.isArray(item.conditions) ||
+              item.conditions.length > 20 ||
+              item.conditions.some((c) => !isRecord(c)))) ||
+          (item.maxRows !== undefined &&
+            (!Number.isInteger(item.maxRows) ||
+              (item.maxRows as number) < 1 ||
+              (item.maxRows as number) > 1_000))
+        ) {
+          add("ficheBindings.item");
+          continue;
+        }
+        ficheBindings.push({
+          contractKey: item.contractKey,
+          surface: item.surface,
+          modelKey: item.modelKey,
+          mapping: item.mapping as Record<string, unknown>,
+          ...(item.conditions === undefined
+            ? {}
+            : { conditions: item.conditions as Record<string, unknown>[] }),
+          ...(item.maxRows === undefined ? {} : { maxRows: item.maxRows as number }),
+        });
+      }
+    }
+  }
   if (errors.length > 0 || metadata === null || project === null)
     return { ok: false, errors: errors.length > 0 ? errors : ["draft.invalid"] };
-  return { ok: true, value: { metadata, project, models, sources, views } };
+  return { ok: true, value: { metadata, project, models, sources, views, ficheBindings } };
 }
