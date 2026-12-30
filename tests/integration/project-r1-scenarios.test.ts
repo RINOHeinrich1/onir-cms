@@ -1,0 +1,1037 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Pool } from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { type Actor, organizationOf } from "@/application/actor";
+import type { Session } from "@/application/ports/session-repository";
+import { frameProjectBrief } from "@/application/use-cases/project-bundle/frame-project-brief";
+import { generateProjectSpec } from "@/application/use-cases/project-bundle/generate-project-spec";
+import { confirmProjectCreationRevision } from "@/application/use-cases/project-bundle/project-creation-revisions";
+import { projectResourceRef } from "@/application/use-cases/project-bundle/project-framing-inventory";
+import { resolveProjectFinalPlan } from "@/application/use-cases/project-bundle/resolve-final-plan";
+import { mimeByExtension } from "@/domain/entities/visual-template";
+import { sessionSecret } from "@/infrastructure/config/app-secrets";
+import { pgAiUsageRepository } from "@/infrastructure/db/ai-usage-repository";
+import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
+import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
+import { pgOrganizationAiQuotaRepository } from "@/infrastructure/db/organization-ai-quota-repository";
+import { commitFinalProjectPlan } from "@/infrastructure/project-bundle/commit-final-plan";
+import { issueProjectPlanReceipt } from "@/infrastructure/project-bundle/plan-receipt";
+import { projectPreviewDependencies } from "@/infrastructure/project-bundle/preview-dependencies";
+import { pgProjectFramingDependencies } from "@/infrastructure/project-bundle/project-framing";
+import { pgProjectSpecGenerationDependencies } from "@/infrastructure/project-bundle/project-spec-generation";
+import { sealAiKey } from "@/lib/ai-crypto";
+import { functionalModel } from "../helpers/project-functional";
+import {
+  catalogManifest,
+  ENTRY,
+  importedRow,
+  recommendation,
+} from "../helpers/project-template-catalog";
+import { ficheContract, viewContract } from "../helpers/project-views";
+import { addMembership, makeOrganization, makeUser, setupDb, testDatabaseUrl } from "./helpers/db";
+
+const SECRET_API_KEY = "sk-r1-secret-provider-key";
+let owner: Pool;
+let runtime: Pool;
+let server: Server;
+let endpoint = "";
+let handler: (
+  body: Record<string, unknown>,
+  res: ServerResponse,
+  index: number,
+) => void | Promise<void>;
+let requests: Record<string, unknown>[] = [];
+let mediaDir = "";
+const previous = new Map<string, string | undefined>();
+const envKeys = [
+  "AI_PROVIDER_KEY",
+  "STORAGE_DRIVER",
+  "MEDIA_DIR",
+  "SESSION_SECRET",
+  "LINK_TOKEN_KEY",
+  "WEBHOOK_SECRET_KEY",
+  "ONIR_BUSINESS_VIEW_CHAT",
+  "ONIR_FICHE_OWNERSHIP",
+  "RUNTIME_CACHE_ENABLED",
+] as const;
+
+beforeAll(async () => {
+  const url = new URL(testDatabaseUrl());
+  if (
+    process.env.ONIR_UI05_R1_ALLOW_RESET !== "1" ||
+    url.pathname !== "/onir_ui05_r1_test" ||
+    !["127.0.0.1", "localhost"].includes(url.hostname)
+  )
+    throw new Error("Base locale jetable onir_ui05_r1_test et ONIR_UI05_R1_ALLOW_RESET=1 requis");
+  for (const key of envKeys) previous.set(key, process.env[key]);
+  process.env.AI_PROVIDER_KEY = "e".repeat(64);
+  process.env.STORAGE_DRIVER = "disk";
+  process.env.SESSION_SECRET = randomBytes(32).toString("hex");
+  process.env.LINK_TOKEN_KEY = "a".repeat(64);
+  process.env.WEBHOOK_SECRET_KEY = "b".repeat(64);
+  process.env.ONIR_BUSINESS_VIEW_CHAT = "true";
+  process.env.ONIR_FICHE_OWNERSHIP = "true";
+  process.env.RUNTIME_CACHE_ENABLED = "false";
+  mediaDir = await mkdtemp(join(tmpdir(), "onir-r1-"));
+  process.env.MEDIA_DIR = mediaDir;
+  server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+    try {
+      let raw = "";
+      for await (const chunk of req) raw += String(chunk);
+      const body = JSON.parse(raw) as Record<string, unknown>;
+      requests.push(body);
+      await handler(body, res, requests.length);
+    } catch {
+      if (!res.writableEnded) {
+        res.writeHead(500, { "content-type": "application/json" });
+        res.end('{"error":"test server"}');
+      }
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+  owner = await setupDb();
+  runtime = new Pool({ connectionString: testDatabaseUrl(), options: "-c role=onir_app", max: 8 });
+});
+afterAll(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await runtime?.end();
+  await owner?.end();
+  if (mediaDir) await rm(mediaDir, { recursive: true, force: true });
+  for (const [key, value] of previous) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+});
+beforeEach(async () => {
+  requests = [];
+  if (owner) {
+    await owner.query("DELETE FROM visual_template_assets");
+    await owner.query("DELETE FROM organization_visual_templates");
+    await owner.query("DELETE FROM visual_template_versions");
+    await owner.query("DELETE FROM visual_templates");
+  }
+  handler = (_body, res) => {
+    res.writeHead(500, { "content-type": "application/json" });
+    res.end('{"error":"no handler"}');
+  };
+});
+
+function json(res: ServerResponse, status: number, body: unknown): void {
+  if (res.writableEnded || res.destroyed) return;
+  res.writeHead(status, { "content-type": "application/json" });
+  res.end(typeof body === "string" ? body : JSON.stringify(body));
+}
+function respond(content: unknown, total = 100, prompt = 60, completion = 40) {
+  return (_body: Record<string, unknown>, res: ServerResponse) =>
+    json(res, 200, {
+      choices: [{ message: { content: JSON.stringify(content) }, finish_reason: "stop" }],
+      usage: { prompt_tokens: prompt, completion_tokens: completion, total_tokens: total },
+    });
+}
+
+type Fixture = {
+  org: string;
+  actor: Actor;
+  session: Session;
+  providerId: string;
+  model: string;
+  target: { organizationId: string; aiProviderId: string; aiModel: string; aiClusterId: null };
+  sessionId: string;
+};
+async function makeFixture(): Promise<Fixture> {
+  const org = await makeOrganization(owner, `R1 org ${randomUUID()}`);
+  const userId = await makeUser(owner, `${randomUUID()}@r1.test`);
+  await addMembership(owner, org, userId, "admin");
+  const actor: Actor = { id: userId, organizationId: org, role: "admin", isSuperAdmin: false };
+  const tokenHash = randomBytes(32).toString("hex");
+  const sessionRow = (
+    await owner.query<{ id: string }>(
+      "INSERT INTO sessions(token_hash,user_id,active_organization_id,expires_at) VALUES($1,$2,$3,now()+interval '1 hour') RETURNING id",
+      [tokenHash, userId, org],
+    )
+  ).rows[0]!;
+  const session: Session = {
+    id: sessionRow.id,
+    tokenHash,
+    userId,
+    activeOrganizationId: org,
+    expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+    createdAt: new Date().toISOString(),
+  };
+  const sealed = sealAiKey(SECRET_API_KEY);
+  const provider = (
+    await owner.query<{ id: string }>(
+      `INSERT INTO ai_providers (organization_id,label,preset,dialect,base_url,api_key_ciphertext,api_key_iv,api_key_tag,api_key_hint)
+       VALUES ($1,'R1 Provider','custom','openai',$2,$3,$4,$5,'hint') RETURNING id`,
+      [org, endpoint, sealed.ciphertext, sealed.iv, sealed.tag],
+    )
+  ).rows[0]!;
+  const model = "r1-model";
+  await owner.query(
+    `INSERT INTO ai_provider_models(organization_id,provider_id,model_id,label,source)
+     VALUES ($1,$2,$3,'R1 Model','manual')`,
+    [org, provider.id, model],
+  );
+  await pgAiUsageRepository(owner).setDefault(
+    org,
+    "assistant",
+    { kind: "model", providerId: provider.id, model },
+    null,
+  );
+  await pgOrganizationAiQuotaRepository(owner).saveLimits(org, {
+    maxChatbots: null,
+    maxTokens: 1_000_000,
+    maxMessages: null,
+    messageLimitPolicy: "block",
+    tokenResetMode: "manual",
+    tokenResetDays: null,
+    allocations: [
+      { target: { kind: "model", providerId: provider.id, model }, maxTokens: 1_000_000 },
+    ],
+  });
+  return {
+    org,
+    actor,
+    session,
+    providerId: provider.id,
+    model,
+    target: { organizationId: org, aiProviderId: provider.id, aiModel: model, aiClusterId: null },
+    sessionId: randomUUID(),
+  };
+}
+
+async function seedTemplate(options: {
+  org: string;
+  key: string;
+  capabilities?: string[];
+  identificationModes?: string[];
+  contracts?: unknown[];
+  widget?: boolean;
+}): Promise<{ templateId: string; versionId: string }> {
+  const baseUi = catalogManifest(options.key).ui;
+  const extra: Record<string, unknown> = {
+    capabilities: options.capabilities ?? ["messages", "knowledge"],
+    identificationModes: options.identificationModes ?? ["internal"],
+    recommendation: { ...recommendation },
+    ...(options.widget === true
+      ? {
+          ui: {
+            ...baseUi,
+            widget: {
+              entry: "index.js",
+              element: "r1-widget",
+              integrity: `sha256-${createHash("sha256").update(ENTRY).digest("base64")}`,
+              display: {
+                defaultPosition: "bottom-right",
+                allowedPositions: ["bottom-right", "bottom-left"],
+                closedSize: { width: 64, height: 64 },
+                openSize: { width: 420, height: 680 },
+                maxSize: { width: 520, height: 760 },
+              },
+            },
+          },
+        }
+      : {}),
+    ...(options.contracts === undefined
+      ? { data: undefined }
+      : { data: { contracts: options.contracts } }),
+  };
+  const raw = catalogManifest(options.key, extra);
+  const row = importedRow(options.key, {}, extra);
+  const template = (
+    await owner.query<{ id: string }>(
+      "INSERT INTO visual_templates(key,name,owner_organization_id,disabled_at) VALUES($1,$2,NULL,NULL) RETURNING id",
+      [options.key, row.name],
+    )
+  ).rows[0]!;
+  const version = (
+    await owner.query<{ id: string }>(
+      `INSERT INTO visual_template_versions(template_id,version,host_protocol,trust_level,mode,manifest,entry,integrity,health_status,disabled_at)
+       VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8,'ok',NULL) RETURNING id`,
+      [
+        template.id,
+        row.version,
+        row.hostProtocol,
+        row.trustLevel,
+        row.mode,
+        JSON.stringify(row.manifest),
+        row.entry,
+        row.integrity,
+      ],
+    )
+  ).rows[0]!;
+  await owner.query(
+    "INSERT INTO organization_visual_templates(organization_id,template_id) VALUES($1,$2)",
+    [options.org, template.id],
+  );
+  for (const [path, bytes, contentType] of [
+    [
+      "onirtech.template.json",
+      Buffer.from(JSON.stringify(raw)),
+      mimeByExtension("onirtech.template.json"),
+    ],
+    ["index.js", Buffer.from(ENTRY), mimeByExtension("index.js")],
+  ] as [string, Buffer, string][]) {
+    const storageKey = `${randomUUID()}.${path.endsWith(".json") ? "json" : "js"}`;
+    await writeFile(join(mediaDir, storageKey), bytes, { flag: "wx" });
+    await owner.query(
+      "INSERT INTO visual_template_assets(version_id,path,storage_key,sha256,size,mime) VALUES($1,$2,$3,$4,$5,$6)",
+      [
+        version.id,
+        path,
+        storageKey,
+        createHash("sha256").update(bytes).digest("hex"),
+        bytes.length,
+        contentType,
+      ],
+    );
+  }
+  return { templateId: template.id, versionId: version.id };
+}
+
+function framingOutput(
+  input: {
+    capabilities?: string[];
+    identificationMode?: string;
+    resourceIntents?: unknown[];
+    decisions?: unknown[];
+    requiredContracts?: unknown[];
+  } = {},
+) {
+  return {
+    brief: {
+      briefVersion: 1,
+      name: "Projet synthétique R1",
+      objective: "Répondre aux besoins synthétiques R1",
+      audience: "Équipe synthétique",
+      orientation: "assistant",
+      requestedCapabilities: input.capabilities ?? ["assistant", "knowledge"],
+      existingResourceRefs: [],
+      preferredTemplate: null,
+    },
+    framing: {
+      orientations: ["assistant"],
+      intentions: ["Obtenir un projet synthétique conforme"],
+      assumptions: [],
+      openQuestions: [],
+      unsupportedPromises: [],
+      feasibility: "supported",
+      criteria: {
+        surface: "page",
+        identificationMode: input.identificationMode ?? "internal",
+        requiredCapabilities: ["messages"],
+        requiredContracts: input.requiredContracts ?? [],
+      },
+      resourceIntents: input.resourceIntents ?? [
+        { ref: "connaissances", kind: "model", label: "Connaissances" },
+      ],
+      decisions: input.decisions ?? [
+        { kind: "set_model_ownership", modelRef: "connaissances", ownershipPolicy: "shared" },
+      ],
+    },
+  };
+}
+
+function draftOutput(
+  input: {
+    models?: unknown[];
+    reuse?: unknown[];
+    sources?: unknown[];
+    views?: unknown[];
+    ficheBindings?: unknown[];
+    project?: Record<string, unknown>;
+  } = {},
+) {
+  const baseProject = {
+    label: "Projet synthétique R1",
+    mission: "hybrid",
+    behaviorMode: "guided",
+    collectionMode: "ai",
+    systemPrompt: "Réponds de manière synthétique et conforme.",
+    simple: {
+      role: "Assistant synthétique",
+      objective: "Répondre aux demandes synthétiques",
+      language: { mode: "auto" },
+      tone: "neutre",
+      guardrails: [],
+      extraInstructions: "",
+    },
+    replyMaxTokens: 400,
+    fallback: { enabled: true, intro: "Bonjour", questions: [], showCollectionForm: true },
+    privacy: null,
+    templateParams: {},
+    ai: { mode: "preferred", preset: "custom", model: "r1-model", required: false },
+  };
+  return {
+    metadata: { name: "projet-r1", description: "Projet synthétique R1", language: "fr" },
+    project: { ...baseProject, ...(input.project ?? {}) },
+    models: input.models ?? [],
+    sources: input.sources ?? [],
+    views: input.views ?? [],
+    ficheBindings: input.ficheBindings ?? [],
+    ...(input.reuse === undefined ? {} : { reuse: input.reuse }),
+  };
+}
+
+async function frameAndConfirm(fixture: Fixture, framing: unknown) {
+  requests = [];
+  handler = respond(framing, 90, 50, 40);
+  const deps = pgProjectFramingDependencies(runtime);
+  const framed = await frameProjectBrief(deps, fixture.actor, {
+    sessionId: fixture.sessionId,
+    request: "Projet synthétique R1",
+    target: fixture.target,
+  });
+  const confirmed = await confirmProjectCreationRevision(deps, fixture.actor, {
+    sessionId: fixture.sessionId,
+    revisionId: framed.revision.id,
+    expectedRevision: framed.revision.revisionNumber,
+  });
+  return confirmed;
+}
+
+async function commitGenerated(fixture: Fixture, bundle: unknown) {
+  const deps = projectPreviewDependencies(true, runtime);
+  const supplied = new Map<string, Buffer>();
+  const sign = async (planHash: string) =>
+    issueProjectPlanReceipt(sessionSecret(), {
+      actor: fixture.actor,
+      sessionId: fixture.session.id,
+      planHash,
+    });
+  const first = await resolveProjectFinalPlan(
+    deps,
+    fixture.actor,
+    fixture.session.id,
+    JSON.stringify({ bundle, choices: [] }),
+    supplied,
+    sign,
+  );
+  if (!first.ok) throw new Error(`Initial: ${JSON.stringify(first.issues)}`);
+  const choices = first.draft.decisions.flatMap((decision) =>
+    decision.state === "choice_required"
+      ? decision.allowedActions.map((action) => ({ key: decision.key, action }))
+      : [],
+  );
+  const body = { bundle, basisHash: first.draft.basisHash, choices };
+  const review = await resolveProjectFinalPlan(
+    deps,
+    fixture.actor,
+    fixture.session.id,
+    JSON.stringify(body),
+    supplied,
+    sign,
+  );
+  if (!review.ok || review.plan.status !== "confirmation_required")
+    throw new Error(`Review: ${JSON.stringify(review.ok ? review.plan : review.issues)}`);
+  const confirmed = await resolveProjectFinalPlan(
+    deps,
+    fixture.actor,
+    fixture.session.id,
+    JSON.stringify({ ...body, confirmPlanHash: review.plan.planHash }),
+    supplied,
+    sign,
+  );
+  if (
+    !confirmed.ok ||
+    (confirmed.plan.status !== "ready" && confirmed.plan.status !== "confirmed_requires_secrets")
+  )
+    throw new Error(
+      `Confirmed: ${JSON.stringify(confirmed.ok ? confirmed.plan : confirmed.issues)}`,
+    );
+  const rawInput = {
+    bundle,
+    choices,
+    basisHash: first.draft.basisHash,
+    planHash: review.plan.planHash,
+    confirmation: confirmed.plan.confirmation,
+    idempotencyKey: randomUUID(),
+    secretValues: confirmed.plan.requiredSecretRefs.map((ref, i) => ({
+      ref,
+      value: `r1-secret-${i}`,
+    })),
+  };
+  const result = await commitFinalProjectPlan(runtime, fixture.actor, fixture.session, rawInput, {
+    route: "bundle_import",
+    supplied,
+  });
+  return { first, review, confirmed, rawInput, result };
+}
+
+describe("R1 — moteur de composition de bout en bout", () => {
+  it("S2 — assistant d'entreprise : réutilise un modèle existant sans doublon et conserve ses données", async () => {
+    const fixture = await makeFixture();
+    await seedTemplate({ org: fixture.org, key: "r1-s2-template" });
+    const sourceModel = await pgFicheCollecteRepository(owner, { bypassCache: true }).create(
+      fixture.org,
+      {
+        key: `connaissances-${randomUUID().slice(0, 8)}`,
+        label: "Base interne R1",
+        description: "Connaissances internes existantes",
+        intent: "Répondre avec les connaissances internes",
+        fields: functionalModel().fields,
+        statuses: [],
+        renderTemplate: functionalModel().renderTemplate,
+        instructions: "INSTRUCTIONS_NATIVES_A_CONSERVER",
+        ownershipPolicy: "shared",
+      },
+      null,
+    );
+    await pgFicheCollecteRepository(owner, { bypassCache: true }).setRetrieval(
+      fixture.org,
+      sourceModel.id,
+      functionalModel().retrieval!,
+    );
+    const sourceCurrent = (await pgFicheCollecteRepository(owner, { bypassCache: true }).findById(
+      fixture.org,
+      sourceModel.id,
+    ))!;
+    const existingFiche = await pgFicheRepository(owner).create(fixture.org, {
+      conversationId: null,
+      appUserId: null,
+      createdBy: null,
+      ficheCollecteId: sourceModel.id,
+      ficheKey: sourceCurrent.key,
+      scopeMode: "global",
+      data: { nom: "Produit existant", prix: 12, description: "Donnée existante" },
+    });
+    const inventory = await import(
+      "@/application/use-cases/project-bundle/project-framing-inventory"
+    ).then((module) => module);
+    const modelRef = inventory.projectResourceRef(fixture.org, "model", sourceModel.id);
+    const confirmed = await frameAndConfirm(
+      fixture,
+      framingOutput({
+        capabilities: ["assistant", "knowledge"],
+        resourceIntents: [{ ref: "base-interne", kind: "model", label: "Base interne" }],
+        decisions: [
+          { kind: "set_model_ownership", modelRef: "base-interne", ownershipPolicy: "shared" },
+        ],
+      }),
+    );
+    requests = [];
+    handler = respond(
+      draftOutput({
+        project: {
+          ai: { mode: "preferred", preset: "custom", model: "r1-model", required: false },
+        },
+        reuse: [{ resourceRef: modelRef, kind: "model", key: "base-interne" }],
+        sources: [
+          {
+            modelKey: "base-interne",
+            enabled: true,
+            mode: "all",
+            fieldUsage: { nom: "context_and_source", prix: "context", description: "excluded" },
+          },
+        ],
+      }),
+      80,
+      50,
+      30,
+    );
+    const generated = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      {
+        sessionId: fixture.sessionId,
+        revisionId: confirmed.revision.id,
+        selectedTemplate: {
+          publisherId: "onirtech",
+          key: "r1-s2-template",
+          version: "1.0.0",
+          confirmed: true,
+        },
+      },
+    );
+    expect(generated.status, JSON.stringify(generated.diagnostics)).toBe("spec_valid");
+    expect(generated.bundle?.spec.dependencies.models.map((m) => m.ref)).toContain(sourceModel.key);
+    const committed = await commitGenerated(fixture, generated.bundle);
+    expect(committed.result.projectId).toBeTruthy();
+    expect(committed.result.replayed).toBe(false);
+    const models = await pgFicheCollecteRepository(owner, { bypassCache: true }).list(fixture.org);
+    expect(models.filter((model) => model.key === sourceModel.key)).toHaveLength(1);
+    const fiches = await owner.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM fiches WHERE organization_id=$1 AND fiche_collecte_id=$2",
+      [fixture.org, sourceModel.id],
+    );
+    expect(fiches.rows[0]?.n).toBe(1);
+    const preserved = await pgFicheRepository(owner).findById(fixture.org, existingFiche.id);
+    expect(preserved?.data).toMatchObject({ nom: "Produit existant", prix: 12 });
+    const instructions = (
+      await owner.query<{ instructions: string }>(
+        "SELECT instructions FROM fiche_collectes WHERE organization_id=$1 AND id=$2",
+        [fixture.org, sourceModel.id],
+      )
+    ).rows[0];
+    expect(instructions?.instructions).toBe("INSTRUCTIONS_NATIVES_A_CONSERVER");
+    expect(organizationOf(fixture.actor)).toBe(fixture.org);
+  });
+  it("S1 — boutique : réutilise Produits, crée Commandes owner et profil registered sans doublon", async () => {
+    const fixture = await makeFixture();
+    await seedTemplate({
+      org: fixture.org,
+      key: "r1-s1-template",
+      capabilities: ["messages", "modelForm", "data", "theme"],
+      identificationModes: ["registered", "anonymous", "internal"],
+      contracts: [ficheContract()],
+    });
+    const productSource = await pgFicheCollecteRepository(owner, { bypassCache: true }).create(
+      fixture.org,
+      {
+        key: `produits-${randomUUID().slice(0, 8)}`,
+        label: "Produits existants",
+        description: "Catalogue produits existant",
+        intent: "Lister les produits",
+        fields: functionalModel().fields,
+        statuses: [],
+        renderTemplate: functionalModel().renderTemplate,
+        instructions: "INSTRUCTIONS_PRODUITS_NATIVES",
+        ownershipPolicy: "shared",
+      },
+      null,
+    );
+    await pgFicheCollecteRepository(owner, { bypassCache: true }).setRetrieval(
+      fixture.org,
+      productSource.id,
+      functionalModel().retrieval!,
+    );
+    const productRef = projectResourceRef(fixture.org, "model", productSource.id);
+    const confirmed = await frameAndConfirm(
+      fixture,
+      framingOutput({
+        capabilities: ["assistant", "data_collection", "registered_users"],
+        identificationMode: "registered",
+        requiredContracts: [{ key: "products", version: 1, provider: "fiche_model" }],
+        resourceIntents: [
+          { ref: "produits", kind: "model", label: "Produits" },
+          { ref: "commandes", kind: "model", label: "Commandes" },
+          { ref: "profil", kind: "model", label: "Profil" },
+        ],
+        decisions: [
+          { kind: "set_identification_mode", surface: "page", identificationMode: "registered" },
+          { kind: "set_registration_policy", approvalRequired: true, twoFactorRequired: true },
+          { kind: "set_profile_model", modelRef: "profil" },
+          { kind: "set_model_ownership", modelRef: "produits", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "commandes", ownershipPolicy: "owner" },
+          { kind: "set_model_ownership", modelRef: "profil", ownershipPolicy: "shared" },
+        ],
+      }),
+    );
+    requests = [];
+    handler = respond(
+      draftOutput({
+        reuse: [{ resourceRef: productRef, kind: "model", key: "produits" }],
+        models: [
+          {
+            key: "commandes",
+            label: "Commandes",
+            description: "Commandes privées synthétiques",
+            intent: "Collecter les commandes",
+            fields: [
+              { name: "client", label: "Client", type: "text", required: true },
+              { name: "quantite", label: "Quantité", type: "number", required: true },
+              { name: "statut", label: "Statut", type: "text", required: false },
+            ],
+            statuses: [],
+            renderTemplate: "{{client}} — {{quantite}}",
+            instructions: "Ne jamais exposer les commandes privées.",
+            ownershipPolicy: "owner",
+            role: null,
+            retrieval: {
+              mode: "index",
+              indexFields: [{ name: "client" }],
+              maxCandidates: 40,
+              maxResults: 5,
+            },
+          },
+          {
+            key: "profil",
+            label: "Profil",
+            description: "Profil synthétique",
+            intent: "Profil utilisateur",
+            fields: [{ name: "nom", label: "Nom", type: "text", required: true }],
+            statuses: [],
+            renderTemplate: "{{nom}}",
+            instructions: "",
+            ownershipPolicy: "shared",
+            role: "profile",
+          },
+        ],
+        ficheBindings: [
+          {
+            contractKey: "products",
+            surface: "page",
+            modelKey: "produits",
+            mapping: {
+              collection: "items",
+              item: {
+                name: { kind: "field", field: "nom" },
+                price: { kind: "field", field: "prix" },
+              },
+            },
+            maxRows: 50,
+          },
+        ],
+      }),
+      110,
+      70,
+      40,
+    );
+    const generated = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      {
+        sessionId: fixture.sessionId,
+        revisionId: confirmed.revision.id,
+        selectedTemplate: {
+          publisherId: "onirtech",
+          key: "r1-s1-template",
+          version: "1.0.0",
+          confirmed: true,
+        },
+      },
+    );
+    expect(generated.status, JSON.stringify(generated.diagnostics)).toBe("spec_valid");
+    const committed = await commitGenerated(fixture, generated.bundle);
+    expect(committed.result.projectId).toBeTruthy();
+    const models = await pgFicheCollecteRepository(owner, { bypassCache: true }).list(fixture.org);
+    expect(models.filter((model) => model.key === productSource.key)).toHaveLength(1);
+    const commandes = models.find((model) => model.key === "commandes");
+    expect(commandes?.ownershipPolicy).toBe("owner");
+    const profil = models.find((model) => model.key === "profil");
+    const profilRow = (
+      await owner.query<{ ownership_policy: string; default_scope_mode: string }>(
+        "SELECT ownership_policy, default_scope_mode FROM fiche_collectes WHERE organization_id=$1 AND key='profil'",
+        [fixture.org],
+      )
+    ).rows[0];
+    expect(profilRow).toEqual({ ownership_policy: "shared", default_scope_mode: "none" });
+    const link = (
+      await owner.query<Record<string, unknown>>("SELECT * FROM chat_links WHERE id=$1", [
+        committed.result.projectId,
+      ])
+    ).rows[0]!;
+    expect(link).toMatchObject({
+      actif: false,
+      identification_mode: "registered",
+      registration_requires_approval: true,
+      registration_two_factor_required: true,
+    });
+    expect(link.profile_model_id).toBe(profil?.id);
+    const binding = (
+      await owner.query<Record<string, unknown>>(
+        "SELECT * FROM template_fiche_data_bindings WHERE organization_id=$1 AND chat_link_id=$2",
+        [fixture.org, committed.result.projectId],
+      )
+    ).rows[0];
+    expect(binding).toBeTruthy();
+    expect(String(binding?.contract_key)).toBe("products");
+  });
+
+  it("S3 — observabilité : modèles, statuts, vue DSL avec filtre dynamique, visualisation et binding", async () => {
+    const fixture = await makeFixture();
+    await seedTemplate({
+      org: fixture.org,
+      key: "r1-s3-template",
+      capabilities: ["messages", "data"],
+      identificationModes: ["internal"],
+      contracts: [viewContract()],
+    });
+    const confirmed = await frameAndConfirm(
+      fixture,
+      framingOutput({
+        capabilities: ["business_views", "activity_monitoring"],
+        requiredContracts: [{ key: "sales", version: 1, provider: "business_view" }],
+        resourceIntents: [
+          { ref: "clients", kind: "model", label: "Clients" },
+          { ref: "ventes", kind: "model", label: "Ventes" },
+          { ref: "ventes-view", kind: "business_view", label: "Vue ventes" },
+        ],
+        decisions: [
+          { kind: "set_model_ownership", modelRef: "clients", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "ventes", ownershipPolicy: "shared" },
+        ],
+      }),
+    );
+    requests = [];
+    handler = respond(
+      draftOutput({
+        models: [
+          {
+            key: "clients",
+            label: "Clients",
+            description: "Clients synthétiques",
+            intent: "Référencer les clients",
+            fields: [{ name: "nom", label: "Nom", type: "text", required: true }],
+            statuses: [],
+            renderTemplate: "{{nom}}",
+            instructions: "Clients synthétiques.",
+            ownershipPolicy: "shared",
+            role: null,
+            retrieval: {
+              mode: "index",
+              indexFields: [{ name: "nom" }],
+              maxCandidates: 40,
+              maxResults: 5,
+            },
+          },
+          {
+            key: "ventes",
+            label: "Ventes",
+            description: "Ventes synthétiques",
+            intent: "Suivre les ventes",
+            fields: [
+              { name: "nom", label: "Client", type: "text", required: true },
+              { name: "montant", label: "Montant", type: "number", required: true },
+              { name: "statut", label: "Statut", type: "text", required: true },
+              {
+                name: "client",
+                label: "Fiche client",
+                type: "fiche",
+                ficheKey: "clients",
+                required: false,
+              },
+            ],
+            statuses: [
+              {
+                key: "payee",
+                label: "Payée",
+                order: 0,
+                color: "#22c55e",
+                isDefault: true,
+                archivedAt: null,
+              },
+            ],
+            renderTemplate: "{{nom}} — {{montant}}",
+            instructions: "Données synthétiques de suivi.",
+            ownershipPolicy: "shared",
+            role: null,
+            retrieval: {
+              mode: "index",
+              indexFields: [{ name: "nom" }],
+              maxCandidates: 40,
+              maxResults: 5,
+            },
+          },
+        ],
+        views: [
+          {
+            key: "ventes-view",
+            title: "Ventes par statut",
+            question: "Quelles ventes pour le statut choisi ?",
+            modelKey: "ventes",
+            parameterContractVersion: 1,
+            plan: {
+              dslVersion: 1,
+              kind: "plan",
+              plan: {
+                source: { modelId: "model:ventes" },
+                where: [
+                  {
+                    kind: "compare",
+                    op: "eq",
+                    left: { kind: "field", field: "statut" },
+                    right: { kind: "param", name: "statut" },
+                  },
+                ],
+                select: [
+                  { alias: "nom", expr: { kind: "field", field: "nom" } },
+                  { alias: "montant", expr: { kind: "field", field: "montant" } },
+                ],
+                parameters: [
+                  {
+                    name: "statut",
+                    type: "string",
+                    label: "Statut",
+                    required: false,
+                    allowedSources: ["runtime"],
+                  },
+                ],
+                orderBy: [{ target: "nom", direction: "asc" }],
+                limit: 50,
+              },
+              testVariables: { statut: "payee" },
+              runtimeDefaults: { statut: "payee" },
+            },
+            visualization: { version: 1, kind: "bar", x: "nom", y: "montant" },
+            binding: {
+              contractKey: "sales",
+              surface: "page",
+              attachment: {
+                enabled: true,
+                surfaces: ["page"],
+                parameterBindings: [{ parameter: "statut", source: "runtime" }],
+                runtimeDefaults: { statut: "payee" },
+                exposedColumns: ["nom", "montant"],
+                cacheTtlSeconds: 30,
+              },
+            },
+          },
+        ],
+      }),
+      120,
+      80,
+      40,
+    );
+    const generated = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      {
+        sessionId: fixture.sessionId,
+        revisionId: confirmed.revision.id,
+        selectedTemplate: {
+          publisherId: "onirtech",
+          key: "r1-s3-template",
+          version: "1.0.0",
+          confirmed: true,
+        },
+      },
+    );
+    expect(generated.status, JSON.stringify(generated.diagnostics)).toBe("spec_valid");
+    const committed = await commitGenerated(fixture, generated.bundle);
+    const view = (
+      await owner.query<Record<string, unknown>>(
+        "SELECT * FROM business_views WHERE organization_id=$1 AND title=$2",
+        [fixture.org, "Ventes par statut"],
+      )
+    ).rows[0]!;
+    expect(view).toBeTruthy();
+    expect(view.status).toBe("active");
+    expect(String(view.compiled_sql).length).toBeGreaterThan(0);
+    expect(JSON.stringify(view.plan)).toContain("statut");
+    const attachment = (
+      await owner.query<Record<string, unknown>>(
+        "SELECT * FROM business_view_attachments WHERE organization_id=$1 AND chat_link_id=$2",
+        [fixture.org, committed.result.projectId],
+      )
+    ).rows[0]!;
+    expect(attachment).toMatchObject({ business_view_id: view.id, enabled: true });
+    expect(
+      (
+        await owner.query(
+          "SELECT 1 FROM template_business_view_bindings WHERE organization_id=$1 AND link_id=$2 AND attachment_id=$3",
+          [fixture.org, committed.result.projectId, attachment.id],
+        )
+      ).rowCount,
+    ).toBe(1);
+    const linkedModels = await pgFicheCollecteRepository(owner, { bypassCache: true }).list(
+      fixture.org,
+    );
+    expect(linkedModels.filter((model) => model.key === "clients")).toHaveLength(1);
+    const ventes = (
+      await owner.query<{ id: string; statuses: unknown; fields: unknown }>(
+        "SELECT id, statuses, fields FROM fiche_collectes WHERE organization_id=$1 AND key='ventes'",
+        [fixture.org],
+      )
+    ).rows[0]!;
+    expect(JSON.stringify(ventes.statuses)).toContain("payee");
+    expect(JSON.stringify(ventes.fields)).toContain("clients");
+    const fiche = await pgFicheRepository(owner).create(fixture.org, {
+      conversationId: null,
+      appUserId: null,
+      createdBy: null,
+      ficheCollecteId: ventes.id,
+      ficheKey: "ventes",
+      scopeMode: "global",
+      data: { nom: "Client test", montant: 42, statut: "payee" },
+    });
+    expect(fiche.data).toMatchObject({ nom: "Client test", montant: 42, statut: "payee" });
+  });
+
+  it("S4 — projet hybride : site page et widget assistant actifs partageant modèle et template", async () => {
+    const fixture = await makeFixture();
+    await seedTemplate({
+      org: fixture.org,
+      key: "r1-s4-template",
+      capabilities: ["messages", "theme"],
+      identificationModes: ["internal", "anonymous"],
+      widget: true,
+    });
+    const confirmed = await frameAndConfirm(
+      fixture,
+      framingOutput({
+        capabilities: ["assistant", "website"],
+        identificationMode: "anonymous",
+        resourceIntents: [{ ref: "support", kind: "model", label: "Support" }],
+        decisions: [
+          { kind: "set_model_ownership", modelRef: "support", ownershipPolicy: "shared" },
+          {
+            kind: "set_identification_mode",
+            surface: "page",
+            identificationMode: "anonymous",
+          },
+          {
+            kind: "set_identification_mode",
+            surface: "widget",
+            identificationMode: "anonymous",
+          },
+        ],
+      }),
+    );
+    requests = [];
+    handler = respond(
+      draftOutput({
+        project: {
+          templateParams: { title: "Boutique hybride" },
+          channels: {
+            page: { enabled: true, theme: {} },
+            widget: { enabled: true, theme: {}, widgetConfig: {} },
+          },
+        },
+        models: [
+          {
+            key: "support",
+            label: "Support",
+            description: "Ressource partagée support",
+            intent: "Répondre aux demandes support",
+            fields: [{ name: "question", label: "Question", type: "textarea", required: true }],
+            statuses: [],
+            renderTemplate: "{{question}}",
+            instructions: "Répondre de façon synthétique.",
+            ownershipPolicy: "shared",
+            role: null,
+          },
+        ],
+      }),
+      80,
+      50,
+      30,
+    );
+    const generated = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      {
+        sessionId: fixture.sessionId,
+        revisionId: confirmed.revision.id,
+        selectedTemplate: {
+          publisherId: "onirtech",
+          key: "r1-s4-template",
+          version: "1.0.0",
+          confirmed: true,
+        },
+      },
+    );
+    expect(generated.status, JSON.stringify(generated.diagnostics)).toBe("spec_valid");
+    expect(generated.bundle?.spec.project.channels.page.enabled).toBe(true);
+    expect(generated.bundle?.spec.project.channels.widget.enabled).toBe(true);
+    const committed = await commitGenerated(fixture, generated.bundle);
+    const channels = (
+      await owner.query<Record<string, unknown>>(
+        "SELECT channel, enabled, identification_mode FROM chat_link_channels WHERE link_id=$1 ORDER BY channel",
+        [committed.result.projectId],
+      )
+    ).rows;
+    expect(channels).toEqual([
+      { channel: "page", enabled: true, identification_mode: "anonymous" },
+      { channel: "widget", enabled: true, identification_mode: "anonymous" },
+    ]);
+    const models = await pgFicheCollecteRepository(owner, { bypassCache: true }).list(fixture.org);
+    expect(models.filter((model) => model.key === "support")).toHaveLength(1);
+  });
+});

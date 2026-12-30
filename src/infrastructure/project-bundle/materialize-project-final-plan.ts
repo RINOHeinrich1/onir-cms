@@ -979,9 +979,7 @@ export const materializeProjectFinalPlanInTransaction: ProjectFinalCommitMateria
       !viewRow.parameterSemanticHash
     )
       throw new ConflictError("Contrat de vue invalide");
-    const definitions = ((
-      viewRow.plan as unknown as { parameters?: readonly BusinessViewParameterDefinition[] } | null
-    )?.parameters ?? []) as readonly BusinessViewParameterDefinition[];
+    const definitions = view.definition as unknown as readonly BusinessViewParameterDefinition[];
     const errors = validateAttachmentConfiguration({
       definitions,
       viewColumns: businessViewOutputColumns(viewRow.plan),
