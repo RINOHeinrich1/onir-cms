@@ -194,12 +194,12 @@ export async function readProjectBundleExport(
         }
         remapped[portableRef] = value as Record<string, unknown>;
       }
-      specSources
-        ? (specInfo.dataSources = {
-            ...(specInfo.dataSources as Record<string, unknown>),
-            models: remapped,
-          })
-        : undefined;
+      if (specSources) {
+        specInfo.dataSources = {
+          ...(specInfo.dataSources as Record<string, unknown>),
+          models: remapped,
+        };
+      }
       specConfig.informationSources = specInfo;
     }
   }
