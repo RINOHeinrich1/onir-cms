@@ -10,6 +10,7 @@ import {
 } from "@/domain/project-template-catalog";
 import type { TemplateParamType } from "@/domain/template-params";
 import type { TemplateRecommendation } from "@/domain/template-recommendation";
+import type { ProjectFramingChange } from "./creation-changes";
 import {
   effectiveCriteria,
   mergeProjectDecisions,
@@ -165,6 +166,10 @@ export type ProjectFramingResult = Readonly<{
   }>;
   ai: ProjectFramingAiProvenance;
   revision: ProjectFramingRevisionRef;
+  /** Évolutions explicites par rapport à la révision parente (présentées pour reconfirmation). */
+  changes: readonly ProjectFramingChange[];
+  /** Fonctionnalités différées explicitement acceptées lors de la confirmation. */
+  acceptedDeferred: readonly ProjectFramingUnsupportedPromise[];
   replayed: boolean;
 }>;
 

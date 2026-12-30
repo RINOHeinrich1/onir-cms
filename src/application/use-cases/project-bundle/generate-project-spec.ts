@@ -26,7 +26,10 @@ import {
   effectiveCriteria,
   type ProjectDecision,
 } from "@/domain/project-bundle/creation-decisions";
-import { revisionToFramingResult } from "@/domain/project-bundle/creation-revision";
+import {
+  deferredFeaturesAccepted,
+  revisionToFramingResult,
+} from "@/domain/project-bundle/creation-revision";
 import {
   type ProjectSpecGenerationAttemptUsage,
   type ProjectSpecGenerationDraft,
@@ -126,6 +129,7 @@ function blocked(
   extra: {
     generationHash?: string | null;
     framingRequestHash?: string | null;
+    revision?: ProjectSpecGenerationResult["revision"];
     manifestSha256?: string | null;
     ai?: ProjectSpecGenerationResult["ai"];
   } = {},
@@ -138,6 +142,7 @@ function blocked(
     readyToProvision: false,
     generationHash: extra.generationHash ?? null,
     framingRequestHash: extra.framingRequestHash ?? null,
+    revision: extra.revision ?? null,
     selectedTemplate: {
       publisherId: input.selectedTemplate.publisherId,
       key: input.selectedTemplate.key,
@@ -560,6 +565,10 @@ function evaluateCoverage(input: {
     (entry): entry is Extract<ProjectDecision, { kind: "set_registration_policy" }> =>
       entry.kind === "set_registration_policy",
   );
+  const warnings = framing.acceptedDeferred.map((entry, index) => ({
+    code: "deferred_feature_accepted",
+    path: `/coverage/deferredFeatures/${index}:${entry.requested}`,
+  }));
 
   const boundBusinessView = draft.views.some((view) => {
     if (!view.binding || !view.binding.attachment.enabled) return false;
@@ -781,7 +790,7 @@ function evaluateCoverage(input: {
   return {
     complete: blocking.length === 0,
     blocking,
-    warnings: [],
+    warnings,
     capabilities,
     mandatoryContracts,
     decisions: decisionChecks,
@@ -803,10 +812,13 @@ async function waitForCanonical(
   deps: ProjectSpecGenerationDependencies,
   key: ProjectSpecGenerationStoreKey,
   waitTimeoutMs: number,
+  verify: (result: ProjectSpecGenerationResult) => Promise<ProjectSpecGenerationResult> = async (
+    result,
+  ) => result,
 ): Promise<ProjectSpecGenerationResult> {
   const initial = await deps.store.inspect(key);
   if (initial !== null) {
-    if (initial.state === "completed") return { ...initial.result, replayed: true };
+    if (initial.state === "completed") return verify({ ...initial.result, replayed: true });
     if (initial.state === "failed") throw failureForCode(initial.failureCode);
   }
   const deadline = Date.now() + waitTimeoutMs;
@@ -816,7 +828,7 @@ async function waitForCanonical(
     );
     const next = await deps.store.inspect(key);
     if (next === null) continue;
-    if (next.state === "completed") return { ...next.result, replayed: true };
+    if (next.state === "completed") return verify({ ...next.result, replayed: true });
     if (next.state === "failed") throw failureForCode(next.failureCode);
   }
   throw new BadGatewayError(
@@ -848,8 +860,24 @@ export async function generateProjectSpec(
     input.revisionId,
   );
   if (revision === null) return blocked(input, [diag("confirmed_revision_required", "/revision")]);
+  const revisionRef = {
+    id: revision.id,
+    revisionNumber: revision.revisionNumber,
+    canonicalDigest: revision.canonicalDigest,
+    current: true,
+  } as const;
   const framingRequestHash = revision.framingRequestHash;
   const framing = revisionToFramingResult(revision, false);
+  if (revision.framing.feasibility === "unsupported")
+    return blocked(input, [diag("framing_refused", "/framing")], {
+      framingRequestHash,
+      revision: revisionRef,
+    });
+  if (!deferredFeaturesAccepted(revision))
+    return blocked(input, [diag("deferred_features_not_accepted", "/framing")], {
+      framingRequestHash,
+      revision: revisionRef,
+    });
 
   // 3) Revérifier le template sélectionné (droits, disponibilité, version, manifeste).
   const catalog = await listProjectTemplateCatalog(
@@ -867,6 +895,7 @@ export async function generateProjectSpec(
   if (entry === undefined)
     return blocked(input, [diag("selected_template_unknown", "/selectedTemplate")], {
       framingRequestHash,
+      revision: revisionRef,
     });
   const manifestSha256 = entry.manifestSha256;
   const templateBlocked: ProjectResolutionDiagnostic[] = [];
@@ -894,7 +923,11 @@ export async function generateProjectSpec(
   if (manifestSha256 === null)
     templateBlocked.push(diag("selected_template_manifest_missing", "/selectedTemplate"));
   if (templateBlocked.length > 0)
-    return blocked(input, templateBlocked, { framingRequestHash, manifestSha256 });
+    return blocked(input, templateBlocked, {
+      framingRequestHash,
+      revision: revisionRef,
+      manifestSha256,
+    });
 
   const versions = await deps.inventory.templates.listVisibleVersions(organizationId);
   const version = versions.find((candidate) =>
@@ -918,6 +951,7 @@ export async function generateProjectSpec(
   )
     return blocked(input, [diag("selected_template_stale", "/selectedTemplate")], {
       framingRequestHash,
+      revision: revisionRef,
       manifestSha256,
     });
   const manifest = validatedCatalogManifest(version);
@@ -929,6 +963,7 @@ export async function generateProjectSpec(
   )
     return blocked(input, [diag("selected_template_manifest_invalid", "/selectedTemplate")], {
       framingRequestHash,
+      revision: revisionRef,
       manifestSha256,
     });
   const storedRecommendation = framing.recommendations.find(
@@ -943,6 +978,7 @@ export async function generateProjectSpec(
   )
     return blocked(input, [diag("framing_stale_template_changed", "/selectedTemplate")], {
       framingRequestHash,
+      revision: revisionRef,
       manifestSha256,
     });
 
@@ -980,7 +1016,27 @@ export async function generateProjectSpec(
   };
   const reserved = await deps.store.reserve(storeKey, framingRequestHash);
   if (reserved.kind === "existing")
-    return waitForCanonical(deps, storeKey, input.waitTimeoutMs ?? DEFAULT_WAIT_MS);
+    return waitForCanonical(
+      deps,
+      storeKey,
+      input.waitTimeoutMs ?? DEFAULT_WAIT_MS,
+      async (result) => {
+        const stillCurrent = await deps.revisions.getConfirmedCurrent(
+          organizationId,
+          actor.id,
+          sessionId,
+          revision.id,
+        );
+        if (stillCurrent !== null) return result;
+        return {
+          ...result,
+          status: "blocked",
+          diagnostics: [...result.diagnostics, diag("revision_not_current", "/revision")],
+          revision: result.revision === null ? null : { ...result.revision, current: false },
+          replayed: true,
+        };
+      },
+    );
 
   const userContent = JSON.stringify({
     framing: {
@@ -1130,14 +1186,24 @@ export async function generateProjectSpec(
         attemptCount: attempted.length,
         attempts: attempted,
       };
+      const stillCurrent = await deps.revisions.getConfirmedCurrent(
+        organizationId,
+        actor.id,
+        sessionId,
+        revision.id,
+      );
+      const currentRef = { ...revisionRef, current: stillCurrent !== null } as const;
+      const revisionDiagnostics =
+        stillCurrent === null ? [diag("revision_not_current", "/revision")] : [];
       const result: ProjectSpecGenerationResult = {
         version: 1,
-        status: coverage.complete ? "spec_valid" : "blocked",
+        status: stillCurrent !== null && coverage.complete ? "spec_valid" : "blocked",
         specValid: true,
         resolved: false,
         readyToProvision: false,
         generationHash,
         framingRequestHash,
+        revision: currentRef,
         selectedTemplate: {
           publisherId: selected.publisherId,
           key: selected.key,
@@ -1148,7 +1214,7 @@ export async function generateProjectSpec(
         bundle: parsedBundle.bundle,
         resolutionStatus: preview.ok ? preview.preview.status : "blocked",
         previewHash: preview.ok ? preview.preview.previewHash : null,
-        diagnostics: [...previewDiagnostics, ...coverageDiagnostics],
+        diagnostics: [...previewDiagnostics, ...coverageDiagnostics, ...revisionDiagnostics],
         coverage,
         ai: aiProvenance,
         replayed: false,

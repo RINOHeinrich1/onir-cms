@@ -40,6 +40,7 @@ type RevisionRow = {
   provenance: unknown;
   canonical_digest: string;
   source_answer_hash: string | null;
+  deferred_accepted: unknown;
   created_at: Date;
   confirmed_at: Date | null;
 };
@@ -47,7 +48,7 @@ type RevisionRow = {
 const COLUMNS = `id, organization_id, actor_id, session_id, revision_number, status,
   parent_revision_id, framing_request_hash, request, brief, framing, decisions,
   resource_intents, criteria, recommendations, inventory_summary, ai, provenance,
-  canonical_digest, source_answer_hash, created_at, confirmed_at`;
+  canonical_digest, source_answer_hash, deferred_accepted, created_at, confirmed_at`;
 
 function revisionFromRow(row: RevisionRow): ProjectCreationRevision {
   const framing = {
@@ -74,6 +75,7 @@ function revisionFromRow(row: RevisionRow): ProjectCreationRevision {
     provenance: row.provenance as ProjectCreationRevisionProvenance,
     canonicalDigest: row.canonical_digest,
     sourceAnswerHash: row.source_answer_hash,
+    deferredAccepted: (row.deferred_accepted ?? []) as ProjectCreationRevision["deferredAccepted"],
     createdAt: row.created_at.toISOString(),
     confirmedAt: row.confirmed_at?.toISOString() ?? null,
   };
@@ -179,11 +181,12 @@ export function pgProjectCreationRevisionStore(pool: Pool): ProjectCreationRevis
           if (existing !== null) return { kind: "replayed", revision: revisionFromRow(existing) };
         }
         const latest = await current(client, input.organizationId, input.actorId, input.sessionId);
-        if (
-          input.expectedRevision !== null &&
-          (latest === null || latest.revision_number !== input.expectedRevision)
-        )
+        if (input.expectedRevision === null) {
+          if (latest !== null)
+            return { kind: "stale", currentRevisionNumber: latest.revision_number };
+        } else if (latest === null || latest.revision_number !== input.expectedRevision) {
           return { kind: "stale", currentRevisionNumber: latest?.revision_number ?? null };
+        }
         const nextNumber = (latest?.revision_number ?? 0) + 1;
         if (latest !== null)
           await client.query(
@@ -251,7 +254,8 @@ export function pgProjectCreationRevisionStore(pool: Pool): ProjectCreationRevis
           `UPDATE project_creation_revisions
               SET status='confirmed', confirmed_at=now(), superseded_at=NULL,
                   recommendations=COALESCE($5::jsonb, recommendations),
-                  inventory_summary=COALESCE($6::jsonb, inventory_summary)
+                  inventory_summary=COALESCE($6::jsonb, inventory_summary),
+                  deferred_accepted=COALESCE($7::jsonb, deferred_accepted)
             WHERE organization_id=$1 AND actor_id=$2 AND session_id=$3 AND id=$4
               AND status='proposed'
             RETURNING ${COLUMNS}`,
@@ -264,6 +268,9 @@ export function pgProjectCreationRevisionStore(pool: Pool): ProjectCreationRevis
             updates?.inventorySummary === undefined
               ? null
               : JSON.stringify(updates.inventorySummary),
+            updates?.deferredAccepted === undefined
+              ? null
+              : JSON.stringify(updates.deferredAccepted),
           ],
         );
         const row = updated.rows[0];

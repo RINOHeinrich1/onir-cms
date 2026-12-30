@@ -31,6 +31,8 @@ export function normalizeStoredFramingResult(raw: unknown): ProjectFramingResult
   const ai = result.ai;
   return {
     ...result,
+    changes: Array.isArray(result.changes) ? result.changes : [],
+    acceptedDeferred: Array.isArray(result.acceptedDeferred) ? result.acceptedDeferred : [],
     replayed: false,
     ai: {
       ...ai,

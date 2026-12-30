@@ -1631,3 +1631,64 @@ sans créer de deuxième moteur d'importation ni de provisioning.
   D4, pas d'extension générale de couverture, pas de publication/déploiement.
   Réserves S3 conservées : PUT distant tardif après nettoyage et monopolisation
   des candidats du worker de récupération.
+
+### UI05-D3-COVERAGE-PREPARATION — clarifications complètes, cycle de vie et matrice capacités
+
+- **A — Clarifications libres sur le contrat complet** : la réponse libre (FR/MG) ne se
+  limite plus à `{decisions, followUp}` ni aux quatre opérations de décision. Le LLM produit
+  une nouvelle proposition **complète** `ProjectFramingDraft` (`brief` + `framing`),
+  réutilisant strictement `parseProjectFramingOutput` et l'inventaire autorisé. Il peut faire
+  évoluer le brief (objectif, audience, capacités, ressources existantes, template préféré),
+  les intentions, les `resourceIntents` (ajout/mise à jour de ressource et champs métier dans
+  label/description), les critères, les décisions et les questions de suivi. Aucune
+  heuristique sémantique n'est réintroduite. Un diff déterministe
+  (`projectFramingChanges`) est persisté dans `provenance.changes` et exposé dans
+  `ProjectFramingResult.changes` : tout ajout/modification/suppression d'un besoin, d'une
+  ressource, d'un critère ou d'une décision est explicitement présenté avec `before/after`,
+  marqué `previouslyConfirmed` lorsque la révision parente était confirmée, et doit être
+  reconfirmé par une nouvelle révision. La révision parente et son historique sont conservés
+  (`status=superseded`), jamais réécrits ; le parent est référencé (`parent_revision_id`) et
+  la réponse conserve sa provenance D1 (`free_text_answer`, hash de réponse, coût).
+- **B — Cycle de vie des révisions** :
+  - Première révision : création avec `expectedRevision=null` acceptée uniquement en
+    l'absence de révision courante (sauf rejeu du même `framingRequestHash`) ;
+  - Recadrage : `frameProjectBrief` exige `expectedRevision` explicite, vérifie la révision
+    courante avant l'IA et applique le CAS en persistance ; `origin=reframing`, parent et
+    diff persistés ; une seconde demande avec une révision attendue obsolète est refusée
+    (`ConflictError`), sans écraser la révision gagnante ;
+  - Résultat D3 : `ProjectSpecGenerationResult.revision` associe `id`, `revisionNumber`,
+    `canonicalDigest` et `current`. La révision est revérifiée avant de compléter/retourner un
+    résultat ; si une révision plus récente l'a remplacée pendant l'IA, le résultat est
+    conservé comme historique mais marqué `status=blocked`, `revision.current=false`, avec
+    diagnostic `revision_not_current` — jamais présenté comme courant. Une génération avec un
+    ancien `revisionId` est bloquée (`confirmed_revision_required`) avant tout appel IA ;
+  - `unsupported` : refusé à la confirmation (`ValidationError`) et à la génération
+    (`framing_refused`), sans appel IA ;
+  - `partial` : confirmation uniquement avec acceptation explicite et exacte des
+    fonctionnalités différées (`acceptedDeferred`, libellés `requested` correspondant à
+    `unsupportedPromises`) ; acceptation persistée dans la révision
+    (`0189_project_creation_revision_lifecycle.sql`, `deferred_accepted`). D3 refuse un
+    cadrage partial non accepté (`deferred_features_not_accepted`) et expose les
+    fonctionnalités acceptées en avertissements de couverture
+    (`deferred_feature_accepted`) sans omission silencieuse. Les résultats D3 et la
+    comptabilisation D1 historiques restent conservés.
+- **C — Matrice exhaustive** : `docs/audits/UI05-D3-COVERAGE-MATRIX.md` documente, pour
+  chaque capacité native ONIR-CMS (templates/paramètres/confidentialité/projet/canaux/
+  identification/registered/owner/modèles/versions/données/assets/bindings fiche_model et
+  business_view/vues/attachements/connaissances/médias/webhooks/notifications/IA/quotas/
+  import-export/réutilisation/matérialisation), sa représentation `ProjectSpec`, la
+  génération directe D3, la réutilisation de ressource existante, la validation/résolution
+  native, la matérialisation effective, l'import/export, les limites/preuves et l'extension
+  nécessaire. Elle distingue explicitement le contrat représentable de ce que le moteur sait
+  réellement composer/matérialiser et sert d'arbitrage UI05-E/D4 ; aucune extension générale
+  des capacités n'est implémentée dans ce lot.
+- **D — Tests et limites** : tests PostgreSQL réels runtime `onir_app` NOBYPASSRLS et
+  fournisseur HTTP déterministe : évolution complète FR/MG (champs métier, ressource,
+  fonctionnalité, diff/provenance, confirmation), première révision unique + recadrage CAS +
+  historique, unsupported confirm/génération refusés, partial acceptation exacte/persistée +
+  warning D3 + partial non accepté bloqué, métadonnées de révision D3 et résultat obsolète
+  pendant l'IA jamais présenté comme courant, en plus de la non-régression D1/D2/D3. Aucun
+  nouvel appel DeepSeek réel n'est nécessaire ; le test réel existant reste gated. Aucun D4,
+  aucune extension générale de couverture, aucune création effective, aucun endpoint public,
+  aucune publication ni déploiement. Réserves S3 conservées : PUT distant tardif après
+  nettoyage et monopolisation des candidats du worker de récupération.

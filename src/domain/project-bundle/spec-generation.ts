@@ -155,6 +155,13 @@ export type ProjectSpecCoverage = Readonly<{
   }>[];
 }>;
 
+export type ProjectSpecGenerationRevisionRef = Readonly<{
+  id: string;
+  revisionNumber: number;
+  canonicalDigest: string;
+  current: boolean;
+}>;
+
 export type ProjectSpecGenerationResult = Readonly<{
   version: 1;
   status: "blocked" | "spec_valid";
@@ -163,6 +170,7 @@ export type ProjectSpecGenerationResult = Readonly<{
   readyToProvision: false;
   generationHash: string | null;
   framingRequestHash: string | null;
+  revision: ProjectSpecGenerationRevisionRef | null;
   selectedTemplate: Readonly<{
     publisherId: string;
     key: string;

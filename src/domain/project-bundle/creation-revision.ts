@@ -8,15 +8,17 @@ import type {
   ProjectTemplateRecommendation,
 } from "./brief-framing";
 import type { ProjectBrief } from "./contracts";
+import type { ProjectFramingChange } from "./creation-changes";
 
 export type ProjectCreationRevisionStatus = "proposed" | "confirmed" | "superseded";
 
 export type ProjectCreationRevisionProvenance = Readonly<{
-  origin: "framing" | "structured_selection" | "free_text_answer";
+  origin: "framing" | "reframing" | "structured_selection" | "free_text_answer";
   parentRevisionId: string | null;
   questionId?: string;
   optionId?: string;
   ai: ProjectFramingAiProvenance | null;
+  changes?: readonly ProjectFramingChange[];
 }>;
 
 export type ProjectCreationRevision = Readonly<{
@@ -37,6 +39,7 @@ export type ProjectCreationRevision = Readonly<{
   provenance: ProjectCreationRevisionProvenance;
   canonicalDigest: string;
   sourceAnswerHash: string | null;
+  deferredAccepted: ProjectFramingDraft["framing"]["unsupportedPromises"];
   createdAt: string;
   confirmedAt: string | null;
 }>;
@@ -66,8 +69,18 @@ export function revisionCanonicalDigest(input: {
     .digest("hex");
 }
 
+export function deferredFeaturesAccepted(
+  revision: Pick<ProjectCreationRevision, "framing" | "deferredAccepted">,
+): boolean {
+  if (revision.framing.feasibility !== "partial") return true;
+  const deferred = revision.framing.unsupportedPromises;
+  if (deferred.length === 0) return false;
+  const accepted = new Set(revision.deferredAccepted.map((entry) => entry.requested));
+  return deferred.every((entry) => accepted.has(entry.requested));
+}
+
 export function revisionStatus(
-  revision: Pick<ProjectCreationRevision, "framing" | "recommendations">,
+  revision: Pick<ProjectCreationRevision, "framing" | "recommendations" | "deferredAccepted">,
 ): ProjectFramingStatus {
   if (revision.framing.feasibility === "unsupported") return "refused";
   const hasUsable = revision.recommendations.some(
@@ -77,7 +90,7 @@ export function revisionStatus(
         recommendation.installationAllowed),
   );
   if (
-    revision.framing.feasibility === "partial" ||
+    (revision.framing.feasibility === "partial" && !deferredFeaturesAccepted(revision)) ||
     revision.framing.openQuestions.length > 0 ||
     !hasUsable
   )
@@ -103,6 +116,8 @@ export function revisionToFramingResult(
       status: revision.status,
       canonicalDigest: revision.canonicalDigest,
     },
+    changes: revision.provenance.changes ?? [],
+    acceptedDeferred: revision.deferredAccepted,
     replayed,
   };
 }

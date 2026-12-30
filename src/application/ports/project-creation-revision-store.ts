@@ -74,6 +74,7 @@ export interface ProjectCreationRevisionStore {
     updates?: Readonly<{
       recommendations?: readonly ProjectTemplateRecommendation[];
       inventorySummary?: ProjectFramingResult["inventorySummary"];
+      deferredAccepted?: ProjectFramingResult["acceptedDeferred"];
     }>,
   ): Promise<ConfirmProjectCreationRevisionResult>;
 }

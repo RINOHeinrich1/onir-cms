@@ -496,6 +496,12 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
       generationInput(fixture, "assistant-interne", { framingRequestHash: undefined }),
     );
     expect(result.status).toBe("spec_valid");
+    expect(result.revision).toEqual({
+      id: confirmedRevisionBySession.get(fixture.sessionId),
+      revisionNumber: 1,
+      canonicalDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
+      current: true,
+    });
     expect(result.specValid).toBe(true);
     expect(result.resolved).toBe(false);
     expect(result.readyToProvision).toBe(false);
@@ -1510,6 +1516,20 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     });
   }
 
+  function answerDraft(
+    decisions: unknown[] = [],
+    openQuestions: unknown[] = [],
+  ): { brief: Record<string, unknown>; framing: Record<string, unknown> } {
+    const base = decisionFraming(openQuestions);
+    return {
+      brief: base.brief as Record<string, unknown>,
+      framing: {
+        ...base.framing,
+        decisions: [...(base.framing.decisions as unknown[]), ...decisions],
+      },
+    };
+  }
+
   it("sélectionne une option structurée sans IA, invalide l'ancienne révision et revalide le template", async () => {
     const fixture = await makeFixture();
     await seedTemplate({
@@ -1686,12 +1706,9 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     const initial = framed.revision.revisionNumber;
     requests = [];
     handler = respond(
-      {
-        decisions: [
-          { kind: "set_identification_mode", surface: "page", identificationMode: "anonymous" },
-        ],
-        followUp: null,
-      },
+      answerDraft([
+        { kind: "set_identification_mode", surface: "page", identificationMode: "anonymous" },
+      ]),
       60,
       30,
       30,
@@ -1755,12 +1772,9 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     );
     requests = [];
     handler = respond(
-      {
-        decisions: [
-          { kind: "set_identification_mode", surface: "page", identificationMode: "anonymous" },
-        ],
-        followUp: null,
-      },
+      answerDraft([
+        { kind: "set_identification_mode", surface: "page", identificationMode: "anonymous" },
+      ]),
       50,
       25,
       25,
@@ -1802,28 +1816,30 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     );
     requests = [];
     handler = respond(
-      {
-        decisions: [],
-        followUp: {
-          id: "q2",
-          question: "Souhaitez-vous un accès sans compte ?",
-          affects: "security",
-          why: "La réponse est ambiguë.",
-          options: [
-            {
-              id: "anon",
-              label: "Oui, sans compte",
-              decisions: [
-                {
-                  kind: "set_identification_mode",
-                  surface: "page",
-                  identificationMode: "anonymous",
-                },
-              ],
-            },
-          ],
-        },
-      },
+      answerDraft(
+        [],
+        [
+          {
+            id: "q2",
+            question: "Souhaitez-vous un accès sans compte ?",
+            affects: "security",
+            why: "La réponse est ambiguë.",
+            options: [
+              {
+                id: "anon",
+                label: "Oui, sans compte",
+                decisions: [
+                  {
+                    kind: "set_identification_mode",
+                    surface: "page",
+                    identificationMode: "anonymous",
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      ),
       40,
       20,
       20,
@@ -1916,16 +1932,15 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
         choices: [
           {
             message: {
-              content: JSON.stringify({
-                decisions: [
+              content: JSON.stringify(
+                answerDraft([
                   {
                     kind: "set_identification_mode",
                     surface: "page",
                     identificationMode: "contact",
                   },
-                ],
-                followUp: null,
-              }),
+                ]),
+              ),
             },
             finish_reason: "stop",
           },
@@ -1987,6 +2002,649 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     expect(
       (current[0]?.criteria as { identificationMode?: string } | undefined)?.identificationMode,
     ).toBe("anonymous");
+  });
+
+  it("fait évoluer le cadrage complet en FR/MG (champs métier, ressource, fonctionnalité) et persiste le diff", async () => {
+    for (const variant of [
+      {
+        lang: "fr",
+        answer: "Ajoute les champs nom, email et téléphone et une ressource demandes.",
+      },
+      { lang: "mg", answer: "Manampio faritra vaovao sy saha vaovao ho an'ny fanaraha-maso." },
+    ] as const) {
+      const fixture = await makeFixture();
+      await seedTemplate({
+        key: `clarify-${variant.lang}-d3`,
+        org: fixture.org,
+        assignedTo: fixture.org,
+        extra: {
+          capabilities: ["messages", "modelForm", "data"],
+          identificationModes: ["internal", "anonymous"],
+          recommendation: { scope: "generalist", orientations: ["assistant"] },
+        },
+      });
+      const framed = await frameOnly(
+        fixture,
+        decisionFraming([
+          {
+            id: "q1",
+            question:
+              variant.lang === "fr"
+                ? "Quels champs métier faut-il collecter ?"
+                : "Inona avy ireo saha ilaina?",
+            affects: "data",
+            why: "Le besoin métier précise les ressources et les champs.",
+          },
+        ]),
+      );
+      const base = decisionFraming();
+      const evolved = {
+        brief: {
+          ...base.brief,
+          objective:
+            variant.lang === "fr"
+              ? "Collecter les demandes avec nom, email et téléphone"
+              : "Manangona fangatahana misy anarana sy mailaka",
+          requestedCapabilities:
+            variant.lang === "fr" ? ["assistant", "data_collection"] : ["assistant"],
+        },
+        framing: {
+          ...base.framing,
+          intentions:
+            variant.lang === "fr"
+              ? [
+                  "Obtenir un projet synthétique conforme",
+                  "Collecter nom, email, téléphone et suivre les demandes",
+                ]
+              : ["Manampy ny mpampiasa hamaly fanontaniana", "Fanaraha-maso ny fangatahana"],
+          resourceIntents:
+            variant.lang === "fr"
+              ? [
+                  {
+                    ref: "profil",
+                    kind: "model",
+                    label: "Profil",
+                    description: "Champs : nom, email",
+                  },
+                  {
+                    ref: "demandes",
+                    kind: "model",
+                    label: "Demandes",
+                    description: "Champs métier : nom, email, téléphone",
+                  },
+                ]
+              : [
+                  {
+                    ref: "profil",
+                    kind: "model",
+                    label: "Profil",
+                    description: "Saha: anarana, mailaka",
+                  },
+                  {
+                    ref: "fanaraha-maso",
+                    kind: "model",
+                    label: "Fanaraha-maso",
+                    description: "Saha: anarana, mailaka, fanazavana",
+                  },
+                ],
+          decisions: [
+            ...(base.framing.decisions as unknown[]),
+            variant.lang === "fr"
+              ? { kind: "set_model_ownership", modelRef: "demandes", ownershipPolicy: "shared" }
+              : {
+                  kind: "set_model_ownership",
+                  modelRef: "fanaraha-maso",
+                  ownershipPolicy: "shared",
+                },
+          ],
+          criteria: {
+            ...base.framing.criteria,
+            requiredCapabilities:
+              variant.lang === "fr" ? ["messages", "modelForm", "data"] : ["messages"],
+          },
+          openQuestions: [],
+        },
+      };
+      requests = [];
+      handler = respond(evolved, 70, 40, 30);
+      const proposed = await answerProjectCreationQuestion(
+        pgProjectFramingDependencies(runtime),
+        fixture.actor,
+        {
+          sessionId: fixture.sessionId,
+          expectedRevision: framed.revision.revisionNumber,
+          questionId: "q1",
+          answer: variant.answer,
+        },
+      );
+      expect(requests).toHaveLength(1);
+      expect(proposed.revision.revisionNumber).toBe(framed.revision.revisionNumber + 1);
+      expect(proposed.framing.openQuestions).toEqual([]);
+      expect(proposed.framing.resourceIntents.map((intent) => intent.ref)).toContain(
+        variant.lang === "fr" ? "demandes" : "fanaraha-maso",
+      );
+      expect(proposed.brief.objective).toContain(variant.lang === "fr" ? "email" : "mailaka");
+      expect(
+        proposed.changes.some(
+          (change) =>
+            change.kind === "resource_intent" &&
+            change.action === "added" &&
+            change.path.includes(variant.lang === "fr" ? "demandes" : "fanaraha-maso"),
+        ),
+      ).toBe(true);
+      expect(
+        proposed.changes.some(
+          (change) => change.kind === "intentions" && change.action === "updated",
+        ),
+      ).toBe(true);
+      expect(
+        proposed.changes.some(
+          (change) => change.kind === "brief" && change.path === "brief.objective",
+        ),
+      ).toBe(true);
+      expect(
+        proposed.changes.some(
+          (change) =>
+            change.kind === "resource_intent" &&
+            change.path === "framing.resourceIntents.model:profil" &&
+            change.action === "updated",
+        ),
+      ).toBe(true);
+      expect(
+        proposed.changes.some(
+          (change) =>
+            change.kind === "resource_intent" &&
+            change.path.includes(variant.lang === "fr" ? "demandes" : "fanaraha-maso") &&
+            change.action === "added",
+        ),
+      ).toBe(true);
+      expect(
+        proposed.framing.decisions.find(
+          (decision) => decision.kind === "set_model_ownership" && decision.modelRef === "profil",
+        ),
+      ).toMatchObject({ ownershipPolicy: "shared" });
+      const storedRow = (
+        await owner.query<{
+          provenance: { changes?: unknown[]; origin?: string };
+          parent_revision_id: string | null;
+          ai: { totalTokens?: number };
+        }>(
+          "SELECT provenance, parent_revision_id, ai FROM project_creation_revisions WHERE organization_id=$1 AND id=$2",
+          [fixture.org, proposed.revision.id],
+        )
+      ).rows[0]!;
+      expect(storedRow.parent_revision_id).toBe(framed.revision.id);
+      expect(storedRow.provenance.origin).toBe("free_text_answer");
+      expect(Array.isArray(storedRow.provenance.changes)).toBe(true);
+      expect(storedRow.ai.totalTokens).toBe(70);
+      const confirmed = await confirmProjectCreationRevision(
+        pgProjectFramingDependencies(runtime),
+        fixture.actor,
+        {
+          sessionId: fixture.sessionId,
+          revisionId: proposed.revision.id,
+          expectedRevision: proposed.revision.revisionNumber,
+        },
+      );
+      expect(confirmed.revision.status).toBe("confirmed");
+    }
+  });
+
+  it("applique le cycle de vie : première révision unique, recadrage CAS, unsupported refusé et partial accepté", async () => {
+    const fixture = await makeFixture();
+    await seedTemplate({
+      key: "lifecycle-d3",
+      org: fixture.org,
+      assignedTo: fixture.org,
+      extra: {
+        capabilities: ["messages", "knowledge"],
+        identificationModes: ["internal"],
+        recommendation: { scope: "generalist", orientations: ["assistant"] },
+      },
+    });
+    const deps = pgProjectFramingDependencies(runtime);
+    const firstFramed = await frameOnly(fixture, framingOutput());
+    expect(firstFramed.revision.revisionNumber).toBe(1);
+    requests = [];
+    await expect(
+      frameProjectBrief(deps, fixture.actor, {
+        sessionId: fixture.sessionId,
+        request: "Nouvelle demande sans révision attendue",
+        target: fixture.target,
+      }),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(requests).toHaveLength(0);
+    const firstConfirmed = await confirmProjectCreationRevision(deps, fixture.actor, {
+      sessionId: fixture.sessionId,
+      revisionId: firstFramed.revision.id,
+      expectedRevision: 1,
+    });
+    expect(firstConfirmed.revision.status).toBe("confirmed");
+
+    requests = [];
+    await expect(
+      frameProjectBrief(deps, fixture.actor, {
+        sessionId: fixture.sessionId,
+        request: "Recadrage avec mauvaise révision",
+        target: fixture.target,
+        expectedRevision: 99,
+      }),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(requests).toHaveLength(0);
+
+    const reframeDraft = {
+      brief: {
+        ...framingOutput().brief,
+        objective: "Objectif recadré avec suivi des demandes",
+      },
+      framing: {
+        ...framingOutput().framing,
+        intentions: [
+          ...(framingOutput().framing.intentions as string[]),
+          "Suivre les demandes avec un champ priorité",
+        ],
+        resourceIntents: [
+          { ref: "connaissances", kind: "model", label: "Connaissances" },
+          { ref: "demandes", kind: "model", label: "Demandes", description: "Champ priorité" },
+        ],
+        decisions: [
+          { kind: "set_model_ownership", modelRef: "connaissances", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "demandes", ownershipPolicy: "shared" },
+        ],
+      },
+    };
+    requests = [];
+    handler = respond(reframeDraft, 80, 50, 30);
+    const reframed = await frameProjectBrief(deps, fixture.actor, {
+      sessionId: fixture.sessionId,
+      request: "Recadrer le périmètre avec le suivi des demandes",
+      target: fixture.target,
+      expectedRevision: 1,
+    });
+    expect(requests).toHaveLength(1);
+    expect(reframed.revision.revisionNumber).toBe(2);
+    expect(reframed.revision.status).toBe("proposed");
+    expect(reframed.changes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "brief",
+          path: "brief.objective",
+          previouslyConfirmed: true,
+        }),
+        expect.objectContaining({
+          kind: "resource_intent",
+          action: "added",
+          path: "framing.resourceIntents.model:demandes",
+          previouslyConfirmed: true,
+        }),
+        expect.objectContaining({
+          kind: "decision",
+          action: "added",
+          path: "framing.decisions.ownership:demandes",
+          previouslyConfirmed: true,
+        }),
+      ]),
+    );
+    expect(
+      reframed.changes.some(
+        (change) => change.path === "framing.decisions.ownership:connaissances",
+      ),
+    ).toBe(false);
+    const historyRows = (
+      await owner.query<{
+        revision_number: number;
+        status: string;
+        parent_revision_id: string | null;
+        provenance: { origin?: string };
+      }>(
+        "SELECT revision_number, status, parent_revision_id, provenance FROM project_creation_revisions WHERE organization_id=$1 AND session_id=$2 ORDER BY revision_number",
+        [fixture.org, fixture.sessionId],
+      )
+    ).rows;
+    expect(historyRows).toHaveLength(2);
+    expect(historyRows[0]).toMatchObject({ revision_number: 1, status: "superseded" });
+    expect(historyRows[1]).toMatchObject({
+      revision_number: 2,
+      status: "proposed",
+      parent_revision_id: firstFramed.revision.id,
+      provenance: { origin: "reframing" },
+    });
+    const staleGeneration = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      {
+        sessionId: fixture.sessionId,
+        revisionId: firstFramed.revision.id,
+        selectedTemplate: {
+          publisherId: "onirtech",
+          key: "lifecycle-d3",
+          version: "1.0.0",
+          confirmed: true,
+        },
+      },
+    );
+    expect(staleGeneration.status).toBe("blocked");
+    expect(staleGeneration.diagnostics.map((d) => d.code)).toContain("confirmed_revision_required");
+
+    const unsupportedFixture = await makeFixture();
+    const unsupported = await frameOnly(
+      unsupportedFixture,
+      framingOutput({
+        capabilities: ["assistant"],
+        feasibility: "unsupported",
+        orientations: [],
+        unsupportedPromises: [{ requested: "Blockchain", reason: "Hors socle ONIR-CMS" }],
+        resourceIntents: [],
+        decisions: [],
+      }),
+    );
+    const unsupportedConfirm = confirmProjectCreationRevision(
+      pgProjectFramingDependencies(runtime),
+      unsupportedFixture.actor,
+      {
+        sessionId: unsupportedFixture.sessionId,
+        revisionId: unsupported.revision.id,
+        expectedRevision: unsupported.revision.revisionNumber,
+      },
+    );
+    await expect(unsupportedConfirm).rejects.toBeInstanceOf(ValidationError);
+    await owner.query(
+      "UPDATE project_creation_revisions SET status='confirmed', confirmed_at=now() WHERE organization_id=$1 AND id=$2",
+      [unsupportedFixture.org, unsupported.revision.id],
+    );
+    requests = [];
+    const unsupportedGeneration = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      unsupportedFixture.actor,
+      {
+        sessionId: unsupportedFixture.sessionId,
+        revisionId: unsupported.revision.id,
+        selectedTemplate: {
+          publisherId: "onirtech",
+          key: "unsupported-d3",
+          version: "1.0.0",
+          confirmed: true,
+        },
+      },
+    );
+    expect(unsupportedGeneration.status).toBe("blocked");
+    expect(unsupportedGeneration.diagnostics.map((d) => d.code)).toContain("framing_refused");
+    expect(requests).toHaveLength(0);
+
+    const partialFixture = await makeFixture();
+    await seedTemplate({
+      key: "partial-d3",
+      org: partialFixture.org,
+      assignedTo: partialFixture.org,
+      extra: {
+        capabilities: ["messages"],
+        identificationModes: ["internal"],
+        recommendation: { scope: "generalist", orientations: ["assistant"] },
+      },
+    });
+    const partialFramed = await frameOnly(
+      partialFixture,
+      framingOutput({
+        capabilities: ["assistant"],
+        feasibility: "partial",
+        unsupportedPromises: [{ requested: "Paiement en ligne", reason: "Hors socle" }],
+        resourceIntents: [],
+        decisions: [],
+      }),
+    );
+    await expect(
+      confirmProjectCreationRevision(pgProjectFramingDependencies(runtime), partialFixture.actor, {
+        sessionId: partialFixture.sessionId,
+        revisionId: partialFramed.revision.id,
+        expectedRevision: partialFramed.revision.revisionNumber,
+      }),
+    ).rejects.toBeInstanceOf(ValidationError);
+    await expect(
+      confirmProjectCreationRevision(pgProjectFramingDependencies(runtime), partialFixture.actor, {
+        sessionId: partialFixture.sessionId,
+        revisionId: partialFramed.revision.id,
+        expectedRevision: partialFramed.revision.revisionNumber,
+        acceptedDeferred: ["Autre fonctionnalité"],
+      }),
+    ).rejects.toBeInstanceOf(ValidationError);
+    const partialConfirmed = await confirmProjectCreationRevision(
+      pgProjectFramingDependencies(runtime),
+      partialFixture.actor,
+      {
+        sessionId: partialFixture.sessionId,
+        revisionId: partialFramed.revision.id,
+        expectedRevision: partialFramed.revision.revisionNumber,
+        acceptedDeferred: ["Paiement en ligne"],
+      },
+    );
+    expect(partialConfirmed.acceptedDeferred).toEqual([
+      { requested: "Paiement en ligne", reason: "Hors socle" },
+    ]);
+    expect(partialConfirmed.status).toBe("ready");
+    requests = [];
+    handler = respond(draftOutput({ models: [], sources: [] }), 70, 40, 30);
+    const partialGenerated = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      partialFixture.actor,
+      {
+        sessionId: partialFixture.sessionId,
+        revisionId: partialConfirmed.revision.id,
+        selectedTemplate: {
+          publisherId: "onirtech",
+          key: "partial-d3",
+          version: "1.0.0",
+          confirmed: true,
+        },
+      },
+    );
+    expect(partialGenerated.status, JSON.stringify(partialGenerated.diagnostics)).toBe(
+      "spec_valid",
+    );
+    expect(partialGenerated.coverage.warnings).toEqual([
+      {
+        code: "deferred_feature_accepted",
+        path: "/coverage/deferredFeatures/0:Paiement en ligne",
+      },
+    ]);
+
+    const unacceptedPartial = await makeFixture();
+    const unacceptedFramed = await frameOnly(
+      unacceptedPartial,
+      framingOutput({
+        capabilities: ["assistant"],
+        feasibility: "partial",
+        unsupportedPromises: [{ requested: "Paiement en ligne", reason: "Hors socle" }],
+        resourceIntents: [],
+        decisions: [],
+      }),
+    );
+    await owner.query(
+      "UPDATE project_creation_revisions SET status='confirmed', confirmed_at=now() WHERE organization_id=$1 AND id=$2",
+      [unacceptedPartial.org, unacceptedFramed.revision.id],
+    );
+    requests = [];
+    const unacceptedGeneration = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      unacceptedPartial.actor,
+      {
+        sessionId: unacceptedPartial.sessionId,
+        revisionId: unacceptedFramed.revision.id,
+        selectedTemplate: {
+          publisherId: "onirtech",
+          key: "partial-d3",
+          version: "1.0.0",
+          confirmed: true,
+        },
+      },
+    );
+    expect(unacceptedGeneration.status).toBe("blocked");
+    expect(unacceptedGeneration.diagnostics.map((d) => d.code)).toContain(
+      "deferred_features_not_accepted",
+    );
+    expect(requests).toHaveLength(0);
+  });
+
+  it("applique le CAS sur deux recadrages concurrents avec la même expectedRevision", async () => {
+    const fixture = await makeFixture();
+    await seedTemplate({
+      key: "reframe-cas",
+      org: fixture.org,
+      assignedTo: fixture.org,
+      extra: {
+        capabilities: ["messages", "knowledge"],
+        identificationModes: ["internal"],
+        recommendation: { scope: "generalist", orientations: ["assistant"] },
+      },
+    });
+    const deps = pgProjectFramingDependencies(runtime);
+    const first = await frameOnly(fixture, framingOutput());
+    await confirmProjectCreationRevision(deps, fixture.actor, {
+      sessionId: fixture.sessionId,
+      revisionId: first.revision.id,
+      expectedRevision: first.revision.revisionNumber,
+    });
+    requests = [];
+    let calls = 0;
+    let bothEntered!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      bothEntered = resolve;
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    handler = async (_body, res) => {
+      calls += 1;
+      if (calls === 2) bothEntered();
+      await gate;
+      json(res, 200, {
+        choices: [
+          {
+            message: { content: JSON.stringify(framingOutput()), finish_reason: "stop" },
+          },
+        ],
+        usage: { prompt_tokens: 30, completion_tokens: 30, total_tokens: 60 },
+      });
+    };
+    const pending = Promise.allSettled([
+      frameProjectBrief(deps, fixture.actor, {
+        sessionId: fixture.sessionId,
+        request: "Recadrage concurrent A",
+        target: fixture.target,
+        expectedRevision: 1,
+      }),
+      frameProjectBrief(deps, fixture.actor, {
+        sessionId: fixture.sessionId,
+        request: "Recadrage concurrent B",
+        target: fixture.target,
+        expectedRevision: 1,
+      }),
+    ]);
+    await entered;
+    release();
+    const results = await pending;
+    expect(calls).toBe(2);
+    const fulfilled = results.filter((result) => result.status === "fulfilled");
+    const rejected = results.filter((result) => result.status === "rejected");
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    if (rejected[0]?.status === "rejected")
+      expect(rejected[0].reason).toBeInstanceOf(ConflictError);
+    const rows = (
+      await owner.query<{ revision_number: number; status: string }>(
+        "SELECT revision_number, status FROM project_creation_revisions WHERE organization_id=$1 AND session_id=$2 ORDER BY revision_number",
+        [fixture.org, fixture.sessionId],
+      )
+    ).rows;
+    expect(rows).toEqual([
+      { revision_number: 1, status: "superseded" },
+      { revision_number: 2, status: "proposed" },
+    ]);
+    expect(calls).toBe(2);
+  });
+
+  it("ne présente jamais un résultat D3 obsolète comme courant lorsqu'une révision change pendant l'IA", async () => {
+    const fixture = await makeFixture();
+    await seedTemplate({
+      key: "d3-race-current",
+      org: fixture.org,
+      assignedTo: fixture.org,
+      extra: {
+        capabilities: ["messages", "knowledge"],
+        identificationModes: ["internal"],
+        recommendation: { scope: "generalist", orientations: ["assistant"] },
+      },
+    });
+    const deps = pgProjectFramingDependencies(runtime);
+    const framed = await frameOnly(fixture, framingOutput());
+    const confirmed = await confirmProjectCreationRevision(deps, fixture.actor, {
+      sessionId: fixture.sessionId,
+      revisionId: framed.revision.id,
+      expectedRevision: framed.revision.revisionNumber,
+    });
+    requests = [];
+    let entered!: () => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const payload = (content: unknown, total: number) =>
+      JSON.stringify({
+        choices: [
+          {
+            message: { content: JSON.stringify(content), finish_reason: "stop" },
+          },
+        ],
+        usage: { prompt_tokens: total / 2, completion_tokens: total / 2, total_tokens: total },
+      });
+    handler = async (body, res) => {
+      const messages = body.messages as { content: string }[];
+      const content = messages.map((message) => message.content).join("\n");
+      if (content.includes('"selectedTemplate"')) {
+        entered();
+        await gate;
+        json(res, 200, payload(draftOutput(), 90));
+        return;
+      }
+      json(res, 200, payload(framingOutput(), 50));
+    };
+    const pending = generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      {
+        sessionId: fixture.sessionId,
+        revisionId: confirmed.revision.id,
+        selectedTemplate: {
+          publisherId: "onirtech",
+          key: "d3-race-current",
+          version: "1.0.0",
+          confirmed: true,
+        },
+      },
+    );
+    await started;
+    const recadrage = await frameProjectBrief(deps, fixture.actor, {
+      sessionId: fixture.sessionId,
+      request: "Recadrer pendant la génération D3",
+      target: fixture.target,
+      expectedRevision: confirmed.revision.revisionNumber,
+    });
+    expect(recadrage.revision.revisionNumber).toBe(2);
+    expect(recadrage.revision.status).toBe("proposed");
+    release();
+    const result = await pending;
+    expect(result.status).toBe("blocked");
+    expect(result.revision).toMatchObject({
+      id: confirmed.revision.id,
+      revisionNumber: 1,
+      current: false,
+    });
+    expect(result.diagnostics.map((d) => d.code)).toContain("revision_not_current");
+    expect(result.bundle).not.toBeNull();
+    expect(requests).toHaveLength(2);
   });
 
   it("vérifie exactement chaque décision et ressource confirmée sans contrôle global hasOwner", async () => {
