@@ -24,7 +24,7 @@ import {
   type ProjectCreationOrchestratorDependencies,
   resolveProjectCreation,
 } from "@/application/use-cases/project-creation/project-creation-orchestrator";
-import { mimeByExtension } from "@/domain/entities/visual-template";
+import { mimeByExtension, validateTemplateManifest } from "@/domain/entities/visual-template";
 import { sessionSecret } from "@/infrastructure/config/app-secrets";
 import { pgAiProviderModelRepository } from "@/infrastructure/db/ai-model-repository";
 import { pgAiProviderRepository } from "@/infrastructure/db/ai-provider-repository";
@@ -1773,7 +1773,7 @@ describe("R1 — moteur de composition de bout en bout", () => {
         (organization_id,template_version_id,contract_key,link_id,surface,attachment_id,
          validated_contract_version,validated_contract_hash,validated_semantic_hash,
          published_at,created_by)
-       VALUES ($1,$2,'sales-homonym',$3,$4,$5,$6,$7,$8,now(),$9)`,
+       VALUES ($1,$2,'sales_secondaire',$3,$4,$5,$6,$7,$8,now(),$9)`,
       [
         fixture.org,
         originalBinding.template_version_id,
@@ -1805,12 +1805,82 @@ describe("R1 — moteur de composition de bout en bout", () => {
     // Two published consumers may point at one native attachment. The other
     // view remains attached only to chat without any template publication.
     await owner.query(
-      "UPDATE template_business_view_bindings SET attachment_id=$2 WHERE organization_id=$1 AND contract_key='sales-homonym'",
+      "UPDATE template_business_view_bindings SET attachment_id=$2 WHERE organization_id=$1 AND contract_key='sales_secondaire'",
       [fixture.org, originalAttachment],
     );
     await owner.query(
       "UPDATE business_view_attachments SET surfaces=ARRAY['chat'], runtime_defaults=$3::jsonb WHERE organization_id=$1 AND id=$2",
       [fixture.org, clonedAttachment, JSON.stringify({ statut: "en_attente" })],
+    );
+    // Déclarer réellement le second contrat dans le manifeste ET le package
+    // natif du template (preuve d'octets cohérente).
+    const manifestAsset = (
+      await owner.query<{ storage_key: string }>(
+        "SELECT storage_key FROM visual_template_assets WHERE version_id=$1 AND path='onirtech.template.json'",
+        [seeded.versionId],
+      )
+    ).rows[0]!;
+    const manifestPath = join(mediaDir, manifestAsset.storage_key);
+    const originalRawText = await readFileRaw(manifestPath, "utf8");
+    const originalAssetMeta = (
+      await owner.query<{ sha256: string; size: number }>(
+        "SELECT sha256,size FROM visual_template_assets WHERE version_id=$1 AND path='onirtech.template.json'",
+        [seeded.versionId],
+      )
+    ).rows[0]!;
+    const originalManifest = (
+      await owner.query<{ manifest: Record<string, unknown> }>(
+        "SELECT manifest FROM visual_template_versions WHERE id=$1",
+        [seeded.versionId],
+      )
+    ).rows[0]!.manifest;
+    const rawManifest = JSON.parse(originalRawText) as {
+      data: { contracts: Record<string, unknown>[] };
+    };
+    rawManifest.data.contracts.push({
+      ...rawManifest.data.contracts[0],
+      key: "sales_secondaire",
+      label: "Ventes secondaires",
+    });
+    const validatedManifest = validateTemplateManifest(rawManifest, {
+      organizationTemplate: false,
+    });
+    if (!validatedManifest.ok) throw new Error("Manifeste de test invalide");
+    const updatedRawBytes = Buffer.from(JSON.stringify(rawManifest), "utf8");
+    await writeFile(manifestPath, updatedRawBytes);
+    await owner.query(
+      "UPDATE visual_template_assets SET sha256=$3,size=$4 WHERE version_id=$1 AND path=$2",
+      [
+        seeded.versionId,
+        "onirtech.template.json",
+        createHash("sha256").update(updatedRawBytes).digest("hex"),
+        updatedRawBytes.length,
+      ],
+    );
+    await owner.query("UPDATE visual_template_versions SET manifest=$2::jsonb WHERE id=$1", [
+      seeded.versionId,
+      JSON.stringify(validatedManifest.value),
+    ]);
+    // Un attachement actif dont le contrat validé ne correspond plus est refusé.
+    const originalAttachmentContract = (
+      await owner.query<{ validated_contract_hash: string }>(
+        "SELECT validated_contract_hash FROM business_view_attachments WHERE organization_id=$1 AND id=$2",
+        [fixture.org, originalAttachment],
+      )
+    ).rows[0]!.validated_contract_hash;
+    await owner.query(
+      "UPDATE business_view_attachments SET validated_contract_hash='stale-contract' WHERE organization_id=$1 AND id=$2",
+      [fixture.org, originalAttachment],
+    );
+    await expect(
+      readProjectBundleExport(runtime, fixture.actor, created.result.projectId, {
+        acknowledgeSensitiveContent: true,
+        includeRecords: false,
+      }),
+    ).rejects.toThrow("Vue métier à revalider avant export");
+    await owner.query(
+      "UPDATE business_view_attachments SET validated_contract_hash=$3 WHERE organization_id=$1 AND id=$2",
+      [fixture.org, originalAttachment, originalAttachmentContract],
     );
     const mixed = await readProjectBundleExport(runtime, fixture.actor, created.result.projectId, {
       acknowledgeSensitiveContent: true,
@@ -1835,8 +1905,71 @@ describe("R1 — moteur de composition de bout en bout", () => {
       b.mode === "business_view" ? [b.attachmentRef] : [],
     );
     expect(refs).toEqual([bound.ref, bound.ref]);
+    // Réimport PostgreSQL réel : vue chat sans template + attachement partagé
+    // par deux contrats réellement déclarés, avec défauts distincts conservés.
+    const mixedOther = await makeFixture();
     await owner.query(
-      "DELETE FROM template_business_view_bindings WHERE organization_id=$1 AND contract_key='sales-homonym'",
+      "INSERT INTO organization_visual_templates(organization_id,template_id) SELECT $1, template_id FROM visual_template_versions WHERE id=$2",
+      [mixedOther.org, seeded.versionId],
+    );
+    const mixedImported = await commitGenerated(mixedOther, mixedParsed.bundle);
+    expect(mixedImported.result.projectId).toBeTruthy();
+    const mixedState = await owner.query<{
+      actif: boolean;
+      views: number;
+      attachments: number;
+      bindings: number;
+      distinct_attachment: number;
+    }>(
+      `SELECT l.actif,
+              (SELECT count(*)::int FROM business_views v WHERE v.organization_id=l.organization_id) AS views,
+              (SELECT count(*)::int FROM business_view_attachments a WHERE a.organization_id=l.organization_id AND a.chat_link_id=l.id) AS attachments,
+              (SELECT count(*)::int FROM template_business_view_bindings b WHERE b.organization_id=l.organization_id AND b.link_id=l.id) AS bindings,
+              (SELECT count(DISTINCT b.attachment_id)::int FROM template_business_view_bindings b WHERE b.organization_id=l.organization_id AND b.link_id=l.id) AS distinct_attachment
+         FROM chat_links l WHERE l.organization_id=$1 AND l.id=$2`,
+      [mixedOther.org, mixedImported.result.projectId],
+    );
+    expect(mixedState.rows[0]).toEqual({
+      actif: false,
+      views: 2,
+      attachments: 2,
+      bindings: 2,
+      distinct_attachment: 1,
+    });
+    const mixedChat = await owner.query<{
+      attachment_defaults: Record<string, unknown>;
+      view_defaults: Record<string, unknown>;
+      bound: number;
+    }>(
+      `SELECT a.runtime_defaults AS attachment_defaults, v.runtime_defaults AS view_defaults,
+              (SELECT count(*)::int FROM template_business_view_bindings b
+                WHERE b.organization_id=a.organization_id AND b.attachment_id=a.id) AS bound
+         FROM business_view_attachments a
+         JOIN business_views v ON v.id=a.business_view_id AND v.organization_id=a.organization_id
+        WHERE a.organization_id=$1 AND a.chat_link_id=$2 AND 'chat'=ANY(a.surfaces)`,
+      [mixedOther.org, mixedImported.result.projectId],
+    );
+    expect(mixedChat.rows[0]).toMatchObject({
+      attachment_defaults: { statut: "en_attente" },
+      view_defaults: { statut: "payee" },
+      bound: 0,
+    });
+    await writeFile(manifestPath, originalRawText);
+    await owner.query(
+      "UPDATE visual_template_assets SET sha256=$3,size=$4 WHERE version_id=$1 AND path=$2",
+      [
+        seeded.versionId,
+        "onirtech.template.json",
+        originalAssetMeta.sha256,
+        originalAssetMeta.size,
+      ],
+    );
+    await owner.query("UPDATE visual_template_versions SET manifest=$2::jsonb WHERE id=$1", [
+      seeded.versionId,
+      JSON.stringify(originalManifest),
+    ]);
+    await owner.query(
+      "DELETE FROM template_business_view_bindings WHERE organization_id=$1 AND contract_key='sales_secondaire'",
       [fixture.org],
     );
     await owner.query("DELETE FROM business_view_attachments WHERE organization_id=$1 AND id=$2", [

@@ -113,7 +113,7 @@
         "informationSources": {
           "dataSources": {
             "models": {
-              "connaissances": {
+              "connaissances-assistant": {
                 "enabled": true,
                 "mode": "all",
                 "fieldUsage": {
@@ -130,9 +130,9 @@
       "templates": [],
       "models": [
         {
-          "ref": "connaissances",
+          "ref": "connaissances-assistant",
           "definition": {
-            "key": "connaissances",
+            "key": "connaissances-assistant",
             "label": "Connaissances",
             "description": "Base de connaissances fictive",
             "intent": "Connaissances",
@@ -178,11 +178,11 @@
       ],
       "modelVersions": [
         {
-          "ref": "connaissances-v1",
-          "modelRef": "connaissances",
+          "ref": "connaissances-assistant-v1",
+          "modelRef": "connaissances-assistant",
           "sourceVersion": 1,
           "definition": {
-            "key": "connaissances",
+            "key": "connaissances-assistant",
             "label": "Connaissances",
             "description": "Base de connaissances fictive",
             "intent": "Connaissances",
