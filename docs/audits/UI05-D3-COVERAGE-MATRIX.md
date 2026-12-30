@@ -164,3 +164,29 @@ ni donnée privée, ni instruction de modèle, ni plan SQL.
 - Round-trips PostgreSQL réels S1–S4 deux tenants exécutés (dont vue modifiée et
   projet importé) ; limites restantes : records/assets/packages, UI import/export
   projet et projets strictement manuels. Voir passation R2 §9.
+
+## Mise à jour R4 — portabilité complète, transports et UI entrepreneur
+
+- Export natif enrichi (`POST /api/links/[id]/export/project`) : mêmes options
+  explicites que V1 (records sélectionnés, assets de fiches, assets de
+  présentation, packages de templates en archive, préférence IA, webhooks),
+  transport JSON ou ZIP projet `.onir-project`, diagnostics d’omission explicites.
+  Les sources legacy (`flags`, `fiches`, `connaissances`, `medias`) sont
+  projetées depuis l’état natif courant ; les sélections non résolvables sont
+  refusées explicitement. Les templates utilisent l’identité native exacte
+  (deux templates page/widget distincts, widget seul, package optionnel).
+- Commit projet ZIP : `POST /api/project-bundles/commit` accepte l’enveloppe
+  archive (métadonnées commit + ZIP `project.json`/assets) et fournit les
+  octets vérifiés au provisioner natif existant. Aucun second pipeline.
+- UI : l’export propose le format projet portable (JSON/archive) avec options
+  compréhensibles et structure seule par défaut ; l’import `/liens/importer`
+  détecte et accepte le contrat projet commun tout en conservant l’import
+  historique V1 ; le parcours IA renvoie vers l’import/réutilisation.
+- Documentation/agents : contrat, archive, API et options opérationnelles
+  documentés ; schéma public `/api/project-bundles/schema` ; trois exemples
+  valides (site, assistant, suivi métier) ; skill `onirtech-project-bundle`.
+- Preuves : tests unitaires et d’intégration PostgreSQL/HTTP ajoutés (round-trip
+  records shared + assets, archive, projet manuel, réexport, modification native,
+  vues homonymes, package manquant, droits/isolation, rollback/rejeu, refus de
+  perte registered/owner). Réserve conservée : recette Playwright élargie et
+  validation esthétique en préproduction.

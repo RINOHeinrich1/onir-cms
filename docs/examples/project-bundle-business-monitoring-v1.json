@@ -1,0 +1,302 @@
+{
+  "format": "onir.project-bundle",
+  "formatVersion": 1,
+  "spec": {
+    "specVersion": 1,
+    "metadata": {
+      "name": "Suivi des ventes (démo)",
+      "description": "Exemple fictif de projet portable ONIR-CMS.",
+      "language": "fr"
+    },
+    "project": {
+      "label": "Suivi des ventes (démo)",
+      "type": "standard",
+      "orientation": "business-monitoring",
+      "activationRequested": false,
+      "expiresAt": null,
+      "userStateEnabled": false,
+      "quotas": {
+        "maxFiches": null,
+        "maxTokens": null,
+        "tokenResetMode": "manual",
+        "tokenResetDays": null
+      },
+      "ai": {
+        "mode": "inherit"
+      },
+      "channels": {
+        "page": {
+          "enabled": true,
+          "identificationMode": "anonymous",
+          "templateRef": null,
+          "privacyRef": null,
+          "theme": {},
+          "params": {},
+          "widgetConfig": {}
+        },
+        "widget": {
+          "enabled": false,
+          "identificationMode": "anonymous",
+          "templateRef": null,
+          "privacyRef": null,
+          "theme": {},
+          "params": {},
+          "widgetConfig": {}
+        }
+      },
+      "registration": {
+        "kind": "explicit",
+        "approvalRequired": false,
+        "twoFactorRequired": false,
+        "profileModelRef": null
+      },
+      "legacySources": {
+        "kind": "explicit",
+        "flags": {
+          "connaissances": true,
+          "phototheque": true,
+          "lien": true
+        },
+        "fiches": {
+          "enabled": false,
+          "modelRefs": [],
+          "statusMode": "all",
+          "fixedStatusKeys": [],
+          "sortMode": "relevance",
+          "label": "Fiches",
+          "usageHint": "",
+          "matchMode": "strict"
+        },
+        "connaissances": {
+          "enabled": false,
+          "selection": {
+            "mode": "all",
+            "refs": []
+          },
+          "maxEntries": 10
+        },
+        "medias": {
+          "enabled": false,
+          "types": ["photo"],
+          "selection": {
+            "mode": "all",
+            "refs": []
+          },
+          "access": "on_demand",
+          "maxResults": 3
+        },
+        "modelSources": null
+      },
+      "config": {
+        "mission": "inform",
+        "behaviorMode": "expert",
+        "collectionMode": "ai",
+        "systemPrompt": "Tu aides à suivre les ventes fictives et à expliquer les indicateurs.",
+        "simple": {
+          "role": "Assistant",
+          "objective": "Servir",
+          "language": {
+            "mode": "auto"
+          },
+          "tone": "Neutre",
+          "guardrails": [],
+          "extraInstructions": ""
+        },
+        "replyMaxTokens": 400,
+        "fallback": {
+          "enabled": false,
+          "intro": "",
+          "questions": [],
+          "showCollectionForm": false
+        },
+        "fiches": [],
+        "informationSources": {
+          "dataSources": {
+            "models": {
+              "ventes": {
+                "enabled": true,
+                "mode": "all",
+                "fieldUsage": {
+                  "client": "context_and_source",
+                  "montant": "context_and_source",
+                  "statut": "context_and_source"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "dependencies": {
+      "templates": [],
+      "models": [
+        {
+          "ref": "ventes",
+          "definition": {
+            "key": "ventes",
+            "label": "Ventes",
+            "description": "Suivi des ventes fictives",
+            "intent": "Ventes",
+            "fields": [
+              {
+                "name": "client",
+                "label": "Client",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "montant",
+                "label": "Montant",
+                "type": "number",
+                "unit": "Ar",
+                "required": true
+              },
+              {
+                "name": "statut",
+                "label": "Statut",
+                "type": "text",
+                "required": true
+              }
+            ],
+            "statuses": [],
+            "renderTemplate": "{{client}} — {{montant}} Ar",
+            "instructions": "Suivre les ventes fictives.",
+            "retrieval": {
+              "mode": "index",
+              "indexFields": [
+                {
+                  "name": "client"
+                },
+                {
+                  "name": "montant"
+                },
+                {
+                  "name": "statut"
+                }
+              ],
+              "maxCandidates": 40,
+              "maxResults": 5
+            }
+          },
+          "scope": {
+            "mode": "global"
+          },
+          "defaultScope": {
+            "mode": "global"
+          },
+          "ownershipPolicy": "shared"
+        }
+      ],
+      "modelVersions": [
+        {
+          "ref": "ventes-v1",
+          "modelRef": "ventes",
+          "sourceVersion": 1,
+          "definition": {
+            "key": "ventes",
+            "label": "Ventes",
+            "description": "Suivi des ventes fictives",
+            "intent": "Ventes",
+            "fields": [
+              {
+                "name": "client",
+                "label": "Client",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "montant",
+                "label": "Montant",
+                "type": "number",
+                "unit": "Ar",
+                "required": true
+              },
+              {
+                "name": "statut",
+                "label": "Statut",
+                "type": "text",
+                "required": true
+              }
+            ],
+            "statuses": [],
+            "renderTemplate": "{{client}} — {{montant}} Ar",
+            "instructions": "Suivre les ventes fictives.",
+            "retrieval": {
+              "mode": "index",
+              "indexFields": [
+                {
+                  "name": "client"
+                },
+                {
+                  "name": "montant"
+                },
+                {
+                  "name": "statut"
+                }
+              ],
+              "maxCandidates": 40,
+              "maxResults": 5
+            }
+          },
+          "retrievalState": "declared"
+        }
+      ],
+      "privacyPolicies": [],
+      "assets": [],
+      "recordReferences": [],
+      "secrets": [],
+      "sourceResources": []
+    },
+    "records": [],
+    "bindings": [],
+    "webhooks": [],
+    "businessViews": [
+      {
+        "ref": "ventes-total",
+        "title": "Total des ventes",
+        "question": "Quel est le total des ventes ?",
+        "scope": [
+          {
+            "modelRef": "ventes",
+            "modelVersionRef": "ventes-v1"
+          }
+        ],
+        "parameterContractVersion": 1,
+        "plan": {
+          "dslVersion": 1,
+          "kind": "plan",
+          "plan": {
+            "source": {
+              "modelId": "model:ventes"
+            },
+            "metrics": [
+              {
+                "alias": "total",
+                "op": "count"
+              }
+            ]
+          },
+          "testVariables": {}
+        },
+        "visualization": {
+          "version": 1,
+          "kind": "metric",
+          "value": "total"
+        }
+      }
+    ],
+    "attachments": [
+      {
+        "ref": "ventes-attachment",
+        "kind": "declared",
+        "viewRef": "ventes-total",
+        "enabled": true,
+        "surfaces": ["page", "chat"],
+        "parameterBindings": [],
+        "runtimeDefaults": {},
+        "exposedColumns": ["total"],
+        "cacheTtlSeconds": 30
+      }
+    ]
+  }
+}

@@ -1,0 +1,235 @@
+{
+  "format": "onir.project-bundle",
+  "formatVersion": 1,
+  "spec": {
+    "specVersion": 1,
+    "metadata": {
+      "name": "Assistant d’entreprise (démo)",
+      "description": "Exemple fictif de projet portable ONIR-CMS.",
+      "language": "fr"
+    },
+    "project": {
+      "label": "Assistant d’entreprise (démo)",
+      "type": "standard",
+      "orientation": "assistant",
+      "activationRequested": false,
+      "expiresAt": null,
+      "userStateEnabled": false,
+      "quotas": {
+        "maxFiches": null,
+        "maxTokens": null,
+        "tokenResetMode": "manual",
+        "tokenResetDays": null
+      },
+      "ai": {
+        "mode": "inherit"
+      },
+      "channels": {
+        "page": {
+          "enabled": true,
+          "identificationMode": "anonymous",
+          "templateRef": null,
+          "privacyRef": null,
+          "theme": {},
+          "params": {},
+          "widgetConfig": {}
+        },
+        "widget": {
+          "enabled": false,
+          "identificationMode": "anonymous",
+          "templateRef": null,
+          "privacyRef": null,
+          "theme": {},
+          "params": {},
+          "widgetConfig": {}
+        }
+      },
+      "registration": {
+        "kind": "explicit",
+        "approvalRequired": false,
+        "twoFactorRequired": false,
+        "profileModelRef": null
+      },
+      "legacySources": {
+        "kind": "explicit",
+        "flags": {
+          "connaissances": true,
+          "phototheque": true,
+          "lien": true
+        },
+        "fiches": {
+          "enabled": false,
+          "modelRefs": [],
+          "statusMode": "all",
+          "fixedStatusKeys": [],
+          "sortMode": "relevance",
+          "label": "Fiches",
+          "usageHint": "",
+          "matchMode": "strict"
+        },
+        "connaissances": {
+          "enabled": false,
+          "selection": {
+            "mode": "all",
+            "refs": []
+          },
+          "maxEntries": 10
+        },
+        "medias": {
+          "enabled": false,
+          "types": ["photo"],
+          "selection": {
+            "mode": "all",
+            "refs": []
+          },
+          "access": "on_demand",
+          "maxResults": 3
+        },
+        "modelSources": null
+      },
+      "config": {
+        "mission": "inform",
+        "behaviorMode": "expert",
+        "collectionMode": "ai",
+        "systemPrompt": "Tu es un assistant interne fictif. Réponds avec les informations fournies et signale les informations manquantes.",
+        "simple": {
+          "role": "Assistant",
+          "objective": "Servir",
+          "language": {
+            "mode": "auto"
+          },
+          "tone": "Neutre",
+          "guardrails": [],
+          "extraInstructions": ""
+        },
+        "replyMaxTokens": 400,
+        "fallback": {
+          "enabled": false,
+          "intro": "",
+          "questions": [],
+          "showCollectionForm": false
+        },
+        "fiches": [],
+        "informationSources": {
+          "dataSources": {
+            "models": {
+              "connaissances": {
+                "enabled": true,
+                "mode": "all",
+                "fieldUsage": {
+                  "titre": "context_and_source",
+                  "contenu": "context_and_source"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "dependencies": {
+      "templates": [],
+      "models": [
+        {
+          "ref": "connaissances",
+          "definition": {
+            "key": "connaissances",
+            "label": "Connaissances",
+            "description": "Base de connaissances fictive",
+            "intent": "Connaissances",
+            "fields": [
+              {
+                "name": "titre",
+                "label": "Titre",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "contenu",
+                "label": "Contenu",
+                "type": "textarea",
+                "required": true
+              }
+            ],
+            "statuses": [],
+            "renderTemplate": "{{titre}}",
+            "instructions": "Répondre uniquement avec les connaissances fournies.",
+            "retrieval": {
+              "mode": "index",
+              "indexFields": [
+                {
+                  "name": "titre"
+                },
+                {
+                  "name": "contenu"
+                }
+              ],
+              "maxCandidates": 40,
+              "maxResults": 5
+            }
+          },
+          "scope": {
+            "mode": "global"
+          },
+          "defaultScope": {
+            "mode": "global"
+          },
+          "ownershipPolicy": "shared"
+        }
+      ],
+      "modelVersions": [
+        {
+          "ref": "connaissances-v1",
+          "modelRef": "connaissances",
+          "sourceVersion": 1,
+          "definition": {
+            "key": "connaissances",
+            "label": "Connaissances",
+            "description": "Base de connaissances fictive",
+            "intent": "Connaissances",
+            "fields": [
+              {
+                "name": "titre",
+                "label": "Titre",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "contenu",
+                "label": "Contenu",
+                "type": "textarea",
+                "required": true
+              }
+            ],
+            "statuses": [],
+            "renderTemplate": "{{titre}}",
+            "instructions": "Répondre uniquement avec les connaissances fournies.",
+            "retrieval": {
+              "mode": "index",
+              "indexFields": [
+                {
+                  "name": "titre"
+                },
+                {
+                  "name": "contenu"
+                }
+              ],
+              "maxCandidates": 40,
+              "maxResults": 5
+            }
+          },
+          "retrievalState": "declared"
+        }
+      ],
+      "privacyPolicies": [],
+      "assets": [],
+      "recordReferences": [],
+      "secrets": [],
+      "sourceResources": []
+    },
+    "records": [],
+    "bindings": [],
+    "webhooks": [],
+    "businessViews": [],
+    "attachments": []
+  }
+}

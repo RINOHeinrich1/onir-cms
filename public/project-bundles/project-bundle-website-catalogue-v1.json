@@ -1,0 +1,384 @@
+{
+  "format": "onir.project-bundle",
+  "formatVersion": 1,
+  "spec": {
+    "specVersion": 1,
+    "metadata": {
+      "name": "Boutique vitrine (démo)",
+      "description": "Exemple fictif de projet portable ONIR-CMS.",
+      "language": "fr"
+    },
+    "project": {
+      "label": "Boutique vitrine (démo)",
+      "type": "standard",
+      "orientation": "website",
+      "activationRequested": false,
+      "expiresAt": null,
+      "userStateEnabled": false,
+      "quotas": {
+        "maxFiches": null,
+        "maxTokens": null,
+        "tokenResetMode": "manual",
+        "tokenResetDays": null
+      },
+      "ai": {
+        "mode": "inherit"
+      },
+      "channels": {
+        "page": {
+          "enabled": true,
+          "identificationMode": "anonymous",
+          "templateRef": null,
+          "privacyRef": null,
+          "theme": {},
+          "params": {},
+          "widgetConfig": {}
+        },
+        "widget": {
+          "enabled": false,
+          "identificationMode": "anonymous",
+          "templateRef": null,
+          "privacyRef": null,
+          "theme": {},
+          "params": {},
+          "widgetConfig": {}
+        }
+      },
+      "registration": {
+        "kind": "explicit",
+        "approvalRequired": false,
+        "twoFactorRequired": false,
+        "profileModelRef": null
+      },
+      "legacySources": {
+        "kind": "explicit",
+        "flags": {
+          "connaissances": true,
+          "phototheque": true,
+          "lien": true
+        },
+        "fiches": {
+          "enabled": false,
+          "modelRefs": [],
+          "statusMode": "all",
+          "fixedStatusKeys": [],
+          "sortMode": "relevance",
+          "label": "Fiches",
+          "usageHint": "",
+          "matchMode": "strict"
+        },
+        "connaissances": {
+          "enabled": false,
+          "selection": {
+            "mode": "all",
+            "refs": []
+          },
+          "maxEntries": 10
+        },
+        "medias": {
+          "enabled": false,
+          "types": ["photo"],
+          "selection": {
+            "mode": "all",
+            "refs": []
+          },
+          "access": "on_demand",
+          "maxResults": 3
+        },
+        "modelSources": null
+      },
+      "config": {
+        "mission": "hybrid",
+        "behaviorMode": "expert",
+        "collectionMode": "ai",
+        "systemPrompt": "Tu présentes un catalogue fictif et recueilles des demandes de commande. Ne promets aucune vente réelle.",
+        "simple": {
+          "role": "Assistant",
+          "objective": "Servir",
+          "language": {
+            "mode": "auto"
+          },
+          "tone": "Neutre",
+          "guardrails": [],
+          "extraInstructions": ""
+        },
+        "replyMaxTokens": 400,
+        "fallback": {
+          "enabled": false,
+          "intro": "",
+          "questions": [],
+          "showCollectionForm": false
+        },
+        "fiches": [
+          {
+            "key": "commandes",
+            "label": "Demande de commande",
+            "description": "Commande fictive",
+            "intent": "Recueillir une demande de commande",
+            "fields": [
+              {
+                "name": "nom",
+                "label": "Client",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "produit",
+                "label": "Produit",
+                "type": "text",
+                "required": true
+              }
+            ],
+            "statuses": [
+              {
+                "key": "nouvelle",
+                "label": "Nouvelle",
+                "order": 0,
+                "isDefault": true,
+                "archivedAt": null
+              }
+            ],
+            "renderTemplate": "{{nom}} — {{produit}}",
+            "instructions": "Ne confirmer aucune commande réelle.",
+            "sourceModelRef": "commandes",
+            "sourceModelVersionRef": "commandes-v1"
+          }
+        ],
+        "informationSources": {
+          "dataSources": {
+            "models": {
+              "produits": {
+                "enabled": true,
+                "mode": "selected",
+                "recordRefs": ["produit-demo"],
+                "fieldUsage": {
+                  "nom": "context_and_source",
+                  "prix": "context_and_source",
+                  "description": "context_and_source"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "dependencies": {
+      "templates": [],
+      "models": [
+        {
+          "ref": "produits",
+          "definition": {
+            "key": "produits",
+            "label": "Produits",
+            "description": "Catalogue de produits fictif",
+            "intent": "Produits",
+            "fields": [
+              {
+                "name": "nom",
+                "label": "Nom du produit",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "prix",
+                "label": "Prix",
+                "type": "number",
+                "unit": "Ar",
+                "required": true
+              },
+              {
+                "name": "description",
+                "label": "Description",
+                "type": "textarea",
+                "required": true
+              }
+            ],
+            "statuses": [],
+            "renderTemplate": "# {{nom}}\n{{description}}\nPrix : {{prix}} Ar",
+            "instructions": "Présenter les produits fictifs.",
+            "retrieval": {
+              "mode": "index",
+              "indexFields": [
+                {
+                  "name": "nom"
+                },
+                {
+                  "name": "prix"
+                },
+                {
+                  "name": "description"
+                }
+              ],
+              "maxCandidates": 40,
+              "maxResults": 5
+            }
+          },
+          "scope": {
+            "mode": "global"
+          },
+          "defaultScope": {
+            "mode": "global"
+          },
+          "ownershipPolicy": "shared"
+        },
+        {
+          "ref": "commandes",
+          "definition": {
+            "key": "commandes",
+            "label": "Demandes de commande",
+            "description": "Commandes fictives",
+            "intent": "Demandes de commande",
+            "fields": [
+              {
+                "name": "nom",
+                "label": "Client",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "produit",
+                "label": "Produit",
+                "type": "text",
+                "required": true
+              }
+            ],
+            "statuses": [
+              {
+                "key": "nouvelle",
+                "label": "Nouvelle",
+                "order": 0,
+                "isDefault": true,
+                "archivedAt": null
+              }
+            ],
+            "renderTemplate": "{{nom}} — {{produit}}",
+            "instructions": "Ne confirmer aucune commande réelle."
+          },
+          "scope": {
+            "mode": "global"
+          },
+          "defaultScope": {
+            "mode": "global"
+          },
+          "ownershipPolicy": "shared"
+        }
+      ],
+      "modelVersions": [
+        {
+          "ref": "produits-v1",
+          "modelRef": "produits",
+          "sourceVersion": 1,
+          "definition": {
+            "key": "produits",
+            "label": "Produits",
+            "description": "Catalogue de produits fictif",
+            "intent": "Produits",
+            "fields": [
+              {
+                "name": "nom",
+                "label": "Nom du produit",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "prix",
+                "label": "Prix",
+                "type": "number",
+                "unit": "Ar",
+                "required": true
+              },
+              {
+                "name": "description",
+                "label": "Description",
+                "type": "textarea",
+                "required": true
+              }
+            ],
+            "statuses": [],
+            "renderTemplate": "# {{nom}}\n{{description}}\nPrix : {{prix}} Ar",
+            "instructions": "Présenter les produits fictifs.",
+            "retrieval": {
+              "mode": "index",
+              "indexFields": [
+                {
+                  "name": "nom"
+                },
+                {
+                  "name": "prix"
+                },
+                {
+                  "name": "description"
+                }
+              ],
+              "maxCandidates": 40,
+              "maxResults": 5
+            }
+          },
+          "retrievalState": "declared"
+        },
+        {
+          "ref": "commandes-v1",
+          "modelRef": "commandes",
+          "sourceVersion": 1,
+          "definition": {
+            "key": "commandes",
+            "label": "Demandes de commande",
+            "description": "Commandes fictives",
+            "intent": "Demandes de commande",
+            "fields": [
+              {
+                "name": "nom",
+                "label": "Client",
+                "type": "text",
+                "required": true
+              },
+              {
+                "name": "produit",
+                "label": "Produit",
+                "type": "text",
+                "required": true
+              }
+            ],
+            "statuses": [
+              {
+                "key": "nouvelle",
+                "label": "Nouvelle",
+                "order": 0,
+                "isDefault": true,
+                "archivedAt": null
+              }
+            ],
+            "renderTemplate": "{{nom}} — {{produit}}",
+            "instructions": "Ne confirmer aucune commande réelle."
+          },
+          "retrievalState": "declared"
+        }
+      ],
+      "privacyPolicies": [],
+      "assets": [],
+      "recordReferences": [],
+      "secrets": [],
+      "sourceResources": []
+    },
+    "records": [
+      {
+        "ref": "produit-demo",
+        "modelRef": "produits",
+        "modelVersionRef": "produits-v1",
+        "data": {
+          "nom": "Thé local (démo)",
+          "prix": 12000,
+          "description": "Produit fictif de démonstration."
+        },
+        "scope": {
+          "mode": "global"
+        },
+        "archivee": false
+      }
+    ],
+    "bindings": [],
+    "webhooks": [],
+    "businessViews": [],
+    "attachments": []
+  }
+}

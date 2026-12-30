@@ -1840,3 +1840,31 @@ UI05-R2 pour les preuves et les limites de qualification.
   modifiée après création. Limites restantes : records/assets/packages, UI
   import/export projet et projets strictement manuels non couverts séparément.
   Réserves S3/BFCache conservées.
+
+## R4 — finalisation de la portabilité `onir.project-bundle` v1
+
+- **Projection d’export native complète** : `readProjectBundleExport` réutilise
+  les primitives natives V1 sans créer de second moteur. Options explicites :
+  `includeRecords` + `selections` (fiches `shared` uniquement), `includeAssets`
+  (présentation), `includeRecordAssets` (`fiche_resource`), `includeTemplatePackages`
+  (archive), préférence IA et webhooks en slots. Les sources legacy reflètent
+  l’état natif courant et les identités de templates utilisent l’identité native
+  exacte. Toute omission est annoncée en diagnostic ; les sélections legacy non
+  résolvables sont refusées, jamais désactivées silencieusement.
+- **Transport ZIP projet** : `POST /api/links/[id]/export/project` accepte
+  `transport: "archive"` et produit un ZIP nu `project.json` + assets vérifiés.
+  `POST /api/project-bundles/commit` accepte l’enveloppe binaire (métadonnées
+  commit + ZIP) et transmet les octets vérifiés au provisioner existant
+  (`commitFinalProjectPlan` + `supplied`), avec le même journal physique,
+  rollback, compensation stockage et idempotence. Aucun pipeline parallèle.
+- **UI entrepreneur** : export depuis `/liens/[id]/exporter` avec format projet
+  portable (structure seule par défaut, options données/assets/packages) ;
+  import `/liens/importer` avec détection automatique du contrat projet et
+  compatibilité historique V1 ; wizard IA pointant vers la réutilisation.
+- **Agents externes et documentation** : contrat et archive documentés,
+  schéma public `/api/project-bundles/schema`, exemples valides site / assistant
+  / suivi métier, skill `onirtech-project-bundle` (`/project-bundles/SKILL.md`).
+- **Sécurité préservée** : `links:import` obligatoire pour tout bundle externe,
+  droits natifs par opération, RLS, confirmation liée session/plan, Webhooks et
+  projet créés inactifs, aucun téléchargement/installation implicite, refus
+  explicite de toute perte de politique `registered`/`owner`.

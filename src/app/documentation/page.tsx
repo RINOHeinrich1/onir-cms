@@ -101,6 +101,14 @@ export default function DocumentationIndexPage() {
           </p>
           <span>Lire la référence →</span>
         </a>
+        <a className="doc-card" href="/documentation/projet-bundle">
+          <strong>Projet portable (import / export)</strong>
+          <p>
+            Exporter et réutiliser un projet complet dans une autre organisation : structure,
+            données facultatives, dépendances et confirmation.
+          </p>
+          <span>Découvrir le format →</span>
+        </a>
         <a className="doc-card" href="/documentation/skill">
           <strong>Skill pour agents IA</strong>
           <p>
