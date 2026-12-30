@@ -32,6 +32,7 @@ type PortableModel = {
   definition: PortableDefinition;
   scope: PortableScope;
   defaultScope: PortableDefaultScope;
+  ownershipPolicy?: "shared" | "owner" | "legacy_unknown";
 };
 type PortableVersion = {
   ref: string;
@@ -177,7 +178,15 @@ export async function exportConfigurationGraph(
     }
     // ADR 0162's definition projection is reused; scope belongs outside it in V1.
     const { defaultScopeMode: _scope, ...portable } = exportedModel(model);
-    models.set(model.key, { ref: model.key, definition: portable, scope, defaultScope });
+    models.set(model.key, {
+      ref: model.key,
+      definition: portable,
+      scope,
+      defaultScope,
+      ...(options.allowOwner === true
+        ? { ownershipPolicy: model.ownershipPolicy ?? "shared" }
+        : {}),
+    });
   }
   async function version(model: FicheCollecte, number: number): Promise<string> {
     if (!Number.isSafeInteger(number) || number < 1) return unavailable();
@@ -204,6 +213,7 @@ export async function exportConfigurationGraph(
       modelRef: model.key,
       sourceVersion: number,
       definition: definition(historical),
+      ...(options.allowOwner === true ? { retrievalState: "declared" as const } : {}),
     });
     return ref;
   }
