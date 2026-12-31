@@ -93,6 +93,7 @@ export type FrameProjectBriefInput = {
   waitTimeoutMs?: number;
   /** Round de réparation explicite après échec final (réessai guidé). */
   repairRound?: number;
+  manualRetry?: boolean;
   retryGuidance?: unknown;
   /** Première révision : omis (aucune révision courante exigée). Recadrage : numéro explicite + CAS. */
   expectedRevision?: number;
@@ -251,6 +252,7 @@ function validateInput(
   maxAttempts: number;
   waitTimeoutMs: number;
   repairRound: number;
+  manualRetry: boolean;
   expectedRevision?: number;
 } {
   const organizationId = organizationOf(actor);
@@ -261,8 +263,10 @@ function validateInput(
   if (request.length > PROJECT_FRAMING_MAX_REQUEST_CHARS)
     throw new ValidationError("La demande de cadrage est trop longue");
   const repairRound = raw.repairRound ?? 0;
-  if (!Number.isInteger(repairRound) || repairRound < 0 || repairRound > 16)
+  if (!Number.isSafeInteger(repairRound) || repairRound < 0)
     throw new ValidationError("Round de réparation de cadrage invalide");
+  if (raw.manualRetry !== undefined && typeof raw.manualRetry !== "boolean")
+    throw new ValidationError("Mode de réessai invalide");
   const maxAttempts = raw.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
   if (
     !Number.isInteger(maxAttempts) ||
@@ -293,6 +297,7 @@ function validateInput(
     maxAttempts,
     waitTimeoutMs,
     repairRound,
+    manualRetry: raw.manualRetry === true,
     ...(raw.expectedRevision === undefined ? {} : { expectedRevision: raw.expectedRevision }),
   };
 }
@@ -427,7 +432,18 @@ export async function frameProjectBrief(
           savedFailure.attemptLogs,
           savedFailure.failureAnalysis,
         );
-  const reserved = await deps.store.reserve(storeKey, { repairRound: input.repairRound });
+  let effectiveRepairRound =
+    savedFailure !== null &&
+    (input.manualRetry ||
+      (savedFailure.repairRound !== undefined && input.repairRound > savedFailure.repairRound))
+      ? Math.max((savedFailure.repairRound ?? 0) + 1, input.repairRound)
+      : 0;
+  const reserved = await deps.store.reserve(storeKey, {
+    repairRound: effectiveRepairRound,
+    manualRetry: input.manualRetry,
+  });
+  if (reserved.kind === "acquired" && reserved.repairRound !== undefined)
+    effectiveRepairRound = reserved.repairRound;
   if (reserved.kind === "existing") {
     deps.observe?.("reuse");
     const result = await resolveExistingReservation(
@@ -471,6 +487,31 @@ export async function frameProjectBrief(
     let repairErrors: readonly RepairError[] = [...(priorAttempt?.errors ?? [])];
     let repairStage = priorAttempt?.stage ?? "framing_draft";
     let repairDiagnostic = priorAttempt?.diagnostic ?? defaultDiagnostic("framing_draft", []);
+    if (
+      retryGuidance !== null &&
+      typeof retryGuidance === "object" &&
+      Array.isArray((retryGuidance as { mustDoOnRetry?: unknown }).mustDoOnRetry)
+    ) {
+      const guidance = retryGuidance as {
+        mustDoOnRetry?: unknown[];
+        mustNotDoOnRetry?: unknown[];
+      };
+      repairDiagnostic = {
+        ...repairDiagnostic,
+        mustDo: [
+          ...new Set([
+            ...repairDiagnostic.mustDo,
+            ...(guidance.mustDoOnRetry ?? []).filter((x): x is string => typeof x === "string"),
+          ]),
+        ],
+        mustNotDo: [
+          ...new Set([
+            ...repairDiagnostic.mustNotDo,
+            ...(guidance.mustNotDoOnRetry ?? []).filter((x): x is string => typeof x === "string"),
+          ]),
+        ],
+      };
+    }
     let lastOutput: string | null = priorAttempt?.outputExcerpt ?? null;
 
     for (let attempt = 1; attempt <= input.maxAttempts; attempt += 1) {
@@ -480,7 +521,7 @@ export async function frameProjectBrief(
         input.sessionId,
         requestHash,
         attempt,
-        input.repairRound,
+        effectiveRepairRound,
       );
       const attemptsUsed = await deps.store.beginAttempt(storeKey, attemptId);
       if (attemptsUsed !== attempt)
@@ -501,7 +542,7 @@ export async function frameProjectBrief(
             content: JSON.stringify({
               ...userContent,
               ...(diagnostics.length ? { previousValidationCodes: diagnostics } : {}),
-              ...(attempt > 1 || (input.repairRound ?? 0) > 0
+              ...(attempt > 1 || effectiveRepairRound > 0
                 ? {
                     repair: repairPromptContext({
                       previousDraft: lastOutput,

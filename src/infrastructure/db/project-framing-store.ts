@@ -136,22 +136,24 @@ export function pgProjectFramingStore(pool: Pool): ProjectFramingStore {
             options?.repairRound ?? 0,
           ],
         );
-        if (inserted.rowCount === 1) return { kind: "acquired" };
+        if (inserted.rowCount === 1)
+          return { kind: "acquired", repairRound: options?.repairRound ?? 0 };
         const row = await selectRow(client, key);
         if (row === null) throw new Error("Réservation de cadrage illisible");
         if (
           row.state === "failed" &&
-          options?.repairRound !== undefined &&
-          options.repairRound > row.repair_round
+          (options?.manualRetry === true ||
+            (options?.repairRound !== undefined && options.repairRound > row.repair_round))
         ) {
+          const nextRound = Math.max(row.repair_round + 1, options?.repairRound ?? 0);
           await client.query(
             `UPDATE project_brief_framings
                 SET state='reserved', result=NULL, failure_code=NULL, validation_codes='{}',
                     repair_round=$5, attempts_used=0, attempt_ids='{}', failure_analysis=NULL
               WHERE organization_id=$1 AND actor_id=$2 AND session_id=$3 AND request_hash=$4`,
-            [key.organizationId, key.actorId, key.sessionId, key.requestHash, options.repairRound],
+            [key.organizationId, key.actorId, key.sessionId, key.requestHash, nextRound],
           );
-          return { kind: "acquired" };
+          return { kind: "acquired", repairRound: nextRound };
         }
         const reservation = reservationFromRow(row);
         if (reservation === null) throw new Error("Réservation de cadrage illisible");

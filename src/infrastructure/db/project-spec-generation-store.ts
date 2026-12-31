@@ -98,14 +98,16 @@ export function pgProjectSpecGenerationStore(pool: Pool): ProjectSpecGenerationS
             options?.repairRound ?? 0,
           ],
         );
-        if (inserted.rowCount === 1) return { kind: "acquired" };
+        if (inserted.rowCount === 1)
+          return { kind: "acquired", repairRound: options?.repairRound ?? 0 };
         const row = await selectRow(client, key);
         if (row === null) throw new Error("Réservation de génération illisible");
         if (
           row.state === "failed" &&
-          options?.repairRound !== undefined &&
-          options.repairRound > row.repair_round
+          (options?.manualRetry === true ||
+            (options?.repairRound !== undefined && options.repairRound > row.repair_round))
         ) {
+          const nextRound = Math.max(row.repair_round + 1, options?.repairRound ?? 0);
           await client.query(
             `UPDATE project_spec_generations
                 SET state='reserved', result=NULL, failure_code=NULL,
@@ -118,10 +120,10 @@ export function pgProjectSpecGenerationStore(pool: Pool): ProjectSpecGenerationS
               key.sessionId,
               key.generationHash,
               framingRequestHash,
-              options.repairRound,
+              nextRound,
             ],
           );
-          return { kind: "acquired" };
+          return { kind: "acquired", repairRound: nextRound };
         }
         const reservation = reservationFromRow(row);
         if (reservation === null) throw new Error("Réservation de génération illisible");

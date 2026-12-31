@@ -119,6 +119,7 @@ export type GenerateProjectSpecInput = {
   waitTimeoutMs?: number;
   limits?: ProjectAiExecutionLimitsInput;
   repairRound?: number;
+  manualRetry?: boolean;
   retryGuidance?: unknown;
 };
 
@@ -251,9 +252,11 @@ function validateShape(input: GenerateProjectSpecInput): void {
   )
     throw new ValidationError("Sélection de template invalide");
   if (input.repairRound !== undefined) {
-    if (!Number.isInteger(input.repairRound) || input.repairRound < 0 || input.repairRound > 16)
+    if (!Number.isSafeInteger(input.repairRound) || input.repairRound < 0)
       throw new ValidationError("Round de réparation de génération invalide");
   }
+  if (input.manualRetry !== undefined && typeof input.manualRetry !== "boolean")
+    throw new ValidationError("Mode de réessai invalide");
   if (input.maxAttempts !== undefined) {
     if (
       !Number.isInteger(input.maxAttempts) ||
@@ -1186,15 +1189,19 @@ export async function generateProjectSpec(
           savedFailure.failureAnalysis,
         );
   const requestedRepairRound = input.repairRound ?? 0;
-  const effectiveRepairRound =
+  const manualRetry = input.manualRetry === true;
+  let effectiveRepairRound =
     savedFailure !== null &&
-    savedFailure.repairRound !== undefined &&
-    requestedRepairRound > savedFailure.repairRound
-      ? requestedRepairRound
+    (manualRetry ||
+      (savedFailure.repairRound !== undefined && requestedRepairRound > savedFailure.repairRound))
+      ? Math.max((savedFailure.repairRound ?? 0) + 1, requestedRepairRound)
       : 0;
   const reserved = await deps.store.reserve(storeKey, framingRequestHash, {
     repairRound: effectiveRepairRound,
+    manualRetry,
   });
+  if (reserved.kind === "acquired" && reserved.repairRound !== undefined)
+    effectiveRepairRound = reserved.repairRound;
   if (reserved.kind === "existing") {
     deps.observe?.("reuse");
     return waitForCanonical(
@@ -1267,6 +1274,31 @@ export async function generateProjectSpec(
   let lastOutput: string | null = priorAttempt?.outputExcerpt ?? null;
   let repairErrors: readonly RepairError[] = [...(priorAttempt?.errors ?? [])];
   let repairDiagnostic = priorAttempt?.diagnostic ?? defaultDiagnostic("generation_draft", []);
+  if (
+    retryGuidance !== null &&
+    typeof retryGuidance === "object" &&
+    Array.isArray((retryGuidance as { mustDoOnRetry?: unknown }).mustDoOnRetry)
+  ) {
+    const guidance = retryGuidance as {
+      mustDoOnRetry?: unknown[];
+      mustNotDoOnRetry?: unknown[];
+    };
+    repairDiagnostic = {
+      ...repairDiagnostic,
+      mustDo: [
+        ...new Set([
+          ...repairDiagnostic.mustDo,
+          ...(guidance.mustDoOnRetry ?? []).filter((x): x is string => typeof x === "string"),
+        ]),
+      ],
+      mustNotDo: [
+        ...new Set([
+          ...repairDiagnostic.mustNotDo,
+          ...(guidance.mustNotDoOnRetry ?? []).filter((x): x is string => typeof x === "string"),
+        ]),
+      ],
+    };
+  }
   let currentAttempt = 1;
   let attemptStartedAt = Date.now();
   let attemptTokens = 0;

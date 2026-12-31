@@ -455,6 +455,7 @@ async function resumeFraming(
   authSessionId: string,
   initial: ProjectCreationFlow,
   repairRound = 0,
+  manualRetry = false,
 ): Promise<ProjectCreationPublicState> {
   const organizationId = organizationOf(actor);
   let flow = initial;
@@ -471,6 +472,7 @@ async function resumeFraming(
       useExistingResources: flow.useExistingResources,
       target: null,
       ...(repairRound > 0 ? { repairRound } : {}),
+      ...(manualRetry ? { manualRetry: true } : {}),
     });
     flow = await deps.flows.update(organizationId, actor.id, flow.id, flow.stateToken, {
       revisionId: framed.revision.id,
@@ -532,20 +534,23 @@ export async function resumeProjectCreation(
 ): Promise<ProjectCreationPublicState> {
   const flow = await loadFlow(deps, actor, flowId);
   const input = transitionInput(flow, rawInput);
-  if (Object.keys(input).some((key) => key !== "repairRound"))
+  if (Object.keys(input).some((key) => key !== "repairRound" && key !== "manualRetry"))
     throw new ValidationError("Reprise de parcours invalide");
   const repairRound = input.repairRound;
   if (
     repairRound !== undefined &&
-    (!Number.isInteger(repairRound) || (repairRound as number) < 0 || (repairRound as number) > 16)
+    (!Number.isSafeInteger(repairRound) || (repairRound as number) < 0)
   )
     throw new ValidationError("Round de réparation invalide");
+  if (input.manualRetry !== undefined && typeof input.manualRetry !== "boolean")
+    throw new ValidationError("Mode de réessai invalide");
   return resumeFraming(
     deps,
     actor,
     authSessionId,
     flow,
     repairRound === undefined ? 0 : (repairRound as number),
+    input.manualRetry === true,
   );
 }
 
@@ -707,7 +712,8 @@ export async function answerProjectCreation(
     typeof rawInput !== "object" ||
     Array.isArray(rawInput) ||
     Object.keys(rawInput as Record<string, unknown>).some(
-      (key) => !["expectedRevision", "questionId", "answer", "repairRound"].includes(key),
+      (key) =>
+        !["expectedRevision", "questionId", "answer", "repairRound", "manualRetry"].includes(key),
     )
   )
     throw new ValidationError("Réponse de clarification invalide");
@@ -721,9 +727,12 @@ export async function answerProjectCreation(
   const repairRound = (rawInput as { repairRound?: unknown }).repairRound;
   if (
     repairRound !== undefined &&
-    (!Number.isInteger(repairRound) || (repairRound as number) < 0 || (repairRound as number) > 16)
+    (!Number.isSafeInteger(repairRound) || (repairRound as number) < 0)
   )
     throw new ValidationError("Round de réparation invalide");
+  const answerManualRetry = (rawInput as { manualRetry?: unknown }).manualRetry;
+  if (answerManualRetry !== undefined && typeof answerManualRetry !== "boolean")
+    throw new ValidationError("Mode de réessai invalide");
   const result = await answerProjectCreationQuestion(deps.framing, actor, {
     sessionId: flow.id,
     expectedRevision: input.expectedRevision as number,
@@ -731,6 +740,7 @@ export async function answerProjectCreation(
     answer: input.answer,
     useExistingResources: flow.useExistingResources,
     ...(repairRound === undefined ? {} : { repairRound: repairRound as number }),
+    ...(answerManualRetry === true ? { manualRetry: true } : {}),
   });
   const updated = await deps.flows.update(
     organizationOf(actor),
@@ -899,7 +909,7 @@ export async function composeProjectCreation(
     typeof rawInput !== "object" ||
     Array.isArray(rawInput) ||
     Object.keys(rawInput as Record<string, unknown>).some(
-      (key) => !["revisionId", "rendering", "repairRound"].includes(key),
+      (key) => !["revisionId", "rendering", "repairRound", "manualRetry"].includes(key),
     )
   )
     throw new ValidationError("Composition de projet invalide");
@@ -952,16 +962,18 @@ export async function composeProjectCreation(
   const rawRepairRound = (rawInput as { repairRound?: unknown }).repairRound;
   if (
     rawRepairRound !== undefined &&
-    (!Number.isInteger(rawRepairRound) ||
-      (rawRepairRound as number) < 0 ||
-      (rawRepairRound as number) > 16)
+    (!Number.isSafeInteger(rawRepairRound) || (rawRepairRound as number) < 0)
   )
     throw new ValidationError("Round de réparation invalide");
+  const rawManualRetry = (rawInput as { manualRetry?: unknown }).manualRetry;
+  if (rawManualRetry !== undefined && typeof rawManualRetry !== "boolean")
+    throw new ValidationError("Mode de réessai invalide");
   const generationInput: GenerateProjectSpecInput = {
     useExistingResources: flow.useExistingResources,
     sessionId: flow.id,
     revisionId: current.id,
     ...(rawRepairRound === undefined ? {} : { repairRound: rawRepairRound as number }),
+    ...(rawManualRetry === true ? { manualRetry: true } : {}),
     ...(rendering.mode === "template"
       ? {
           selectedTemplate: {

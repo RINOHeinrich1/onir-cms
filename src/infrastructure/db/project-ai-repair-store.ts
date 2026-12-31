@@ -26,8 +26,8 @@ export function pgProjectAiRepairStore(pool: Pool): ProjectAiRepairStore {
   return {
     async findFailure(organizationId, actorId, sessionId, phase, dedupKey, repairRound) {
       return withOrgTx(organizationId, async (client) => {
-        const found = await client.query<{ failure_analysis: unknown }>(
-          `SELECT failure_analysis FROM project_ai_repair_runs
+        const found = await client.query<{ failure_analysis: unknown; repair_round: number }>(
+          `SELECT failure_analysis, repair_round FROM project_ai_repair_runs
             WHERE organization_id=$1 AND actor_id=$2 AND session_id=$3 AND phase=$4
               AND dedup_key=$5 AND repair_round=$6 AND state='failed'
             LIMIT 1`,
@@ -35,7 +35,27 @@ export function pgProjectAiRepairStore(pool: Pool): ProjectAiRepairStore {
         );
         return found.rows[0] == null
           ? null
-          : ({ failureAnalysis: found.rows[0].failure_analysis } satisfies ProjectAiRepairFailure);
+          : ({
+              failureAnalysis: found.rows[0].failure_analysis,
+              repairRound: found.rows[0].repair_round,
+            } satisfies ProjectAiRepairFailure);
+      });
+    },
+    async findLatestFailure(organizationId, actorId, sessionId, phase, dedupKey) {
+      return withOrgTx(organizationId, async (client) => {
+        const found = await client.query<{ failure_analysis: unknown; repair_round: number }>(
+          `SELECT failure_analysis, repair_round FROM project_ai_repair_runs
+            WHERE organization_id=$1 AND actor_id=$2 AND session_id=$3 AND phase=$4
+              AND dedup_key=$5 AND state='failed'
+            ORDER BY repair_round DESC LIMIT 1`,
+          [organizationId, actorId, sessionId, phase, dedupKey],
+        );
+        return found.rows[0] == null
+          ? null
+          : ({
+              failureAnalysis: found.rows[0].failure_analysis,
+              repairRound: found.rows[0].repair_round,
+            } satisfies ProjectAiRepairFailure);
       });
     },
     async saveFailure(

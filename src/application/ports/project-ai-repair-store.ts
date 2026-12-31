@@ -1,4 +1,4 @@
-export type ProjectAiRepairFailure = Readonly<{ failureAnalysis: unknown }>;
+export type ProjectAiRepairFailure = Readonly<{ failureAnalysis: unknown; repairRound?: number }>;
 
 export interface ProjectAiRepairStore {
   findFailure(
@@ -8,6 +8,13 @@ export interface ProjectAiRepairStore {
     phase: "framing" | "answer" | "spec",
     dedupKey: string,
     repairRound: number,
+  ): Promise<ProjectAiRepairFailure | null>;
+  findLatestFailure?(
+    organizationId: string,
+    actorId: string,
+    sessionId: string,
+    phase: "framing" | "answer" | "spec",
+    dedupKey: string,
   ): Promise<ProjectAiRepairFailure | null>;
   saveFailure(
     organizationId: string,

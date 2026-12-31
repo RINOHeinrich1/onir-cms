@@ -417,10 +417,10 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
   }
 
   async function retryWithRepair(): Promise<void> {
-    if (!lastRetry || repairFailure === null || !repairFailure.retryable) return;
+    if (!lastRetry) return;
     await post(
       lastRetry.path,
-      { ...lastRetry.body, repairRound: lastRetry.repairRound + 1 },
+      { ...lastRetry.body, repairRound: lastRetry.repairRound + 1, manualRetry: true },
       lastRetry.label,
     );
   }
@@ -608,7 +608,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
             <p>
               <strong>À éviter :</strong> {repairFailure.mustNotDoOnRetry.join(" ")}
             </p>
-            {repairFailure.retryable && lastRetry !== null ? (
+            {lastRetry !== null ? (
               <button
                 type="button"
                 className="btn primary"

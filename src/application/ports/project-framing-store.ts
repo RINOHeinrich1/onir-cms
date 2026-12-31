@@ -19,7 +19,7 @@ export type ProjectFramingReservation =
     }>;
 
 export type ProjectFramingReserveResult =
-  | Readonly<{ kind: "acquired" }>
+  | Readonly<{ kind: "acquired"; repairRound?: number }>
   | Readonly<{ kind: "existing"; reservation: ProjectFramingReservation }>;
 
 export interface ProjectFramingStore {
@@ -31,7 +31,7 @@ export interface ProjectFramingStore {
   inspect(key: ProjectFramingStoreKey): Promise<ProjectFramingReservation | null>;
   reserve(
     key: ProjectFramingStoreKey,
-    options?: Readonly<{ repairRound?: number }>,
+    options?: Readonly<{ repairRound?: number; manualRetry?: boolean }>,
   ): Promise<ProjectFramingReserveResult>;
   beginAttempt(key: ProjectFramingStoreKey, attemptId: string): Promise<number>;
   complete(

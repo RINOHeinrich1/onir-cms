@@ -23,10 +23,11 @@ export interface ProjectSpecGenerationStore {
   reserve(
     key: ProjectSpecGenerationStoreKey,
     framingRequestHash: string,
-    options?: Readonly<{ repairRound?: number }>,
+    options?: Readonly<{ repairRound?: number; manualRetry?: boolean }>,
   ): Promise<
     Readonly<
-      { kind: "acquired" } | { kind: "existing"; reservation: ProjectSpecGenerationReservation }
+      | { kind: "acquired"; repairRound?: number }
+      | { kind: "existing"; reservation: ProjectSpecGenerationReservation }
     >
   >;
   beginAttempt(key: ProjectSpecGenerationStoreKey, attemptId: string): Promise<number>;
