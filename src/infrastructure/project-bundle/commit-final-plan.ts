@@ -10,6 +10,7 @@ import {
 } from "@/application/use-cases/project-bundle/final-plan-permissions";
 import { inspectProjectFinalPlan } from "@/application/use-cases/project-bundle/resolve-final-plan";
 import type { ProjectResolutionPlan } from "@/domain/project-bundle/final-plan";
+import type { ProgressObserver } from "@/domain/project-creation-progress";
 import {
   type ImportCommitCache,
   invalidateImportCommitCache,
@@ -73,6 +74,7 @@ export type ProjectFinalCommitMaterializer = (
 ) => Promise<ProjectFinalCommitMaterialization>;
 
 export type ProjectFinalCommitOptions = Readonly<{
+  observe?: ProgressObserver;
   route: ProjectFinalCommitRoute;
   materialize?: ProjectFinalCommitMaterializer;
   supplied?: ReadonlyMap<string, Buffer>;
@@ -194,6 +196,7 @@ export async function commitFinalProjectPlan(
   };
   let preflightActorId = actor.id;
   if (usePhysicalOrchestration) {
+    options.observe?.("preflight");
     const preflight = await pool.connect();
     let preCommitted = false;
     try {
@@ -293,6 +296,7 @@ export async function commitFinalProjectPlan(
       };
       releaseArchiveLock = preparedArchive.releaseLock;
       try {
+        options.observe?.("upload");
         await uploadProjectFinalArchiveObjects(pool, storage, archive.fence, physical);
       } catch (error) {
         await compensateProjectFinalArchive(pool, org, archive.fence, storage).catch(
@@ -308,6 +312,7 @@ export async function commitFinalProjectPlan(
   let committed = false;
   let commitStarted = false;
   try {
+    options.observe?.("transaction");
     const client = await pool.connect();
     let transaction = false;
     try {
@@ -371,6 +376,7 @@ export async function commitFinalProjectPlan(
         await client.query("COMMIT");
         transaction = false;
         committed = true;
+        options.observe?.("replay", { tone: "ok" });
         if (compensateReplayArchive && archive !== null)
           await compensateProjectFinalArchive(pool, org, archive.fence, storage).catch(
             () => undefined,
@@ -420,6 +426,7 @@ export async function commitFinalProjectPlan(
       assertBundleCommitActions(current, actions, "Droits de provisionnement révoqués");
       if (options.revalidateCommit !== undefined) await options.revalidateCommit(client, current);
       if (archive !== null) await lockProjectArchiveForCommit(client, archive.fence);
+      options.observe?.("materialize");
       const materialized = await materialize({
         client,
         actor: current,
@@ -461,6 +468,7 @@ export async function commitFinalProjectPlan(
           JSON.stringify(stored),
         ],
       );
+      options.observe?.("journal");
       await recordBundleImportAudit(client, {
         organizationId: org,
         actorId: current.id,
@@ -485,12 +493,14 @@ export async function commitFinalProjectPlan(
       await client.query("COMMIT");
       transaction = false;
       committed = true;
+      options.observe?.("committed", { tone: "ok" });
       if (options.cache === undefined) await invalidateImportCommitCache(org, stored.projectId);
       else await invalidateImportCommitCache(org, stored.projectId, options.cache);
       return { ...stored, replayed: false };
     } catch (error) {
       if (transaction) {
         try {
+          options.observe?.("rollback");
           await client.query("ROLLBACK");
         } catch {
           // Connection is discarded below when its state is uncertain.

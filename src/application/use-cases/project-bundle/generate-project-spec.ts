@@ -39,6 +39,7 @@ import {
   type ProjectSpecGenerationResult,
   parseProjectSpecGenerationDraft,
 } from "@/domain/project-bundle/spec-generation";
+import type { ProgressObserver } from "@/domain/project-creation-progress";
 import {
   permitsProjectTemplateUse,
   validatedCatalogManifest,
@@ -49,6 +50,12 @@ import {
   validateTemplateParamValues,
 } from "@/domain/template-params";
 import { parseProjectBundle } from "@/infrastructure/project-bundle/parse-project-bundle";
+import {
+  publicRule,
+  reportAi,
+  reportContext,
+  reportSavedFailure,
+} from "../project-creation/progress";
 import { resolveProjectDraftResources } from "./project-draft-resources";
 import {
   loadProjectAuthorizedInventory,
@@ -71,6 +78,7 @@ export type ProjectSpecGenerationDependencies = {
   revisions: ProjectCreationRevisionStore;
   inventory: ProjectFramingInventoryDependencies;
   store: ProjectSpecGenerationStore;
+  observe?: ProgressObserver;
   executeAi: (input: ExecuteProjectAiAttemptInput) => Promise<ProjectAiExecutionResult>;
   preview: (
     actor: Actor,
@@ -244,7 +252,9 @@ function compactParams(params: readonly TemplateParamSchema[]): unknown[] {
   }));
 }
 
+type AssemblyStep = "policies" | "parameters" | "channels" | "definitions" | "connections";
 function buildBundle(input: {
+  step: (stage: AssemblyStep) => void;
   framing: ProjectFramingResult;
   draft: ProjectSpecGenerationDraft;
   aliasToKey: ReadonlyMap<string, string>;
@@ -254,6 +264,7 @@ function buildBundle(input: {
   promptParams: TemplateParamSchema[];
 }): ProjectBundle {
   const { framing, draft, aliasToKey, manifest, manifestSha256, selected } = input;
+  input.step("policies");
   const decisions = framing.framing.decisions;
   const registrationDecision = decisions.find(
     (entry): entry is Extract<ProjectDecision, { kind: "set_registration_policy" }> =>
@@ -297,6 +308,7 @@ function buildBundle(input: {
   )
     throw new BadGatewayError("Protections registered/profil non confirmées.");
 
+  input.step("parameters");
   const schema = (manifest?.params ?? []) as TemplateParamSchema[];
   for (const key of Object.keys(draft.project.templateParams))
     if (!schema.some((param) => param.key === key))
@@ -305,6 +317,7 @@ function buildBundle(input: {
   if (invalidParams.length > 0) throw new BadGatewayError("Paramètre template invalide.");
   const resolvedParams = resolveTemplateParams(schema, draft.project.templateParams);
 
+  input.step("channels");
   const privacyPolicy = draft.project.privacy;
   const privacyRef = privacyPolicy === null ? null : "privacy-main";
   const enabledSurface = framing.framing.criteria.surface;
@@ -323,6 +336,7 @@ function buildBundle(input: {
     };
   };
 
+  input.step("definitions");
   const sourceModels: Record<string, unknown> = {};
   for (const source of draft.sources) {
     sourceModels[source.modelKey] = {
@@ -414,6 +428,7 @@ function buildBundle(input: {
     retrievalState: "declared" as const,
   }));
 
+  input.step("connections");
   if (selected === null && draft.views.some((view) => view.binding !== null))
     throw new BadGatewayError("Binding business_view exige un template.");
   const businessViews = draft.views.map((view, index) => {
@@ -876,7 +891,10 @@ function failureForCode(code: string | null | undefined): BadGatewayError {
     return new BadGatewayError(
       "Tentative IA de génération incertaine : réconciliation requise, aucun nouvel appel automatique.",
     );
-  if (code === "invalid_generation")
+  if (
+    code === "invalid_generation" ||
+    (code?.startsWith("generation_") && code !== "generation_failed")
+  )
     return new BadGatewayError("La génération IA ne respecte pas le contrat ProjectSpec attendu.");
   if (code === "ai_failed") return new BadGatewayError("L'appel IA de génération a échoué.");
   return new BadGatewayError("Génération de ProjectSpec indisponible pour cette réservation.");
@@ -893,7 +911,10 @@ async function waitForCanonical(
   const initial = await deps.store.inspect(key);
   if (initial !== null) {
     if (initial.state === "completed") return verify({ ...initial.result, replayed: true });
-    if (initial.state === "failed") throw failureForCode(initial.failureCode);
+    if (initial.state === "failed") {
+      reportSavedFailure(deps.observe, initial.failureCode);
+      throw failureForCode(initial.failureCode);
+    }
   }
   const deadline = Date.now() + waitTimeoutMs;
   while (Date.now() < deadline) {
@@ -903,7 +924,10 @@ async function waitForCanonical(
     const next = await deps.store.inspect(key);
     if (next === null) continue;
     if (next.state === "completed") return verify({ ...next.result, replayed: true });
-    if (next.state === "failed") throw failureForCode(next.failureCode);
+    if (next.state === "failed") {
+      reportSavedFailure(deps.observe, next.failureCode);
+      throw failureForCode(next.failureCode);
+    }
   }
   throw new BadGatewayError(
     "Génération déjà réservée mais résultat indisponible (interruption ou perte de réponse) : aucun nouvel appel IA.",
@@ -952,6 +976,7 @@ export async function generateProjectSpec(
       framingRequestHash,
       revision: revisionRef,
     });
+  deps.observe?.("inventory");
   const inventory = await loadProjectAuthorizedInventory(
     actor,
     deps.inventory,
@@ -1121,7 +1146,8 @@ export async function generateProjectSpec(
     generationHash,
   };
   const reserved = await deps.store.reserve(storeKey, framingRequestHash);
-  if (reserved.kind === "existing")
+  if (reserved.kind === "existing") {
+    deps.observe?.("reuse");
     return waitForCanonical(
       deps,
       storeKey,
@@ -1143,7 +1169,13 @@ export async function generateProjectSpec(
         };
       },
     );
-
+  }
+  deps.observe?.("selected", {
+    tone: "ok",
+    metrics: { params: templateParams.length, contracts: templateContracts.length },
+  });
+  const authorizedInventory = projectPromptInventory(inventory, "spec");
+  reportContext(deps.observe, authorizedInventory);
   const userContent = JSON.stringify({
     framing: {
       brief: framing.brief,
@@ -1156,7 +1188,7 @@ export async function generateProjectSpec(
       decisions: framing.framing.decisions,
       feasibility: framing.framing.feasibility,
     },
-    authorizedInventory: projectPromptInventory(inventory, "spec"),
+    authorizedInventory,
     rendering: nativeRendering ? "native" : "template",
     selectedTemplate:
       selected === null || manifest === null
@@ -1180,6 +1212,24 @@ export async function generateProjectSpec(
         }
       : input.limits;
   const maxAttempts = input.maxAttempts ?? DEFAULT_ATTEMPTS;
+  // Only keep the failure stage and a known validator code in the existing column.
+  async function rejectDraft(
+    attempt: number,
+    stage:
+      | "generation_json"
+      | "generation_draft"
+      | "generation_resources"
+      | "generation_assembly"
+      | "generation_bundle",
+    errors?: readonly string[],
+  ) {
+    const rule = publicRule(errors);
+    const retry = attempt < maxAttempts;
+    deps.observe?.(stage, { tone: retry ? "warning" : "error", rule });
+    if (retry) return;
+    await deps.store.fail(storeKey, rule ? `${stage}:${rule.toLowerCase()}` : stage);
+    throw failureForCode("invalid_generation");
+  }
 
   try {
     const attempted: ProjectSpecGenerationAttemptUsage[] = [];
@@ -1190,6 +1240,7 @@ export async function generateProjectSpec(
       const attemptsUsed = await deps.store.beginAttempt(storeKey, attemptId);
       if (attemptsUsed !== attempt)
         throw new BadGatewayError("Réservation de génération incohérente.");
+      deps.observe?.("generation", { attempt, limit: maxAttempts });
       const ai = await deps.executeAi({
         actor: { id: actor.id, organizationId },
         sessionId,
@@ -1203,6 +1254,7 @@ export async function generateProjectSpec(
         maxTokens: MAX_OUTPUT_TOKENS,
         limits: aiLimits,
       });
+      reportAi(deps.observe, ai);
       if (ai.status !== "already_recorded") {
         const unknown =
           ai.attempt.usage.quality === "unknown" || ai.attempt.accountingState === "uncertain";
@@ -1230,6 +1282,7 @@ export async function generateProjectSpec(
         await deps.store.fail(storeKey, code);
         throw failureForCode(code);
       }
+      deps.observe?.("draft");
       const rawJson = extractAiJsonObject(ai.content);
       const parsed =
         rawJson === null
@@ -1242,21 +1295,38 @@ export async function generateProjectSpec(
               resourceModels,
             });
       if (parsed === null || !parsed.ok) {
-        if (attempt < maxAttempts) continue;
-        await deps.store.fail(storeKey, "invalid_generation");
-        throw failureForCode("invalid_generation");
+        await rejectDraft(
+          attempt,
+          parsed === null ? "generation_json" : "generation_draft",
+          parsed?.errors,
+        );
+        continue;
       }
+      deps.observe?.("proposedDraft", {
+        tone: "ok",
+        metrics: {
+          models: parsed.value.models.length,
+          sources: parsed.value.sources.length,
+          views: parsed.value.views.length,
+        },
+      });
+      deps.observe?.("resources");
       let resolvedDraft: ReturnType<typeof resolveProjectDraftResources>;
       try {
         resolvedDraft = resolveProjectDraftResources(parsed.value, inventory);
       } catch {
-        if (attempt < maxAttempts) continue;
-        await deps.store.fail(storeKey, "invalid_generation");
-        throw failureForCode("invalid_generation");
+        await rejectDraft(attempt, "generation_resources");
+        continue;
       }
+      deps.observe?.("assembly");
       let bundle: ProjectBundle;
+      let assemblyStep: AssemblyStep = "policies";
       try {
         bundle = buildBundle({
+          step: (stage) => {
+            assemblyStep = stage;
+            deps.observe?.(stage);
+          },
           framing,
           draft: resolvedDraft.draft,
           aliasToKey: resolvedDraft.aliasToKey,
@@ -1266,24 +1336,54 @@ export async function generateProjectSpec(
           promptParams: templateParams,
         });
       } catch {
-        if (attempt < maxAttempts) continue;
-        await deps.store.fail(storeKey, "invalid_generation");
-        throw failureForCode("invalid_generation");
+        await rejectDraft(attempt, "generation_assembly", [`assembly.${assemblyStep}`]);
+        continue;
       }
+      deps.observe?.("bundle");
       const textBundle = JSON.stringify(bundle);
       const parsedBundle = parseProjectBundle(textBundle);
       if (!parsedBundle.ok) {
-        if (attempt < maxAttempts) continue;
-        await deps.store.fail(storeKey, "invalid_generation");
-        throw failureForCode("invalid_generation");
+        await rejectDraft(
+          attempt,
+          "generation_bundle",
+          parsedBundle.issues.map((issue) => issue.code),
+        );
+        continue;
       }
+      deps.observe?.("assembled", {
+        tone: "ok",
+        metrics: {
+          models: bundle.spec.dependencies.models.length,
+          reused: resolvedDraft.reusedResources.length,
+          views: bundle.spec.businessViews.length,
+          attachments: bundle.spec.attachments.length,
+          bindings: bundle.spec.bindings.length,
+        },
+      });
+      deps.observe?.("coverage");
       const coverage = evaluateCoverage({
         framing,
         draft: resolvedDraft.draft,
         aliasToKey: resolvedDraft.aliasToKey,
         manifest,
       });
-      if (!coverage.complete && attempt < maxAttempts) continue;
+      deps.observe?.("checked", {
+        tone: coverage.complete ? "ok" : "warning",
+        metrics: {
+          expected: coverage.capabilities.length,
+          covered: coverage.capabilities.filter((c) => c.covered).length,
+          gaps: coverage.blocking.length,
+          decisions: coverage.decisions.length,
+        },
+      });
+      if (!coverage.complete) {
+        deps.observe?.("incomplete", {
+          tone: "warning",
+          rule: publicRule(coverage.blocking.map((g) => g.code)),
+        });
+        if (attempt < maxAttempts) continue;
+      }
+      deps.observe?.("preview");
       const preview = await deps.preview(actor, textBundle);
       const previewDiagnostics: ProjectResolutionDiagnostic[] = preview.ok
         ? [...preview.preview.diagnostics]
@@ -1347,6 +1447,7 @@ export async function generateProjectSpec(
         replayed: false,
       };
       try {
+        deps.observe?.("save");
         return await deps.store.complete(storeKey, result);
       } catch {
         const recovered = await deps.store.inspect(storeKey).catch(() => null);

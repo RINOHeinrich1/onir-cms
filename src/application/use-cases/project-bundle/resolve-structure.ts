@@ -102,6 +102,7 @@ export async function inspectProjectStructure(
 ) {
   const result = await inspectProjectDecisionDraft(deps, actor, text);
   if (!result.ok) return result;
+  deps.observe?.("targets");
   const { preview, draft, spec, structuralFacts: facts } = result;
   const organizationId = organizationOf(actor);
   const items = new Map<string, ProjectStructureItem>();

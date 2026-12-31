@@ -32,6 +32,13 @@ import {
   revisionToFramingResult,
 } from "@/domain/project-bundle/creation-revision";
 import { rankProjectTemplateRecommendations } from "@/domain/project-bundle/template-recommendations";
+import type { ProgressObserver } from "@/domain/project-creation-progress";
+import {
+  publicRule,
+  reportAi,
+  reportContext,
+  reportSavedFailure,
+} from "../project-creation/progress";
 import {
   loadProjectAuthorizedInventory,
   type ProjectFramingInventoryDependencies,
@@ -51,6 +58,7 @@ export type ProjectFramingDependencies = {
   inventory: ProjectFramingInventoryDependencies;
   store: import("@/application/ports/project-framing-store").ProjectFramingStore;
   revisions: ProjectCreationRevisionStore;
+  observe?: ProgressObserver;
   executeAi: (input: ExecuteProjectAiAttemptInput) => Promise<ProjectAiExecutionResult>;
 };
 
@@ -267,7 +275,10 @@ async function resolveExistingReservation(
   waitTimeoutMs: number,
 ): Promise<ProjectFramingResult> {
   if (reservation.state === "completed") return { ...reservation.result, replayed: true };
-  if (reservation.state === "failed") throw failureForCode(reservation.failureCode);
+  if (reservation.state === "failed") {
+    reportSavedFailure(deps.observe, reservation.failureCode);
+    throw failureForCode(reservation.failureCode);
+  }
   const deadline = Date.now() + waitTimeoutMs;
   while (Date.now() < deadline) {
     await new Promise((resolve) =>
@@ -276,7 +287,10 @@ async function resolveExistingReservation(
     const next = await deps.store.inspect(key);
     if (next === null) continue;
     if (next.state === "completed") return { ...next.result, replayed: true };
-    if (next.state === "failed") throw failureForCode(next.failureCode);
+    if (next.state === "failed") {
+      reportSavedFailure(deps.observe, next.failureCode);
+      throw failureForCode(next.failureCode);
+    }
   }
   throw new BadGatewayError(
     "Cadrage déjà réservé mais résultat indisponible (interruption ou perte de réponse) : aucun nouvel appel IA.",
@@ -304,6 +318,7 @@ export async function frameProjectBrief(
   assertCan(actor, "visualtemplates:list");
   assertCan(actor, "fiches_collecte:list");
   const input = validateInput(actor, rawInput);
+  deps.observe?.("inventory");
   const inventory = await loadProjectAuthorizedInventory(
     actor,
     deps.inventory,
@@ -339,6 +354,7 @@ export async function frameProjectBrief(
   };
   const priorReservation = await deps.store.inspect(storeKey);
   if (priorReservation?.state === "completed") {
+    deps.observe?.("reuse");
     const current = await deps.revisions.getCurrent(organizationId, actor.id, input.sessionId);
     if (current === null || current.id !== priorReservation.result.revision.id)
       throw new ConflictError("Résultat de cadrage obsolète : recadrage explicite requis.");
@@ -363,6 +379,7 @@ export async function frameProjectBrief(
 
   const reserved = await deps.store.reserve(storeKey);
   if (reserved.kind === "existing") {
+    deps.observe?.("reuse");
     const result = await resolveExistingReservation(
       deps,
       storeKey,
@@ -375,9 +392,11 @@ export async function frameProjectBrief(
     return result;
   }
 
+  const authorizedInventory = projectPromptInventory(inventory, "brief");
+  reportContext(deps.observe, authorizedInventory);
   const userContent = {
     request: input.request,
-    authorizedInventory: projectPromptInventory(inventory, "brief"),
+    authorizedInventory,
     recadrage: currentRevision !== null,
     currentDraft:
       currentRevision === null
@@ -410,6 +429,7 @@ export async function frameProjectBrief(
       const attemptsUsed = await deps.store.beginAttempt(storeKey, attemptId);
       if (attemptsUsed !== attempt)
         throw new BadGatewayError("Réservation de cadrage incohérente.");
+      deps.observe?.("analysis", { attempt, limit: input.maxAttempts });
       const ai = await deps.executeAi({
         actor: { id: actor.id, organizationId },
         sessionId: input.sessionId,
@@ -431,6 +451,7 @@ export async function frameProjectBrief(
         maxTokens: MAX_OUTPUT_TOKENS,
         limits: aiLimits,
       });
+      reportAi(deps.observe, ai);
       if (ai.status !== "already_recorded") {
         const unknown =
           ai.attempt.usage.quality === "unknown" || ai.attempt.accountingState === "uncertain";
@@ -462,8 +483,10 @@ export async function frameProjectBrief(
         throw failureForCode(code);
       }
 
+      deps.observe?.("framing");
       const rawJson = extractAiJsonObject(ai.content);
       if (rawJson === null) {
+        deps.observe?.("invalid_json", { tone: attempt < input.maxAttempts ? "warning" : "error" });
         diagnostics = ["invalid_json"];
         lastError = failureForCode("invalid_json");
         if (attempt < input.maxAttempts) continue;
@@ -472,12 +495,26 @@ export async function frameProjectBrief(
       }
       const parsed = parseProjectFramingOutput(rawJson, inventory.context);
       if (!parsed.ok) {
+        deps.observe?.("invalid_framing_output", {
+          tone: attempt < input.maxAttempts ? "warning" : "error",
+          rule: publicRule(parsed.errors),
+        });
         diagnostics = parsed.errors;
         lastError = failureForCode("invalid_framing_output");
         if (attempt < input.maxAttempts) continue;
         await deps.store.fail(storeKey, "invalid_framing_output", diagnostics);
         throw lastError;
       }
+      deps.observe?.("proposed", {
+        tone: "ok",
+        metrics: {
+          questions: parsed.value.framing.openQuestions.length,
+          hypotheses: parsed.value.framing.assumptions.length,
+          intents: parsed.value.framing.intentions.length,
+          decisions: parsed.value.framing.decisions.length,
+        },
+      });
+      deps.observe?.("catalog");
       const recommendationEntries = await listProjectTemplateCatalog(
         deps.inventory.templates,
         actor,
@@ -520,6 +557,7 @@ export async function frameProjectBrief(
               { brief: parsed.value.brief, framing: parsed.value.framing },
               currentRevision.status === "confirmed",
             );
+      deps.observe?.("save");
       const createdRevision = await deps.revisions.createRevision({
         organizationId,
         actorId: actor.id,

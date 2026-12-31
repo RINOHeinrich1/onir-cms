@@ -1,11 +1,8 @@
-import { NextResponse } from "next/server";
+import type { NextResponse } from "next/server";
+import { creationResponse } from "@/app/api/_lib/project-creation-stream";
 import { getProjectCreation } from "@/application/use-cases/project-creation/project-creation-orchestrator";
 import { projectCreationDependencies } from "@/infrastructure/project-creation/container";
-import {
-  authorizeProjectCreation,
-  projectCreationError,
-  projectCreationHeaders,
-} from "../../_lib/project-creation-http";
+import { authorizeProjectCreation, projectCreationError } from "../../_lib/project-creation-http";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -16,13 +13,14 @@ export async function GET(
 ): Promise<NextResponse> {
   try {
     const { actor, session } = await authorizeProjectCreation(request);
-    const state = await getProjectCreation(
-      projectCreationDependencies(),
-      actor,
-      (await context.params).id,
-      session.id,
+    return creationResponse(request, "read", async (observe) =>
+      getProjectCreation(
+        projectCreationDependencies(observe),
+        actor,
+        (await context.params).id,
+        session.id,
+      ),
     );
-    return NextResponse.json(state, { headers: projectCreationHeaders });
   } catch (error) {
     return projectCreationError(error);
   }

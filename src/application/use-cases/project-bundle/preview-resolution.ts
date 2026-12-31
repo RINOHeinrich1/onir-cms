@@ -27,6 +27,7 @@ import type {
   ProjectResolutionPreview,
   ProjectSpec,
 } from "@/domain/project-bundle/contracts";
+import type { ProgressObserver } from "@/domain/project-creation-progress";
 import type { ImportedCatalogVersion } from "@/domain/project-template-catalog";
 import type { ProjectContractValidation } from "@/infrastructure/project-bundle/parse-project-bundle";
 import { previewAccess } from "./preview-access";
@@ -47,6 +48,7 @@ export type ProjectPreviewReaders = {
   models: Pick<FicheCollecteRepository, "findByKey" | "listVersions">;
 };
 export type ProjectPreviewDependencies = {
+  observe?: ProgressObserver;
   parse: (text: string) => ProjectContractValidation;
   snapshot: <T>(org: string, read: (readers: ProjectPreviewReaders) => Promise<T>) => Promise<T>;
   ownershipEnabled: boolean;
@@ -146,6 +148,7 @@ export async function inspectProjectResolutionForPlanner(
         diagnostics.push({ code, path, kind });
     };
     // Both inventories and all version reads are one snapshot in production.
+    deps.observe?.("visuals");
     const imported = d.templates.length
       ? await readers.catalogue.listVisibleVersions(organizationId)
       : [];
@@ -158,6 +161,7 @@ export async function inspectProjectResolutionForPlanner(
       known,
       diagnostic,
     });
+    deps.observe?.("models");
     const models = await previewModels({
       spec,
       actor,
@@ -167,6 +171,7 @@ export async function inspectProjectResolutionForPlanner(
       diagnostic,
     });
 
+    deps.observe?.("access");
     const access = await previewAccess({
       spec,
       organizationId,
@@ -183,6 +188,7 @@ export async function inspectProjectResolutionForPlanner(
       diagnostic,
     });
 
+    deps.observe?.("data");
     const sources = previewSources({
       spec,
       actor,
@@ -210,6 +216,7 @@ export async function inspectProjectResolutionForPlanner(
       ...(readers.bindings ? { reader: readers.bindings } : {}),
       diagnostic,
     });
+    deps.observe?.("limits");
     const operational = await previewOperational({
       spec,
       assetUses: parsed.assetUses,

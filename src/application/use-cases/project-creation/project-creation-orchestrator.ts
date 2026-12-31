@@ -41,6 +41,7 @@ import type { ProjectCreationRevision } from "@/domain/project-bundle/creation-r
 import type { ProjectDecisionChoice } from "@/domain/project-bundle/decision-draft";
 import type { ProjectPlanReceipt, ProjectResolutionPlan } from "@/domain/project-bundle/final-plan";
 import type { ProjectSpecGenerationResult } from "@/domain/project-bundle/spec-generation";
+import type { ProgressObserver } from "@/domain/project-creation-progress";
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const IDEMPOTENCY = /^[A-Za-z0-9_.:-]{8,160}$/;
@@ -61,6 +62,7 @@ export type ProjectCreationCommitPort = (input: {
 }>;
 
 export type ProjectCreationOrchestratorDependencies = Readonly<{
+  observe?: ProgressObserver;
   flows: ProjectCreationFlowStore;
   framing: ProjectFramingDependencies;
   generation: ProjectSpecGenerationDependencies;
@@ -416,6 +418,7 @@ export async function createProjectCreation(
     idempotencyKey,
     commitIdempotencyKey: randomUUID(),
   });
+  deps.observe?.("flow", { tone: "ok" });
   return resumeFraming(deps, actor, authSession.id, created.flow);
 }
 
@@ -427,7 +430,10 @@ async function resumeFraming(
 ): Promise<ProjectCreationPublicState> {
   const organizationId = organizationOf(actor);
   let flow = initial;
-  if (flow.projectId !== null) return publicState(deps, actor, flow);
+  if (flow.projectId !== null) {
+    deps.observe?.("replay", { tone: "ok" });
+    return publicState(deps, actor, flow);
+  }
   const current = await deps.framing.revisions.getCurrent(organizationId, actor.id, flow.id);
   if (current === null && (flow.status === "described" || flow.status === "failed")) {
     const framed = await frameProjectBrief(deps.framing, actor, {
@@ -547,6 +553,7 @@ export async function getProjectCreation(
       current?.id === generation.revision?.id &&
       current?.status === "confirmed"
     ) {
+      deps.observe?.("plan");
       const resolved = await resolveProjectFinalPlan(
         deps.preview,
         actor,
@@ -634,6 +641,12 @@ export async function answerProjectCreation(
       errorCode: null,
     },
   );
+  deps.observe?.("revision", {
+    tone: "ok",
+    metrics: {
+      questions: result.framing.openQuestions.length,
+    },
+  });
   return publicState(deps, actor, updated);
 }
 
@@ -684,6 +697,12 @@ export async function selectProjectCreation(
       errorCode: null,
     },
   );
+  deps.observe?.("revision", {
+    tone: "ok",
+    metrics: {
+      questions: result.framing.openQuestions.length,
+    },
+  });
   return publicState(deps, actor, updated);
 }
 
@@ -818,6 +837,7 @@ export async function composeProjectCreation(
   };
   const generated = await generateProjectSpec(deps.generation, actor, generationInput);
   if (generated.generationHash === null) {
+    deps.observe?.("blocked", { tone: "error" });
     const blockers = blockersFromGeneration(generated);
     await deps.flows.update(organizationId, actor.id, flow.id, flow.stateToken, {
       status: "failed",
@@ -921,6 +941,7 @@ export async function resolveProjectCreation(
     choices,
     ...(choices.length > 0 && flow.planBasisHash !== null ? { basisHash: flow.planBasisHash } : {}),
   });
+  deps.observe?.("plan");
   const resolved = await resolveProjectFinalPlan(
     deps.preview,
     actor,
@@ -935,6 +956,7 @@ export async function resolveProjectCreation(
     throw new ValidationError("Le projet ne peut pas être résolu avec ces choix.");
   }
   if (resolved.plan.status === "blocked" || resolved.plan.status === "resolution_required") {
+    deps.observe?.("blocked", { tone: "error" });
     throw new ValidationError("Une vérification native bloque encore la préparation du projet.");
   }
   if (resolved.plan.status === "choices_required") {
@@ -1004,7 +1026,10 @@ export async function commitProjectCreation(
     !UUID.test((rawInput as { expectedState: string }).expectedState)
   )
     throw new ValidationError("Confirmation du récapitulatif requise");
-  if (flow.projectId !== null) return publicState(deps, actor, flow);
+  if (flow.projectId !== null) {
+    deps.observe?.("replay", { tone: "ok" });
+    return publicState(deps, actor, flow);
+  }
   transitionInput(flow, rawInput);
   if (
     flow.status !== "plan_ready" ||
@@ -1046,6 +1071,7 @@ export async function commitProjectCreation(
     basisHash: flow.planBasisHash,
     confirmPlanHash: flow.planHash,
   };
+  deps.observe?.("confirm");
   const confirmed = await resolveProjectFinalPlan(
     deps.preview,
     actor,
@@ -1082,6 +1108,7 @@ export async function commitProjectCreation(
   };
   // No pre-commit 'creating' write. The native transaction owns both journal
   // and flow completion; an exception cannot leave an orphaned workflow state.
+  deps.observe?.("write");
   const result = await deps.commit({
     actor,
     session: authSession,
@@ -1096,6 +1123,7 @@ export async function commitProjectCreation(
     },
     options: { route: "ai_creation", facts },
   });
+  deps.observe?.("verifyCommit");
   const completed = await loadFlow(deps, actor, flow.id);
   if (completed.status !== "created" || completed.projectId !== result.projectId)
     throw new ConflictError("Résultat de commit incohérent avec le parcours");

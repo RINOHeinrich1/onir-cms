@@ -7,6 +7,7 @@ import {
 } from "@/application/use-cases/project-bundle/generate-project-spec";
 import { previewProjectResolution } from "@/application/use-cases/project-bundle/preview-resolution";
 import type { ProjectSpecGenerationResult } from "@/domain/project-bundle/spec-generation";
+import type { ProgressObserver } from "@/domain/project-creation-progress";
 import { executeProjectAiAttemptWithPool } from "@/infrastructure/ai/project-ai-execution";
 import { pgBusinessViewRepository } from "@/infrastructure/db/business-views/business-view-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
@@ -15,8 +16,13 @@ import { pgProjectSpecGenerationStore } from "@/infrastructure/db/project-spec-g
 import { pgProjectTemplateCatalogReader } from "@/infrastructure/db/project-template-catalog-repository";
 import { projectPreviewDependencies } from "./preview-dependencies";
 
-export function pgProjectSpecGenerationDependencies(pool: Pool): ProjectSpecGenerationDependencies {
+export function pgProjectSpecGenerationDependencies(
+  pool: Pool,
+  observe?: ProgressObserver,
+): ProjectSpecGenerationDependencies {
+  const progress = observe ? { observe } : {};
   return {
+    ...progress,
     revisions: pgProjectCreationRevisionStore(pool),
     inventory: {
       templates: pgProjectTemplateCatalogReader(pool),
@@ -26,7 +32,11 @@ export function pgProjectSpecGenerationDependencies(pool: Pool): ProjectSpecGene
     store: pgProjectSpecGenerationStore(pool),
     executeAi: (input) => executeProjectAiAttemptWithPool(pool, input),
     preview: (actor, text) =>
-      previewProjectResolution(projectPreviewDependencies(true, pool), actor, text),
+      previewProjectResolution(
+        { ...projectPreviewDependencies(true, pool), ...progress },
+        actor,
+        text,
+      ),
   };
 }
 

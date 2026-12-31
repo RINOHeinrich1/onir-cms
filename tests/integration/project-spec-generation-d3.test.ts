@@ -1161,6 +1161,7 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     expect(noFraming.diagnostics.map((d) => d.code)).toContain("confirmed_revision_required");
 
     await frame(fixture, framingOutput());
+    const timeline: { stage: string; rule: string | undefined }[] = [];
     // Référence modèle inventée / DSL invalide : sortie IA rejetée, aucun ProjectSpec.
     requests = [];
     handler = respond(
@@ -1183,7 +1184,9 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     );
     await expect(
       generateProjectSpec(
-        pgProjectSpecGenerationDependencies(runtime),
+        pgProjectSpecGenerationDependencies(runtime, (stage, detail) =>
+          timeline.push({ stage, rule: detail?.rule }),
+        ),
         fixture.actor,
         generationInput(fixture, "injection-d3"),
       ),
@@ -1198,8 +1201,10 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     expect(failedGeneration).toEqual({
       state: "failed",
       result: null,
-      failure_code: "invalid_generation",
+      failure_code: "generation_draft:view.source",
     });
+    expect(timeline).toContainEqual({ stage: "generation_draft", rule: "view.source" });
+    expect(timeline.map((e) => e.stage)).not.toContain("assembly");
 
     // Isolation : le template privé d'une autre organisation est inconnu et
     // le cadrage d'une autre organisation/session est introuvable.

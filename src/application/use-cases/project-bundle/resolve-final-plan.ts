@@ -129,6 +129,8 @@ export async function inspectProjectFinalPlan(
       };
     }
   }
+  if (plan.status === "confirmation_required")
+    deps.observe?.("review", { tone: "ok", metrics: { operations: plan.operations.length } });
   if (input.confirmPlanHash !== undefined) {
     if (plan.status !== "confirmation_required") return conflict("project_plan_not_confirmable");
     if (plan.planHash !== input.confirmPlanHash) return conflict("project_plan_changed");
@@ -152,6 +154,7 @@ export async function resolveProjectFinalPlan(
   let plan = r.plan;
   if (r.confirmationRequested && plan.status === "confirmation_required") {
     const confirmation = await issue(plan.planHash);
+    deps.observe?.("receipt", { tone: "ok" });
     plan = plan.requiredSecretRefs.length
       ? { ...plan, status: "confirmed_requires_secrets", readyToProvision: false, confirmation }
       : { ...plan, status: "ready", readyToProvision: true, confirmation };

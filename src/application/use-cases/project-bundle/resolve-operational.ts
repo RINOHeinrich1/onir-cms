@@ -51,6 +51,7 @@ export async function inspectProjectOperational(
     text,
   );
   if (!result.ok) return result;
+  deps.observe?.("physical");
   const { spec, preview, draft, structure, functional, structuralFacts, structuralTargets } =
     result;
   if ([...supplied.keys()].some((ref) => !spec.dependencies.assets.some((a) => a.ref === ref)))

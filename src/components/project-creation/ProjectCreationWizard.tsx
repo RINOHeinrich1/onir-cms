@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { ProgressAction } from "@/domain/project-creation-progress";
+import { ProjectTimeline, useProjectTimeline } from "./ProjectTimeline";
 
 type QuestionOption = { id: string; label: string };
 type Question = {
@@ -130,6 +132,7 @@ function newIdempotencyKey(): string {
 
 export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string | null }) {
   const router = useRouter();
+  const timeline = useProjectTimeline();
   const [flowId, setFlowId] = useState<string | null>(initialFlowId);
   const [state, setState] = useState<CreationState | null>(null);
   const [viewStep, setViewStep] = useState<"describe" | "prepare" | "create">("describe");
@@ -188,10 +191,14 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
     setLoadingLabel("Reprise du parcours…");
     setError(null);
     try {
-      const response = await fetch(`/api/project-creations/${encodeURIComponent(id)}`, {
-        cache: "no-store",
-        credentials: "same-origin",
-      });
+      const response = await timeline.tracked(
+        "read",
+        `/api/project-creations/${encodeURIComponent(id)}`,
+        {
+          cache: "no-store",
+          credentials: "same-origin",
+        },
+      );
       if (!response.ok) {
         setError(await readError(response));
         return;
@@ -242,7 +249,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
   }, [initialFlowId]);
 
   async function post(
-    path: string,
+    path: ProgressAction,
     body: Record<string, unknown> = {},
     label = "Traitement…",
     expectedState = state?.stateToken,
@@ -252,12 +259,16 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
     setLoadingLabel(label);
     setError(null);
     try {
-      const response = await fetch(`/api/project-creations/${encodeURIComponent(flowId)}/${path}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify({ ...body, expectedState }),
-      });
+      const response = await timeline.tracked(
+        path,
+        `/api/project-creations/${encodeURIComponent(flowId)}/${path}`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ ...body, expectedState }),
+        },
+      );
       if (!response.ok) {
         const message = await readError(response);
         if (response.status === 409) await loadFlow(flowId);
@@ -301,7 +312,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
         useExistingResources,
       });
       if (keyRef.current?.body !== body) keyRef.current = { body, key: newIdempotencyKey() };
-      const response = await fetch("/api/project-creations", {
+      const response = await timeline.tracked("describe", "/api/project-creations", {
         method: "POST",
         headers: { "content-type": "application/json", "idempotency-key": keyRef.current.key },
         credentials: "same-origin",
@@ -395,6 +406,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
     await post("commit", {}, "Création de votre projet…");
   }
   function resetToDescribe(): void {
+    timeline.reset();
     keyRef.current = null;
     setRetryAnalysis(false);
     setUseExistingResources(false);
@@ -448,7 +460,8 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
       <div aria-live="polite" className={error ? "project-ai-error" : undefined}>
         {error ? <p role="alert">{error}</p> : null}
       </div>
-      {loading ? (
+      <ProjectTimeline runs={timeline.runs} />
+      {loading && !timeline.runs.length ? (
         <p role="status" className="project-ai-alert">
           {loadingLabel ?? "Traitement…"}
         </p>

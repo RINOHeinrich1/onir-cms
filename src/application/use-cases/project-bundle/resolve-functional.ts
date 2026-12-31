@@ -72,6 +72,7 @@ export async function inspectProjectFunctional(
 ) {
   const result = await inspectProjectStructure(deps, actor, text);
   if (!result.ok) return result;
+  deps.observe?.("functional");
   const { spec, preview, draft, structure, structuralFacts, structuralTargets } = result;
   const organizationId = organizationOf(actor);
   const targetMap = new Map(structuralTargets.map((x) => [JSON.stringify(x.subject), x.target]));

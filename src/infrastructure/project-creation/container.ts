@@ -1,4 +1,5 @@
 import type { ProjectCreationOrchestratorDependencies } from "@/application/use-cases/project-creation/project-creation-orchestrator";
+import type { ProgressObserver } from "@/domain/project-creation-progress";
 import { sessionSecret } from "@/infrastructure/config/app-secrets";
 import { getPool } from "@/infrastructure/db/pool";
 import { pgProjectCreationFlowStore } from "@/infrastructure/db/project-creation-flow-store";
@@ -8,14 +9,27 @@ import { projectPreviewDependencies } from "@/infrastructure/project-bundle/prev
 import { pgProjectFramingDependencies } from "@/infrastructure/project-bundle/project-framing";
 import { pgProjectSpecGenerationDependencies } from "@/infrastructure/project-bundle/project-spec-generation";
 
-export function projectCreationDependencies(): ProjectCreationOrchestratorDependencies {
+export function projectCreationDependencies(
+  listener?: ProgressObserver,
+): ProjectCreationOrchestratorDependencies {
   const pool = getPool();
   const flows = pgProjectCreationFlowStore(pool);
+  const observe: ProgressObserver | undefined = listener
+    ? (stage, detail) => {
+        try {
+          listener(stage, detail);
+        } catch {
+          /* Reporting cannot decide a transaction. */
+        }
+      }
+    : undefined;
+  const progress = observe ? { observe } : {};
   return {
     flows,
-    framing: pgProjectFramingDependencies(pool),
-    generation: pgProjectSpecGenerationDependencies(pool),
-    preview: projectPreviewDependencies(true, pool),
+    ...progress,
+    framing: { ...pgProjectFramingDependencies(pool), ...progress },
+    generation: pgProjectSpecGenerationDependencies(pool, observe),
+    preview: { ...projectPreviewDependencies(true, pool), ...progress },
     signPlanReceipt: async (actor, authSessionId, planHash) =>
       issueProjectPlanReceipt(sessionSecret(), {
         actor,
@@ -25,6 +39,7 @@ export function projectCreationDependencies(): ProjectCreationOrchestratorDepend
     commit: async ({ actor, session, rawInput, options }) => {
       const result = await commitFinalProjectPlan(pool, actor, session, rawInput, {
         route: options.route,
+        ...progress,
         revalidateCommit: (client, current) =>
           flows.revalidateCommitFacts(client, { ...options.facts, actorId: current.id }),
         completeCommit: (client, current, projectId) =>

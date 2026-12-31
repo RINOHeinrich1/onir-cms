@@ -50,6 +50,7 @@ export async function inspectProjectDecisionDraft(
   const { input } = request;
   const observed = await inspectProjectResolutionForPlanner(deps, actor, input.bundleText);
   if (!observed.ok) return { ...observed, status: 400 };
+  deps.observe?.("decisions", { metrics: { choices: request.input.choices.length } });
   const { preview, spec } = observed;
   const proposals = decisionProposals(spec, preview);
   const activation = {

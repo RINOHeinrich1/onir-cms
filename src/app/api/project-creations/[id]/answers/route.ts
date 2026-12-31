@@ -1,10 +1,10 @@
-import { NextResponse } from "next/server";
+import type { NextResponse } from "next/server";
+import { creationResponse } from "@/app/api/_lib/project-creation-stream";
 import { answerProjectCreation } from "@/application/use-cases/project-creation/project-creation-orchestrator";
 import { projectCreationDependencies } from "@/infrastructure/project-creation/container";
 import {
   authorizeProjectCreation,
   projectCreationError,
-  projectCreationHeaders,
   readProjectCreationBody,
 } from "../../../_lib/project-creation-http";
 
@@ -18,13 +18,14 @@ export async function POST(
   try {
     const { actor } = await authorizeProjectCreation(request);
     const body = await readProjectCreationBody(request);
-    const state = await answerProjectCreation(
-      projectCreationDependencies(),
-      actor,
-      (await context.params).id,
-      body,
+    return creationResponse(request, "answers", async (observe) =>
+      answerProjectCreation(
+        projectCreationDependencies(observe),
+        actor,
+        (await context.params).id,
+        body,
+      ),
     );
-    return NextResponse.json(state, { headers: projectCreationHeaders });
   } catch (error) {
     return projectCreationError(error);
   }

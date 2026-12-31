@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { creationResponse } from "@/app/api/_lib/project-creation-stream";
 import {
   createProjectCreation,
   getProjectCreation,
@@ -19,14 +20,15 @@ export async function POST(request: Request): Promise<NextResponse> {
   try {
     const { actor, session } = await authorizeProjectCreation(request);
     const body = await readProjectCreationBody(request);
-    const state = await createProjectCreation(
-      projectCreationDependencies(),
-      actor,
-      session,
-      body,
-      request.headers.get("idempotency-key") ?? request.headers.get("x-idempotency-key"),
+    return creationResponse(request, "describe", async (observe) =>
+      createProjectCreation(
+        projectCreationDependencies(observe),
+        actor,
+        session,
+        body,
+        request.headers.get("idempotency-key") ?? request.headers.get("x-idempotency-key"),
+      ),
     );
-    return NextResponse.json(state, { status: 200, headers: projectCreationHeaders });
   } catch (error) {
     return projectCreationError(error);
   }
@@ -41,13 +43,9 @@ export async function GET(request: Request): Promise<NextResponse> {
         { flows: await listProjectCreations(projectCreationDependencies(), actor) },
         { headers: projectCreationHeaders },
       );
-    const state = await getProjectCreation(
-      projectCreationDependencies(),
-      actor,
-      flowId,
-      session.id,
+    return creationResponse(request, "read", async (observe) =>
+      getProjectCreation(projectCreationDependencies(observe), actor, flowId, session.id),
     );
-    return NextResponse.json(state, { headers: projectCreationHeaders });
   } catch (error) {
     return projectCreationError(error);
   }

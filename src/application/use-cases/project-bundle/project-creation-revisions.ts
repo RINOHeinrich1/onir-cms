@@ -32,6 +32,7 @@ import {
   revisionToFramingResult,
 } from "@/domain/project-bundle/creation-revision";
 import { rankProjectTemplateRecommendations } from "@/domain/project-bundle/template-recommendations";
+import { publicRule, reportAi, reportContext } from "../project-creation/progress";
 import type { ProjectFramingDependencies } from "./frame-project-brief";
 import {
   loadProjectAuthorizedInventory,
@@ -77,6 +78,7 @@ export async function recommendProjectTemplates(
 }> {
   const criteria = effectiveCriteria(framing.criteria, framing.decisions);
   const effectiveFraming = { ...framing, criteria };
+  deps.observe?.("catalog");
   const entries = await listProjectTemplateCatalog(deps.inventory.templates, actor, criteria);
   const recommendations =
     effectiveFraming.feasibility === "unsupported"
@@ -129,6 +131,7 @@ async function createNextRevision(input: {
     brief,
     framing: recalculated.framing,
   });
+  deps.observe?.("save");
   const created = await deps.revisions.createRevision({
     organizationId: organizationOf(actor),
     actorId: actor.id,
@@ -195,6 +198,7 @@ export async function selectProjectCreationOption(
   if (!question) throw new ValidationError("Question de cadrage introuvable");
   const option = question.options?.find((entry) => entry.id === rawInput.optionId);
   if (!option) throw new ValidationError("Option de cadrage introuvable");
+  deps.observe?.("merge", { metrics: { decisions: option.decisions.length } });
   const merged = mergeProjectDecisions(current.framing.decisions, option.decisions);
   if (!merged.ok) throw new ValidationError("Décisions structurées contradictoires.");
   const decisionErrors = validateDecisionsAgainstIntents(
@@ -283,6 +287,12 @@ export async function confirmProjectCreationRevision(
     throw new ConflictError("Révision de cadrage obsolète.");
   if (current.status !== "proposed")
     throw new ConflictError("La révision courante n'est pas proposée.");
+  deps.observe?.("deferred", {
+    metrics: {
+      questions: current.framing.openQuestions.length,
+      decisions: current.framing.decisions.length,
+    },
+  });
   const deferredAccepted = acceptedDeferredFor(current.framing, rawInput.acceptedDeferred);
   if (current.framing.openQuestions.length > 0)
     throw new ValidationError("Des questions de cadrage restent à confirmer.");
@@ -294,6 +304,7 @@ export async function confirmProjectCreationRevision(
   if (errors.length > 0)
     throw new ValidationError(`Décisions de cadrage incomplètes : ${errors.join(", ")}`);
   const recalculated = await recommendProjectTemplates(deps, actor, current, current.framing);
+  deps.observe?.("save");
   const confirmed = await deps.revisions.confirmRevision(
     organizationOf(actor),
     actor.id,
@@ -309,6 +320,7 @@ export async function confirmProjectCreationRevision(
   if (confirmed.kind === "stale") throw new ConflictError("Révision de cadrage obsolète.");
   if (confirmed.kind === "not_found" || confirmed.kind === "not_proposed")
     throw new ConflictError("Révision de cadrage non confirmable.");
+  deps.observe?.("confirmed", { tone: "ok", metrics: { deferred: deferredAccepted.length } });
   return revisionToFramingResult(confirmed.revision, false);
 }
 
@@ -474,18 +486,24 @@ export async function answerProjectCreationQuestion(
     sessionId,
     answerHash,
   );
-  if (existing !== null) return revisionToFramingResult(existing, true);
+  if (existing !== null) {
+    deps.observe?.("reuse");
+    return revisionToFramingResult(existing, true);
+  }
   if (replayStale) throw new ConflictError("Révision de cadrage obsolète.");
 
+  deps.observe?.("inventory");
   const inventory = await loadProjectAuthorizedInventory(
     actor,
     deps.inventory,
     rawInput.useExistingResources === true,
   );
+  const authorizedInventory = projectPromptInventory(inventory, "brief");
+  reportContext(deps.observe, authorizedInventory);
   const userContent = JSON.stringify({
     revisionNumber: current.revisionNumber,
     currentDraft: { brief: current.brief, framing: current.framing },
-    authorizedInventory: projectPromptInventory(inventory, "brief"),
+    authorizedInventory,
     question,
     answer,
   });
@@ -502,6 +520,7 @@ export async function answerProjectCreationQuestion(
   let unknownAttempts = 0;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const attemptId = answerAttemptKey(answerHash, attempt);
+    deps.observe?.("interpretation", { attempt, limit: maxAttempts });
     const ai: ProjectAiExecutionResult = await deps.executeAi({
       actor: { id: actor.id, organizationId: organizationOf(actor) },
       sessionId,
@@ -515,6 +534,7 @@ export async function answerProjectCreationQuestion(
       maxTokens: MAX_ANSWER_TOKENS,
       limits: aiLimits,
     });
+    reportAi(deps.observe, ai);
     if (ai.status !== "already_recorded") {
       const unknown =
         ai.attempt.usage.quality === "unknown" || ai.attempt.accountingState === "uncertain";
@@ -546,17 +566,32 @@ export async function answerProjectCreationQuestion(
       attemptCount: attempted.length,
       attempts: attempted,
     };
+    deps.observe?.("framing");
     const raw = extractAiJsonObject(ai.content);
     if (raw === null) {
+      deps.observe?.("invalid_json", { tone: attempt < maxAttempts ? "warning" : "error" });
       if (attempt < maxAttempts) continue;
       throw new BadGatewayError("Sortie IA de réponse non conforme.");
     }
     const parsed = parseProjectFramingOutput(raw, inventory.context);
     if (!parsed.ok) {
+      deps.observe?.("invalid_framing_output", {
+        tone: attempt < maxAttempts ? "warning" : "error",
+        rule: publicRule(parsed.errors),
+      });
       if (attempt < maxAttempts) continue;
       throw new BadGatewayError("Proposition de cadrage IA non conforme pour la réponse.");
     }
     try {
+      deps.observe?.("proposed", {
+        tone: "ok",
+        metrics: {
+          questions: parsed.value.framing.openQuestions.length,
+          hypotheses: parsed.value.framing.assumptions.length,
+          intents: parsed.value.framing.intentions.length,
+          decisions: parsed.value.framing.decisions.length,
+        },
+      });
       const recalculated = await recommendProjectTemplates(
         deps,
         actor,
