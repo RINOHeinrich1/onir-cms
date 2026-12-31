@@ -12,6 +12,9 @@ type GenerationRow = {
   failure_code: string | null;
   attempts_used: number;
   attempt_ids: string[];
+  repair_round: number;
+  attempt_logs: unknown;
+  failure_analysis: unknown;
 };
 const FAILURE_CODE = /^[a-z0-9_.:-]{1,80}$/;
 
@@ -28,7 +31,14 @@ function reservationFromRow(row: GenerationRow): ProjectSpecGenerationReservatio
       attemptsUsed: row.attempts_used,
       attemptIds: [...row.attempt_ids],
     };
-  if (row.state === "failed") return { state: "failed", failureCode: row.failure_code };
+  if (row.state === "failed")
+    return {
+      state: "failed",
+      failureCode: row.failure_code,
+      repairRound: row.repair_round,
+      attemptLogs: row.attempt_logs,
+      failureAnalysis: row.failure_analysis,
+    };
   const result = normalizeResult(row.result);
   return result === null ? null : { state: "completed", result };
 }
@@ -55,7 +65,8 @@ export function pgProjectSpecGenerationStore(pool: Pool): ProjectSpecGenerationS
   const selectRow = async (client: PoolClient, key: ProjectSpecGenerationStoreKey) =>
     (
       await client.query<GenerationRow>(
-        `SELECT state, result, failure_code, attempts_used, attempt_ids
+        `SELECT state, result, failure_code, attempts_used, attempt_ids,
+                repair_round, attempt_logs, failure_analysis
            FROM project_spec_generations
           WHERE organization_id=$1 AND actor_id=$2 AND session_id=$3 AND generation_hash=$4`,
         [key.organizationId, key.actorId, key.sessionId, key.generationHash],
@@ -69,20 +80,50 @@ export function pgProjectSpecGenerationStore(pool: Pool): ProjectSpecGenerationS
         return row === null ? null : reservationFromRow(row);
       });
     },
-    async reserve(key, framingRequestHash) {
+    async reserve(key, framingRequestHash, options) {
       return withOrgTx(key.organizationId, async (client) => {
         const inserted = await client.query(
           `INSERT INTO project_spec_generations
              (organization_id, actor_id, session_id, generation_hash, framing_request_hash,
-              state, result)
-           VALUES ($1,$2,$3,$4,$5,'reserved',NULL)
+              state, result, repair_round)
+           VALUES ($1,$2,$3,$4,$5,'reserved',NULL,$6)
            ON CONFLICT (organization_id, actor_id, session_id, generation_hash) DO NOTHING
            RETURNING state`,
-          [key.organizationId, key.actorId, key.sessionId, key.generationHash, framingRequestHash],
+          [
+            key.organizationId,
+            key.actorId,
+            key.sessionId,
+            key.generationHash,
+            framingRequestHash,
+            options?.repairRound ?? 0,
+          ],
         );
         if (inserted.rowCount === 1) return { kind: "acquired" };
         const row = await selectRow(client, key);
-        const reservation = row === null ? null : reservationFromRow(row);
+        if (row === null) throw new Error("Réservation de génération illisible");
+        if (
+          row.state === "failed" &&
+          options?.repairRound !== undefined &&
+          options.repairRound > row.repair_round
+        ) {
+          await client.query(
+            `UPDATE project_spec_generations
+                SET state='reserved', result=NULL, failure_code=NULL,
+                    repair_round=$6, attempts_used=0, attempt_ids='{}', failure_analysis=NULL
+              WHERE organization_id=$1 AND actor_id=$2 AND session_id=$3 AND generation_hash=$4
+                AND framing_request_hash=$5`,
+            [
+              key.organizationId,
+              key.actorId,
+              key.sessionId,
+              key.generationHash,
+              framingRequestHash,
+              options.repairRound,
+            ],
+          );
+          return { kind: "acquired" };
+        }
+        const reservation = reservationFromRow(row);
         if (reservation === null) throw new Error("Réservation de génération illisible");
         return { kind: "existing", reservation };
       });
@@ -131,15 +172,24 @@ export function pgProjectSpecGenerationStore(pool: Pool): ProjectSpecGenerationS
         throw new Error("Résultat de génération non persisté");
       });
     },
-    async fail(key, failureCode) {
+    async fail(key, failureCode, repair) {
       const code = FAILURE_CODE.test(failureCode) ? failureCode : "generation_failed";
       await withOrgTx(key.organizationId, async (client) => {
         await client.query(
           `UPDATE project_spec_generations
-              SET state='failed', result=NULL, failure_code=$5
+              SET state='failed', result=NULL, failure_code=$5,
+                  attempt_logs=$6::jsonb, failure_analysis=$7::jsonb
             WHERE organization_id=$1 AND actor_id=$2 AND session_id=$3 AND generation_hash=$4
               AND state='reserved'`,
-          [key.organizationId, key.actorId, key.sessionId, key.generationHash, code],
+          [
+            key.organizationId,
+            key.actorId,
+            key.sessionId,
+            key.generationHash,
+            code,
+            JSON.stringify(repair?.attemptLogs ?? []),
+            repair?.failureAnalysis === undefined ? null : JSON.stringify(repair.failureAnalysis),
+          ],
         );
       });
     },

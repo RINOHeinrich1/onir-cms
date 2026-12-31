@@ -18,6 +18,15 @@ import type { AiUsage } from "@/domain/entities/ai-usage";
 import { TEMPLATE_CAPABILITIES } from "@/domain/entities/visual-template";
 import type { ProjectAiExecutionLimitsInput } from "@/domain/project-ai-execution";
 import {
+  boundedRepairExcerpt,
+  buildFailureAnalysis,
+  defaultDiagnostic,
+  type RepairAttemptLog,
+  type RepairError,
+  type RepairFailureAnalysis,
+  repairPromptContext,
+} from "@/domain/project-ai-repair";
+import {
   PROJECT_BRIEF_CAPABILITIES,
   PROJECT_BRIEF_ORIENTATIONS,
   type ProjectFramingAttemptUsage,
@@ -48,7 +57,7 @@ import {
 export const PROJECT_FRAMING_PHASE = "project_creation.brief";
 export const PROJECT_FRAMING_MAX_REQUEST_CHARS = 4_000;
 export const PROJECT_FRAMING_MAX_ATTEMPTS = 3;
-const DEFAULT_MAX_ATTEMPTS = 1;
+const DEFAULT_MAX_ATTEMPTS = 3;
 const DEFAULT_WAIT_TIMEOUT_MS = 3_000;
 const MAX_WAIT_TIMEOUT_MS = 30_000;
 const MAX_OUTPUT_TOKENS = 8_000;
@@ -59,6 +68,7 @@ export type ProjectFramingDependencies = {
   store: import("@/application/ports/project-framing-store").ProjectFramingStore;
   revisions: ProjectCreationRevisionStore;
   observe?: ProgressObserver;
+  repairRuns?: import("@/application/ports/project-ai-repair-store").ProjectAiRepairStore;
   executeAi: (input: ExecuteProjectAiAttemptInput) => Promise<ProjectAiExecutionResult>;
 };
 
@@ -76,6 +86,9 @@ export type FrameProjectBriefInput = {
   maxAttempts?: number;
   /** Attente maximale d'un cadrage concurrent déjà réservé (aucun second appel). */
   waitTimeoutMs?: number;
+  /** Round de réparation explicite après échec final (réessai guidé). */
+  repairRound?: number;
+  retryGuidance?: unknown;
   /** Première révision : omis (aucune révision courante exigée). Recadrage : numéro explicite + CAS. */
   expectedRevision?: number;
 };
@@ -141,10 +154,11 @@ function framingAttemptId(
   sessionId: string,
   requestHash: string,
   attemptIndex: number,
+  repairRound = 0,
 ): string {
   const hex = createHash("sha256")
     .update(
-      `onir.project.brief.attempt.v1:${organizationId}:${actorId}:${sessionId}:${requestHash}:${attemptIndex}`,
+      `onir.project.brief.attempt.v2:${organizationId}:${actorId}:${sessionId}:${requestHash}:${repairRound}:${attemptIndex}`,
     )
     .digest("hex");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
@@ -156,6 +170,10 @@ export class InvalidProjectFramingError extends BadGatewayError {
       "L’IA n’a pas pu préparer une proposition valide. Aucun projet créé. Une nouvelle analyse consommera des tokens.",
     );
   }
+}
+
+function attachRepair(error: BadGatewayError, analysis: RepairFailureAnalysis): void {
+  (error as BadGatewayError & { repairAnalysis?: RepairFailureAnalysis }).repairAnalysis = analysis;
 }
 
 function failureForCode(code: string | null): BadGatewayError {
@@ -226,6 +244,7 @@ function validateInput(
   routingUsage: AiUsage;
   maxAttempts: number;
   waitTimeoutMs: number;
+  repairRound: number;
   expectedRevision?: number;
 } {
   const organizationId = organizationOf(actor);
@@ -235,6 +254,9 @@ function validateInput(
   if (request.length === 0) throw new ValidationError("La demande de cadrage est obligatoire");
   if (request.length > PROJECT_FRAMING_MAX_REQUEST_CHARS)
     throw new ValidationError("La demande de cadrage est trop longue");
+  const repairRound = raw.repairRound ?? 0;
+  if (!Number.isInteger(repairRound) || repairRound < 0 || repairRound > 16)
+    throw new ValidationError("Round de réparation de cadrage invalide");
   const maxAttempts = raw.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
   if (
     !Number.isInteger(maxAttempts) ||
@@ -264,6 +286,7 @@ function validateInput(
     routingUsage: raw.routingUsage ?? "assistant",
     maxAttempts,
     waitTimeoutMs,
+    repairRound,
     ...(raw.expectedRevision === undefined ? {} : { expectedRevision: raw.expectedRevision }),
   };
 }
@@ -377,7 +400,14 @@ export async function frameProjectBrief(
     throw new ConflictError("Révision de cadrage obsolète pour le recadrage.");
   }
 
-  const reserved = await deps.store.reserve(storeKey);
+  const savedFailure = priorReservation?.state === "failed" ? priorReservation : null;
+  const retryGuidance =
+    rawInput.retryGuidance !== undefined
+      ? rawInput.retryGuidance
+      : savedFailure?.failureAnalysis !== undefined && savedFailure.failureAnalysis !== null
+        ? savedFailure.failureAnalysis
+        : undefined;
+  const reserved = await deps.store.reserve(storeKey, { repairRound: input.repairRound });
   if (reserved.kind === "existing") {
     deps.observe?.("reuse");
     const result = await resolveExistingReservation(
@@ -413,10 +443,15 @@ export async function frameProjectBrief(
 
   try {
     const attempted: ProjectFramingAttemptUsage[] = [];
+    const attemptLogs: RepairAttemptLog[] = [];
     let knownTokens = 0;
     let unknownAttempts = 0;
     let lastError: BadGatewayError | null = null;
     let diagnostics: string[] = [];
+    let repairErrors: RepairError[] = [];
+    let repairStage = "framing_draft";
+    let repairDiagnostic = defaultDiagnostic("framing_draft", []);
+    let lastOutput: string | null = null;
 
     for (let attempt = 1; attempt <= input.maxAttempts; attempt += 1) {
       const attemptId = framingAttemptId(
@@ -425,11 +460,13 @@ export async function frameProjectBrief(
         input.sessionId,
         requestHash,
         attempt,
+        input.repairRound,
       );
       const attemptsUsed = await deps.store.beginAttempt(storeKey, attemptId);
       if (attemptsUsed !== attempt)
         throw new BadGatewayError("Réservation de cadrage incohérente.");
       deps.observe?.("analysis", { attempt, limit: input.maxAttempts });
+      const attemptStarted = Date.now();
       const ai = await deps.executeAi({
         actor: { id: actor.id, organizationId },
         sessionId: input.sessionId,
@@ -444,6 +481,16 @@ export async function frameProjectBrief(
             content: JSON.stringify({
               ...userContent,
               ...(diagnostics.length ? { previousValidationCodes: diagnostics } : {}),
+              ...(attempt > 1
+                ? {
+                    repair: repairPromptContext({
+                      previousDraft: lastOutput,
+                      errors: repairErrors,
+                      diagnostic: repairDiagnostic,
+                      retryGuidance,
+                    }),
+                  }
+                : {}),
             }),
           },
         ],
@@ -483,14 +530,37 @@ export async function frameProjectBrief(
         throw failureForCode(code);
       }
 
+      lastOutput = boundedRepairExcerpt(ai.content);
+      const attemptTokens = ai.attempt.usage.totalTokens;
+      const pushAttemptLog = (stage: string, errors: readonly RepairError[]) => {
+        repairStage = stage;
+        repairErrors = [...errors];
+        repairDiagnostic = defaultDiagnostic(stage, errors);
+        attemptLogs.push({
+          attempt,
+          stage,
+          errors: [...errors],
+          diagnostic: repairDiagnostic,
+          durationMs: Math.max(0, Date.now() - attemptStarted),
+          tokens: attemptTokens,
+          outputHash: null,
+          outputExcerpt: lastOutput,
+        });
+      };
       deps.observe?.("framing");
       const rawJson = extractAiJsonObject(ai.content);
       if (rawJson === null) {
         deps.observe?.("invalid_json", { tone: attempt < input.maxAttempts ? "warning" : "error" });
         diagnostics = ["invalid_json"];
+        pushAttemptLog("framing_json", [{ code: "invalid_json", path: "$" }]);
         lastError = failureForCode("invalid_json");
         if (attempt < input.maxAttempts) continue;
-        await deps.store.fail(storeKey, "invalid_json", diagnostics);
+        const analysis = buildFailureAnalysis(attemptLogs, true);
+        await deps.store.fail(storeKey, "invalid_json", diagnostics, {
+          attemptLogs,
+          failureAnalysis: analysis,
+        });
+        attachRepair(lastError, analysis);
         throw lastError;
       }
       const parsed = parseProjectFramingOutput(rawJson, inventory.context);
@@ -500,9 +570,18 @@ export async function frameProjectBrief(
           rule: publicRule(parsed.errors),
         });
         diagnostics = parsed.errors;
+        pushAttemptLog(
+          "framing_draft",
+          parsed.errors.map((code) => ({ code, path: code })),
+        );
         lastError = failureForCode("invalid_framing_output");
         if (attempt < input.maxAttempts) continue;
-        await deps.store.fail(storeKey, "invalid_framing_output", diagnostics);
+        const analysis = buildFailureAnalysis(attemptLogs, true);
+        await deps.store.fail(storeKey, "invalid_framing_output", diagnostics, {
+          attemptLogs,
+          failureAnalysis: analysis,
+        });
+        attachRepair(lastError, analysis);
         throw lastError;
       }
       deps.observe?.("proposed", {
@@ -591,8 +670,16 @@ export async function frameProjectBrief(
         throw failureForCode("persist_uncertain");
       }
     }
-    await deps.store.fail(storeKey, "max_attempts");
-    throw lastError ?? failureForCode("ai_failed");
+    {
+      const analysis = buildFailureAnalysis(attemptLogs, true);
+      await deps.store.fail(storeKey, "max_attempts", diagnostics, {
+        attemptLogs,
+        failureAnalysis: analysis,
+      });
+      const error = lastError ?? failureForCode("ai_failed");
+      attachRepair(error, analysis);
+      throw error;
+    }
   } catch (error) {
     await deps.store.fail(storeKey, errorFailureCode(error)).catch(() => undefined);
     if (

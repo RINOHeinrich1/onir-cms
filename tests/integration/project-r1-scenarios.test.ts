@@ -1161,7 +1161,7 @@ describe("R1 — moteur de composition de bout en bout", () => {
     expect(requests).toHaveLength(0);
     for (let n = 0; n < 2; n++)
       await expect(run("mechanic-invalid-01")).rejects.toMatchObject({ status: 502 });
-    expect(requests).toHaveLength(1);
+    expect(requests).toHaveLength(3);
     const messages = requests[0]?.messages as { role: string; content: string }[];
     const payload = JSON.parse(messages.find((m) => m.role === "user")?.content ?? "{}");
     expect(payload.authorizedInventory).toMatchObject({
@@ -1178,7 +1178,7 @@ describe("R1 — moteur de composition de bout en bout", () => {
       [fixture.org],
     );
     await expect(run("mechanic-invalid-01")).rejects.toMatchObject({ status: 502 });
-    expect(requests).toHaveLength(1);
+    expect(requests).toHaveLength(3);
     const failure = await owner.query(
       "SELECT failure_code,validation_codes,attempts_used,result FROM project_brief_framings WHERE organization_id=$1",
       [fixture.org],
@@ -1187,14 +1187,14 @@ describe("R1 — moteur de composition de bout en bout", () => {
       {
         failure_code: "invalid_framing_output",
         validation_codes: ["framing.criteria", "framing.criteria.requiredCapabilities"],
-        attempts_used: 1,
+        attempts_used: 3,
         result: null,
       },
     ]);
     await expect(run("mechanic-invalid-01", { useExistingResources: true })).rejects.toMatchObject({
       status: 409,
     });
-    expect(requests).toHaveLength(1);
+    expect(requests).toHaveLength(3);
     output.brief.name = "Garage";
     output.framing.criteria.requiredCapabilities = [];
     handler = respond(output);
@@ -1203,12 +1203,12 @@ describe("R1 — moteur de composition de bout en bout", () => {
     expect(next.useExistingResources).toBe(false);
     expect(next.project).toBeNull();
     expect((await run("mechanic-retry-02")).flowId).toBe(next.flowId);
-    expect(requests).toHaveLength(2);
+    expect(requests).toHaveLength(4);
     const usage = await owner.query(
       "SELECT count(*)::int AS n FROM ai_usage_events WHERE organization_id=$1",
       [fixture.org],
     );
-    expect(usage.rows[0]?.n).toBe(2);
+    expect(usage.rows[0]?.n).toBe(4);
   });
   it("Garage — on recharge les choix d’une révision confirmée sans refaire le cadrage", async () => {
     const fixture = await makeFixture();

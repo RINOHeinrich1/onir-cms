@@ -433,6 +433,7 @@ async function resumeFraming(
   actor: Actor,
   authSessionId: string,
   initial: ProjectCreationFlow,
+  repairRound = 0,
 ): Promise<ProjectCreationPublicState> {
   const organizationId = organizationOf(actor);
   let flow = initial;
@@ -448,6 +449,7 @@ async function resumeFraming(
       initialFlow: true,
       useExistingResources: flow.useExistingResources,
       target: null,
+      ...(repairRound > 0 ? { repairRound } : {}),
     });
     flow = await deps.flows.update(organizationId, actor.id, flow.id, flow.stateToken, {
       revisionId: framed.revision.id,
@@ -508,9 +510,22 @@ export async function resumeProjectCreation(
   rawInput: unknown,
 ): Promise<ProjectCreationPublicState> {
   const flow = await loadFlow(deps, actor, flowId);
-  if (Object.keys(transitionInput(flow, rawInput)).length !== 0)
+  const input = transitionInput(flow, rawInput);
+  if (Object.keys(input).some((key) => key !== "repairRound"))
     throw new ValidationError("Reprise de parcours invalide");
-  return resumeFraming(deps, actor, authSessionId, flow);
+  const repairRound = input.repairRound;
+  if (
+    repairRound !== undefined &&
+    (!Number.isInteger(repairRound) || (repairRound as number) < 0 || (repairRound as number) > 16)
+  )
+    throw new ValidationError("Round de réparation invalide");
+  return resumeFraming(
+    deps,
+    actor,
+    authSessionId,
+    flow,
+    repairRound === undefined ? 0 : (repairRound as number),
+  );
 }
 
 export async function getProjectCreation(
@@ -654,7 +669,7 @@ export async function answerProjectCreation(
     typeof rawInput !== "object" ||
     Array.isArray(rawInput) ||
     Object.keys(rawInput as Record<string, unknown>).some(
-      (key) => !["expectedRevision", "questionId", "answer"].includes(key),
+      (key) => !["expectedRevision", "questionId", "answer", "repairRound"].includes(key),
     )
   )
     throw new ValidationError("Réponse de clarification invalide");
@@ -665,12 +680,19 @@ export async function answerProjectCreation(
     typeof input.answer !== "string"
   )
     throw new ValidationError("Réponse de clarification invalide");
+  const repairRound = (rawInput as { repairRound?: unknown }).repairRound;
+  if (
+    repairRound !== undefined &&
+    (!Number.isInteger(repairRound) || (repairRound as number) < 0 || (repairRound as number) > 16)
+  )
+    throw new ValidationError("Round de réparation invalide");
   const result = await answerProjectCreationQuestion(deps.framing, actor, {
     sessionId: flow.id,
     expectedRevision: input.expectedRevision as number,
     questionId: input.questionId,
     answer: input.answer,
     useExistingResources: flow.useExistingResources,
+    ...(repairRound === undefined ? {} : { repairRound: repairRound as number }),
   });
   const updated = await deps.flows.update(
     organizationOf(actor),
@@ -820,7 +842,7 @@ export async function composeProjectCreation(
     typeof rawInput !== "object" ||
     Array.isArray(rawInput) ||
     Object.keys(rawInput as Record<string, unknown>).some(
-      (key) => !["revisionId", "rendering"].includes(key),
+      (key) => !["revisionId", "rendering", "repairRound"].includes(key),
     )
   )
     throw new ValidationError("Composition de projet invalide");
@@ -868,10 +890,19 @@ export async function composeProjectCreation(
   );
   if (current === null)
     throw new ConflictError("La révision confirmée n'est plus courante. Rechargez le parcours.");
+  const rawRepairRound = (rawInput as { repairRound?: unknown }).repairRound;
+  if (
+    rawRepairRound !== undefined &&
+    (!Number.isInteger(rawRepairRound) ||
+      (rawRepairRound as number) < 0 ||
+      (rawRepairRound as number) > 16)
+  )
+    throw new ValidationError("Round de réparation invalide");
   const generationInput: GenerateProjectSpecInput = {
     useExistingResources: flow.useExistingResources,
     sessionId: flow.id,
     revisionId: current.id,
+    ...(rawRepairRound === undefined ? {} : { repairRound: rawRepairRound as number }),
     ...(rendering.mode === "template"
       ? {
           selectedTemplate: {

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { RepairFailureAnalysis } from "@/domain/project-ai-repair";
 import type { ProgressAction } from "@/domain/project-creation-progress";
 import { ProjectTimeline, useProjectTimeline } from "./ProjectTimeline";
 
@@ -148,6 +149,13 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
   const [request, setRequest] = useState("");
   const [useExistingResources, setUseExistingResources] = useState(false);
   const [retryAnalysis, setRetryAnalysis] = useState(false);
+  const [repairFailure, setRepairFailure] = useState<RepairFailureAnalysis | null>(null);
+  const [lastRetry, setLastRetry] = useState<{
+    path: ProgressAction;
+    body: Record<string, unknown>;
+    label: string;
+    repairRound: number;
+  } | null>(null);
   const [orientation, setOrientation] = useState<string | null>(null);
   const [selectedRendering, setSelectedRendering] = useState<RenderingSelection>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -203,7 +211,12 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
 
   async function readError(response: Response): Promise<string> {
     try {
-      const body = (await response.json()) as { error?: string; code?: string };
+      const body = (await response.json()) as {
+        error?: string;
+        code?: string;
+        repair?: RepairFailureAnalysis;
+      };
+      setRepairFailure(body.repair ?? null);
       // Une erreur réseau ou un 502 générique ne doit jamais renouveler la clé.
       if (body.code === "invalid_project_framing") {
         keyRef.current = null;
@@ -237,6 +250,8 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
         return;
       }
       const next = (await response.json()) as CreationState;
+      setRepairFailure(null);
+      setLastRetry(null);
       setState(next);
       setAcceptedDeferred(false);
       setConfirmedToken(null);
@@ -351,6 +366,12 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
     setLoading(true);
     setLoadingLabel(label);
     setError(null);
+    setRepairFailure(null);
+    const nextRound =
+      typeof body.repairRound === "number" && Number.isInteger(body.repairRound)
+        ? body.repairRound
+        : 0;
+    setLastRetry({ path, body, label, repairRound: nextRound });
     try {
       const response = await timeline.tracked(
         path,
@@ -382,6 +403,15 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
       setLoading(false);
       setLoadingLabel(null);
     }
+  }
+
+  async function retryWithRepair(): Promise<void> {
+    if (!lastRetry || repairFailure === null || !repairFailure.retryable) return;
+    await post(
+      lastRetry.path,
+      { ...lastRetry.body, repairRound: lastRetry.repairRound + 1 },
+      lastRetry.label,
+    );
   }
 
   async function startFlow(event?: React.FormEvent): Promise<void> {
@@ -552,6 +582,33 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
       </nav>
       <div aria-live="polite" className={error ? "project-ai-error" : undefined}>
         {error ? <p role="alert">{error}</p> : null}
+        {repairFailure !== null ? (
+          <section className="project-ai-repair" aria-label="Analyse de l’échec">
+            <h3>Analyse de l’échec</h3>
+            <p>{repairFailure.summary}</p>
+            {repairFailure.rootCauses.map((cause) => (
+              <p key={`${cause.category}:${cause.cause}`}>
+                <strong>{cause.category} :</strong> {cause.cause}
+              </p>
+            ))}
+            <p>
+              <strong>À faire au prochain essai :</strong> {repairFailure.mustDoOnRetry.join(" ")}
+            </p>
+            <p>
+              <strong>À éviter :</strong> {repairFailure.mustNotDoOnRetry.join(" ")}
+            </p>
+            {repairFailure.retryable && lastRetry !== null ? (
+              <button
+                type="button"
+                className="btn primary"
+                disabled={loading}
+                onClick={() => void retryWithRepair()}
+              >
+                Réessayer en tenant compte de l’analyse
+              </button>
+            ) : null}
+          </section>
+        ) : null}
       </div>
       <ProjectTimeline runs={timeline.runs} />
       {loading && !timeline.runs.length ? (

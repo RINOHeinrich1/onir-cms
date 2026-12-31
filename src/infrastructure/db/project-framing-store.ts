@@ -13,6 +13,9 @@ type FramingRow = {
   failure_code: string | null;
   attempts_used: number;
   attempt_ids: string[];
+  repair_round: number;
+  attempt_logs: unknown;
+  failure_analysis: unknown;
 };
 
 const FAILURE_CODE = /^[a-z0-9_.:-]{1,80}$/;
@@ -57,7 +60,14 @@ function reservationFromRow(row: FramingRow): ProjectFramingReservation | null {
       attemptsUsed: row.attempts_used,
       attemptIds: [...row.attempt_ids],
     };
-  if (row.state === "failed") return { state: "failed", failureCode: row.failure_code };
+  if (row.state === "failed")
+    return {
+      state: "failed",
+      failureCode: row.failure_code,
+      repairRound: row.repair_round,
+      attemptLogs: row.attempt_logs,
+      failureAnalysis: row.failure_analysis,
+    };
   const result = normalizeStoredFramingResult(row.result);
   return result === null ? null : { state: "completed", result };
 }
@@ -84,7 +94,8 @@ export function pgProjectFramingStore(pool: Pool): ProjectFramingStore {
   const selectRow = async (client: PoolClient, key: ProjectFramingStoreKey) =>
     (
       await client.query<FramingRow>(
-        `SELECT state, result, failure_code, attempts_used, attempt_ids
+        `SELECT state, result, failure_code, attempts_used, attempt_ids,
+                repair_round, attempt_logs, failure_analysis
            FROM project_brief_framings
           WHERE organization_id=$1 AND actor_id=$2 AND session_id=$3 AND request_hash=$4`,
         [key.organizationId, key.actorId, key.sessionId, key.requestHash],
@@ -109,19 +120,40 @@ export function pgProjectFramingStore(pool: Pool): ProjectFramingStore {
         return row === null ? null : reservationFromRow(row);
       });
     },
-    async reserve(key): Promise<ProjectFramingReserveResult> {
+    async reserve(key, options): Promise<ProjectFramingReserveResult> {
       return withOrgTx(key.organizationId, async (client) => {
         const inserted = await client.query(
           `INSERT INTO project_brief_framings
-             (organization_id, actor_id, session_id, request_hash, result_version, state, result)
-           VALUES ($1,$2,$3,$4,1,'reserved',NULL)
+             (organization_id, actor_id, session_id, request_hash, result_version, state, result, repair_round)
+           VALUES ($1,$2,$3,$4,1,'reserved',NULL,$5)
            ON CONFLICT (organization_id, actor_id, session_id, request_hash) DO NOTHING
            RETURNING state`,
-          [key.organizationId, key.actorId, key.sessionId, key.requestHash],
+          [
+            key.organizationId,
+            key.actorId,
+            key.sessionId,
+            key.requestHash,
+            options?.repairRound ?? 0,
+          ],
         );
         if (inserted.rowCount === 1) return { kind: "acquired" };
         const row = await selectRow(client, key);
-        const reservation = row === null ? null : reservationFromRow(row);
+        if (row === null) throw new Error("Réservation de cadrage illisible");
+        if (
+          row.state === "failed" &&
+          options?.repairRound !== undefined &&
+          options.repairRound > row.repair_round
+        ) {
+          await client.query(
+            `UPDATE project_brief_framings
+                SET state='reserved', result=NULL, failure_code=NULL, validation_codes='{}',
+                    repair_round=$5, attempts_used=0, attempt_ids='{}', failure_analysis=NULL
+              WHERE organization_id=$1 AND actor_id=$2 AND session_id=$3 AND request_hash=$4`,
+            [key.organizationId, key.actorId, key.sessionId, key.requestHash, options.repairRound],
+          );
+          return { kind: "acquired" };
+        }
+        const reservation = reservationFromRow(row);
         if (reservation === null) throw new Error("Réservation de cadrage illisible");
         return { kind: "existing", reservation };
       });
@@ -170,12 +202,13 @@ export function pgProjectFramingStore(pool: Pool): ProjectFramingStore {
         throw new Error("Résultat de cadrage non persisté");
       });
     },
-    async fail(key, failureCode, validationCodes = []) {
+    async fail(key, failureCode, validationCodes = [], repair) {
       const code = FAILURE_CODE.test(failureCode) ? failureCode : "framing_failed";
       await withOrgTx(key.organizationId, async (client) => {
         await client.query(
           `UPDATE project_brief_framings
-              SET state='failed', result=NULL, failure_code=$5, validation_codes=$6::text[]
+              SET state='failed', result=NULL, failure_code=$5, validation_codes=$6::text[],
+                  attempt_logs=$7::jsonb, failure_analysis=$8::jsonb
             WHERE organization_id=$1 AND actor_id=$2 AND session_id=$3 AND request_hash=$4
               AND state='reserved'`,
           [
@@ -185,6 +218,8 @@ export function pgProjectFramingStore(pool: Pool): ProjectFramingStore {
             key.requestHash,
             code,
             validationCodes.slice(0, 24),
+            JSON.stringify(repair?.attemptLogs ?? []),
+            repair?.failureAnalysis === undefined ? null : JSON.stringify(repair.failureAnalysis),
           ],
         );
       });

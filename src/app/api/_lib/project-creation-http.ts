@@ -3,6 +3,7 @@ import { type Actor, assertCan } from "@/application/actor";
 import { AppError, ForbiddenError, ValidationError } from "@/application/errors";
 import type { Session } from "@/application/ports/session-repository";
 import { InvalidProjectFramingError } from "@/application/use-cases/project-bundle/frame-project-brief";
+import { repairPayload } from "@/domain/project-ai-repair";
 import { readCatalogBody } from "./project-template-catalog-body";
 import { type RequestSession, requireUser } from "./require-user";
 
@@ -45,8 +46,9 @@ export function projectCreationError(error: unknown): NextResponse {
     error instanceof AppError && error.status < 500
       ? error.message
       : "Opération de création impossible. Réessayez ou rechargez le parcours.";
+  const repair = repairPayload(error);
   return NextResponse.json(
-    { error: message },
+    { error: message, ...(repair === undefined ? {} : { repair }) },
     {
       status,
       headers: {
