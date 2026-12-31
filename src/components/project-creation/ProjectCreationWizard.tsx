@@ -196,6 +196,8 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
       setTemplateCursors([null]);
       setTemplatePageIndex(0);
       setLatestVersionsOnly(true);
+      setRepairFailure(null);
+      setLastRetry(null);
       return;
     }
     setTemplateOptions(revision.templateOptions);
@@ -203,6 +205,8 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
     setTemplateCursors([null]);
     setTemplatePageIndex(0);
     setLatestVersionsOnly((revision.templateOptionsPage?.versions ?? "latest") === "latest");
+    setRepairFailure(null);
+    setLastRetry(null);
   }, [state?.revision?.id, state?.revision?.number, state?.revision?.status]);
 
   const activeStep = useMemo<"describe" | "prepare" | "create">(() => {

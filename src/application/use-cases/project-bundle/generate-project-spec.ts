@@ -24,6 +24,7 @@ import {
   type RepairAttemptLog,
   type RepairError,
   type RepairFailureAnalysis,
+  repairPayload,
   repairPromptContext,
   restoreAttemptFromFailure,
 } from "@/domain/project-ai-repair";
@@ -155,6 +156,24 @@ function attemptIdFor(generationHash: string, attemptIndex: number, repairRound 
 
 function attachRepair(error: BadGatewayError, analysis: RepairFailureAnalysis): void {
   (error as BadGatewayError & { repairAnalysis?: RepairFailureAnalysis }).repairAnalysis = analysis;
+}
+
+class GenerationContractError extends BadGatewayError {
+  constructor(
+    readonly failureCode: string,
+    readonly analysis: RepairFailureAnalysis,
+  ) {
+    super("La génération IA ne respecte pas le contrat ProjectSpec attendu.");
+    attachRepair(this, analysis);
+  }
+}
+
+function redactErrorMessage(error: unknown): string {
+  const text = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  return text
+    .replace(/sk-[A-Za-z0-9_-]+/g, "sk-<redacted>")
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer <redacted>")
+    .slice(0, 300);
 }
 
 function diag(code: string, path = "/spec"): ProjectResolutionDiagnostic {
@@ -889,6 +908,8 @@ function failureForCode(code: string | null | undefined): BadGatewayError {
   )
     return new BadGatewayError("La génération IA ne respecte pas le contrat ProjectSpec attendu.");
   if (code === "ai_failed") return new BadGatewayError("L'appel IA de génération a échoué.");
+  if (code === "generation_internal_error")
+    return new BadGatewayError("La génération de ProjectSpec a échoué.");
   return new BadGatewayError("Génération de ProjectSpec indisponible pour cette réservation.");
 }
 
@@ -1164,8 +1185,15 @@ export async function generateProjectSpec(
           savedFailure.attemptLogs,
           savedFailure.failureAnalysis,
         );
+  const requestedRepairRound = input.repairRound ?? 0;
+  const effectiveRepairRound =
+    savedFailure !== null &&
+    savedFailure.repairRound !== undefined &&
+    requestedRepairRound > savedFailure.repairRound
+      ? requestedRepairRound
+      : 0;
   const reserved = await deps.store.reserve(storeKey, framingRequestHash, {
-    repairRound: input.repairRound ?? 0,
+    repairRound: effectiveRepairRound,
   });
   if (reserved.kind === "existing") {
     deps.observe?.("reuse");
@@ -1226,7 +1254,7 @@ export async function generateProjectSpec(
             params: compactParams(templateParams),
           },
   };
-  const repairRoundActive = (input.repairRound ?? 0) > 0 || retryGuidance !== undefined;
+  const repairRoundActive = effectiveRepairRound > 0 || retryGuidance !== undefined;
   const aiLimits =
     input.limits === undefined
       ? {
@@ -1285,13 +1313,7 @@ export async function generateProjectSpec(
     );
     if (retry) return;
     const analysis = buildFailureAnalysis(attemptLogs, true);
-    await deps.store.fail(storeKey, rule ? `${stage}:${rule.toLowerCase()}` : stage, {
-      attemptLogs,
-      failureAnalysis: analysis,
-    });
-    const failure = failureForCode("invalid_generation");
-    attachRepair(failure, analysis);
-    throw failure;
+    throw new GenerationContractError(rule ? `${stage}:${rule.toLowerCase()}` : stage, analysis);
   }
 
   try {
@@ -1300,7 +1322,7 @@ export async function generateProjectSpec(
     let unknownAttempts = 0;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       currentAttempt = attempt;
-      const attemptId = attemptIdFor(generationHash, attempt, input.repairRound ?? 0);
+      const attemptId = attemptIdFor(generationHash, attempt, effectiveRepairRound);
       const attemptsUsed = await deps.store.beginAttempt(storeKey, attemptId);
       if (attemptsUsed !== attempt)
         throw new BadGatewayError("Réservation de génération incohérente.");
@@ -1561,9 +1583,68 @@ export async function generateProjectSpec(
     await deps.store.fail(storeKey, "max_attempts");
     throw failureForCode("invalid_generation");
   } catch (error) {
-    const code = error instanceof BadGatewayError ? "generation_failed" : "generation_failed";
-    if (FAILURE_CODE.test(code)) await deps.store.fail(storeKey, code).catch(() => undefined);
-    if (error instanceof ValidationError || error instanceof BadGatewayError) throw error;
-    throw new BadGatewayError("La génération de ProjectSpec a échoué.");
+    const existing = await deps.store.inspect(storeKey).catch(() => null);
+    if (existing?.state === "completed") return existing.result;
+    if (existing?.state === "failed") {
+      const failure =
+        error instanceof ValidationError || error instanceof BadGatewayError
+          ? error
+          : failureForCode(existing.failureCode);
+      const analysis =
+        repairPayload(failure) ??
+        (existing.failureAnalysis !== null && existing.failureAnalysis !== undefined
+          ? (existing.failureAnalysis as RepairFailureAnalysis)
+          : failureAnalysisFromCode(existing.failureCode, existing.attemptLogs));
+      attachRepair(failure, analysis);
+      throw failure;
+    }
+    if (error instanceof GenerationContractError) {
+      if (FAILURE_CODE.test(error.failureCode))
+        await deps.store
+          .fail(storeKey, error.failureCode, {
+            attemptLogs,
+            failureAnalysis: error.analysis,
+          })
+          .catch(() => undefined);
+      throw error;
+    }
+    if (error instanceof ValidationError) throw error;
+    const errorName = error instanceof Error ? error.name : "UnknownError";
+    const internalErrors: RepairError[] = [{ code: errorName, path: "$" }];
+    repairErrors = internalErrors;
+    repairDiagnostic = defaultDiagnostic("internal_error", internalErrors);
+    attemptLogs.push({
+      attempt: currentAttempt,
+      stage: "internal_error",
+      errors: internalErrors,
+      diagnostic: repairDiagnostic,
+      durationMs: Math.max(0, Date.now() - attemptStartedAt),
+      tokens: attemptTokens,
+      outputHash: null,
+      outputExcerpt: lastOutput,
+    });
+    const analysis = buildFailureAnalysis(attemptLogs, true);
+    const code = "generation_internal_error";
+    await deps.store
+      .fail(storeKey, code, { attemptLogs, failureAnalysis: analysis })
+      .catch(() => undefined);
+    console.error(
+      "[project-spec-generation] internal_error",
+      JSON.stringify({
+        organizationId,
+        actorId: actor.id,
+        sessionId,
+        generationHash,
+        repairRound: effectiveRepairRound,
+        error: redactErrorMessage(error),
+        attempts: attemptLogs.length,
+      }),
+    );
+    const failure =
+      error instanceof BadGatewayError
+        ? error
+        : new BadGatewayError("La génération de ProjectSpec a échoué.");
+    attachRepair(failure, analysis);
+    throw failure;
   }
 }

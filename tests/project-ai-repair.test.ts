@@ -91,4 +91,12 @@ describe("socle d'autocorrection des phases IA", () => {
     expect(attempt.errors).toEqual([{ code: "models.definition", path: "models.definition" }]);
     expect(attempt.diagnostic.mustDo.length).toBeGreaterThan(0);
   });
+  it("préserve une analyse d'erreur interne générique traçable", () => {
+    const analysis = failureAnalysisFromCode("generation_internal_error", []);
+    expect(analysis.rootCauses[0]?.category).toBe("internal_error");
+    expect(analysis.remainingBlockers.some((entry) => entry.startsWith("internal_error"))).toBe(
+      true,
+    );
+    expect(analysis.mustDoOnRetry.join(" ")).toContain("Réessayer");
+  });
 });

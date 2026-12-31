@@ -165,6 +165,19 @@ const STAGE_INFO: Record<
       "Ne pas prétendre couvrir une fonction absente.",
     ],
   },
+  internal_error: {
+    category: "internal_error",
+    rootCause: "Une erreur interne inattendue a interrompu la préparation du projet.",
+    rule: "La génération doit aboutir sans exception technique non gérée.",
+    mustDo: [
+      "Réessayer la préparation du projet.",
+      "Si l'erreur persiste, transmettre la référence de l'échec au support.",
+    ],
+    mustNotDo: [
+      "Ne pas modifier le cadrage confirmé sans nécessité.",
+      "Ne pas relancer plusieurs fois en parallèle.",
+    ],
+  },
 };
 
 export function defaultDiagnostic(stage: string, errors: readonly RepairError[]): RepairDiagnostic {
@@ -247,7 +260,15 @@ export function buildFailureAnalysis(
       cause,
     })),
     attemptedFixes: attemptLogs.map((log) => `Tentative ${log.attempt} (${log.stage})`),
-    remainingBlockers: attemptLogs.flatMap((log) => log.errors.map((error) => error.code)),
+    remainingBlockers: [
+      ...new Set(
+        attemptLogs.flatMap((log) =>
+          log.errors.map((error) =>
+            error.path && error.path !== error.code ? `${error.code} · ${error.path}` : error.code,
+          ),
+        ),
+      ),
+    ],
     mustDoOnRetry:
       mustDo.length > 0 ? mustDo : ["Reformuler ou vérifier les informations du projet."],
     mustNotDoOnRetry: mustNotDo,
@@ -265,6 +286,7 @@ export function repairPayload(error: unknown): RepairFailureAnalysis | undefined
 function legacyStage(stage: string): string {
   if (stage === "invalid_framing_output") return "framing_draft";
   if (stage === "invalid_json") return "framing_json";
+  if (stage === "generation_internal_error") return "internal_error";
   if (stage === "invalid_generation" || stage === "max_attempts" || stage === "generation_failed")
     return "generation_draft";
   return stage;
