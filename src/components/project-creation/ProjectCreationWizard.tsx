@@ -587,6 +587,18 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
           <Link href="/liens/importer">Réutiliser un projet existant</Link>
         </p>
       </header>
+      <label className="project-ai-field">
+        <span>Effort de correction automatique de l’IA</span>
+        <select
+          value={maxAttempts}
+          onChange={(event) => setMaxAttempts(Number(event.target.value))}
+          disabled={loading}
+        >
+          <option value={3}>Minimum — 3 tentatives (défaut)</option>
+          <option value={5}>Équilibré — 5 tentatives</option>
+          <option value={8}>Approfondi — 8 tentatives</option>
+        </select>
+      </label>
       <nav aria-label="Étapes de création du projet">
         <ol className="project-ai-steps">
           <li aria-current={activeStep === "describe" ? "step" : undefined}>
@@ -644,18 +656,6 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
             Aucun paramétrage technique n’est nécessaire. Précisez le type de projet souhaité, ou
             laissez l’IA vous guider.
           </p>
-          <label className="project-ai-field">
-            <span>Effort de correction automatique de l’IA</span>
-            <select
-              value={maxAttempts}
-              onChange={(event) => setMaxAttempts(Number(event.target.value))}
-              disabled={loading}
-            >
-              <option value={3}>Minimum — 3 tentatives (défaut)</option>
-              <option value={5}>Équilibré — 5 tentatives</option>
-              <option value={8}>Approfondi — 8 tentatives</option>
-            </select>
-          </label>
           {!flowId && pendingFlows.length > 0 ? (
             <div className="project-ai-field">
               <strong>Reprendre un projet en préparation</strong>
