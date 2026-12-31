@@ -27,6 +27,7 @@ import type {
   ProjectResolutionPreview,
   ProjectSpec,
 } from "@/domain/project-bundle/contracts";
+import type { ProjectDecision } from "@/domain/project-bundle/decision-draft";
 import type { ProgressObserver } from "@/domain/project-creation-progress";
 import type { ImportedCatalogVersion } from "@/domain/project-template-catalog";
 import type { ProjectContractValidation } from "@/infrastructure/project-bundle/parse-project-bundle";
@@ -48,6 +49,8 @@ export type ProjectPreviewReaders = {
   models: Pick<FicheCollecteRepository, "findByKey" | "listVersions">;
 };
 export type ProjectPreviewDependencies = {
+  /** Server-only recognition of an already settled choice. Never supplied by an import. */
+  previouslyDecided?: (spec: ProjectSpec, decision: ProjectDecision) => boolean;
   observe?: ProgressObserver;
   parse: (text: string) => ProjectContractValidation;
   snapshot: <T>(org: string, read: (readers: ProjectPreviewReaders) => Promise<T>) => Promise<T>;

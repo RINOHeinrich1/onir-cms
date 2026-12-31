@@ -1059,26 +1059,30 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
           state.status !== "creating" ? (
             <section className="project-ai-card" aria-labelledby="project-ai-summary-title">
               <h2 id="project-ai-summary-title">Vérifier le projet préparé</h2>
-              <div>
-                <strong>Ressources prévues</strong>
+              {(state.composition.resources.models.length > 0 ||
+                state.composition.resources.reusedModels.length > 0 ||
+                state.composition.resources.views.length > 0) && (
                 <div>
-                  {state.composition.resources.models.map((model) => (
-                    <span key={model} className="project-ai-chip">
-                      Modèle : {model}
-                    </span>
-                  ))}
-                  {state.composition.resources.reusedModels.map((model) => (
-                    <span key={`reuse-${model}`} className="project-ai-chip">
-                      Réutilisé : {model}
-                    </span>
-                  ))}
-                  {state.composition.resources.views.map((view) => (
-                    <span key={view} className="project-ai-chip">
-                      Vue : {view}
-                    </span>
-                  ))}
+                  <strong>Ressources prévues</strong>
+                  <div>
+                    {state.composition.resources.models.map((model) => (
+                      <span key={model} className="project-ai-chip">
+                        Modèle : {model}
+                      </span>
+                    ))}
+                    {state.composition.resources.reusedModels.map((model) => (
+                      <span key={`reuse-${model}`} className="project-ai-chip">
+                        Réutilisé : {model}
+                      </span>
+                    ))}
+                    {state.composition.resources.views.map((view) => (
+                      <span key={view} className="project-ai-chip">
+                        Vue : {view}
+                      </span>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
               {state.plan?.status === "choices_required" ? (
                 <div>
                   <strong>Choix restants</strong>

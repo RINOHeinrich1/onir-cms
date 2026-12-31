@@ -67,6 +67,7 @@ import {
   reportContext,
   reportSavedFailure,
 } from "../project-creation/progress";
+import { emptyLegacySources } from "./empty-legacy-sources";
 import { resolveProjectDraftResources } from "./project-draft-resources";
 import {
   loadProjectAuthorizedInventory,
@@ -549,33 +550,7 @@ function buildBundle(input: {
       userStateEnabled: false,
       channels: { page: channel("page"), widget: channel("widget") },
       registration,
-      legacySources: {
-        kind: "explicit" as const,
-        flags: { connaissances: false, phototheque: false, lien: false },
-        fiches: {
-          enabled: false,
-          modelRefs: [],
-          statusMode: "all" as const,
-          fixedStatusKeys: [],
-          sortMode: "relevance" as const,
-          label: "Fiches",
-          usageHint: "",
-          matchMode: "strict" as const,
-        },
-        connaissances: {
-          enabled: false,
-          selection: { mode: "selected" as const, refs: [] },
-          maxEntries: 10,
-        },
-        medias: {
-          enabled: false,
-          types: ["photo" as const],
-          selection: { mode: "selected" as const, refs: [] },
-          access: "on_demand" as const,
-          maxResults: 3,
-        },
-        modelSources: null,
-      },
+      legacySources: emptyLegacySources(),
       config: {
         mission: draft.project.mission,
         behaviorMode: draft.project.behaviorMode,

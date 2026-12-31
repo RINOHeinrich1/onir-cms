@@ -532,6 +532,13 @@ async function resolveAllChoices(
     choices: [],
   });
   for (let round = 0; round < 5 && state.plan?.status === "choices_required"; round += 1) {
+    // A single possible permission or exposure still needs explicit review.
+    expect(state.plan.choices.length).toBeGreaterThan(0);
+    const actions = state.plan.choices.flatMap((choice) =>
+      choice.options.map((option) => option.action),
+    );
+    for (const action of ["reuse_template", "inherit_response_route", "preserve_legacy_sources"])
+      expect(actions).not.toContain(action);
     const choices = state.plan.choices.map((choice) => ({
       key: choice.key,
       action: choice.options[0]!.action,

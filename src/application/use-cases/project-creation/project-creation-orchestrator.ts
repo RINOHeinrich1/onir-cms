@@ -47,6 +47,7 @@ import type { ProjectDecisionChoice } from "@/domain/project-bundle/decision-dra
 import type { ProjectPlanReceipt, ProjectResolutionPlan } from "@/domain/project-bundle/final-plan";
 import type { ProjectSpecGenerationResult } from "@/domain/project-bundle/spec-generation";
 import type { ProgressObserver } from "@/domain/project-creation-progress";
+import { creationReview, hasInertSources, reviewedChoices } from "./creation-review";
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const IDEMPOTENCY = /^[A-Za-z0-9_.:-]{8,160}$/;
@@ -104,7 +105,7 @@ const ACTION_LABEL: Record<string, string> = {
   preserve_source_disabled: "Conserver la source désactivée",
   preserve_empty_selection: "Conserver la sélection vide",
   expose_declared_source: "Exposer la source autorisée",
-  preserve_legacy_sources: "Conserver les sources historiques",
+  preserve_legacy_sources: "Conserver les réglages de compatibilité existants",
   create_view: "Créer la vue métier",
   create_attachment: "Attacher la vue",
   preserve_attachment_disabled: "Conserver l'attachement désactivé",
@@ -113,7 +114,7 @@ const ACTION_LABEL: Record<string, string> = {
   leave_binding_unbound: "Laisser le binding non lié",
   reuse_template_package: "Réutiliser le package vérifié",
   create_webhook_disabled: "Créer le webhook désactivé",
-  inherit_response_route: "Hériter de la route IA",
+  inherit_response_route: "Réponses IA selon les réglages de votre organisation",
   assign_preferred_model: "Utiliser le modèle IA choisi",
   materialize_configuration: "Appliquer la configuration",
   import_verified_asset: "Importer les fichiers vérifiés",
@@ -230,9 +231,18 @@ function blockersFromGeneration(result: ProjectSpecGenerationResult): string[] {
   return [...new Set(messages)];
 }
 
-function planSummary(plan: ProjectResolutionPlan): string[] {
+function planSummary(
+  plan: ProjectResolutionPlan,
+  templateName: string | null,
+  inertSources: boolean,
+): string[] {
   if (!("operations" in plan)) return [];
-  const operations = plan.operations.map((operation) => {
+  const operations = plan.operations.flatMap((operation) => {
+    if (operation.action === "preserve_legacy_sources" && inertSources) return [];
+    if (operation.action === "reuse_template" && templateName)
+      return [`Modèle visuel · ${templateName}`];
+    if (operation.action === "install_template" && templateName)
+      return [`Installer le modèle visuel · ${templateName}`];
     const action = ACTION_LABEL[operation.action] ?? "Appliquer l'opération prévue";
     const subject = operation.subject;
     const detail =
@@ -277,9 +287,15 @@ function publicChoices(result: Awaited<ReturnType<typeof resolveProjectFinalPlan
   for (const decision of result.draft.decisions) {
     if (decision.state !== "choice_required") continue;
     const subject =
-      "ref" in decision.subject && typeof decision.subject.ref === "string"
-        ? `${decision.subject.kind} « ${decision.subject.ref} »`
-        : decision.subject.kind;
+      decision.subject.kind === "response_ai"
+        ? "IA pour les réponses"
+        : decision.subject.kind === "legacy_sources"
+          ? "Réglages de compatibilité à vérifier"
+          : decision.subject.kind === "template"
+            ? "Modèle visuel"
+            : "ref" in decision.subject && typeof decision.subject.ref === "string"
+              ? `${decision.subject.kind} « ${decision.subject.ref} »`
+              : decision.subject.kind;
     choices.push({
       key: decision.key,
       subject,
@@ -576,7 +592,7 @@ export async function getProjectCreation(
     ) {
       deps.observe?.("plan");
       const resolved = await resolveProjectFinalPlan(
-        deps.preview,
+        flow.status === "choices_required" ? creationReview(deps.preview, flow) : deps.preview,
         actor,
         authSessionId,
         JSON.stringify({
@@ -587,6 +603,23 @@ export async function getProjectCreation(
         undefined,
         (planHash) => deps.signPlanReceipt(actor, authSessionId, planHash),
       );
+      // Resume an older wizard paused solely on technical choices. A changed
+      // basis still forces a fresh review. Never confirm or commit on a GET.
+      if (
+        resolved.ok &&
+        flow.status === "choices_required" &&
+        resolved.draft.basisHash === flow.planBasisHash &&
+        resolved.plan.status === "confirmation_required"
+      ) {
+        assertReuseOperations(generation, resolved.plan);
+        const ready = await deps.flows.update(org, actor.id, flow.id, flow.stateToken, {
+          status: "plan_ready",
+          planHash: resolved.plan.planHash,
+          choices: reviewedChoices(resolved.draft),
+          errorCode: null,
+        });
+        return publicState(deps, actor, ready, { resolved });
+      }
       if (
         resolved.ok &&
         resolved.draft.basisHash === flow.planBasisHash &&
@@ -1022,7 +1055,7 @@ export async function resolveProjectCreation(
   });
   deps.observe?.("plan");
   const resolved = await resolveProjectFinalPlan(
-    deps.preview,
+    creationReview(deps.preview, flow),
     actor,
     authSession.id,
     text,
@@ -1055,7 +1088,7 @@ export async function resolveProjectCreation(
     const updated = await deps.flows.update(organizationId, actor.id, flow.id, flow.stateToken, {
       planBasisHash: resolved.draft.basisHash,
       planHash: resolved.plan.planHash,
-      choices,
+      choices: reviewedChoices(resolved.draft),
       status: "plan_ready",
       errorCode: null,
     });
@@ -1255,21 +1288,36 @@ async function publicState(
   }
   let composition: ProjectCreationPublicState["composition"] = null;
   let plan: ProjectCreationPublicState["plan"] = null;
-  if (transient?.resolved?.ok) {
-    const resolved = transient.resolved;
-    const choices = publicChoices(resolved);
-    if (resolved.plan.status === "choices_required") {
-      plan = { status: "choices_required", choices, summary: [] };
-    } else if (resolved.plan.status === "confirmation_required") {
-      plan = { status: "plan_ready", choices: [], summary: planSummary(resolved.plan) };
-    }
-  }
   if (flow.generationHash !== null) {
     const generation = await deps.generation.store.find(
       generationKey(organizationId, actor.id, flow.id, flow.generationHash),
     );
     if (generation !== null) {
       const spec = generation.bundle?.spec;
+      if (transient?.resolved?.ok) {
+        const resolved = transient.resolved;
+        const choices = publicChoices(resolved);
+        if (resolved.plan.status === "choices_required") {
+          plan = { status: "choices_required", choices, summary: [] };
+        } else if (resolved.plan.status === "confirmation_required") {
+          const selected = flow.selectedTemplate;
+          const option =
+            selected &&
+            revisionPublic?.templateOptions.find(
+              (t) =>
+                t.publisherId === selected.publisherId &&
+                t.key === selected.key &&
+                t.version === selected.version,
+            );
+          const name = selected ? `${option?.name || selected.key} (${selected.version})` : null;
+          plan = {
+            status: "plan_ready",
+            choices: [],
+            summary: planSummary(resolved.plan, name, spec !== undefined && hasInertSources(spec)),
+          };
+        }
+      }
+
       composition = {
         ready: generation.status === "spec_valid",
         rendering: flow.rendering,

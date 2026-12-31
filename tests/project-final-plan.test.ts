@@ -2,6 +2,8 @@ import { createHmac } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { Actor } from "@/application/actor";
 import type { ProjectAiObservation } from "@/application/ports/project-operational-preview-reader";
+import type { Session } from "@/application/ports/session-repository";
+import { emptyLegacySources } from "@/application/use-cases/project-bundle/empty-legacy-sources";
 import { finalPlanCoverage } from "@/application/use-cases/project-bundle/final-plan-coverage";
 import type { ProjectPreviewDependencies } from "@/application/use-cases/project-bundle/preview-resolution";
 import { resolveProjectFinalPlan } from "@/application/use-cases/project-bundle/resolve-final-plan";
@@ -9,6 +11,15 @@ import {
   inspectProjectOperational,
   resolveProjectOperational,
 } from "@/application/use-cases/project-bundle/resolve-operational";
+import {
+  creationReview,
+  reviewedChoices,
+} from "@/application/use-cases/project-creation/creation-review";
+import {
+  getProjectCreation,
+  type ProjectCreationOrchestratorDependencies,
+  resolveProjectCreation,
+} from "@/application/use-cases/project-creation/project-creation-orchestrator";
 import {
   issuePreviewReceipt,
   PREVIEW_TTL_MS,
@@ -488,4 +499,183 @@ describe("C3-C detached receipt", () => {
     expect(verifyPreviewReceipt(secret, ctx, receipt, now)).toBe(false);
     expect(verifyProjectPlanReceipt(secret, ctx, v1, now)).toBe(false);
   });
+});
+
+describe("AI creation review vs portable import", () => {
+  const selectedTemplate = { publisherId: "onirtech", key: "catalog-test", version: "1.0.0" };
+  const rendering = { rendering: "template" as const, selectedTemplate };
+  function landing() {
+    const h = final();
+    const bundle = b3Fixture();
+    const s = bundle.spec;
+    s.project.legacySources = emptyLegacySources();
+    s.project.ai = { mode: "inherit" };
+    s.project.channels.page.params = { title: "Bienvenue" };
+    s.dependencies.assets = [];
+    h.f.ai({
+      ...defaultAi,
+      exact: "not_requested",
+      response: { source: "organization_model", state: "review" },
+    });
+    const run = (
+      deps: ProjectPreviewDependencies = creationReview(h.f.deps, rendering),
+      extra: Record<string, unknown> = {},
+    ) =>
+      resolveProjectFinalPlan(
+        deps,
+        actor,
+        sessionId,
+        JSON.stringify({ bundle, choices: [], ...extra }),
+        undefined,
+        h.sign,
+      );
+    return { h, bundle, run };
+  }
+  it("skips three redundant prompts only for the wizard and reconstructs the exact plan with ordinary choices", async () => {
+    const { h, run } = landing();
+    const external = await run(h.f.deps);
+    if (!external.ok) throw Error(JSON.stringify(external));
+    expect(external.plan.status).toBe("choices_required");
+    expect(
+      external.draft.decisions
+        .filter((d) => d.state === "choice_required")
+        .map((d) => d.subject.kind),
+    ).toEqual(["template", "legacy_sources", "response_ai"]);
+    const review = await run();
+    if (!review.ok || review.plan.status !== "confirmation_required")
+      throw Error(JSON.stringify(review));
+    expect(review.draft.basisHash).toBe(external.draft.basisHash);
+    expect(review.plan.readyToProvision).toBe(false);
+    expect(h.sign).not.toHaveBeenCalled();
+    const choices = reviewedChoices(review.draft);
+    expect(choices).toEqual(functionalChoices(external.draft));
+    const body = { choices, basisHash: review.draft.basisHash };
+    const replay = await run(h.f.deps, body);
+    expect(replay).toEqual(review);
+    const signed = await run(h.f.deps, { ...body, confirmPlanHash: review.plan.planHash });
+    expect(signed.ok && signed.plan.status).toBe("ready");
+    expect(h.sign).toHaveBeenCalledTimes(1);
+  });
+  it("requires installation, never grants an installation implicitly", async () => {
+    const { h, run } = landing();
+    h.f.assigned(false);
+    const r = await run();
+    if (!r.ok) throw Error(JSON.stringify(r));
+    expect(r.plan.status).toBe("choices_required");
+    expect(
+      r.draft.decisions.filter((d) => d.state === "choice_required").map((d) => d.allowedActions),
+    ).toEqual([["install_template"]]);
+    expect(h.sign).not.toHaveBeenCalled();
+  });
+  it("keeps nonempty compatibility settings and preferred response assignments explicit", async () => {
+    const { h, run, bundle } = landing();
+    h.f.ai(defaultAi);
+    bundle.spec.project.ai = b3Fixture().spec.project.ai;
+    bundle.spec.project.legacySources.flags.lien = true;
+    const r = await run();
+    if (!r.ok) throw Error(JSON.stringify(r));
+    expect(
+      r.draft.decisions.filter((d) => d.state === "choice_required").map((d) => d.subject.kind),
+    ).toEqual(["legacy_sources", "response_ai"]);
+    expect(reviewedChoices(r.draft).map((d) => d.action)).toEqual(["reuse_template"]);
+  });
+  it("does not assume a different template version was selected", async () => {
+    const { h, run } = landing();
+    const r = await run(
+      creationReview(h.f.deps, {
+        ...rendering,
+        selectedTemplate: { ...selectedTemplate, version: "2.0.0" },
+      }),
+    );
+    if (!r.ok) throw Error(JSON.stringify(r));
+    expect(r.plan.status).toBe("choices_required");
+    expect(r.draft.decisions.find((d) => d.subject.kind === "template")?.state).toBe(
+      "choice_required",
+    );
+  });
+  it("rejects forged actions and stale bases before filling anything in", async () => {
+    const { h, run } = landing();
+    const external = await run(h.f.deps);
+    if (!external.ok) throw Error(JSON.stringify(external));
+    const choices = functionalChoices(external.draft);
+    expect(
+      await run(undefined, {
+        basisHash: external.draft.basisHash,
+        choices: [{ ...choices[0], action: "install_template" }],
+      }),
+    ).toMatchObject({ ok: false, status: 400 });
+    h.f.assigned(false);
+    expect(await run(undefined, { basisHash: external.draft.basisHash, choices })).toMatchObject({
+      ok: false,
+      status: 409,
+    });
+    expect(h.sign).not.toHaveBeenCalled();
+  });
+  it.each(["composed", "choices_required"])(
+    "opens the summary from %s without creating, signing or calling AI",
+    async (status) => {
+      const { h, run, bundle } = landing();
+      const external = await run(h.f.deps);
+      if (!external.ok) throw Error(JSON.stringify(external));
+      const id = "00000000-0000-4000-8000-00000000b001";
+      let flow = {
+        ...rendering,
+        id,
+        stateToken: id,
+        projectId: null,
+        status,
+        revisionId: id,
+        revisionDigest: "current",
+        generationHash: "available",
+        choices: [],
+        planBasisHash: status === "composed" ? null : external.draft.basisHash,
+      };
+      const revision = { id, status: "confirmed", canonicalDigest: "current", current: true };
+      const result = {
+        bundle,
+        status: "spec_valid",
+        revision,
+        reusedResources: [],
+        coverage: { blocking: [] },
+      };
+      const update = vi.fn(async (_org, _actor, _id, _token, patch) => {
+        flow = { ...flow, ...patch };
+        return flow;
+      });
+      const deps = {
+        preview: h.f.deps,
+        flows: { get: async () => flow, update },
+        framing: {
+          revisions: {
+            getCurrent: async () => revision,
+            getConfirmedCurrent: async () => revision,
+            getById: async () => null,
+          },
+        },
+        generation: { store: { find: async () => result } },
+        signPlanReceipt: h.sign,
+      } as unknown as ProjectCreationOrchestratorDependencies;
+      const read = () => getProjectCreation(deps, actor, id, sessionId);
+      const state =
+        status === "composed"
+          ? await resolveProjectCreation(deps, actor, { id: sessionId } as Session, id, {
+              expectedState: id,
+              choices: [],
+            })
+          : await read();
+      expect(state.plan?.status).toBe("plan_ready");
+      expect(state.plan?.choices).toEqual([]);
+      expect(state.project).toBeNull();
+      const summary = state.plan?.summary.join(" ");
+      expect(summary).toContain("catalog-test (1.0.0)");
+      expect(summary).toContain("réglages de votre organisation");
+      expect(summary).not.toMatch(
+        /legacy_sources|response_ai|starter-ui|sources historiques|compatibilité/,
+      );
+      expect(flow.choices).toHaveLength(3);
+      expect((await read()).plan).toEqual(state.plan);
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(h.sign).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -95,7 +95,16 @@ export async function inspectProjectDecisionDraft(
   // Input order is not authority. Canonical order comes from the proposal
   // list. A new complete submission replaces, rather than merges, the old one.
   const decisions = proposals.map((d): ProjectDecision => {
-    const action = choices.get(d.key);
+    // Validate submitted choices first. Only an offered, unique action can be
+    // inferred. Keep it selected so the unmodified commit can replay it.
+    const action =
+      choices.get(d.key) ??
+      (!blocked &&
+      d.state === "choice_required" &&
+      d.allowedActions.length === 1 &&
+      deps.previouslyDecided?.(spec, d)
+        ? d.allowedActions[0]
+        : undefined);
     return action !== undefined && d.state === "choice_required"
       ? { ...d, state: "selected", action }
       : d;
