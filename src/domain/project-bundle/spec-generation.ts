@@ -794,6 +794,10 @@ export function parseProjectSpecGenerationDraft(
       });
       if (!validated.ok) {
         add("models.definition");
+        for (const detail of validated.errors.slice(0, 6)) {
+          const code = `models.definition:${detail.slice(0, 120)}`;
+          if (errors.length < 32 && !errors.includes(code)) errors.push(code);
+        }
         continue;
       }
       if (item.retrieval !== undefined) {
