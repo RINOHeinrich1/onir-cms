@@ -43,7 +43,7 @@ export async function readProjectCreationJournal(
         ),
         client.query(
           `SELECT to_jsonb(r) AS row FROM project_ai_repair_runs r
-            WHERE r.organization_id=$1 AND r.session_id=$2 ORDER BY r.created_at`,
+            WHERE r.organization_id=$1 AND r.session_id=$2 ORDER BY r.updated_at`,
           [org, flowId],
         ),
         client.query(
