@@ -3,8 +3,10 @@ import {
   boundedRepairExcerpt,
   buildFailureAnalysis,
   defaultDiagnostic,
+  failureAnalysisFromCode,
   type RepairAttemptLog,
   repairPromptContext,
+  restoreAttemptFromFailure,
 } from "@/domain/project-ai-repair";
 
 describe("socle d'autocorrection des phases IA", () => {
@@ -78,5 +80,15 @@ describe("socle d'autocorrection des phases IA", () => {
     ]);
     expect(analysis.retryable).toBe(true);
     expect(analysis.mustDoOnRetry.length).toBeGreaterThan(0);
+  });
+  it("reconstruit une guidance exploitable pour un ancien échec sans analyse", () => {
+    const analysis = failureAnalysisFromCode("generation_draft:models.definition", []);
+    expect(analysis.retryable).toBe(true);
+    expect(analysis.rootCauses[0]?.cause).toContain("brouillon ProjectSpec");
+    expect(analysis.mustDoOnRetry.length).toBeGreaterThan(0);
+    const attempt = restoreAttemptFromFailure("generation_draft:models.definition", [], null);
+    expect(attempt.stage).toBe("generation_draft");
+    expect(attempt.errors).toEqual([{ code: "models.definition", path: "models.definition" }]);
+    expect(attempt.diagnostic.mustDo.length).toBeGreaterThan(0);
   });
 });

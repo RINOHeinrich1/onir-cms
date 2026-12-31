@@ -20,10 +20,12 @@ import {
   boundedRepairExcerpt,
   buildFailureAnalysis,
   defaultDiagnostic,
+  failureAnalysisFromCode,
   type RepairAttemptLog,
   type RepairError,
   type RepairFailureAnalysis,
   repairPromptContext,
+  restoreAttemptFromFailure,
 } from "@/domain/project-ai-repair";
 import type { ProjectFramingResult } from "@/domain/project-bundle/brief-framing";
 import type {
@@ -932,7 +934,9 @@ async function waitForCanonical(
     if (initial.state === "completed") return verify({ ...initial.result, replayed: true });
     if (initial.state === "failed") {
       reportSavedFailure(deps.observe, initial.failureCode);
-      throw failureForCode(initial.failureCode);
+      const error = failureForCode(initial.failureCode);
+      attachRepair(error, failureAnalysisFromCode(initial.failureCode, initial.attemptLogs));
+      throw error;
     }
   }
   const deadline = Date.now() + waitTimeoutMs;
@@ -945,7 +949,9 @@ async function waitForCanonical(
     if (next.state === "completed") return verify({ ...next.result, replayed: true });
     if (next.state === "failed") {
       reportSavedFailure(deps.observe, next.failureCode);
-      throw failureForCode(next.failureCode);
+      const error = failureForCode(next.failureCode);
+      attachRepair(error, failureAnalysisFromCode(next.failureCode, next.attemptLogs));
+      throw error;
     }
   }
   throw new BadGatewayError(
@@ -1169,9 +1175,19 @@ export async function generateProjectSpec(
   const retryGuidance =
     input.retryGuidance !== undefined
       ? input.retryGuidance
-      : savedFailure?.failureAnalysis !== undefined && savedFailure.failureAnalysis !== null
-        ? savedFailure.failureAnalysis
+      : savedFailure !== null
+        ? savedFailure.failureAnalysis !== undefined && savedFailure.failureAnalysis !== null
+          ? savedFailure.failureAnalysis
+          : failureAnalysisFromCode(savedFailure.failureCode, savedFailure.attemptLogs)
         : undefined;
+  const priorAttempt =
+    savedFailure === null
+      ? null
+      : restoreAttemptFromFailure(
+          savedFailure.failureCode,
+          savedFailure.attemptLogs,
+          savedFailure.failureAnalysis,
+        );
   const reserved = await deps.store.reserve(storeKey, framingRequestHash, {
     repairRound: input.repairRound ?? 0,
   });
@@ -1233,6 +1249,7 @@ export async function generateProjectSpec(
             params: compactParams(templateParams),
           },
   };
+  const repairRoundActive = (input.repairRound ?? 0) > 0 || retryGuidance !== undefined;
   const aiLimits =
     input.limits === undefined
       ? {
@@ -1242,9 +1259,9 @@ export async function generateProjectSpec(
       : input.limits;
   const maxAttempts = input.maxAttempts ?? DEFAULT_ATTEMPTS;
   const attemptLogs: RepairAttemptLog[] = [];
-  let lastOutput: string | null = null;
-  let repairErrors: RepairError[] = [];
-  let repairDiagnostic = defaultDiagnostic("generation_draft", []);
+  let lastOutput: string | null = priorAttempt?.outputExcerpt ?? null;
+  let repairErrors: readonly RepairError[] = [...(priorAttempt?.errors ?? [])];
+  let repairDiagnostic = priorAttempt?.diagnostic ?? defaultDiagnostic("generation_draft", []);
   let currentAttempt = 1;
   let attemptStartedAt = Date.now();
   let attemptTokens = 0;
@@ -1319,7 +1336,7 @@ export async function generateProjectSpec(
             role: "user",
             content: JSON.stringify({
               ...userContentBase,
-              ...(attempt > 1
+              ...(attempt > 1 || repairRoundActive
                 ? {
                     repair: repairPromptContext({
                       previousDraft: lastOutput,

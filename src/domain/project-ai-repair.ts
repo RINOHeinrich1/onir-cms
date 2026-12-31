@@ -261,3 +261,84 @@ export function repairPayload(error: unknown): RepairFailureAnalysis | undefined
   if (value === null || typeof value !== "object") return undefined;
   return value as RepairFailureAnalysis;
 }
+
+function legacyStage(stage: string): string {
+  if (stage === "invalid_framing_output") return "framing_draft";
+  if (stage === "invalid_json") return "framing_json";
+  if (stage === "invalid_generation" || stage === "max_attempts" || stage === "generation_failed")
+    return "generation_draft";
+  return stage;
+}
+
+export function failureAnalysisFromCode(
+  failureCode: string | null,
+  attemptLogs?: unknown,
+): RepairFailureAnalysis {
+  const raw = failureCode ?? "failed";
+  const separator = raw.indexOf(":");
+  const stage = legacyStage(separator === -1 ? raw : raw.slice(0, separator));
+  const rule = separator === -1 ? null : raw.slice(separator + 1);
+  const errors: RepairError[] = rule ? [{ code: rule, path: rule }] : [{ code: stage, path: "$" }];
+  const existing = Array.isArray(attemptLogs)
+    ? (attemptLogs as RepairAttemptLog[]).filter(
+        (log) => log !== null && typeof log === "object" && log.diagnostic !== undefined,
+      )
+    : [];
+  const logs: RepairAttemptLog[] =
+    existing.length > 0
+      ? existing
+      : [
+          {
+            attempt: 1,
+            stage,
+            errors,
+            diagnostic: defaultDiagnostic(stage, errors),
+            durationMs: 0,
+            tokens: 0,
+            outputHash: null,
+            outputExcerpt: null,
+          },
+        ];
+  return buildFailureAnalysis(logs, true);
+}
+
+export function restoreAttemptFromFailure(
+  failureCode: string | null,
+  attemptLogs?: unknown,
+  failureAnalysis?: unknown,
+): RepairAttemptLog {
+  const existing = Array.isArray(attemptLogs)
+    ? (attemptLogs as RepairAttemptLog[]).filter(
+        (log) => log !== null && typeof log === "object" && log.diagnostic !== undefined,
+      )
+    : [];
+  const last = existing.at(-1);
+  if (last !== undefined) return last;
+  const raw = failureCode ?? "failed";
+  const separator = raw.indexOf(":");
+  const stage = legacyStage(separator === -1 ? raw : raw.slice(0, separator));
+  const rule = separator === -1 ? null : raw.slice(separator + 1);
+  const errors: RepairError[] = rule ? [{ code: rule, path: rule }] : [{ code: stage, path: "$" }];
+  const analysis =
+    failureAnalysis !== null &&
+    typeof failureAnalysis === "object" &&
+    Array.isArray((failureAnalysis as RepairFailureAnalysis).mustDoOnRetry)
+      ? (failureAnalysis as RepairFailureAnalysis)
+      : failureAnalysisFromCode(failureCode, attemptLogs);
+  return {
+    attempt: 0,
+    stage,
+    errors,
+    diagnostic: {
+      ...defaultDiagnostic(stage, errors),
+      rootCause: analysis.rootCauses[0]?.cause ?? defaultDiagnostic(stage, errors).rootCause,
+      mustDo: analysis.mustDoOnRetry,
+      mustNotDo: analysis.mustNotDoOnRetry,
+      retryable: analysis.retryable,
+    },
+    durationMs: 0,
+    tokens: 0,
+    outputHash: null,
+    outputExcerpt: null,
+  };
+}

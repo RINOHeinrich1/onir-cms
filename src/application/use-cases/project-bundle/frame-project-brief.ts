@@ -21,10 +21,12 @@ import {
   boundedRepairExcerpt,
   buildFailureAnalysis,
   defaultDiagnostic,
+  failureAnalysisFromCode,
   type RepairAttemptLog,
   type RepairError,
   type RepairFailureAnalysis,
   repairPromptContext,
+  restoreAttemptFromFailure,
 } from "@/domain/project-ai-repair";
 import {
   PROJECT_BRIEF_CAPABILITIES,
@@ -300,7 +302,9 @@ async function resolveExistingReservation(
   if (reservation.state === "completed") return { ...reservation.result, replayed: true };
   if (reservation.state === "failed") {
     reportSavedFailure(deps.observe, reservation.failureCode);
-    throw failureForCode(reservation.failureCode);
+    const error = failureForCode(reservation.failureCode);
+    attachRepair(error, failureAnalysisFromCode(reservation.failureCode, reservation.attemptLogs));
+    throw error;
   }
   const deadline = Date.now() + waitTimeoutMs;
   while (Date.now() < deadline) {
@@ -312,7 +316,9 @@ async function resolveExistingReservation(
     if (next.state === "completed") return { ...next.result, replayed: true };
     if (next.state === "failed") {
       reportSavedFailure(deps.observe, next.failureCode);
-      throw failureForCode(next.failureCode);
+      const error = failureForCode(next.failureCode);
+      attachRepair(error, failureAnalysisFromCode(next.failureCode, next.attemptLogs));
+      throw error;
     }
   }
   throw new BadGatewayError(
@@ -404,9 +410,19 @@ export async function frameProjectBrief(
   const retryGuidance =
     rawInput.retryGuidance !== undefined
       ? rawInput.retryGuidance
-      : savedFailure?.failureAnalysis !== undefined && savedFailure.failureAnalysis !== null
-        ? savedFailure.failureAnalysis
+      : savedFailure !== null
+        ? savedFailure.failureAnalysis !== undefined && savedFailure.failureAnalysis !== null
+          ? savedFailure.failureAnalysis
+          : failureAnalysisFromCode(savedFailure.failureCode, savedFailure.attemptLogs)
         : undefined;
+  const priorAttempt =
+    savedFailure === null
+      ? null
+      : restoreAttemptFromFailure(
+          savedFailure.failureCode,
+          savedFailure.attemptLogs,
+          savedFailure.failureAnalysis,
+        );
   const reserved = await deps.store.reserve(storeKey, { repairRound: input.repairRound });
   if (reserved.kind === "existing") {
     deps.observe?.("reuse");
@@ -448,10 +464,10 @@ export async function frameProjectBrief(
     let unknownAttempts = 0;
     let lastError: BadGatewayError | null = null;
     let diagnostics: string[] = [];
-    let repairErrors: RepairError[] = [];
-    let repairStage = "framing_draft";
-    let repairDiagnostic = defaultDiagnostic("framing_draft", []);
-    let lastOutput: string | null = null;
+    let repairErrors: readonly RepairError[] = [...(priorAttempt?.errors ?? [])];
+    let repairStage = priorAttempt?.stage ?? "framing_draft";
+    let repairDiagnostic = priorAttempt?.diagnostic ?? defaultDiagnostic("framing_draft", []);
+    let lastOutput: string | null = priorAttempt?.outputExcerpt ?? null;
 
     for (let attempt = 1; attempt <= input.maxAttempts; attempt += 1) {
       const attemptId = framingAttemptId(
@@ -481,7 +497,7 @@ export async function frameProjectBrief(
             content: JSON.stringify({
               ...userContent,
               ...(diagnostics.length ? { previousValidationCodes: diagnostics } : {}),
-              ...(attempt > 1
+              ...(attempt > 1 || (input.repairRound ?? 0) > 0
                 ? {
                     repair: repairPromptContext({
                       previousDraft: lastOutput,

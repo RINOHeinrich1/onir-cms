@@ -604,7 +604,9 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
                 disabled={loading}
                 onClick={() => void retryWithRepair()}
               >
-                Réessayer en tenant compte de l’analyse
+                {lastRetry?.path === "compose"
+                  ? "Réessayer la préparation"
+                  : "Réessayer en tenant compte de l’analyse"}
               </button>
             ) : null}
           </section>
