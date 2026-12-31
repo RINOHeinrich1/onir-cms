@@ -585,8 +585,18 @@ export async function frameProjectBrief(
       }
       const parsed = parseProjectFramingOutput(rawJson, inventory.context);
       if (!parsed.ok) {
+        const nonRetryable = parsed.errors.some((code) =>
+          [
+            "brief.existingResourceRefs",
+            "brief.preferredTemplate",
+            "brief.preferredTemplate.unknown",
+            "framing.criteria.contracts",
+            "framing.criteria.params",
+          ].includes(code),
+        );
+        const retry = !nonRetryable && attempt < input.maxAttempts;
         deps.observe?.("invalid_framing_output", {
-          tone: attempt < input.maxAttempts ? "warning" : "error",
+          tone: retry ? "warning" : "error",
           rule: publicRule(parsed.errors),
         });
         diagnostics = parsed.errors;
@@ -595,7 +605,7 @@ export async function frameProjectBrief(
           parsed.errors.map((code) => ({ code, path: code })),
         );
         lastError = failureForCode("invalid_framing_output");
-        if (attempt < input.maxAttempts) continue;
+        if (retry) continue;
         const analysis = buildFailureAnalysis(attemptLogs, true);
         await deps.store.fail(storeKey, "invalid_framing_output", diagnostics, {
           attemptLogs,

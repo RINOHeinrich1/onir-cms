@@ -1268,7 +1268,13 @@ export async function generateProjectSpec(
     detailed?: readonly RepairError[],
   ) {
     const rule = publicRule(errors);
-    const retry = attempt < maxAttempts;
+    const nonRetryable =
+      stage === "generation_bundle" ||
+      (errors ?? []).some(
+        (code) =>
+          code === "view.source" || code.startsWith("view.") || code === "generation_resources",
+      );
+    const retry = !nonRetryable && attempt < maxAttempts;
     deps.observe?.(stage, { tone: retry ? "warning" : "error", rule });
     recordFailure(
       stage,
