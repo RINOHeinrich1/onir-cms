@@ -9,7 +9,6 @@ import type {
 import { listProjectTemplateCatalog } from "@/application/use-cases/visual-templates/project-template-catalog";
 import { extractAiJsonObject } from "@/domain/chatbot-ai-draft";
 import type { AiUsage } from "@/domain/entities/ai-usage";
-import { TEMPLATE_CAPABILITIES } from "@/domain/entities/visual-template";
 import type { ProjectAiExecutionLimitsInput } from "@/domain/project-ai-execution";
 import {
   boundedRepairExcerpt,
@@ -27,6 +26,12 @@ import {
   type ProjectTemplateRecommendation,
   parseProjectFramingOutput,
 } from "@/domain/project-bundle/brief-framing";
+import {
+  adaptCreationCapabilities,
+  CREATION_CAPABILITY_INSTRUCTIONS,
+  CREATION_TEMPLATE_CAPABILITIES,
+  needsCapabilityReview,
+} from "@/domain/project-bundle/creation-capabilities";
 import { projectFramingChanges } from "@/domain/project-bundle/creation-changes";
 import {
   confirmationDecisionErrors,
@@ -188,6 +193,47 @@ async function loadCurrentForChange(
   return current;
 }
 
+/** Choix explicite sur un ancien parcours seulement. Aucun nouvel appel au fournisseur. */
+export async function reviewPreviousCapabilities(
+  deps: ProjectFramingDependencies,
+  actor: Actor,
+  input: { sessionId: string; revisionId: string; expectedRevision: number },
+): Promise<ProjectFramingResult> {
+  assertFramingPermissions(actor);
+  const current = await deps.revisions.getCurrent(
+    organizationOf(actor),
+    actor.id,
+    assertSession(input.sessionId),
+  );
+  if (
+    !current ||
+    current.id !== input.revisionId ||
+    current.revisionNumber !== assertExpectedRevision(input.expectedRevision) ||
+    current.status === "superseded" ||
+    !needsCapabilityReview(current)
+  )
+    throw new ConflictError("Ce cadrage a changé. Rechargez le parcours.");
+  const draft = adaptCreationCapabilities(current);
+  if (!draft)
+    throw new ValidationError("Les limites du cadrage sont atteintes. Reformulez votre besoin.");
+  const revision = await createNextRevision({
+    deps,
+    actor,
+    current,
+    brief: draft.brief,
+    framing: draft.framing,
+    provenance: {
+      origin: "structured_selection",
+      parentRevisionId: current.id,
+      optionId: "review_capabilities",
+      ai: null,
+    },
+    ai: current.ai,
+    sourceAnswerHash: null,
+  });
+  return revisionToFramingResult(revision, false);
+}
+
 export type SelectProjectCreationOptionInput = {
   sessionId: string;
   expectedRevision: number;
@@ -307,6 +353,8 @@ export async function confirmProjectCreationRevision(
     throw new ConflictError("Révision de cadrage obsolète.");
   if (current.status !== "proposed")
     throw new ConflictError("La révision courante n'est pas proposée.");
+  if (needsCapabilityReview(current))
+    throw new ConflictError("Actualisez ce cadrage avant de le confirmer.");
   deps.observe?.("deferred", {
     metrics: {
       questions: current.framing.openQuestions.length,
@@ -384,7 +432,7 @@ Réponds UNIQUEMENT par un objet JSON strict, sans texte ni markdown, avec exact
     "criteria": {
       "surface": "page" | "widget",
       "identificationMode": "contact" | "anonymous" | "otp" | "internal" | "registered",
-      "requiredCapabilities": [uniquement parmi ${TEMPLATE_CAPABILITIES.join(", ")} ou tableau vide],
+      "requiredCapabilities": [uniquement parmi ${CREATION_TEMPLATE_CAPABILITIES.join(", ")} ou tableau vide],
       "requiredContracts": [{"key":"...","version":1,"provider":"fiche_model"|"business_view"}],
       "requiredParams": [{"key":"...","type":"..."}]
     }
@@ -404,6 +452,7 @@ Règles :
 - Comprends le sens réel (négations, ambiguïtés, demandes de champs métier, ajout de ressource, clarification de fonctionnalité). N'interroge pas l'utilisateur sur un paramètre technique que tu peux proposer toi-même.
 - Droits, sécurité, registered/owner : toute évolution d'identification/propriété/registration/profil doit rester cohérente (owner exige page registered, registration policy et profil shared). Ne rétrograde jamais silencieusement une protection confirmée.
 - Si la réponse demande une promesse irréalisable ONIR-CMS : feasibility partial/unsupported et unsupportedPromises explicites ; si unsupported, orientations=[] et orientation=null. Aucune omission silencieuse d'une fonctionnalité différée.
+${CREATION_CAPABILITY_INSTRUCTIONS}
 - Aucun secret, aucune donnée privée, aucun UUID local, aucun code.`;
 
 function answerHashFor(input: {

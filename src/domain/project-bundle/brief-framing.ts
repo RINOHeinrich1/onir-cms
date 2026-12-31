@@ -11,10 +11,14 @@ import {
 } from "@/domain/project-template-catalog";
 import type { TemplateParamType } from "@/domain/template-params";
 import type { TemplateRecommendation } from "@/domain/template-recommendation";
+import {
+  adaptCreationCapabilities,
+  PREVIOUS_BRIEF_CODES,
+  PROJECT_BRIEF_CAPABILITIES,
+} from "./creation-capabilities";
 import type { ProjectFramingChange } from "./creation-changes";
 import {
   effectiveCriteria,
-  mergeProjectDecisions,
   type ProjectDecision,
   type ProjectResourceIntent,
   parseProjectDecisionList,
@@ -23,26 +27,12 @@ import {
   validateDecisionsAgainstIntents,
 } from "./creation-decisions";
 
+export { PROJECT_BRIEF_CAPABILITIES, type ProjectBriefCapability } from "./creation-capabilities";
+
 export const PROJECT_BRIEF_ORIENTATIONS = ["assistant", "website", "business-monitoring"] as const;
 export type ProjectBriefOrientationValue = (typeof PROJECT_BRIEF_ORIENTATIONS)[number];
 
-/** Capacités produit ONIR-CMS autorisées dans un brief (aucune promesse hors socle). */
-export const PROJECT_BRIEF_CAPABILITIES = [
-  "assistant",
-  "public_chat",
-  "website",
-  "lead_capture",
-  "data_collection",
-  "business_models",
-  "business_views",
-  "activity_monitoring",
-  "knowledge",
-  "media",
-  "registered_users",
-  "webhooks",
-  "notifications",
-] as const;
-export type ProjectBriefCapability = (typeof PROJECT_BRIEF_CAPABILITIES)[number];
+const acceptedCodes: readonly string[] = [...PROJECT_BRIEF_CAPABILITIES, ...PREVIOUS_BRIEF_CODES];
 
 export type ProjectFramingAffects = "project" | "data" | "security";
 export type ProjectFramingFeasibility = "supported" | "partial" | "unsupported";
@@ -217,8 +207,8 @@ const isOrientation = (value: unknown): value is ProjectBriefOrientationValue =>
   (PROJECT_BRIEF_ORIENTATIONS as readonly unknown[]).includes(value);
 const isBriefOrientation = (value: unknown): value is ProjectOrientation =>
   value === null || isOrientation(value);
-const isCapability = (value: unknown): value is ProjectBriefCapability =>
-  (PROJECT_BRIEF_CAPABILITIES as readonly unknown[]).includes(value);
+const isCapability = (value: unknown): value is string =>
+  typeof value === "string" && acceptedCodes.includes(value);
 const AFFECTS: readonly ProjectFramingAffects[] = ["project", "data", "security"];
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-.]+)?$/;
 const QUESTION_ID = /^[a-z][a-z0-9_-]{0,23}$/;
@@ -285,7 +275,7 @@ export function parseProjectFramingOutput(
 
   if (
     !Array.isArray(briefRaw.requestedCapabilities) ||
-    briefRaw.requestedCapabilities.length > PROJECT_BRIEF_CAPABILITIES.length ||
+    briefRaw.requestedCapabilities.length > acceptedCodes.length ||
     !briefRaw.requestedCapabilities.every(isCapability) ||
     new Set(briefRaw.requestedCapabilities).size !== briefRaw.requestedCapabilities.length
   )
@@ -558,27 +548,25 @@ export function parseProjectFramingOutput(
     objective,
     audience,
     orientation: briefRaw.orientation,
-    requestedCapabilities: [...(briefRaw.requestedCapabilities as ProjectBriefCapability[])],
+    requestedCapabilities: [...(briefRaw.requestedCapabilities as string[])],
     existingResourceRefs,
     ...(preferredTemplate === undefined ? {} : { preferredTemplate }),
   };
-  return {
-    ok: true,
-    value: {
-      brief,
-      framing: {
-        orientations,
-        intentions,
-        assumptions,
-        openQuestions,
-        unsupportedPromises,
-        feasibility,
-        resourceIntents,
-        decisions: baseDecisions,
-        criteria: effectiveCriteria(baseCriteria, baseDecisions),
-      },
+  const value = adaptCreationCapabilities({
+    brief,
+    framing: {
+      orientations,
+      intentions,
+      assumptions,
+      openQuestions,
+      unsupportedPromises,
+      feasibility,
+      resourceIntents,
+      decisions: baseDecisions,
+      criteria: effectiveCriteria(baseCriteria, baseDecisions),
     },
-  };
+  });
+  return value ? { ok: true, value } : { ok: false, errors: ["brief.requestedCapabilities"] };
 }
 
 /** Validation des références existantes et préférences contre l'inventaire autorisé. */

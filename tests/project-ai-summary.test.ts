@@ -76,3 +76,92 @@ it("site sans fiches : passe au récapitulatif, attend la confirmation et ne cr�
     vi.unstubAllGlobals();
   }
 });
+
+it("ancien site bloqué : l’actualisation ramène à la confirmation sans recomposer le projet", async () => {
+  const div = document.createElement("div");
+  document.body.appendChild(div);
+  const root = createRoot(div);
+  const states = (before: boolean) => ({
+    flowId: "flow",
+    stateToken: before ? "before" : "after",
+    status: before ? "composed" : "revision_ready",
+    request: "Barres protéinées",
+    useExistingResources: false,
+    revision: {
+      id: before ? "a" : "b",
+      number: before ? 1 : 2,
+      status: before ? "confirmed" : "proposed",
+      reviewCapabilities: before,
+      brief: {
+        name: "Nutrition",
+        audience: "Clients",
+        objective: "site",
+        requestedCapabilities: before ? ["website", "media"] : ["website"],
+      },
+      changes: [],
+      templateOptions: [],
+      nativeRendering: { available: false },
+      framing: {
+        intentions: [],
+        assumptions: [],
+        resourceIntents: [],
+        decisions: [],
+        openQuestions: [],
+        feasibility: "partial",
+        unsupportedPromises: [{ requested: "Paiement intégré", reason: "Différé" }],
+        criteria: {
+          surface: "page",
+          identificationMode: "anonymous",
+          requiredCapabilities: [],
+          requiredContracts: [],
+        },
+      },
+    },
+    composition: before
+      ? {
+          ready: false,
+          rendering: "template",
+          template: { key: "nutrition", version: "1.0.0", publisherId: "onirtech" },
+          resources: { models: [], reusedModels: [], views: [] },
+          blockers: ["capability_not_covered"],
+        }
+      : null,
+    plan: null,
+    project: null,
+  });
+  const request = vi.fn(async (url: string, _init: RequestInit) =>
+    Response.json(states(!url.endsWith("/select"))),
+  );
+  vi.stubGlobal("fetch", request);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  try {
+    await act(async () =>
+      root.render(createElement(ProjectCreationWizard, { initialFlowId: "flow" })),
+    );
+    const button = (name: string) =>
+      Array.from(div.querySelectorAll("button")).find((b) => b.textContent === name);
+    expect(div.textContent).toContain("Aucun fichier ne sera généré");
+    expect(div.querySelector('[aria-labelledby="project-ai-rendering-title"]')).toBeNull();
+    await act(async () => button("Actualiser mon cadrage")?.click());
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[1]?.[0]).toBe("/api/project-creations/flow/select");
+    expect(JSON.parse(String(request.mock.calls[1]?.[1].body))).toEqual({
+      reviewCapabilities: true,
+      expectedRevision: 1,
+      expectedState: "before",
+    });
+    expect(button("Confirmer le cadrage")?.disabled).toBe(true);
+    expect(div.textContent).toContain("Paiement intégré");
+    await act(async () =>
+      div
+        .querySelector<HTMLInputElement>('[aria-labelledby="project-ai-confirm-title"] input')
+        ?.click(),
+    );
+    expect(button("Confirmer le cadrage")?.disabled).toBe(false);
+    expect(request).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => root.unmount());
+    div.remove();
+    vi.unstubAllGlobals();
+  }
+});

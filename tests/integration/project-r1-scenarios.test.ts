@@ -234,11 +234,15 @@ async function seedTemplate(options: {
   capabilities?: string[];
   identificationModes?: string[];
   contracts?: unknown[];
+  imageParam?: boolean;
   widget?: boolean;
 }): Promise<{ templateId: string; versionId: string }> {
   const baseUi = catalogManifest(options.key).ui;
   const extra: Record<string, unknown> = {
     capabilities: options.capabilities ?? ["messages", "knowledge"],
+    ...(options.imageParam
+      ? { params: [{ key: "product_image", label: "Photo", type: "image", default: "" }] }
+      : {}),
     identificationModes: options.identificationModes ?? ["internal"],
     recommendation: { ...recommendation },
     ...(options.widget === true
@@ -1217,6 +1221,95 @@ describe("R1 — moteur de composition de bout en bout", () => {
     );
     expect(usage.rows[0]?.n).toBe(4);
   });
+  it("Site nutrition — image de présentation sans photothèque ni nouveau modèle, paiement différé", async () => {
+    const f = await makeFixture();
+    const deps = orchestratorDependencies();
+    await pgAiUsageRepository(owner).setDefault(
+      f.org,
+      "response",
+      { kind: "model", providerId: f.providerId, model: f.model },
+      null,
+    );
+    const key = "nutrition-editorial";
+    await seedTemplate({
+      key,
+      org: f.org,
+      identificationModes: ["anonymous"],
+      capabilities: ["messages", "theme"],
+      imageParam: true,
+    });
+    requests = [];
+    const initial = framingOutput({
+      capabilities: ["website", "media"],
+      identificationMode: "anonymous",
+      resourceIntents: [],
+      decisions: [],
+    });
+    initial.brief.orientation = "website";
+    initial.framing.orientations = ["website"];
+    initial.framing.criteria.requiredCapabilities = ["theme", "media"];
+    const payment = { requested: "Paiement intégré", reason: "À traiter séparément" };
+    handler = respond({
+      ...initial,
+      framing: { ...initial.framing, feasibility: "partial", unsupportedPromises: [payment] },
+    });
+    const start = await createProjectCreation(
+      deps,
+      f.actor,
+      f.session,
+      { request: "Site pour mes barres protéinées avec photos", orientation: "website" },
+      "nutrition-image-01",
+    );
+    const revision = start.revision;
+    if (!revision) throw Error("Révision absente");
+    expect(revision.brief.requestedCapabilities).toEqual(["website"]);
+    expect(revision.framing.unsupportedPromises).toEqual([payment]);
+    expect(revision.templateOptions.find((t) => t.key === key)?.selectable).toBe(true);
+    const confirm = {
+      expectedRevision: revision.number,
+      revisionId: revision.id,
+      expectedState: start.stateToken,
+    };
+    await expect(confirmProjectCreation(deps, f.actor, start.flowId, confirm)).rejects.toThrow(
+      "Acceptation",
+    );
+    const confirmed = await confirmProjectCreation(deps, f.actor, start.flowId, {
+      ...confirm,
+      acceptedDeferred: [payment.requested],
+    });
+    expect(requests).toHaveLength(1);
+    handler = respond(
+      draftOutput({
+        project: {
+          mission: "inform",
+          ai: { mode: "inherit" },
+          templateParams: { product_image: "" },
+        },
+      }),
+    );
+    const result = await composeProjectCreation(deps, f.actor, start.flowId, {
+      expectedState: confirmed.stateToken,
+      revisionId: revision.id,
+      rendering: { mode: "template", publisherId: "onirtech", key, version: "1.0.0" },
+    });
+    expect(result.composition).toMatchObject({
+      ready: true,
+      blockers: [],
+      resources: { models: [], views: [] },
+    });
+    const review = await resolveProjectCreation(deps, f.actor, f.session, start.flowId, {
+      expectedState: result.stateToken,
+      choices: [],
+    });
+    expect(review.status, JSON.stringify(review.plan?.choices)).toBe("plan_ready");
+    expect(review.project).toBeNull();
+    const committed = await commitProjectCreation(deps, f.actor, f.session, start.flowId, {
+      expectedState: review.stateToken,
+    });
+    expect(committed.project?.id).toBeTruthy();
+    expect(requests).toHaveLength(2);
+  });
+
   it("Garage — on recharge les choix d’une révision confirmée sans refaire le cadrage", async () => {
     const fixture = await makeFixture();
     const deps = orchestratorDependencies();

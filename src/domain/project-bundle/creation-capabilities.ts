@@ -1,0 +1,94 @@
+import { TEMPLATE_CAPABILITIES } from "@/domain/entities/visual-template";
+import type { ProjectFramingDraft } from "./brief-framing";
+
+/** Seules les fonctions composables ont une obligation de couverture D3. */
+export const PROJECT_BRIEF_CAPABILITIES = [
+  "assistant",
+  "public_chat",
+  "website",
+  "lead_capture",
+  "data_collection",
+  "business_models",
+  "business_views",
+  "activity_monitoring",
+  "knowledge",
+  "registered_users",
+] as const;
+export type ProjectBriefCapability = (typeof PROJECT_BRIEF_CAPABILITIES)[number];
+
+export const CREATION_TEMPLATE_CAPABILITIES = TEMPLATE_CAPABILITIES.filter((c) => c !== "media");
+export const CREATION_CAPABILITY_INSTRUCTIONS = `- Photos, logo, bannière : intentions de présentation, paramètres image du modèle visuel. Photos variables : champs image/file des fiches et contrat de données adapté. N'exige pas la capacité historique media. Ne promets ni génération ni fourniture des fichiers.
+- Une source pour les réponses est un modèle de fiches. Réserve knowledge aux fonctions explicites du template qui l'exigent.
+- Webhooks, notifications automatiques ou création de fichiers par IA : à mentionner dans unsupportedPromises si demandés, avec feasibility partial ou unsupported. Ne les inclus pas dans les fonctions prévues.`;
+
+export const VISUAL_NOTE =
+  "Les images seront à renseigner dans le modèle visuel ou les fiches. Aucun fichier ne sera généré.";
+const deferred = {
+  webhooks: {
+    requested: "Envoi à un service externe (webhook)",
+    reason: "La création assistée ne configure pas cet envoi.",
+  },
+  notifications: {
+    requested: "Notifications automatiques",
+    reason: "La création assistée ne configure pas ces notifications.",
+  },
+} as const;
+export const PREVIOUS_BRIEF_CODES = ["media", "webhooks", "notifications"] as const;
+export function needsCapabilityReview({ brief, framing }: ProjectFramingDraft): boolean {
+  return (
+    PREVIOUS_BRIEF_CODES.some((c) => brief.requestedCapabilities.includes(c)) ||
+    framing.criteria.requiredCapabilities.includes("media")
+  );
+}
+
+/** Adaptateur de données structurées uniquement. Limité aux propositions IA.
+ * Une révision persistée passe par un nouveau brouillon et une reconfirmation. */
+export function adaptCreationCapabilities(draft: ProjectFramingDraft): ProjectFramingDraft | null {
+  if (!needsCapabilityReview(draft)) return draft;
+  const { brief, framing } = draft;
+  const requested = brief.requestedCapabilities;
+  const requestedCapabilities = requested.filter(
+    (c) => !PREVIOUS_BRIEF_CODES.some((old) => c === old),
+  );
+  const assumptions = [...framing.assumptions];
+  const unsupportedPromises = [...framing.unsupportedPromises];
+  const hasImages =
+    requested.includes("media") || framing.criteria.requiredCapabilities.includes("media");
+  if (hasImages && !assumptions.includes(VISUAL_NOTE)) assumptions.push(VISUAL_NOTE);
+  for (const code of ["webhooks", "notifications"] as const) {
+    if (!requested.includes(code)) continue;
+    const entry = deferred[code];
+    if (
+      !unsupportedPromises.some(
+        (p) => p.requested.toLocaleLowerCase("fr") === entry.requested.toLocaleLowerCase("fr"),
+      )
+    )
+      unsupportedPromises.push(entry);
+  }
+  // Ne jamais tronquer une décision ou accepter une demande entièrement différée.
+  if (assumptions.length > 8 || unsupportedPromises.length > 8) return null;
+  const unsupported =
+    framing.feasibility === "unsupported" ||
+    (requestedCapabilities.length === 0 &&
+      requested.some((c) => c === "webhooks" || c === "notifications") &&
+      framing.resourceIntents.length === 0 &&
+      !hasImages);
+  return {
+    brief: { ...brief, requestedCapabilities, orientation: unsupported ? null : brief.orientation },
+    framing: {
+      ...framing,
+      assumptions,
+      unsupportedPromises,
+      orientations: unsupported ? [] : framing.orientations,
+      feasibility: unsupported
+        ? "unsupported"
+        : unsupportedPromises.length
+          ? "partial"
+          : "supported",
+      criteria: {
+        ...framing.criteria,
+        requiredCapabilities: framing.criteria.requiredCapabilities.filter((c) => c !== "media"),
+      },
+    },
+  };
+}

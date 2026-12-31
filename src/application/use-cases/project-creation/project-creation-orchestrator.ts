@@ -23,12 +23,12 @@ import type { ProjectPreviewDependencies } from "@/application/use-cases/project
 import type {
   AnswerProjectCreationQuestionInput,
   ConfirmProjectCreationRevisionInput,
-  SelectProjectCreationOptionInput,
 } from "@/application/use-cases/project-bundle/project-creation-revisions";
 import {
   answerProjectCreationQuestion,
   confirmProjectCreationRevision,
   recommendProjectTemplates,
+  reviewPreviousCapabilities,
   selectProjectCreationOption,
 } from "@/application/use-cases/project-bundle/project-creation-revisions";
 import { resolveProjectFinalPlan } from "@/application/use-cases/project-bundle/resolve-final-plan";
@@ -41,8 +41,12 @@ import type {
   ProjectFramingResult,
   ProjectTemplateRecommendation,
 } from "@/domain/project-bundle/brief-framing";
+import { needsCapabilityReview } from "@/domain/project-bundle/creation-capabilities";
 import { effectiveCriteria } from "@/domain/project-bundle/creation-decisions";
-import type { ProjectCreationRevision } from "@/domain/project-bundle/creation-revision";
+import {
+  deferredFeaturesAccepted,
+  type ProjectCreationRevision,
+} from "@/domain/project-bundle/creation-revision";
 import type { ProjectDecisionChoice } from "@/domain/project-bundle/decision-draft";
 import type { ProjectPlanReceipt, ProjectResolutionPlan } from "@/domain/project-bundle/final-plan";
 import type { ProjectSpecGenerationResult } from "@/domain/project-bundle/spec-generation";
@@ -180,7 +184,7 @@ function nativeRendering(revision: ProjectCreationRevision) {
     reasons.push("Le rendu natif n'est disponible que sur une page.");
   if (criteria.requiredContracts.length > 0)
     reasons.push("Le besoin exige un contrat de template.");
-  if (revision.framing.feasibility !== "supported")
+  if (revision.framing.feasibility === "unsupported" || !deferredFeaturesAccepted(revision))
     reasons.push("Le cadrage doit d'abord être finalisé.");
   if (excluded.length > 0)
     reasons.push(
@@ -337,6 +341,7 @@ export type ProjectCreationPublicState = Readonly<{
     acceptedDeferred: ProjectCreationRevision["deferredAccepted"];
     templateOptions: readonly ReturnType<typeof publicTemplateOption>[];
     templateOptionsPage: TemplateOptionsPageInfo;
+    reviewCapabilities: boolean;
     nativeRendering: ReturnType<typeof nativeRendering>;
   }> | null;
   composition: Readonly<{
@@ -753,6 +758,15 @@ export async function answerProjectCreation(
   return publicState(deps, actor, updated);
 }
 
+function canReviewCapabilities(flow: ProjectCreationFlow) {
+  return (
+    flow.projectId === null &&
+    ["needs_clarification", "revision_ready", "confirmed", "composed", "failed"].includes(
+      flow.status,
+    )
+  );
+}
+
 export async function selectProjectCreation(
   deps: ProjectCreationOrchestratorDependencies,
   actor: Actor,
@@ -760,29 +774,37 @@ export async function selectProjectCreation(
   rawInput: unknown,
 ): Promise<ProjectCreationPublicState> {
   const flow = await loadFlow(deps, actor, flowId);
-  rawInput = transitionInput(flow, rawInput);
-  if (
-    rawInput === null ||
-    typeof rawInput !== "object" ||
-    Array.isArray(rawInput) ||
-    Object.keys(rawInput as Record<string, unknown>).some(
-      (key) => !["expectedRevision", "questionId", "optionId"].includes(key),
+  const input = transitionInput(flow, rawInput);
+  if (typeof input.expectedRevision !== "number" || !Number.isInteger(input.expectedRevision))
+    throw new ValidationError("Choix de clarification invalide");
+  const expectedRevision = input.expectedRevision;
+  let result: ProjectFramingResult;
+  if (input.reviewCapabilities === true && Object.keys(input).length === 2) {
+    if (
+      !canReviewCapabilities(flow) ||
+      !flow.revisionId ||
+      flow.revisionNumber !== expectedRevision
     )
-  )
-    throw new ValidationError("Choix de clarification invalide");
-  const input = rawInput as Partial<SelectProjectCreationOptionInput>;
-  if (
-    !Number.isInteger(input.expectedRevision) ||
-    typeof input.questionId !== "string" ||
-    typeof input.optionId !== "string"
-  )
-    throw new ValidationError("Choix de clarification invalide");
-  const result = await selectProjectCreationOption(deps.framing, actor, {
-    sessionId: flow.id,
-    expectedRevision: input.expectedRevision as number,
-    questionId: input.questionId,
-    optionId: input.optionId,
-  });
+      throw new ConflictError("Parcours modifié. Rechargez avant de continuer.");
+    result = await reviewPreviousCapabilities(deps.framing, actor, {
+      sessionId: flow.id,
+      revisionId: flow.revisionId,
+      expectedRevision,
+    });
+  } else {
+    if (
+      Object.keys(input).length !== 3 ||
+      typeof input.questionId !== "string" ||
+      typeof input.optionId !== "string"
+    )
+      throw new ValidationError("Choix de clarification invalide");
+    result = await selectProjectCreationOption(deps.framing, actor, {
+      sessionId: flow.id,
+      expectedRevision,
+      questionId: input.questionId,
+      optionId: input.optionId,
+    });
+  }
   const updated = await deps.flows.update(
     organizationOf(actor),
     actor.id,
@@ -793,6 +815,8 @@ export async function selectProjectCreation(
       revisionNumber: result.revision.revisionNumber,
       revisionDigest: result.revision.canonicalDigest,
       status: statusForFramingResult(result),
+      rendering: null,
+      selectedTemplate: null,
       generationHash: null,
       planBasisHash: null,
       planHash: null,
@@ -923,6 +947,8 @@ export async function composeProjectCreation(
   );
   if (current === null)
     throw new ConflictError("La révision confirmée n'est plus courante. Rechargez le parcours.");
+  if (needsCapabilityReview(current))
+    throw new ConflictError("Actualisez le cadrage avant de préparer le projet.");
   const rawRepairRound = (rawInput as { repairRound?: unknown }).repairRound;
   if (
     rawRepairRound !== undefined &&
@@ -1283,6 +1309,7 @@ async function publicState(
       acceptedDeferred: revision.deferredAccepted,
       templateOptions: paged.items.map(publicTemplateOption),
       templateOptionsPage: paged.page,
+      reviewCapabilities: canReviewCapabilities(flow) && needsCapabilityReview(revision),
       nativeRendering: nativeRendering(revision),
     };
   }

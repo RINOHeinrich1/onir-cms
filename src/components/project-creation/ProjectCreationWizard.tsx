@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RepairFailureAnalysis } from "@/domain/project-ai-repair";
+import { VISUAL_NOTE } from "@/domain/project-bundle/creation-capabilities";
 import type { ProgressAction } from "@/domain/project-creation-progress";
 import { ProjectTimeline, useProjectTimeline } from "./ProjectTimeline";
 
@@ -60,11 +61,17 @@ type CreationState = {
     id: string;
     number: number;
     status: string;
-    brief: { name: string; objective: string; audience: string };
+    brief: {
+      name: string;
+      objective: string;
+      audience: string;
+      requestedCapabilities?: readonly string[];
+    };
     framing: Framing;
     changes: readonly { kind: string; path: string; action: string }[];
     templateOptions: readonly TemplateOption[];
     templateOptionsPage?: TemplateOptionsPage;
+    reviewCapabilities?: boolean;
     nativeRendering: { available: boolean; reason: string | null };
   };
   composition: null | {
@@ -723,7 +730,55 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
         </section>
       ) : null}
 
-      {activeStep === "prepare" && revision && framing ? (
+      {revision?.reviewCapabilities && !state?.project ? (
+        <section className="project-ai-card" aria-labelledby="project-ai-update-title">
+          <h2 id="project-ai-update-title">Actualiser le projet « {revision.brief.name} »</h2>
+          <p>Ce parcours utilise une ancienne liste de fonctionnalités.</p>
+          <ul className="project-ai-list">
+            {(revision.brief.requestedCapabilities?.includes("media") ||
+              framing?.criteria.requiredCapabilities.includes("media")) && <li>{VISUAL_NOTE}</li>}
+            {revision.brief.requestedCapabilities?.includes("webhooks") && (
+              <li>Les envois vers un service externe seront proposés en différé.</li>
+            )}
+            {revision.brief.requestedCapabilities?.includes("notifications") && (
+              <li>Les notifications automatiques seront proposées en différé.</li>
+            )}
+          </ul>
+          <p>
+            Vous pourrez vérifier les changements avant de confirmer. L’actualisation ne consomme
+            aucun token. La préparation suivante utilise l’IA.
+          </p>
+          <div className="project-ai-actions">
+            <button
+              type="button"
+              className="btn"
+              disabled={loading}
+              onClick={async () => {
+                const next = await post(
+                  "select",
+                  { expectedRevision: revision.number, reviewCapabilities: true },
+                  "Actualisation du projet…",
+                );
+                if (next) {
+                  setSelectedRendering(null);
+                  setViewStep("prepare");
+                }
+              }}
+            >
+              Actualiser mon cadrage
+            </button>
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={loading}
+              onClick={resetToDescribe}
+            >
+              Réécrire mon besoin
+            </button>
+          </div>
+        </section>
+      ) : null}
+      {activeStep === "prepare" && revision && framing && !revision.reviewCapabilities ? (
         <>
           <section className="project-ai-card" aria-labelledby="project-ai-brief-title">
             <h2 id="project-ai-brief-title">Votre besoin compris</h2>
@@ -741,16 +796,19 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
                 </ul>
               </div>
             ) : null}
-            <div>
-              <strong>Ressources prévues</strong>
+            {framing.assumptions.includes(VISUAL_NOTE) && <p>{VISUAL_NOTE}</p>}
+            {framing.resourceIntents.length > 0 && (
               <div>
-                {framing.resourceIntents.map((intent) => (
-                  <span key={`${intent.kind}:${intent.ref}`} className="project-ai-chip">
-                    {RESOURCE_KIND_LABEL[intent.kind] ?? intent.kind} : {intent.label}
-                  </span>
-                ))}
+                <strong>Ressources prévues</strong>
+                <div>
+                  {framing.resourceIntents.map((intent) => (
+                    <span key={`${intent.kind}:${intent.ref}`} className="project-ai-chip">
+                      {RESOURCE_KIND_LABEL[intent.kind] ?? intent.kind} : {intent.label}
+                    </span>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
             <div>
               <strong>Accès et sécurité</strong>
               <ul className="project-ai-list">
@@ -851,7 +909,11 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
             </section>
           ) : null}
 
-          {framing.openQuestions.length === 0 && revision.status === "proposed" ? (
+          {framing.feasibility === "unsupported" ? (
+            <button type="button" className="btn" onClick={resetToDescribe}>
+              Réécrire mon besoin
+            </button>
+          ) : framing.openQuestions.length === 0 && revision.status === "proposed" ? (
             <section className="project-ai-card" aria-labelledby="project-ai-confirm-title">
               <h2 id="project-ai-confirm-title">Confirmer le cadrage</h2>
               <p>
@@ -892,7 +954,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
         </>
       ) : null}
 
-      {activeStep === "create" && revision && framing ? (
+      {activeStep === "create" && revision && framing && !revision.reviewCapabilities ? (
         <>
           {state?.status === "creating" ? (
             <section className="project-ai-card">

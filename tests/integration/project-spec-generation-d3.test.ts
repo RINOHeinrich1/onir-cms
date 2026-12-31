@@ -3205,6 +3205,47 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     );
   });
 
+  it("diffère les webhooks et notifications à confirmer sans lancer de génération", async () => {
+    const f = await makeFixture();
+    const deps = pgProjectFramingDependencies(runtime);
+    requests = [];
+    handler = respond(
+      framingOutput({ capabilities: ["assistant", "webhooks", "notifications"] }),
+      100,
+      60,
+      40,
+    );
+    const res = await frameProjectBrief(deps, f.actor, {
+      sessionId: f.sessionId,
+      request: "Assistant avec notifications et webhook",
+      target: f.target,
+    });
+    expect(res.brief.requestedCapabilities).toEqual(["assistant"]);
+    expect(res.framing.feasibility).toBe("partial");
+    expect(res.framing.unsupportedPromises).toHaveLength(2);
+    const input = {
+      sessionId: f.sessionId,
+      revisionId: res.revision.id,
+      expectedRevision: res.revision.revisionNumber,
+    };
+    await expect(confirmProjectCreationRevision(deps, f.actor, input)).rejects.toThrow(
+      "Acceptation",
+    );
+    const acceptedDeferred = res.framing.unsupportedPromises.map((p) => p.requested);
+    await expect(
+      confirmProjectCreationRevision(deps, f.actor, {
+        ...input,
+        acceptedDeferred: acceptedDeferred.slice(0, 1),
+      }),
+    ).rejects.toThrow("fonctionnalités");
+    const confirmed = await confirmProjectCreationRevision(deps, f.actor, {
+      ...input,
+      acceptedDeferred,
+    });
+    expect(confirmed.acceptedDeferred).toEqual(res.framing.unsupportedPromises);
+    expect(requests).toHaveLength(1);
+  });
+
   it("signale toute capacité demandée non représentée comme couverture bloquante", async () => {
     const fixture = await makeFixture();
     await seedTemplate({
@@ -3220,7 +3261,7 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     await frame(
       fixture,
       framingOutput({
-        capabilities: ["assistant", "knowledge", "webhooks"],
+        capabilities: ["assistant", "knowledge", "business_views"],
       }),
     );
     handler = respond(draftOutput(), 90, 50, 40);
@@ -3238,14 +3279,14 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
       expect.arrayContaining([
         { capability: "assistant", covered: true, reason: null },
         { capability: "knowledge", covered: true, reason: null },
-        { capability: "webhooks", covered: false, reason: "capability_not_represented" },
+        { capability: "business_views", covered: false, reason: "bound_business_view_missing" },
       ]),
     );
     expect(result.coverage.blocking).toEqual(
       expect.arrayContaining([
         {
           code: "capability_not_covered",
-          path: "/coverage/capabilities/webhooks",
+          path: "/coverage/capabilities/business_views",
           blocking: true,
         },
       ]),

@@ -1872,3 +1872,15 @@ UI05-R2 pour les preuves et les limites de qualification.
   droits natifs par opération, RLS, confirmation liée session/plan, Webhooks et
   projet créés inactifs, aucun téléchargement/installation implicite, refus
   explicite de toute perte de politique `registered`/`owner`.
+
+### Création IA · Visuels et revue des choix
+
+Pour un site vitrine, demander un logo ou une bannière ne doit ni imposer une ancienne photothèque ni créer un modèle de données. Un visuel fixe utilise un paramètre déclaré du modèle visuel. Une image variable relève des champs des fiches et des contrats de données effectivement liés. La préparation ne produit aucun fichier.
+
+- Le cadrage initial et les réponses libres utilisent la même liste de capacités composables. L’adaptateur des anciennes valeurs structurées transforme `media` en indication de présentation et retire le critère technique homonyme du seul cadrage IA. Il conserve les exigences explicites de paramètres, contrats, modèles et accès. Le SDK, le catalogue partagé et les imports conservent leurs capacités natives.
+- Les webhooks et notifications automatiques ne sont pas composés par ce parcours. Les demandes mixtes nécessitent une acceptation explicite des fonctions différées. Une demande entièrement irréalisable reste refusée. Aucune détection par mots-clés.
+- Un ancien parcours concerné propose « Actualiser mon cadrage ». La sélection vérifie le propriétaire, l’état et la révision. Une nouvelle proposition conserve les décisions et invalide l’ancienne composition. Aucun appel IA à cette étape. L’utilisateur confirme à nouveau les limites, choisit le rendu et lance la composition tarifée selon les règles habituelles.
+- Le récapitulatif du parcours IA reprend seulement le modèle déjà installé et choisi à version identique, la route de réponse héritée et les sources historiques exactement inactives, quand le serveur propose l’action unique correspondante. Les choix restent complets pour la reconstruction du plan. Une installation, une exposition de données ou une configuration spécifique restent explicites. La création inactive requiert toujours une confirmation.
+- Le champ obligatoire `legacySources` du format projet v1 reste renseigné. Aucun changement du format d’échange, des données existantes ou des autorisations d’import.
+
+Tests de référence dans `tests/project-creation-capabilities.test.ts`, `tests/project-ai-summary.test.ts`, `tests/project-final-plan.test.ts` et les suites PostgreSQL R1 et D3.

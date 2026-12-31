@@ -15,7 +15,6 @@ import { canonicalBundleJson } from "@/application/use-cases/chatbot-bundle/insp
 import { listProjectTemplateCatalog } from "@/application/use-cases/visual-templates/project-template-catalog";
 import { extractAiJsonObject } from "@/domain/chatbot-ai-draft";
 import type { AiUsage } from "@/domain/entities/ai-usage";
-import { TEMPLATE_CAPABILITIES } from "@/domain/entities/visual-template";
 import type { ProjectAiExecutionLimitsInput } from "@/domain/project-ai-execution";
 import {
   boundedRepairExcerpt,
@@ -37,6 +36,10 @@ import {
   type ProjectFramingStatus,
   parseProjectFramingOutput,
 } from "@/domain/project-bundle/brief-framing";
+import {
+  CREATION_CAPABILITY_INSTRUCTIONS,
+  CREATION_TEMPLATE_CAPABILITIES,
+} from "@/domain/project-bundle/creation-capabilities";
 import { projectFramingChanges } from "@/domain/project-bundle/creation-changes";
 import {
   revisionCanonicalDigest,
@@ -136,7 +139,7 @@ ProjectDecision (union stricte, aucune autre opération) :
 
 Règles strictes :
 - Si previousValidationCodes est fourni, corrige ces erreurs dans ta nouvelle proposition. Le catalogue des templates peut être partiel. Le serveur assure le classement final.
-- Distingue brief.requestedCapabilities (besoins métier) et framing.criteria.requiredCapabilities (uniquement parmi ${TEMPLATE_CAPABILITIES.join(", ")}). "website" ne va jamais dans requiredCapabilities. Utilise [] si aucune capacité technique précise n’est nécessaire.
+- Distingue brief.requestedCapabilities (besoins métier) et framing.criteria.requiredCapabilities (uniquement parmi ${CREATION_TEMPLATE_CAPABILITIES.join(", ")}). "website" ne va jamais dans requiredCapabilities. Utilise [] si aucune capacité technique précise n’est nécessaire.
 - Pour une vitrine simple sans ressource demandée, propose une page. Ne choisis pas de modèle de fiches ni de template existant par défaut. Exemple de critères pour une page ouverte sans dépendance : {"surface":"page","identificationMode":"anonymous","requiredCapabilities":[],"requiredContracts":[]}. Respecte toujours les demandes d’accès restreint.
 - Si aucun élément n’est nécessaire, renvoie [] pour chaque liste. preferredTemplate peut être null. Si une ressource existante demandée est absente de l’inventaire, pose une question, sans simuler sa réutilisation.
 - resourceIntents.ref : lettre minuscule puis minuscules ASCII, chiffres ou tirets, 80 caractères maximum. Identifiants de question et option courts (q1, o1). Une seule orientation implique brief.orientation identique. Une décision par cible. Les décisions de propriété ne visent que les modèles déclarés.
@@ -148,6 +151,7 @@ Règles strictes :
 - Trois orientations: assistant (interne/public), website (site dynamique), business-monitoring (suivi d'activité/vues métier), hybrides possibles.
 - Pose uniquement des questions qui changent réellement le projet, les données ou la sécurité (affects = project|data|security), au maximum 5 ; rien de cosmétique ; chaque option doit fournir les décisions structurées correspondantes.
 - Refuse toute promesse irréalisable par ONIR-CMS (application native, paiement intégré, blockchain, ERP externe, etc.) dans unsupportedPromises et mets feasibility partial/unsupported. Si unsupported, orientations=[] et orientation=null.
+${CREATION_CAPABILITY_INSTRUCTIONS}
 - Aucun secret, aucune donnée privée de fiche, aucun contenu sensible dans la sortie.`;
 
 function framingAttemptId(
