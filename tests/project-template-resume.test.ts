@@ -72,6 +72,13 @@ it("Garage — la reprise recalcule 12 choix sans IA, sans modifier la révision
   expect(result.revision?.nativeRendering.available).toBe(false);
   const options = result.revision?.templateOptions ?? [];
   expect(options).toHaveLength(12);
+  expect(result.revision?.templateOptionsPage).toMatchObject({
+    returned: 12,
+    total: 12,
+    pageSize: 12,
+    hasMore: false,
+    nextCursor: null,
+  });
   expect(options.filter((t) => t.selectable)).toHaveLength(8);
   expect(
     options.filter((t) => !t.selectable).every((t) => t.bucket === "incompatible_or_unavailable"),

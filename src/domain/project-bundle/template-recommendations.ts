@@ -224,7 +224,7 @@ export function rankProjectTemplateRecommendations(
     const keyB = `${b.entry.publisherId}\u0000${b.entry.key}\u0000${b.entry.version}\u0000${b.entry.templateId ?? ""}`;
     return keyA < keyB ? -1 : keyA > keyB ? 1 : 0;
   });
-  const limit = Math.max(1, Math.min(20, Math.trunc(input.limit ?? 12)));
+  const limit = Math.max(1, Math.min(entries.length, Math.trunc(input.limit ?? 12)));
   return scored.slice(0, limit).map(({ entry, bucket, reasons }, index) => ({
     rank: index + 1,
     bucket,

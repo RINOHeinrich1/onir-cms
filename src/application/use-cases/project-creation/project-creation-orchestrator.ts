@@ -32,6 +32,10 @@ import {
   selectProjectCreationOption,
 } from "@/application/use-cases/project-bundle/project-creation-revisions";
 import { resolveProjectFinalPlan } from "@/application/use-cases/project-bundle/resolve-final-plan";
+import {
+  pageTemplateRecommendations,
+  type TemplateOptionsPageInfo,
+} from "@/application/use-cases/project-creation/template-pagination";
 import type {
   ProjectFramingResult,
   ProjectTemplateRecommendation,
@@ -315,6 +319,7 @@ export type ProjectCreationPublicState = Readonly<{
       : NonNullable<ProjectCreationRevision["provenance"]["changes"]>;
     acceptedDeferred: ProjectCreationRevision["deferredAccepted"];
     templateOptions: readonly ReturnType<typeof publicTemplateOption>[];
+    templateOptionsPage: TemplateOptionsPageInfo;
     nativeRendering: ReturnType<typeof nativeRendering>;
   }> | null;
   composition: Readonly<{
@@ -591,6 +596,38 @@ export async function getProjectCreation(
   // A confirmed draft can outlive a catalog or compatibility change.
   // Refresh display options only, without modifying the revision or calling AI.
   return publicState(deps, actor, flow, { refreshOptions: flow.status === "confirmed" });
+}
+
+export type ProjectCreationTemplateOptionsPage = Readonly<{
+  options: readonly ReturnType<typeof publicTemplateOption>[];
+  page: TemplateOptionsPageInfo;
+}>;
+
+/** Pagination lecture seule des modèles visuels du parcours courant : aucun
+ * appel IA, aucune modification de révision ni de flux. */
+export async function listProjectCreationTemplateOptions(
+  deps: ProjectCreationOrchestratorDependencies,
+  actor: Actor,
+  flowId: string,
+  rawCursor?: string | null,
+): Promise<ProjectCreationTemplateOptionsPage> {
+  const flow = await loadFlow(deps, actor, flowId);
+  if (flow.revisionId === null)
+    throw new ValidationError("Aucune révision de cadrage n’est disponible.");
+  const revision = await deps.framing.revisions.getById(
+    organizationOf(actor),
+    actor.id,
+    flow.id,
+    flow.revisionId,
+  );
+  if (revision === null) throw new ConflictError("La révision du parcours est introuvable.");
+  const all = (
+    await recommendProjectTemplates(deps.framing, actor, revision, revision.framing, {
+      limit: Number.MAX_SAFE_INTEGER,
+    })
+  ).recommendations;
+  const { items, page } = pageTemplateRecommendations(all, revision.id, rawCursor);
+  return { options: items.map(publicTemplateOption), page };
 }
 
 export async function answerProjectCreation(
@@ -1151,10 +1188,15 @@ async function publicState(
   }
   let revisionPublic: ProjectCreationPublicState["revision"] = null;
   if (revision !== null) {
-    const options = transient?.refreshOptions
-      ? (await recommendProjectTemplates(deps.framing, actor, revision, revision.framing))
-          .recommendations
+    const liveOptions = revision.status === "confirmed" || transient?.refreshOptions === true;
+    const options = liveOptions
+      ? (
+          await recommendProjectTemplates(deps.framing, actor, revision, revision.framing, {
+            limit: Number.MAX_SAFE_INTEGER,
+          })
+        ).recommendations
       : revision.recommendations;
+    const paged = pageTemplateRecommendations(options, revision.id);
     revisionPublic = {
       id: revision.id,
       number: revision.revisionNumber,
@@ -1163,7 +1205,8 @@ async function publicState(
       framing: revision.framing,
       changes: revision.provenance.changes ?? [],
       acceptedDeferred: revision.deferredAccepted,
-      templateOptions: options.map(publicTemplateOption),
+      templateOptions: paged.items.map(publicTemplateOption),
+      templateOptionsPage: paged.page,
       nativeRendering: nativeRendering(revision),
     };
   }

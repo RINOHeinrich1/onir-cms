@@ -40,6 +40,13 @@ type TemplateOption = {
   installationRequired: boolean;
   selectableHint: string | null;
 };
+type TemplateOptionsPage = {
+  returned: number;
+  total: number;
+  pageSize: number;
+  hasMore: boolean;
+  nextCursor: string | null;
+};
 type Choice = { key: string; subject: string; options: { action: string; label: string }[] };
 type CreationState = {
   flowId: string;
@@ -55,6 +62,7 @@ type CreationState = {
     framing: Framing;
     changes: readonly { kind: string; path: string; action: string }[];
     templateOptions: readonly TemplateOption[];
+    templateOptionsPage?: TemplateOptionsPage;
     nativeRendering: { available: boolean; reason: string | null };
   };
   composition: null | {
@@ -154,8 +162,29 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
   const [loading, setLoading] = useState(false);
   const [loadingLabel, setLoadingLabel] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [templateOptions, setTemplateOptions] = useState<readonly TemplateOption[]>([]);
+  const [templatePageInfo, setTemplatePageInfo] = useState<TemplateOptionsPage | null>(null);
+  const [templateCursors, setTemplateCursors] = useState<(string | null)[]>([null]);
+  const [templatePageIndex, setTemplatePageIndex] = useState(0);
+  const [templateLoading, setTemplateLoading] = useState(false);
   const keyRef = useRef<{ body: string; key: string } | null>(null);
   const loadedFlowRef = useRef<string | null>(null);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: réinitialise la pagination à chaque révision/confirmation
+  useEffect(() => {
+    const revision = state?.revision;
+    if (!revision) {
+      setTemplateOptions([]);
+      setTemplatePageInfo(null);
+      setTemplateCursors([null]);
+      setTemplatePageIndex(0);
+      return;
+    }
+    setTemplateOptions(revision.templateOptions);
+    setTemplatePageInfo(revision.templateOptionsPage ?? null);
+    setTemplateCursors([null]);
+    setTemplatePageIndex(0);
+  }, [state?.revision?.id, state?.revision?.number, state?.revision?.status]);
 
   const activeStep = useMemo<"describe" | "prepare" | "create">(() => {
     if (state?.project) return "create";
@@ -223,6 +252,51 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
       setLoadingLabel(null);
     }
   }
+  async function loadTemplatePage(cursor: string | null): Promise<void> {
+    if (!state?.flowId) return;
+    setTemplateLoading(true);
+    setError(null);
+    try {
+      const query = cursor === null ? "" : `?cursor=${encodeURIComponent(cursor)}`;
+      const response = await fetch(
+        `/api/project-creations/${encodeURIComponent(state.flowId)}/templates${query}`,
+        { cache: "no-store", credentials: "same-origin" },
+      );
+      if (!response.ok) {
+        setError(await readError(response));
+        return;
+      }
+      const payload = (await response.json()) as {
+        options: readonly TemplateOption[];
+        page: TemplateOptionsPage;
+      };
+      setTemplateOptions(payload.options);
+      setTemplatePageInfo(payload.page);
+    } catch {
+      setError("Impossible de charger la page suivante des modèles visuels.");
+    } finally {
+      setTemplateLoading(false);
+    }
+  }
+
+  async function nextTemplatePage(): Promise<void> {
+    const nextCursor = templatePageInfo?.nextCursor;
+    if (!nextCursor || templateLoading) return;
+    const nextIndex = templatePageIndex + 1;
+    const nextCursors = [...templateCursors];
+    nextCursors[nextIndex] = nextCursor;
+    setTemplateCursors(nextCursors);
+    setTemplatePageIndex(nextIndex);
+    await loadTemplatePage(nextCursor);
+  }
+
+  async function previousTemplatePage(): Promise<void> {
+    if (templatePageIndex === 0 || templateLoading) return;
+    const previousIndex = templatePageIndex - 1;
+    setTemplatePageIndex(previousIndex);
+    await loadTemplatePage(templateCursors[previousIndex] ?? null);
+  }
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: reprise initiale unique contrôlée par ref
   useEffect(() => {
     if (initialFlowId && loadedFlowRef.current !== initialFlowId) {
@@ -764,7 +838,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
               </p>
               <fieldset className="project-ai-options" style={{ border: 0, padding: 0, margin: 0 }}>
                 <legend>Choix du rendu</legend>
-                {revision.templateOptions.map((template) => {
+                {templateOptions.map((template) => {
                   const selected =
                     selectedRendering?.mode === "template" &&
                     selectedRendering.key === template.key &&
@@ -776,7 +850,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
                       type="button"
                       className="project-ai-option"
                       aria-pressed={selected}
-                      disabled={!template.selectable || loading}
+                      disabled={!template.selectable || loading || templateLoading}
                       onClick={() => {
                         setConfirmedToken(null);
                         setSelectedRendering({
@@ -803,6 +877,34 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
                     </button>
                   );
                 })}
+                {templatePageInfo && templatePageInfo.total > templatePageInfo.pageSize ? (
+                  <nav
+                    className="project-ai-pagination"
+                    aria-label="Pagination des modèles visuels"
+                  >
+                    <button
+                      type="button"
+                      className="btn ghost"
+                      disabled={loading || templateLoading || templatePageIndex === 0}
+                      onClick={() => void previousTemplatePage()}
+                    >
+                      Précédent
+                    </button>
+                    <span>
+                      Page {templatePageIndex + 1} sur{" "}
+                      {Math.max(1, Math.ceil(templatePageInfo.total / templatePageInfo.pageSize))} —{" "}
+                      {templatePageInfo.total} modèles
+                    </span>
+                    <button
+                      type="button"
+                      className="btn ghost"
+                      disabled={loading || templateLoading || !templatePageInfo.hasMore}
+                      onClick={() => void nextTemplatePage()}
+                    >
+                      Suivant
+                    </button>
+                  </nav>
+                ) : null}
                 <button
                   type="button"
                   className="project-ai-option"

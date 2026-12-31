@@ -71,6 +71,7 @@ export async function recommendProjectTemplates(
   actor: Actor,
   revision: Pick<ProjectCreationRevision, "brief" | "framing" | "request">,
   framing: ProjectCreationRevision["framing"],
+  options?: { limit?: number },
 ): Promise<{
   framing: ProjectCreationRevision["framing"];
   recommendations: readonly ProjectTemplateRecommendation[];
@@ -87,6 +88,7 @@ export async function recommendProjectTemplates(
           request: revision.request,
           brief: revision.brief,
           framing: effectiveFraming,
+          ...(options?.limit === undefined ? {} : { limit: options.limit }),
         });
   return {
     framing: effectiveFraming,
