@@ -156,6 +156,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
   const [request, setRequest] = useState("");
   const [useExistingResources, setUseExistingResources] = useState(false);
   const [retryAnalysis, setRetryAnalysis] = useState(false);
+  const [maxAttempts, setMaxAttempts] = useState(3);
   const [repairFailure, setRepairFailure] = useState<RepairFailureAnalysis | null>(null);
   const [lastRetry, setLastRetry] = useState<{
     path: ProgressAction;
@@ -420,7 +421,12 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
     if (!lastRetry) return;
     await post(
       lastRetry.path,
-      { ...lastRetry.body, repairRound: lastRetry.repairRound + 1, manualRetry: true },
+      {
+        ...lastRetry.body,
+        repairRound: lastRetry.repairRound + 1,
+        manualRetry: true,
+        maxAttempts,
+      },
       lastRetry.label,
     );
   }
@@ -428,7 +434,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
   async function startFlow(event?: React.FormEvent): Promise<void> {
     event?.preventDefault();
     if (flowId && state && !state.revision) {
-      await post("resume", {}, "Reprise de l’analyse…");
+      await post("resume", { maxAttempts }, "Reprise de l’analyse…");
       return;
     }
     const text = request.trim();
@@ -444,6 +450,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
         request: text,
         ...(orientation === null ? {} : { orientation }),
         useExistingResources,
+        maxAttempts,
       });
       if (keyRef.current?.body !== body) keyRef.current = { body, key: newIdempotencyKey() };
       const response = await timeline.tracked("describe", "/api/project-creations", {
@@ -479,7 +486,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
     }
     const next = await post(
       "answers",
-      { expectedRevision: state.revision.number, questionId, answer },
+      { expectedRevision: state.revision.number, questionId, answer, maxAttempts },
       "Prise en compte de votre réponse…",
     );
     if (next) setAnswers((current) => ({ ...current, [questionId]: "" }));
@@ -518,7 +525,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
     }
     const composed = await post(
       "compose",
-      { revisionId: state.revision.id, rendering: selectedRendering },
+      { revisionId: state.revision.id, rendering: selectedRendering, maxAttempts },
       "Préparation du projet…",
     );
     if (composed?.composition?.ready)
@@ -637,6 +644,18 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
             Aucun paramétrage technique n’est nécessaire. Précisez le type de projet souhaité, ou
             laissez l’IA vous guider.
           </p>
+          <label className="project-ai-field">
+            <span>Effort de correction automatique de l’IA</span>
+            <select
+              value={maxAttempts}
+              onChange={(event) => setMaxAttempts(Number(event.target.value))}
+              disabled={loading}
+            >
+              <option value={3}>Minimum — 3 tentatives (défaut)</option>
+              <option value={5}>Équilibré — 5 tentatives</option>
+              <option value={8}>Approfondi — 8 tentatives</option>
+            </select>
+          </label>
           {!flowId && pendingFlows.length > 0 ? (
             <div className="project-ai-field">
               <strong>Reprendre un projet en préparation</strong>

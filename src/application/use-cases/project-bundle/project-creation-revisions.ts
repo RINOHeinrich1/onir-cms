@@ -57,7 +57,7 @@ import {
 } from "./project-framing-inventory";
 
 export const PROJECT_ANSWER_PHASE = "project_creation.answer";
-const MAX_ATTEMPTS = 3;
+const MAX_ATTEMPTS = 8;
 const MAX_WAIT_MS = 30_000;
 const MAX_ANSWER_TOKENS = 8_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

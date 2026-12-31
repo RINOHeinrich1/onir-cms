@@ -1280,7 +1280,22 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
         generationInput(badDsl, "bad-dsl-d3"),
       ),
     ).rejects.toBeInstanceOf(BadGatewayError);
-    expect(requests).toHaveLength(1);
+    expect(requests).toHaveLength(3);
+    const failedBundle = (
+      await owner.query<{
+        failure_code: string;
+        attempts_used: number;
+        attempt_logs: unknown[];
+        failure_analysis: unknown;
+      }>(
+        "SELECT failure_code, attempts_used, attempt_logs, failure_analysis FROM project_spec_generations WHERE organization_id=$1 AND state='failed' ORDER BY created_at DESC LIMIT 1",
+        [badDsl.org],
+      )
+    ).rows[0];
+    expect(failedBundle?.failure_code).toBe("generation_bundle:schema_invalid");
+    expect(failedBundle?.attempts_used).toBe(3);
+    expect(failedBundle?.attempt_logs).toHaveLength(3);
+    expect(failedBundle?.failure_analysis).not.toBeNull();
   });
 
   it("concurrence, reprise, perte de réponse et consommation cumulée des tentatives", async () => {

@@ -55,6 +55,12 @@ import { creationReview, hasInertSources, reviewedChoices } from "./creation-rev
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const IDEMPOTENCY = /^[A-Za-z0-9_.:-]{8,160}$/;
+function creationMaxAttempts(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 8)
+    throw new ValidationError("Nombre de tentatives IA invalide (1 à 8)");
+  return value;
+}
 
 export type ProjectCreationCommitPort = (input: {
   actor: Actor;
@@ -394,7 +400,7 @@ export async function createProjectCreation(
     typeof rawInput !== "object" ||
     Array.isArray(rawInput) ||
     Object.keys(rawInput as Record<string, unknown>).some(
-      (key) => !["request", "orientation", "useExistingResources"].includes(key),
+      (key) => !["request", "orientation", "useExistingResources", "maxAttempts"].includes(key),
     )
   )
     throw new ValidationError("Demande de création invalide");
@@ -402,6 +408,9 @@ export async function createProjectCreation(
   if (reuse !== undefined && typeof reuse !== "boolean")
     throw new ValidationError("Choix de réutilisation invalide");
   const useExistingResources = reuse === true;
+  const initialMaxAttempts = creationMaxAttempts(
+    (rawInput as { maxAttempts?: unknown }).maxAttempts,
+  );
   const rawRequest = (rawInput as { request?: unknown }).request;
   if (typeof rawRequest !== "string") throw new ValidationError("Demande de création invalide");
   const request = rawRequest.trim();
@@ -446,7 +455,7 @@ export async function createProjectCreation(
     commitIdempotencyKey: randomUUID(),
   });
   deps.observe?.("flow", { tone: "ok" });
-  return resumeFraming(deps, actor, authSession.id, created.flow);
+  return resumeFraming(deps, actor, authSession.id, created.flow, 0, false, initialMaxAttempts);
 }
 
 async function resumeFraming(
@@ -456,6 +465,7 @@ async function resumeFraming(
   initial: ProjectCreationFlow,
   repairRound = 0,
   manualRetry = false,
+  resumeMaxAttempts?: number,
 ): Promise<ProjectCreationPublicState> {
   const organizationId = organizationOf(actor);
   let flow = initial;
@@ -473,6 +483,7 @@ async function resumeFraming(
       target: null,
       ...(repairRound > 0 ? { repairRound } : {}),
       ...(manualRetry ? { manualRetry: true } : {}),
+      ...(resumeMaxAttempts === undefined ? {} : { maxAttempts: resumeMaxAttempts }),
     });
     flow = await deps.flows.update(organizationId, actor.id, flow.id, flow.stateToken, {
       revisionId: framed.revision.id,
@@ -534,7 +545,11 @@ export async function resumeProjectCreation(
 ): Promise<ProjectCreationPublicState> {
   const flow = await loadFlow(deps, actor, flowId);
   const input = transitionInput(flow, rawInput);
-  if (Object.keys(input).some((key) => key !== "repairRound" && key !== "manualRetry"))
+  if (
+    Object.keys(input).some(
+      (key) => key !== "repairRound" && key !== "manualRetry" && key !== "maxAttempts",
+    )
+  )
     throw new ValidationError("Reprise de parcours invalide");
   const repairRound = input.repairRound;
   if (
@@ -544,6 +559,7 @@ export async function resumeProjectCreation(
     throw new ValidationError("Round de réparation invalide");
   if (input.manualRetry !== undefined && typeof input.manualRetry !== "boolean")
     throw new ValidationError("Mode de réessai invalide");
+  const resumeMaxAttempts = creationMaxAttempts(input.maxAttempts);
   return resumeFraming(
     deps,
     actor,
@@ -551,6 +567,7 @@ export async function resumeProjectCreation(
     flow,
     repairRound === undefined ? 0 : (repairRound as number),
     input.manualRetry === true,
+    resumeMaxAttempts,
   );
 }
 
@@ -713,7 +730,14 @@ export async function answerProjectCreation(
     Array.isArray(rawInput) ||
     Object.keys(rawInput as Record<string, unknown>).some(
       (key) =>
-        !["expectedRevision", "questionId", "answer", "repairRound", "manualRetry"].includes(key),
+        ![
+          "expectedRevision",
+          "questionId",
+          "answer",
+          "repairRound",
+          "manualRetry",
+          "maxAttempts",
+        ].includes(key),
     )
   )
     throw new ValidationError("Réponse de clarification invalide");
@@ -733,6 +757,9 @@ export async function answerProjectCreation(
   const answerManualRetry = (rawInput as { manualRetry?: unknown }).manualRetry;
   if (answerManualRetry !== undefined && typeof answerManualRetry !== "boolean")
     throw new ValidationError("Mode de réessai invalide");
+  const answerMaxAttempts = creationMaxAttempts(
+    (rawInput as { maxAttempts?: unknown }).maxAttempts,
+  );
   const result = await answerProjectCreationQuestion(deps.framing, actor, {
     sessionId: flow.id,
     expectedRevision: input.expectedRevision as number,
@@ -741,6 +768,7 @@ export async function answerProjectCreation(
     useExistingResources: flow.useExistingResources,
     ...(repairRound === undefined ? {} : { repairRound: repairRound as number }),
     ...(answerManualRetry === true ? { manualRetry: true } : {}),
+    ...(answerMaxAttempts === undefined ? {} : { maxAttempts: answerMaxAttempts }),
   });
   const updated = await deps.flows.update(
     organizationOf(actor),
@@ -909,7 +937,8 @@ export async function composeProjectCreation(
     typeof rawInput !== "object" ||
     Array.isArray(rawInput) ||
     Object.keys(rawInput as Record<string, unknown>).some(
-      (key) => !["revisionId", "rendering", "repairRound", "manualRetry"].includes(key),
+      (key) =>
+        !["revisionId", "rendering", "repairRound", "manualRetry", "maxAttempts"].includes(key),
     )
   )
     throw new ValidationError("Composition de projet invalide");
@@ -968,12 +997,16 @@ export async function composeProjectCreation(
   const rawManualRetry = (rawInput as { manualRetry?: unknown }).manualRetry;
   if (rawManualRetry !== undefined && typeof rawManualRetry !== "boolean")
     throw new ValidationError("Mode de réessai invalide");
+  const composeMaxAttempts = creationMaxAttempts(
+    (rawInput as { maxAttempts?: unknown }).maxAttempts,
+  );
   const generationInput: GenerateProjectSpecInput = {
     useExistingResources: flow.useExistingResources,
     sessionId: flow.id,
     revisionId: current.id,
     ...(rawRepairRound === undefined ? {} : { repairRound: rawRepairRound as number }),
     ...(rawManualRetry === true ? { manualRetry: true } : {}),
+    ...(composeMaxAttempts === undefined ? {} : { maxAttempts: composeMaxAttempts }),
     ...(rendering.mode === "template"
       ? {
           selectedTemplate: {

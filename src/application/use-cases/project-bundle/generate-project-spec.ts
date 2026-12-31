@@ -78,7 +78,7 @@ import {
 } from "./project-framing-inventory";
 
 export const PROJECT_SPEC_GENERATION_PHASE = "project_creation.spec";
-export const PROJECT_SPEC_MAX_ATTEMPTS = 3;
+export const PROJECT_SPEC_MAX_ATTEMPTS = 8;
 const DEFAULT_ATTEMPTS = 3;
 const DEFAULT_WAIT_MS = 3_000;
 const MAX_WAIT_MS = 30_000;
@@ -1334,12 +1334,10 @@ export async function generateProjectSpec(
     detailed?: readonly RepairError[],
   ) {
     const rule = publicRule(errors);
-    const nonRetryable =
-      stage === "generation_bundle" ||
-      (errors ?? []).some(
-        (code) =>
-          code === "view.source" || code.startsWith("view.") || code === "generation_resources",
-      );
+    const nonRetryable = (errors ?? []).some(
+      (code) =>
+        code === "view.source" || code.startsWith("view.") || code === "generation_resources",
+    );
     const retry = !nonRetryable && attempt < maxAttempts;
     deps.observe?.(stage, { tone: retry ? "warning" : "error", rule });
     recordFailure(

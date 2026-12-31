@@ -61,7 +61,7 @@ import {
 
 export const PROJECT_FRAMING_PHASE = "project_creation.brief";
 export const PROJECT_FRAMING_MAX_REQUEST_CHARS = 4_000;
-export const PROJECT_FRAMING_MAX_ATTEMPTS = 3;
+export const PROJECT_FRAMING_MAX_ATTEMPTS = 8;
 const DEFAULT_MAX_ATTEMPTS = 3;
 const DEFAULT_WAIT_TIMEOUT_MS = 3_000;
 const MAX_WAIT_TIMEOUT_MS = 30_000;
