@@ -586,8 +586,11 @@ export async function answerProjectCreationQuestion(
   const aiLimits =
     rawInput.limits === undefined
       ? {
-          defaultPhase: { maxOutputTokens: MAX_ANSWER_TOKENS },
-          phases: { [PROJECT_ANSWER_PHASE]: { maxOutputTokens: MAX_ANSWER_TOKENS } },
+          session: { maxAttempts: 10_000 },
+          defaultPhase: { maxAttempts: 10_000, maxOutputTokens: MAX_ANSWER_TOKENS },
+          phases: {
+            [PROJECT_ANSWER_PHASE]: { maxAttempts: 10_000, maxOutputTokens: MAX_ANSWER_TOKENS },
+          },
         }
       : rawInput.limits;
   const manualRetry = rawInput.manualRetry === true;

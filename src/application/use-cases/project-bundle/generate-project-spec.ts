@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
-import { BadGatewayError, ValidationError } from "@/application/errors";
+import { AiQuotaExceededError, BadGatewayError, ValidationError } from "@/application/errors";
 import type { ProjectCreationRevisionStore } from "@/application/ports/project-creation-revision-store";
 import type {
   ProjectSpecGenerationStore,
@@ -1265,8 +1265,14 @@ export async function generateProjectSpec(
   const aiLimits =
     input.limits === undefined
       ? {
-          defaultPhase: { maxOutputTokens: MAX_OUTPUT_TOKENS },
-          phases: { [PROJECT_SPEC_GENERATION_PHASE]: { maxOutputTokens: MAX_OUTPUT_TOKENS } },
+          session: { maxAttempts: 10_000 },
+          defaultPhase: { maxAttempts: 10_000, maxOutputTokens: MAX_OUTPUT_TOKENS },
+          phases: {
+            [PROJECT_SPEC_GENERATION_PHASE]: {
+              maxAttempts: 10_000,
+              maxOutputTokens: MAX_OUTPUT_TOKENS,
+            },
+          },
         }
       : input.limits;
   const maxAttempts = input.maxAttempts ?? DEFAULT_ATTEMPTS;
@@ -1641,6 +1647,28 @@ export async function generateProjectSpec(
       throw error;
     }
     if (error instanceof ValidationError) throw error;
+    if (error instanceof AiQuotaExceededError) {
+      const quotaErrors: RepairError[] = [{ code: "ai_quota_exceeded", path: "$" }];
+      repairErrors = quotaErrors;
+      repairDiagnostic = defaultDiagnostic("ai_quota_exceeded", quotaErrors);
+      attemptLogs.push({
+        attempt: currentAttempt,
+        stage: "ai_quota_exceeded",
+        errors: quotaErrors,
+        diagnostic: repairDiagnostic,
+        durationMs: Math.max(0, Date.now() - attemptStartedAt),
+        tokens: attemptTokens,
+        outputHash: null,
+        outputExcerpt: lastOutput,
+      });
+      const analysis = buildFailureAnalysis(attemptLogs, false);
+      await deps.store
+        .fail(storeKey, "ai_quota_exceeded", { attemptLogs, failureAnalysis: analysis })
+        .catch(() => undefined);
+      const failure = new BadGatewayError(error.message);
+      attachRepair(failure, analysis);
+      throw failure;
+    }
     const errorName = error instanceof Error ? error.name : "UnknownError";
     const internalErrors: RepairError[] = [{ code: errorName, path: "$" }];
     repairErrors = internalErrors;

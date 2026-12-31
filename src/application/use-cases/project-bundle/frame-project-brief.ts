@@ -472,8 +472,11 @@ export async function frameProjectBrief(
   const aiLimits =
     rawInput.limits === undefined
       ? {
-          defaultPhase: { maxOutputTokens: MAX_OUTPUT_TOKENS },
-          phases: { [PROJECT_FRAMING_PHASE]: { maxOutputTokens: MAX_OUTPUT_TOKENS } },
+          session: { maxAttempts: 10_000 },
+          defaultPhase: { maxAttempts: 10_000, maxOutputTokens: MAX_OUTPUT_TOKENS },
+          phases: {
+            [PROJECT_FRAMING_PHASE]: { maxAttempts: 10_000, maxOutputTokens: MAX_OUTPUT_TOKENS },
+          },
         }
       : rawInput.limits;
 

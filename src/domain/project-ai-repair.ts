@@ -165,6 +165,16 @@ const STAGE_INFO: Record<
       "Ne pas prétendre couvrir une fonction absente.",
     ],
   },
+  ai_quota_exceeded: {
+    category: "ai_quota_exceeded",
+    rootCause: "La limite de consommation ou de tentatives IA de l'organisation est atteinte.",
+    rule: "Les quotas IA de l'organisation doivent permettre la tentative demandée.",
+    mustDo: [
+      "Vérifier les quotas et l'allocation IA de l'organisation.",
+      "Augmenter ou réinitialiser le quota si nécessaire, puis réessayer.",
+    ],
+    mustNotDo: ["Ne pas relancer en boucle sans vérifier le quota."],
+  },
   internal_error: {
     category: "internal_error",
     rootCause: "Une erreur interne inattendue a interrompu la préparation du projet.",

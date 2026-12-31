@@ -47,3 +47,16 @@ que la ligne échouée pouvait déjà être à un round supérieur ; le serveur 
 - La migration `0194` est additive et ne supprime aucune donnée ; les anciens rounds
   > 0 restent lisibles et un réessai manuel repart de `storedRound + 1`.
 - Aucune règle métier, sécurité, facturation ou pipeline de commit n’est modifiée.
+
+## Complément — limites d’exécution IA
+
+Les plafonds techniques `project_ai_execution_limits` par session/phases
+(`maxAttempts` 12 / 4 par défaut) bloquaient aussi les réessais manuels
+(`AiQuotaExceededError : Limite IA de phase atteinte (tentatives)`). Pour les trois
+phases de création IA, lorsque l’appelant ne fournit pas de limites explicites, les
+limites de tentatives d’exécution sont portées à 10 000 (borne technique du
+resolveur) afin que le **seul** plafond de tentatives soit celui de la boucle
+automatique (`maxAttempts` de la phase). Les quotas de **tokens** de l’organisation
+restent inchangés et continuent de protéger la facturation. Une erreur de quota IA
+est désormais classée `ai_quota_exceeded` (avec analyse et journal) au lieu d’être
+perdue en `generation_internal_error`.
