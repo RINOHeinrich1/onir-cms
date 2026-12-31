@@ -47,10 +47,14 @@ it("Garage — la reprise recalcule 12 choix sans IA, sans modifier la révision
     stateToken: "unchanged",
   };
   const rows = Array.from({ length: 12 }, (_, index) =>
-    importedRow(`garage-${index}`, {
-      healthStatus: "unknown",
-      ...(index < 8 ? {} : { manifest: {} }),
-    }),
+    importedRow(
+      `garage-${index}`,
+      {
+        healthStatus: "unknown",
+        ...(index < 8 ? {} : { manifest: {} }),
+      },
+      { name: `Garage model ${index}` },
+    ),
   );
   const update = vi.fn();
   // Only read ports are available. The persisted list predates the new catalog.

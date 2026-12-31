@@ -16,12 +16,15 @@ export async function GET(
 ): Promise<NextResponse> {
   try {
     const { actor } = await authorizeProjectCreation(request);
-    const cursor = new URL(request.url).searchParams.get("cursor");
+    const params = new URL(request.url).searchParams;
+    const cursor = params.get("cursor");
+    const versions = params.get("versions");
     const result = await listProjectCreationTemplateOptions(
       projectCreationDependencies(),
       actor,
       (await context.params).id,
       cursor,
+      versions,
     );
     return NextResponse.json(result, { headers: projectCreationHeaders });
   } catch (error) {

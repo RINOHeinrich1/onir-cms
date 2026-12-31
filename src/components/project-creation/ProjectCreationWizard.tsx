@@ -46,6 +46,7 @@ type TemplateOptionsPage = {
   pageSize: number;
   hasMore: boolean;
   nextCursor: string | null;
+  versions?: "latest" | "all";
 };
 type Choice = { key: string; subject: string; options: { action: string; label: string }[] };
 type CreationState = {
@@ -167,6 +168,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
   const [templateCursors, setTemplateCursors] = useState<(string | null)[]>([null]);
   const [templatePageIndex, setTemplatePageIndex] = useState(0);
   const [templateLoading, setTemplateLoading] = useState(false);
+  const [latestVersionsOnly, setLatestVersionsOnly] = useState(true);
   const keyRef = useRef<{ body: string; key: string } | null>(null);
   const loadedFlowRef = useRef<string | null>(null);
 
@@ -178,12 +180,14 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
       setTemplatePageInfo(null);
       setTemplateCursors([null]);
       setTemplatePageIndex(0);
+      setLatestVersionsOnly(true);
       return;
     }
     setTemplateOptions(revision.templateOptions);
     setTemplatePageInfo(revision.templateOptionsPage ?? null);
     setTemplateCursors([null]);
     setTemplatePageIndex(0);
+    setLatestVersionsOnly((revision.templateOptionsPage?.versions ?? "latest") === "latest");
   }, [state?.revision?.id, state?.revision?.number, state?.revision?.status]);
 
   const activeStep = useMemo<"describe" | "prepare" | "create">(() => {
@@ -252,14 +256,18 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
       setLoadingLabel(null);
     }
   }
-  async function loadTemplatePage(cursor: string | null): Promise<void> {
+  async function loadTemplatePage(
+    cursor: string | null,
+    versions: "latest" | "all",
+  ): Promise<void> {
     if (!state?.flowId) return;
     setTemplateLoading(true);
     setError(null);
     try {
-      const query = cursor === null ? "" : `?cursor=${encodeURIComponent(cursor)}`;
+      const params = new URLSearchParams({ versions });
+      if (cursor !== null) params.set("cursor", cursor);
       const response = await fetch(
-        `/api/project-creations/${encodeURIComponent(state.flowId)}/templates${query}`,
+        `/api/project-creations/${encodeURIComponent(state.flowId)}/templates?${params.toString()}`,
         { cache: "no-store", credentials: "same-origin" },
       );
       if (!response.ok) {
@@ -287,14 +295,25 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
     nextCursors[nextIndex] = nextCursor;
     setTemplateCursors(nextCursors);
     setTemplatePageIndex(nextIndex);
-    await loadTemplatePage(nextCursor);
+    await loadTemplatePage(nextCursor, latestVersionsOnly ? "latest" : "all");
   }
 
   async function previousTemplatePage(): Promise<void> {
     if (templatePageIndex === 0 || templateLoading) return;
     const previousIndex = templatePageIndex - 1;
     setTemplatePageIndex(previousIndex);
-    await loadTemplatePage(templateCursors[previousIndex] ?? null);
+    await loadTemplatePage(
+      templateCursors[previousIndex] ?? null,
+      latestVersionsOnly ? "latest" : "all",
+    );
+  }
+
+  async function toggleLatestVersions(next: boolean): Promise<void> {
+    if (templateLoading) return;
+    setLatestVersionsOnly(next);
+    setTemplateCursors([null]);
+    setTemplatePageIndex(0);
+    await loadTemplatePage(null, next ? "latest" : "all");
   }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reprise initiale unique contrôlée par ref
@@ -838,6 +857,15 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
               </p>
               <fieldset className="project-ai-options" style={{ border: 0, padding: 0, margin: 0 }}>
                 <legend>Choix du rendu</legend>
+                <label className="project-ai-version-option">
+                  <input
+                    type="checkbox"
+                    checked={latestVersionsOnly}
+                    disabled={loading || templateLoading}
+                    onChange={(event) => void toggleLatestVersions(event.target.checked)}
+                  />{" "}
+                  Afficher uniquement les dernières versions des templates de même nom
+                </label>
                 {templateOptions.map((template) => {
                   const selected =
                     selectedRendering?.mode === "template" &&

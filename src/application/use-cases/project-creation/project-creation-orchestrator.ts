@@ -35,6 +35,7 @@ import { resolveProjectFinalPlan } from "@/application/use-cases/project-bundle/
 import {
   pageTemplateRecommendations,
   type TemplateOptionsPageInfo,
+  type TemplateVersionsMode,
 } from "@/application/use-cases/project-creation/template-pagination";
 import type {
   ProjectFramingResult,
@@ -610,6 +611,7 @@ export async function listProjectCreationTemplateOptions(
   actor: Actor,
   flowId: string,
   rawCursor?: string | null,
+  rawVersions?: string | null,
 ): Promise<ProjectCreationTemplateOptionsPage> {
   const flow = await loadFlow(deps, actor, flowId);
   if (flow.revisionId === null)
@@ -621,12 +623,21 @@ export async function listProjectCreationTemplateOptions(
     flow.revisionId,
   );
   if (revision === null) throw new ConflictError("La révision du parcours est introuvable.");
+  if (
+    rawVersions !== undefined &&
+    rawVersions !== null &&
+    rawVersions !== "latest" &&
+    rawVersions !== "all"
+  )
+    throw new ValidationError("Mode de versions invalide");
+  const versions: TemplateVersionsMode = rawVersions === "all" ? "all" : "latest";
   const all = (
     await recommendProjectTemplates(deps.framing, actor, revision, revision.framing, {
       limit: Number.MAX_SAFE_INTEGER,
+      versions,
     })
   ).recommendations;
-  const { items, page } = pageTemplateRecommendations(all, revision.id, rawCursor);
+  const { items, page } = pageTemplateRecommendations(all, revision.id, rawCursor, versions);
   return { options: items.map(publicTemplateOption), page };
 }
 
@@ -1193,10 +1204,11 @@ async function publicState(
       ? (
           await recommendProjectTemplates(deps.framing, actor, revision, revision.framing, {
             limit: Number.MAX_SAFE_INTEGER,
+            versions: "latest",
           })
         ).recommendations
       : revision.recommendations;
-    const paged = pageTemplateRecommendations(options, revision.id);
+    const paged = pageTemplateRecommendations(options, revision.id, null, "latest");
     revisionPublic = {
       id: revision.id,
       number: revision.revisionNumber,

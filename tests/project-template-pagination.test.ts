@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { ConflictError, ValidationError } from "@/application/errors";
 import { pageTemplateRecommendations } from "@/application/use-cases/project-creation/template-pagination";
-import { rankProjectTemplateRecommendations } from "@/domain/project-bundle/template-recommendations";
+import {
+  compareTemplateVersions,
+  rankProjectTemplateRecommendations,
+  selectLatestTemplateEntries,
+} from "@/domain/project-bundle/template-recommendations";
 import type { ProjectTemplateCatalogEntry } from "@/domain/project-template-catalog";
 
 const revisionId = "11111111-1111-4111-8111-111111111111";
@@ -13,6 +17,36 @@ const entries = Array.from({ length: 25 }, (_, index) => ({
   },
   bucket: "installed_compatible" as const,
 }));
+
+function catalogEntry(input: {
+  publisherId?: string;
+  key: string;
+  name: string;
+  version: string;
+  compatibility?: "compatible" | "incompatible";
+}): ProjectTemplateCatalogEntry {
+  return {
+    publisherId: input.publisherId ?? "onirtech",
+    key: input.key,
+    version: input.version,
+    name: input.name,
+    description: "",
+    origin: "platform",
+    templateId: `${input.key}`,
+    versionId: `${input.key}@${input.version}`,
+    manifestSha256: null,
+    recommendation: null,
+    catalogRevision: null,
+    healthStatus: null,
+    technical: null,
+    selectable: true,
+    diagnostics: [],
+    knowledge: "descriptive_only",
+    availability: "installed",
+    compatibility: input.compatibility ?? "compatible",
+    installationAllowed: true,
+  };
+}
 
 describe("pagination curseur du catalogue de templates", () => {
   it("parcourt toutes les pages sans perte ni doublon", () => {
@@ -93,5 +127,59 @@ describe("pagination curseur du catalogue de templates", () => {
     expect(rankProjectTemplateRecommendations(catalog, { ...input, limit: 10_000 })).toHaveLength(
       25,
     );
+  });
+  it("regroupe par (publisher, nom normalisé) et garde la dernière version compatible", () => {
+    const rows = [
+      catalogEntry({
+        key: "chatbot-atelier",
+        name: "Chatbot Atelier — Spin Product",
+        version: "2.4.0",
+      }),
+      catalogEntry({
+        key: "chatbot-atelier",
+        name: "Chatbot Atelier — Spin Product",
+        version: "2.6.0",
+      }),
+      catalogEntry({
+        key: "kaze-a",
+        name: "Atelier Kaze — Portfolio",
+        version: "1.0.0",
+        publisherId: "atelier-kaze",
+      }),
+      catalogEntry({
+        key: "kaze-b",
+        name: "Atelier Kaze — Portfolio",
+        version: "1.1.3",
+        publisherId: "atelier-kaze",
+      }),
+      catalogEntry({
+        key: "kaze-c",
+        name: "Atelier Kaze — Portfolio",
+        version: "1.1.2",
+        publisherId: "atelier-kaze",
+      }),
+      catalogEntry({
+        key: "kaze-b",
+        name: "Atelier Kaze — Portfolio",
+        version: "2.0.0",
+        publisherId: "atelier-kaze",
+        compatibility: "incompatible",
+      }),
+    ];
+    const selected = selectLatestTemplateEntries(rows);
+    expect(selected.map((row) => `${row.publisherId}:${row.name}:${row.version}`).sort()).toEqual([
+      "atelier-kaze:Atelier Kaze — Portfolio:1.1.3",
+      "onirtech:Chatbot Atelier — Spin Product:2.6.0",
+    ]);
+    expect(compareTemplateVersions("2.10.0", "2.9.0")).toBe(1);
+    expect(compareTemplateVersions("2.0.0", "2.0.0-rc.1")).toBe(1);
+  });
+
+  it("lie le curseur au mode latest/all", () => {
+    const first = pageTemplateRecommendations(entries, revisionId, null, "latest");
+    expect(first.page.versions).toBe("latest");
+    expect(() =>
+      pageTemplateRecommendations(entries, revisionId, first.page.nextCursor, "all"),
+    ).toThrow(ConflictError);
   });
 });

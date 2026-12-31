@@ -31,7 +31,10 @@ import {
   revisionCanonicalDigest,
   revisionToFramingResult,
 } from "@/domain/project-bundle/creation-revision";
-import { rankProjectTemplateRecommendations } from "@/domain/project-bundle/template-recommendations";
+import {
+  rankProjectTemplateRecommendations,
+  selectLatestTemplateEntries,
+} from "@/domain/project-bundle/template-recommendations";
 import { publicRule, reportAi, reportContext } from "../project-creation/progress";
 import type { ProjectFramingDependencies } from "./frame-project-brief";
 import {
@@ -71,7 +74,7 @@ export async function recommendProjectTemplates(
   actor: Actor,
   revision: Pick<ProjectCreationRevision, "brief" | "framing" | "request">,
   framing: ProjectCreationRevision["framing"],
-  options?: { limit?: number },
+  options?: { limit?: number; versions?: "latest" | "all" },
 ): Promise<{
   framing: ProjectCreationRevision["framing"];
   recommendations: readonly ProjectTemplateRecommendation[];
@@ -80,7 +83,13 @@ export async function recommendProjectTemplates(
   const criteria = effectiveCriteria(framing.criteria, framing.decisions);
   const effectiveFraming = { ...framing, criteria };
   deps.observe?.("catalog");
-  const entries = await listProjectTemplateCatalog(deps.inventory.templates, actor, criteria);
+  const resolvedEntries = await listProjectTemplateCatalog(
+    deps.inventory.templates,
+    actor,
+    criteria,
+  );
+  const entries =
+    options?.versions === "all" ? resolvedEntries : selectLatestTemplateEntries(resolvedEntries);
   const recommendations =
     effectiveFraming.feasibility === "unsupported"
       ? []

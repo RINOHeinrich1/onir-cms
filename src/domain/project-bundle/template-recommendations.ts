@@ -190,6 +190,82 @@ function scoreEntry(
   return { score, reasons };
 }
 
+function normalizedGroupName(name: string): string {
+  return normalize(name).trim();
+}
+
+/** Compare deux versions SemVer de template (préversions et métadonnées
+ * tolérées comme dans le manifeste). */
+export function compareTemplateVersions(a: string, b: string): number {
+  const split = (value: string) => {
+    const withoutBuild = value.split("+")[0] ?? "";
+    const dash = withoutBuild.indexOf("-");
+    return dash === -1
+      ? { main: withoutBuild, pre: undefined as string | undefined }
+      : { main: withoutBuild.slice(0, dash), pre: withoutBuild.slice(dash + 1) };
+  };
+  const parsedA = split(a);
+  const parsedB = split(b);
+  const mainA = parsedA.main;
+  const mainB = parsedB.main;
+  const preA = parsedA.pre;
+  const preB = parsedB.pre;
+  const numsA = mainA.split(".").map((part) => Number.parseInt(part, 10));
+  const numsB = mainB.split(".").map((part) => Number.parseInt(part, 10));
+  for (let i = 0; i < 3; i += 1) {
+    const diff = (numsA[i] ?? 0) - (numsB[i] ?? 0);
+    if (diff !== 0) return diff < 0 ? -1 : 1;
+  }
+  if (preA === undefined && preB === undefined) return 0;
+  if (preA === undefined) return 1;
+  if (preB === undefined) return -1;
+  const partsA = preA.split(".");
+  const partsB = preB.split(".");
+  for (let i = 0; i < Math.max(partsA.length, partsB.length); i += 1) {
+    const pa = partsA[i];
+    const pb = partsB[i];
+    if (pa === undefined) return -1;
+    if (pb === undefined) return 1;
+    if (pa === pb) continue;
+    const na = /^\d+$/.test(pa) ? Number.parseInt(pa, 10) : null;
+    const nb = /^\d+$/.test(pb) ? Number.parseInt(pb, 10) : null;
+    if (na !== null && nb !== null) return na < nb ? -1 : 1;
+    if (na !== null) return -1;
+    if (nb !== null) return 1;
+    return pa < pb ? -1 : 1;
+  }
+  return 0;
+}
+
+/** Sélection d'affichage : un seul template par (publisher, nom normalisé),
+ * dans sa version compatible la plus récente ; à défaut, la version la plus
+ * récente du groupe (marquée incompatible par le classement). */
+export function selectLatestTemplateEntries(
+  entries: readonly ProjectTemplateCatalogEntry[],
+): ProjectTemplateCatalogEntry[] {
+  const groups = new Map<string, ProjectTemplateCatalogEntry[]>();
+  for (const entry of entries) {
+    const groupKey = `${entry.publisherId}\u0000${normalizedGroupName(entry.name)}`;
+    const group = groups.get(groupKey);
+    if (group === undefined) groups.set(groupKey, [entry]);
+    else group.push(entry);
+  }
+  const selected: ProjectTemplateCatalogEntry[] = [];
+  for (const group of groups.values()) {
+    const compatible = group.filter((entry) => entry.compatibility === "compatible");
+    const pool = compatible.length > 0 ? compatible : group;
+    const best = [...pool].sort((a, b) => {
+      const versionDiff = compareTemplateVersions(a.version, b.version);
+      if (versionDiff !== 0) return -versionDiff;
+      const keyA = `${a.key}\u0000${a.version}\u0000${a.templateId ?? ""}`;
+      const keyB = `${b.key}\u0000${b.version}\u0000${b.templateId ?? ""}`;
+      return keyA < keyB ? -1 : keyA > keyB ? 1 : 0;
+    })[0];
+    if (best !== undefined) selected.push(best);
+  }
+  return selected;
+}
+
 /** Classement technique déterministe, sans appel IA supplémentaire. La
  * pertinence (métadonnées déclaratives + orientations) prime ; à pertinence
  * égale, installé compatible avant disponible, puis connu, puis incompatible. */
