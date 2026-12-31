@@ -15,7 +15,7 @@ export async function GET(
   context: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
   try {
-    const { actor } = await authorizeProjectCreation(request);
+    const { actor, session } = await authorizeProjectCreation(request);
     const params = new URL(request.url).searchParams;
     const cursor = params.get("cursor");
     const versions = params.get("versions");

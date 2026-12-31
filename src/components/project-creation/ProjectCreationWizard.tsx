@@ -179,6 +179,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
   const [loading, setLoading] = useState(false);
   const [loadingLabel, setLoadingLabel] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
   const [templateOptions, setTemplateOptions] = useState<readonly TemplateOption[]>([]);
   const [templatePageInfo, setTemplatePageInfo] = useState<TemplateOptionsPage | null>(null);
   const [templateCursors, setTemplateCursors] = useState<(string | null)[]>([null]);
@@ -431,6 +432,36 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
     );
   }
 
+  async function journalText(): Promise<string | null> {
+    if (!flowId) return null;
+    const response = await fetch(`/api/project-creations/${encodeURIComponent(flowId)}/journal`, {
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+    if (!response.ok) return null;
+    return response.text();
+  }
+  async function copyJournal(): Promise<void> {
+    const text = await journalText();
+    if (text === null) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setMessage("Journal JSON copié.");
+    } catch {
+      setMessage("Copie impossible : utilisez le téléchargement.");
+    }
+  }
+  async function downloadJournal(): Promise<void> {
+    const text = await journalText();
+    if (text === null || !flowId) return;
+    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `journal-creation-${flowId}.json`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
   async function startFlow(event?: React.FormEvent): Promise<void> {
     event?.preventDefault();
     if (flowId && state && !state.revision) {
@@ -643,6 +674,17 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
         ) : null}
       </div>
       <ProjectTimeline runs={timeline.runs} />
+      {flowId ? (
+        <div className="project-ai-actions">
+          <button type="button" className="btn ghost" onClick={() => void copyJournal()}>
+            Copier le journal JSON
+          </button>
+          <button type="button" className="btn ghost" onClick={() => void downloadJournal()}>
+            Télécharger le journal JSON
+          </button>
+          {message ? <span role="status">{message}</span> : null}
+        </div>
+      ) : null}
       {loading && !timeline.runs.length ? (
         <p role="status" className="project-ai-alert">
           {loadingLabel ?? "Traitement…"}

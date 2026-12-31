@@ -18,14 +18,18 @@ export async function POST(
   try {
     const { actor, session } = await authorizeProjectCreation(request);
     const body = await readProjectCreationBody(request);
-    return creationResponse(request, "commit", async (observe) =>
-      commitProjectCreation(
-        projectCreationDependencies(observe),
-        actor,
-        session,
-        (await context.params).id,
-        body,
-      ),
+    return creationResponse(
+      request,
+      "commit",
+      async (observe) =>
+        commitProjectCreation(
+          projectCreationDependencies(observe),
+          actor,
+          session,
+          (await context.params).id,
+          body,
+        ),
+      { organizationId: actor.organizationId ?? "", actorId: actor.id, sessionId: session.id },
     );
   } catch (error) {
     return projectCreationError(error);

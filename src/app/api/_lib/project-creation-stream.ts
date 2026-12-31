@@ -9,7 +9,15 @@ import {
   type ProgressStage,
   progressLabels,
 } from "@/domain/project-creation-progress";
+import { getPool } from "@/infrastructure/db/pool";
+import { appendJournalEvents } from "@/infrastructure/db/project-creation-journal";
 import { projectCreationError, projectCreationHeaders } from "./project-creation-http";
+
+export type JournalStreamContext = Readonly<{
+  organizationId: string;
+  actorId: string;
+  sessionId: string;
+}>;
 
 type Run = (observe?: ProgressObserver) => Promise<ProjectCreationPublicState>;
 
@@ -19,6 +27,7 @@ export async function creationResponse(
   request: Request,
   action: ProgressAction,
   run: Run,
+  journalContext?: JournalStreamContext,
 ): Promise<NextResponse> {
   if (request.headers.get("accept") !== "text/event-stream") {
     try {
@@ -37,6 +46,21 @@ export async function creationResponse(
     cancel: stop,
     start(controller) {
       const start = Date.now();
+      const collected: ProgressEvent[] = [];
+      const pathFlowId =
+        request.url.match(/\/api\/project-creations\/([0-9a-f-]{36})(?:\/|$)/i)?.[1] ?? null;
+      let resolvedFlowId = pathFlowId;
+      const persist = async () => {
+        if (journalContext === undefined || collected.length === 0) return;
+        const flowId = resolvedFlowId;
+        if (flowId === null) return;
+        await appendJournalEvents(
+          getPool(),
+          { ...journalContext, flowId },
+          action,
+          collected,
+        ).catch(() => undefined);
+      };
       const encoder = new TextEncoder();
       const write = (text: string) => {
         if (closed) return;
@@ -79,6 +103,7 @@ export async function creationResponse(
             if (n !== undefined && Number.isSafeInteger(n) && n >= 0) entry.metrics[k] = n;
           }
         }
+        collected.push(entry);
         send("trace", entry);
       };
       heartbeat = setInterval(() => write(": keep-alive\n\n"), 12000);
@@ -86,6 +111,7 @@ export async function creationResponse(
         try {
           observe(action);
           const state = await run(observe);
+          resolvedFlowId = state.flowId;
           const stage = state.project
             ? "created"
             : state.plan?.status === "plan_ready"
@@ -98,6 +124,7 @@ export async function creationResponse(
                   ? "blocked"
                   : "done";
           observe(stage, { tone: stage === "blocked" ? "warning" : "ok" });
+          await persist();
           send("result", { status: 200, body: state });
         } catch (error) {
           const response = projectCreationError(error);
@@ -107,6 +134,7 @@ export async function creationResponse(
           if (lastFailure && response.status === 502 && !body.code) {
             body.error = `${progressLabels[lastFailure]}.`;
           }
+          await persist();
           send("result", { status: response.status, body });
         } finally {
           if (!closed) {
