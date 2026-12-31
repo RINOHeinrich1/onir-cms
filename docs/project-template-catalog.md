@@ -55,8 +55,10 @@ Un descripteur ne contient pas de package, d'UUID local, d'empreinte de manifest
 ou de capacité technique attestée. Un template privé ne devient jamais une
 entrée plateforme. Les versions désactivées restent lues pour expliquer leur
 état (pas de sélection). L'assignation porte sur le template, pas sur une
-validation implicite de toutes ses versions. La santé `unknown` ou l'absence
-de critères donne une compatibilité inconnue ; aucun choix automatique.
+validation implicite de toutes ses versions. Sans critères, la compatibilité reste inconnue.
+Avec critères, `healthStatus=unknown` signifie « non testé ». Le diagnostic
+`version_health_unknown` est informatif. Le choix reste explicite, sous réserve
+des droits et des contrôles de compatibilité. Une erreur de santé reste bloquante.
 L'état `verified_manifest` signifie que la forme du manifeste stocké, l'identité
 et les colonnes d'import sont cohérentes, **pas** que les assets ont été
 retéléchargés, exécutés, ni qu'une instance de projet a été validée. Un état

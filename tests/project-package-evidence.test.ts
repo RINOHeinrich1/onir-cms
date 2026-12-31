@@ -103,6 +103,14 @@ describe("B3 native physical package verifier", () => {
     await rm(f.entry);
     expect(await f.read("org-a", f.row)).toBeNull();
   });
+  it("checks actual disk bytes for an untested version and rejects corruption", async () => {
+    const f = await fixture();
+    f.version.healthStatus = "unknown";
+    const row = { ...f.row, healthStatus: "unknown" };
+    expect(await f.read("org-a", row)).toEqual(f.p.evidence);
+    await writeFile(f.entry, Buffer.from("incorrect"));
+    expect(await f.read("org-a", row)).toBeNull();
+  });
   it("only exact version metadata and tenant-scoped package: no other org read", async () => {
     const f = await fixture();
     expect(await f.read("org-b", { ...f.row, ownerOrganizationId: "org-a" })).toBeNull();

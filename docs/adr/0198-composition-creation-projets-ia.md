@@ -144,8 +144,12 @@ Les libellés ne sont ni capacités, ni restrictions métier ni droits. La migra
 0179 fournit un registre public plateforme append-only pour les versions connues
 sans package. Les imports/assignations existants restent les sources de vérité
 locales. Les entrées séparément décrivent connaissance/disponibilité/compatibilité
-et permissions ; santé inconnue ou critères absents ne permettent pas la
-sélection. Le précontrôle n'est pas le résolveur final et ne consomme aucun token.
+et permissions. Conformément à l’ADR-0103, une version non testée
+(`unknown`) reste sélectionnable si les contrôles du projet passent. Ce
+statut ne certifie aucun rendu. Les critères restent obligatoires, les
+versions désactivées ou en erreur et les manifestes invalides restent exclus.
+La reprise d’un cadrage confirmé recalcule les options sans appel IA, sans
+modifier la révision. Aucun statut de santé n’est réécrit. Le précontrôle n'est pas le résolveur final et ne consomme aucun token.
 Voir [contrat et API](../project-template-catalog.md). Aucun changement du moteur
 IA, de la sécurité bundle V1, des parcours manuels ou des compteurs.
 
@@ -513,7 +517,7 @@ de la réponse générée par l'IA.
   pas encore le reçu du plan confirmé.
 - `resolution_required` : ambiguïtés et mappings, références opaques,
   collision modèle/version manquante d'un modèle existant, template connu
-  sans package, santé inconnue, assets à fournir/vérifier, secrets,
+  sans package, assets à fournir/vérifier, secrets,
   préférence IA indisponible optionnelle ou multiple, capacité/stockage
   à recontrôler. Aucun choix arbitraire de valeur/cible, remplacement,
   suppression, activation, affaiblissement de politique ou omission dans
@@ -585,10 +589,10 @@ prévoit ni persistance, ni exécution, ni migration.
   création ni numéro historique futur inventé ou réservé.
 - Le serveur épingle, si explicitement sélectionné, le template de même
   éditeur/clé/version/manifeste, visible dans l'organisation, activé et
-  sain. Réemploi installé et demande future d'installation restent
+  sans erreur de santé connue. Réemploi installé et demande future d'installation restent
   distincts ; droit visualtemplates:install obligatoire pour cette
   dernière. Le catalogue descriptif sans package, une ambiguïté ou
-  santé inconnue ne donne aucune cible. L'identification est celle des
+  une erreur de santé ne donne aucune cible. L'identification est celle des
   métadonnées vérifiées (pas preuve de présence des octets). Assets de
   paramètres, package et contrôle physique restent B3.
 - Un modèle nouveau conserve clé, propriété, scope et defaultScope

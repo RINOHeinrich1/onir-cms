@@ -261,7 +261,7 @@ describe("C3-A local decisions (no provisioning)", () => {
       });
     }
   });
-  it("known-only and unknown-health templates remain unresolved without installation choices", async () => {
+  it("missing package stays unresolved but untested installed version requires explicit reuse", async () => {
     const bundle = operationalFixture();
     const known: CatalogRevision = {
       publisherId: "onirtech",
@@ -282,10 +282,13 @@ describe("C3-A local decisions (no provisioning)", () => {
       choices: [],
     });
     expect(item(health.draft, "template")).toMatchObject({
-      state: "resolution_required",
-      allowedActions: [],
+      state: "choice_required",
+      action: null,
+      allowedActions: ["reuse_template"],
     });
-    expect(health.preview.diagnostics.some((x) => x.code === "template_health_unknown")).toBe(true);
+    expect(health.preview.diagnostics.some((x) => x.code === "template_health_unknown")).toBe(
+      false,
+    );
   });
   it("a compatible local model is a reuse intention, while collisions cannot replace a live model", async () => {
     const bundle = JSON.parse(JSON.stringify(resolutionFixture()));

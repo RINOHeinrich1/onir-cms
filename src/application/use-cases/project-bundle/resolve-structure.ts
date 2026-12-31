@@ -9,6 +9,7 @@ import type {
   ProjectStructureItem,
   ProjectStructureSubject,
 } from "@/domain/project-bundle/structural-resolution";
+import { permitsProjectTemplateUse } from "@/domain/project-template-catalog";
 import { decisionDigest } from "./decision-proposals";
 import { inspectProjectDecisionDraft } from "./prepare-decision-draft";
 import { modelDefinitionShape } from "./preview-models";
@@ -171,7 +172,7 @@ export async function inspectProjectStructure(
       row.key !== dep.key ||
       p.manifestSha256 !== row.manifestSha256 ||
       (dep.manifestSha256 !== undefined && dep.manifestSha256 !== row.manifestSha256) ||
-      row.healthStatus !== "ok" ||
+      !permitsProjectTemplateUse(row.healthStatus) ||
       row.templateDisabled ||
       row.versionDisabled ||
       p.compatibility === "incompatible" ||

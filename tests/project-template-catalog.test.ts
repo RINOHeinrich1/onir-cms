@@ -282,10 +282,34 @@ describe("Catalogue par version : faits distincts et refus sûrs", () => {
     });
     expect(entry?.diagnostics).toContain(diagnostic);
   });
-  it("santé inconnue et absence de critères ne sont pas un PASS", () => {
+  it("unknown reste un état non testé, distinct de la compatibilité", () => {
+    const row = importedRow("catalog-test", { healthStatus: "unknown" });
+    expect(projection({ imported: [row] })[0]).toMatchObject({
+      compatibility: "compatible",
+      selectable: true,
+      healthStatus: "unknown",
+      diagnostics: expect.arrayContaining(["version_health_unknown"]),
+    });
     expect(
-      projection({ imported: [importedRow("catalog-test", { healthStatus: "unknown" })] })[0],
-    ).toMatchObject({ compatibility: "unknown", selectable: false });
+      projection({ imported: [{ ...row, assigned: false }], canInstall: false })[0],
+    ).toMatchObject({ selectable: false, installationAllowed: false });
+    expect(projection({ imported: [{ ...row, manifest: {} }] })[0]).toMatchObject({
+      compatibility: "incompatible",
+      selectable: false,
+      diagnostics: expect.arrayContaining(["manifest_invalid"]),
+    });
+    for (const patch of [
+      { versionDisabled: true },
+      { templateDisabled: true },
+      { healthStatus: "invalid" },
+      { healthStatus: "error" },
+    ])
+      expect(projection({ imported: [{ ...row, ...patch }] })[0]).toMatchObject({
+        compatibility: "incompatible",
+        selectable: false,
+      });
+  });
+  it("sans critères, la compatibilité reste inconnue", () => {
     expect(
       projectTemplateCatalog({
         organizationId: "org-a",

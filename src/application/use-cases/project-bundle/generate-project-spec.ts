@@ -39,7 +39,10 @@ import {
   type ProjectSpecGenerationResult,
   parseProjectSpecGenerationDraft,
 } from "@/domain/project-bundle/spec-generation";
-import { validatedCatalogManifest } from "@/domain/project-template-catalog";
+import {
+  permitsProjectTemplateUse,
+  validatedCatalogManifest,
+} from "@/domain/project-template-catalog";
 import {
   resolveTemplateParams,
   type TemplateParamSchema,
@@ -1017,7 +1020,7 @@ export async function generateProjectSpec(
       );
     if (entry.availability === "installed" && !entry.selectable)
       templateBlocked.push(diag("selected_template_not_selectable", "/selectedTemplate"));
-    if (entry.healthStatus !== null && entry.healthStatus !== "ok")
+    if (!permitsProjectTemplateUse(entry.healthStatus))
       templateBlocked.push(diag("selected_template_unhealthy", "/selectedTemplate"));
     if (manifestSha256 === null)
       templateBlocked.push(diag("selected_template_manifest_missing", "/selectedTemplate"));
@@ -1044,7 +1047,7 @@ export async function generateProjectSpec(
       version === undefined ||
       version.templateDisabled ||
       version.versionDisabled ||
-      version.healthStatus !== "ok" ||
+      !permitsProjectTemplateUse(version.healthStatus) ||
       version.manifestSha256 !== manifestSha256 ||
       (version.ownerOrganizationId !== null && version.ownerOrganizationId !== organizationId)
     )

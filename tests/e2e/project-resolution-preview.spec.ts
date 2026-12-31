@@ -166,10 +166,6 @@ test("Résolution JSON réelle : exactitude, droits, isolation et zéro créatio
   });
   expect(await counts()).toEqual(before);
   const imported = await upload("/api/visual-templates/import", superCookie, key);
-  // Only a fixture for the stored health signal; not a live template-health test.
-  await pool.query("UPDATE visual_template_versions SET health_status='ok' WHERE id=$1", [
-    imported.version.id,
-  ]);
   before = await counts();
   const first = await preview(adminCookie, body);
   expect(first.templates[0]).toMatchObject({
@@ -182,21 +178,15 @@ test("Résolution JSON réelle : exactitude, droits, isolation et zéro créatio
   expect(await counts()).toEqual(before);
   const install = `/api/organization/visual-templates/${imported.template.id}`;
   expect((await call(install, adminCookie, "DELETE")).status).toBe(200);
-  const secondVersion = await upload("/api/visual-templates/import", superCookie, key, {
+  await upload("/api/visual-templates/import", superCookie, key, {
     version: "1.0.1",
   });
-  await pool.query("UPDATE visual_template_versions SET health_status='ok' WHERE id=$1", [
-    secondVersion.version.id,
-  ]);
   const privateKey = `private-${suffix}`;
   const privatePackage = await upload(
     "/api/organization/visual-templates/import",
     adminCookie,
     privateKey,
   );
-  await pool.query("UPDATE visual_template_versions SET health_status='ok' WHERE id=$1", [
-    privatePackage.version.id,
-  ]);
   before = await counts();
   const available = await preview(adminCookie, body);
   expect(available.templates[0]).toMatchObject({

@@ -35,6 +35,12 @@ export type CatalogCriteria = {
   requiredContracts: { key: string; version: number; provider: "fiche_model" | "business_view" }[];
 };
 
+/** ADR-0103: an untested release remains eligible. This check alone never
+ * certifies the manifest, the package or compatibility with a given project. */
+export function permitsProjectTemplateUse(status: string | null): boolean {
+  return status === "ok" || status === "unknown";
+}
+
 export type ImportedCatalogVersion = {
   templateId: string;
   versionId: string;
@@ -281,7 +287,10 @@ export function projectTemplateCatalog(input: {
     if (row.templateDisabled) diagnostics.push("template_disabled");
     if (row.versionDisabled) diagnostics.push("version_disabled");
     if (row.hostProtocol !== TEMPLATE_HOST_PROTOCOL) diagnostics.push("host_protocol_incompatible");
-    if (row.healthStatus === "error") diagnostics.push("version_health_error");
+    if (!permitsProjectTemplateUse(row.healthStatus))
+      diagnostics.push(
+        row.healthStatus === "error" ? "version_health_error" : "version_health_invalid",
+      );
     if (technical && input.criteria) {
       const c = input.criteria;
       if (!technical.surfaces.includes(c.surface)) diagnostics.push("surface_unsupported");
@@ -318,11 +327,10 @@ export function projectTemplateCatalog(input: {
     }
     const compatibility = diagnostics.length
       ? "incompatible"
-      : row.healthStatus !== "ok" || input.criteria === undefined
+      : input.criteria === undefined
         ? "unknown"
         : "compatible";
-    if (row.healthStatus !== "ok" && row.healthStatus !== "error")
-      diagnostics.push("version_health_unknown");
+    if (row.healthStatus === "unknown") diagnostics.push("version_health_unknown");
     if (input.criteria === undefined) diagnostics.push("criteria_required");
     const availability = row.assigned
       ? "installed"

@@ -2,6 +2,7 @@ import { ValidationError } from "@/application/errors";
 import type { MediaStorage } from "@/application/ports/media-storage";
 import type { ProjectPackageEvidenceReader } from "@/application/ports/project-package-evidence-reader";
 import type { VisualTemplateRepository } from "@/application/ports/visual-template-repository";
+import { permitsProjectTemplateUse } from "@/domain/project-template-catalog";
 import { readBundleTemplateZip } from "@/infrastructure/archive/chatbot-bundle-zip";
 import { templatePackageReader } from "@/infrastructure/chatbot-bundle/read-template-package";
 import {
@@ -41,7 +42,7 @@ export function projectPackageEvidenceReader(
       (row.ownerOrganizationId !== null && row.ownerOrganizationId !== org) ||
       row.templateDisabled ||
       row.versionDisabled ||
-      row.healthStatus !== "ok"
+      !permitsProjectTemplateUse(row.healthStatus)
     )
       return null;
     // Available catalogue versions can be inspected without assignment; the
@@ -58,7 +59,7 @@ export function projectPackageEvidenceReader(
           if (o !== org || id !== row.templateId || v !== row.version) return null;
           const version = await repo.findVersionForOrganization(o, id, v);
           return version?.id === row.versionId &&
-            version.healthStatus === "ok" &&
+            permitsProjectTemplateUse(version.healthStatus) &&
             packageManifestDigest(version.manifest) === row.manifestSha256 &&
             version.integrity === row.integrity
             ? version

@@ -65,7 +65,7 @@ function assertExpectedRevision(value: unknown): number {
   return value as number;
 }
 
-async function recommend(
+export async function recommendProjectTemplates(
   deps: ProjectFramingDependencies,
   actor: Actor,
   revision: Pick<ProjectCreationRevision, "brief" | "framing" | "request">,
@@ -109,7 +109,7 @@ async function createNextRevision(input: {
   sourceAnswerHash: string | null;
 }): Promise<ProjectCreationRevision> {
   const { deps, actor, current, brief, framing, provenance, ai, sourceAnswerHash } = input;
-  const recalculated = await recommend(
+  const recalculated = await recommendProjectTemplates(
     deps,
     actor,
     { brief, framing, request: current.request },
@@ -293,7 +293,7 @@ export async function confirmProjectCreationRevision(
   );
   if (errors.length > 0)
     throw new ValidationError(`Décisions de cadrage incomplètes : ${errors.join(", ")}`);
-  const recalculated = await recommend(deps, actor, current, current.framing);
+  const recalculated = await recommendProjectTemplates(deps, actor, current, current.framing);
   const confirmed = await deps.revisions.confirmRevision(
     organizationOf(actor),
     actor.id,
@@ -557,7 +557,12 @@ export async function answerProjectCreationQuestion(
       throw new BadGatewayError("Proposition de cadrage IA non conforme pour la réponse.");
     }
     try {
-      const recalculated = await recommend(deps, actor, current, parsed.value.framing);
+      const recalculated = await recommendProjectTemplates(
+        deps,
+        actor,
+        current,
+        parsed.value.framing,
+      );
       const revision = await createNextRevision({
         deps,
         actor,

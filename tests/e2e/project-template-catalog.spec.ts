@@ -200,15 +200,7 @@ test("Catalogue réel : publication, package importé, droits, tenant, retrait",
     knowledge: "verified_manifest",
     recommendation,
     versionId: imported.version.id,
-    compatibility: "unknown",
-    selectable: false,
-  });
-  // Condition de fixture pour tester la projection de la santé stockée :
-  // ce n'est pas une attestation de santé runtime.
-  await pool.query("UPDATE visual_template_versions SET health_status='ok' WHERE id=$1", [
-    imported.version.id,
-  ]);
-  expect((await getEntries(adminCookie)).find((e) => e.key === key)).toMatchObject({
+    healthStatus: "unknown",
     compatibility: "compatible",
     selectable: true,
   });

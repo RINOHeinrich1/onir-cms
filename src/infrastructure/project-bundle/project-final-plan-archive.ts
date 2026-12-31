@@ -8,6 +8,7 @@ import type {
 import { detectFileMime } from "@/domain/file-format-inspection";
 import type { ProjectSpec } from "@/domain/project-bundle/contracts";
 import type { FinalProjectOperation } from "@/domain/project-bundle/final-plan";
+import { permitsProjectTemplateUse } from "@/domain/project-template-catalog";
 import { readBundleTemplateZip } from "@/infrastructure/archive/chatbot-bundle-zip";
 import {
   type ArchiveJournalFence,
@@ -228,7 +229,7 @@ async function verifyReusedLocalPackage(
     !version ||
     version.id !== target.versionId ||
     version.disabledAt !== null ||
-    version.healthStatus !== "ok" ||
+    !permitsProjectTemplateUse(version.healthStatus) ||
     template.disabledAt !== null
   )
     throw new ConflictError("Package local réutilisé introuvable ou modifié");
@@ -251,7 +252,7 @@ async function verifyReusedLocalPackage(
         if (
           !found ||
           found.id !== target.versionId ||
-          found.healthStatus !== "ok" ||
+          !permitsProjectTemplateUse(found.healthStatus) ||
           found.disabledAt !== null
         )
           return null;

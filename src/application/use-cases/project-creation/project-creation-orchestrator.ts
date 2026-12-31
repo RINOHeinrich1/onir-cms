@@ -28,6 +28,7 @@ import type {
 import {
   answerProjectCreationQuestion,
   confirmProjectCreationRevision,
+  recommendProjectTemplates,
   selectProjectCreationOption,
 } from "@/application/use-cases/project-bundle/project-creation-revisions";
 import { resolveProjectFinalPlan } from "@/application/use-cases/project-bundle/resolve-final-plan";
@@ -580,7 +581,9 @@ export async function getProjectCreation(
       errorCode: "plan_changed",
     });
   }
-  return publicState(deps, actor, flow);
+  // A confirmed draft can outlive a catalog or compatibility change.
+  // Refresh display options only, without modifying the revision or calling AI.
+  return publicState(deps, actor, flow, { refreshOptions: flow.status === "confirmed" });
 }
 
 export async function answerProjectCreation(
@@ -1103,7 +1106,10 @@ async function publicState(
   deps: ProjectCreationOrchestratorDependencies,
   actor: Actor,
   flow: ProjectCreationFlow,
-  transient?: { resolved?: Awaited<ReturnType<typeof resolveProjectFinalPlan>> },
+  transient?: {
+    refreshOptions?: boolean;
+    resolved?: Awaited<ReturnType<typeof resolveProjectFinalPlan>>;
+  },
 ): Promise<ProjectCreationPublicState> {
   const organizationId = organizationOf(actor);
   let revision: ProjectCreationRevision | null = null;
@@ -1117,6 +1123,10 @@ async function publicState(
   }
   let revisionPublic: ProjectCreationPublicState["revision"] = null;
   if (revision !== null) {
+    const options = transient?.refreshOptions
+      ? (await recommendProjectTemplates(deps.framing, actor, revision, revision.framing))
+          .recommendations
+      : revision.recommendations;
     revisionPublic = {
       id: revision.id,
       number: revision.revisionNumber,
@@ -1125,7 +1135,7 @@ async function publicState(
       framing: revision.framing,
       changes: revision.provenance.changes ?? [],
       acceptedDeferred: revision.deferredAccepted,
-      templateOptions: revision.recommendations.map(publicTemplateOption),
+      templateOptions: options.map(publicTemplateOption),
       nativeRendering: nativeRendering(revision),
     };
   }

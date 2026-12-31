@@ -275,7 +275,7 @@ async function seedTemplate(options: {
   const version = (
     await owner.query<{ id: string }>(
       `INSERT INTO visual_template_versions(template_id,version,host_protocol,trust_level,mode,manifest,entry,integrity,health_status,disabled_at)
-       VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8,'ok',NULL) RETURNING id`,
+       VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8,DEFAULT,NULL) RETURNING id`,
       [
         template.id,
         row.version,
@@ -1210,6 +1210,59 @@ describe("R1 — moteur de composition de bout en bout", () => {
     );
     expect(usage.rows[0]?.n).toBe(2);
   });
+  it("Garage — on recharge les choix d’une révision confirmée sans refaire le cadrage", async () => {
+    const fixture = await makeFixture();
+    const deps = orchestratorDependencies();
+    const key = "garage-website";
+    requests = [];
+    const output = framingOutput({
+      capabilities: ["website"],
+      identificationMode: "anonymous",
+      resourceIntents: [],
+      decisions: [],
+    });
+    output.brief.orientation = "website";
+    output.framing.orientations = ["website"];
+    output.framing.criteria.requiredCapabilities = [];
+    handler = respond(output);
+    const created = await createProjectCreation(
+      deps,
+      fixture.actor,
+      fixture.session,
+      { request: "Landing page pour mécanicien", orientation: "website" },
+      "garage-reload-01",
+    );
+    if (!created.revision) throw new Error("Cadrage du garage absent");
+    const confirmed = await confirmProjectCreation(deps, fixture.actor, created.flowId, {
+      expectedState: created.stateToken,
+      revisionId: created.revision.id,
+      expectedRevision: created.revision.number,
+    });
+    expect(confirmed.revision?.nativeRendering.available).toBe(false);
+    expect(confirmed.revision?.templateOptions.some((t) => t.key === key)).toBe(false);
+    const { versionId } = await seedTemplate({
+      org: fixture.org,
+      key,
+      identificationModes: ["anonymous"],
+    });
+    const resume = () =>
+      getProjectCreation(deps, fixture.actor, created.flowId, fixture.session.id);
+    const read = await resume();
+    expect(read.stateToken).toBe(confirmed.stateToken);
+    expect(read.revision?.id).toBe(confirmed.revision?.id);
+    expect(read.revision?.templateOptions.find((t) => t.key === key)).toMatchObject({
+      selectable: true,
+      bucket: "installed_compatible",
+    });
+    await owner.query("UPDATE visual_template_versions SET health_status='error' WHERE id=$1", [
+      versionId,
+    ]);
+    expect((await resume()).revision?.templateOptions.find((t) => t.key === key)?.selectable).toBe(
+      false,
+    );
+    expect(requests).toHaveLength(1);
+  });
+
   it("R2 — orchestrateur + rendu natif assistant simple jusqu'à la création réelle", async () => {
     const fixture = await makeFixture();
     const deps = orchestratorDependencies();

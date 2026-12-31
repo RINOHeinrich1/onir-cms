@@ -190,12 +190,14 @@ describe("UI05-C1 — portable resolution, read only", () => {
     expect(p.status).toBe("blocked");
     expect(p.templates[0]?.compatibility).toBe("incompatible");
   });
-  it("unknown health stays unknown, not compatible; snapshot changes", async () => {
+  it("untested version passes the same checks and keeps a distinct snapshot", async () => {
     const p = await setup().preview();
     const pending = await setup({
       rows: [importedRow("catalog-test", { healthStatus: "unknown" })],
     }).preview();
-    expect(pending.templates[0]?.compatibility).toBe("unknown");
+    expect(pending.templates[0]).toEqual(p.templates[0]);
+    expect(pending.templates[0]?.compatibility).toBe("compatible");
+    expect(pending.diagnostics).toEqual(p.diagnostics);
     expect(pending.previewHash).not.toBe(p.previewHash);
   });
   it("foreign private candidate is indistinguishable from absent", async () => {

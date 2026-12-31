@@ -176,8 +176,8 @@ export function previewTemplates(input: {
       channels: [],
     };
     let incompatible = candidate.compatibility === "incompatible";
-    let pending =
-      candidate.compatibility === "unknown" && (candidate.healthStatus !== "ok" || !manifest);
+    // Catalog lookup has no criteria yet. Each channel is checked below.
+    let pending = !manifest;
     if (incompatible) diagnostic("template_version_incompatible", path, "blocking");
     if (!manifest) {
       diagnostic(
@@ -188,10 +188,6 @@ export function previewTemplates(input: {
         incompatible ? "blocking" : "resolution_required",
       );
     } else {
-      if (candidate.healthStatus === "unknown") {
-        diagnostic("template_health_unknown", path);
-        pending = true;
-      }
       if (candidate.availability === "available")
         diagnostic(
           candidate.installationAllowed

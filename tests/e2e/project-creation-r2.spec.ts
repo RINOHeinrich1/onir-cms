@@ -579,7 +579,7 @@ async function seedTemplate(
   );
   const version = await owner.query<{ id: string }>(
     `INSERT INTO visual_template_versions(template_id,version,host_protocol,trust_level,mode,manifest,entry,integrity,health_status,disabled_at)
-     VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8,'ok',NULL) RETURNING id`,
+     VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8,DEFAULT,NULL) RETURNING id`,
     [
       template.rows[0]!.id,
       raw.version,
