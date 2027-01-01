@@ -189,6 +189,7 @@ ADR qui remplace la précédente.
 | [0195](./0195-filtres-optionnels-parametres-nullables.md) | Filtres optionnels et paramètres nullables dans les vues métier | Accepté — implémenté |
 | [0197](./0197-espace-compte-utilisateur-inscrit.md) | Espace compte autonome des utilisateurs inscrits ; complète ADR-0177/0180/0181 | Accepté — implémentation en cours |
 | [0198](./0198-composition-creation-projets-ia.md) | Composition, création et portabilité des projets assistées par IA | Proposé — conception à valider |
+| [0206](./0206-creation-conversationnelle-progressive.md) | Création conversationnelle progressive de projets | Proposé |
 
 ## Dettes techniques
 

@@ -1,0 +1,133 @@
+# ADR-0206 — Création conversationnelle progressive de projets
+
+- **Statut** — Proposé, mise en œuvre et qualification à venir
+- **Date** — 2027-01-01
+- **Périmètre** — Création assistée par IA sur `/projets/nouveau`
+- **Continuité** — Complète [ADR-0198](./0198-composition-creation-projets-ia.md) en conservant le contrat commun de création et d’import.
+
+## 1. Objectif et contexte
+
+Un entrepreneur peut décrire son activité en français ou en malagasy, choisir une présentation et créer un premier projet dès que ses besoins essentiels sont satisfaits. Il peut personnaliser le reste plus tard. Un site, un assistant et un outil de suivi peuvent coexister dans un même projet.
+
+Un mécanicien demande une vitrine. L’absence de logo facultatif ne retarde pas sa création. S’il demande aussi des devis, il faut une voie de collecte opérationnelle et une destination valide, ou son accord explicite pour différer les devis.
+
+Le cas A2DM illustre la limite actuelle. Le moteur déclarait la galerie liée. Le modèle source était bien `formations`, mais le template Natural World 1.3.0 attendait une collection `items`. La résolution du plan a refusé la liaison et l’utilisateur a reçu un message générique de vérification native.
+
+## 2. Décision
+
+Reprendre la conversation guidée de l’ancien constructeur de chatbot et les mécanismes de révision, validation et création du moteur actuel. Construire le projet par modifications ciblées d’un brouillon serveur. Deux questions guident chaque décision.
+
+1. Quels composants d’ONIR-CMS permettent de satisfaire le besoin et pourquoi les utiliser ?
+2. Quels réglages faut-il renseigner pour que ces composants fonctionnent ensemble ?
+
+Les catégories métier historiques comme `lead_capture` et `data_collection` restent lisibles pour les anciens parcours. Dans le nouveau parcours, leur présence ne décide plus à elle seule de la compatibilité ni de la complétude. La preuve repose sur les composants configurés et leurs liens effectifs. Le serveur conserve les contraintes techniques du manifeste, du SDK et de l’exécution native.
+
+## 3. Organisation de la discussion
+
+Les étapes servent de repères. Une étape déjà renseignée ne déclenche aucune question. Une réponse peut renseigner plusieurs étapes ou revenir sur un choix antérieur.
+
+| Étape | Décision recherchée | Exemple d’interaction |
+|---|---|---|
+| Mon besoin | Résultat, destinataires, usages indispensables | « Voulez-vous aussi recevoir des demandes de devis ? » |
+| Présentation | Rendu natif si adapté, ou template et version | Cartes avec aperçu, usages possibles, limites et disponibilité |
+| Données | Éléments à présenter, conserver ou réutiliser | « Quelles informations faut-il demander pour un devis ? » |
+| Fonctionnement | Collecte, réponses, calculs ou automatisations | « Une demande doit-elle être validée avant de devenir une inscription ? » |
+| Accès | Public, équipe ou comptes individuels | « Qui peut consulter les demandes reçues ? » |
+| Récapitulatif | Solution, ressources à créer ou réutiliser, compromis | « Créer mon projet » ou « Continuer à personnaliser » |
+
+Le LLM pose une question courte à la fois sur un point qui change la solution. Il propose des réponses rapides et accepte le texte libre. Il ne redemande pas une information acquise et n’invente ni prix, ni coordonnées, ni règles métier. Les options facultatives sont proposées sans imposer une réponse. L’utilisateur peut modifier ses choix à tout moment.
+
+### Choix du template dans le fil
+
+1. Le serveur liste les rendus autorisés selon les surfaces, l’identification, les droits, les versions et les contraintes déjà établies. Conserver la pagination et le regroupement des versions des ADR-0199 et 0200.
+2. Le LLM peut expliquer la pertinence des candidats génériques ou spécialisés à partir de leurs descriptions, paramètres et contrats synthétisés. Parcourir le catalogue ne demande aucun appel IA.
+3. Distinguer installé et utilisable, disponible à installer, connu sans package et incompatible. L’installation nécessite une action explicite et autorisée. Proposer le rendu natif quand il convient, sans imposer Starter.
+4. Au choix, le serveur recharge le manifeste exact, conserve son identité, sa version et son empreinte, puis expose les paramètres statiques et les contrats dynamiques utiles. Un libellé de champ ne prouve pas une fonction d’exécution.
+5. Si une exigence est impossible, proposer une alternative vérifiée, un autre rendu, une reformulation ou l’abandon. Remplacer un formulaire explicitement demandé par une collecte conversationnelle exige l’accord de l’utilisateur.
+6. En cas de changement de template, conserver les informations métier, recalculer les paramètres et liaisons affectés, montrer les différences et invalider le plan devenu obsolète.
+
+## 4. Brouillon et responsabilités
+
+| Élément | Rôle |
+|---|---|
+| `ProjectBrief` et révisions | Besoin, décisions, questions ouvertes et concessions explicitement acceptées |
+| Brouillon technique progressif | Configuration partielle, origine des valeurs, dépendances et diagnostics par composant |
+| `ProjectSpec` | Configuration complète conforme au contrat existant `onir.project-bundle` v1 |
+| `ProjectResolutionPlan` | Opérations natives, choix encore nécessaires, confirmation et exécution |
+
+Le brouillon est interne, persistant et versionné. Aucun nouveau format d’échange ni `ProjectBlueprint` indépendant. Le chargement de l’état persistant permet de reprendre même si le journal technique est incomplet.
+
+### À chaque intervention
+
+1. Charger la dernière révision dans l’organisation et vérifier l’acteur, les droits, la version attendue et l’identité de l’action. Un double envoi retrouve le même résultat. En cas de modification concurrente, préserver la réponse et proposer une actualisation.
+2. Appliquer directement une option connue ou demander au LLM une réponse, des suggestions et les seules modifications pertinentes. Transmettre uniquement le contexte nécessaire. Réutiliser les ressources existantes uniquement sur choix de l’utilisateur et dans ses droits.
+3. Accepter uniquement des opérations métier typées et autorisées, par exemple renseigner un paramètre déclaré, proposer un modèle ou relier une source. Rejeter les chemins arbitraires, les identifiants locaux inventés, le SQL libre et les changements de droits. Aucune interprétation des demandes métier par expressions régulières.
+4. Le serveur complète les valeurs déterministes, valide les composants modifiés et revérifie leurs dépendants. Conserver les parties valides et expliquer les informations manquantes. Une proposition invalide ne remplace pas la dernière configuration valide.
+5. Enregistrer de manière cohérente la révision, le brouillon, les décisions et le tour de conversation. Invalider les confirmations affectées. Aucun projet, modèle ou webhook métier n’est créé pendant cet échange.
+6. Actualiser le panneau droit et les actions disponibles. Demander le prérequis manquant le plus utile ou permettre immédiatement la revue finale.
+
+### Conditions de préparation par composant
+
+| Composant | Vérification attendue |
+|---|---|
+| Présentation | Paramètres obligatoires satisfaits par des valeurs valides ou des défauts natifs, version et surface compatibles |
+| Modèles de fiches | Champs, statuts, relations, versions et propriété validés, création ou réemploi explicites |
+| Sources et collecte | Distinguer la consultation d’une source de l’écriture dans une fiche. Vérifier le moyen de saisie, la destination et les accès |
+| Assistant | Mission, comportement, routage autorisé et sources nécessaires à la mission |
+| Liaison dynamique | Correspondance compilée contre le contrat exact, avec champs, types, conditions et limites |
+| Vue métier | Plan DSL compilable, paramètres autorisés et attachement adapté au consommateur |
+| Sécurité | Identification, droits de lecture et écriture, profil et protections exigées, sans réduction implicite |
+| Webhooks et déclencheurs | Événement et correspondances configurables, secrets traités séparément, activation explicite après création |
+
+Pour A2DM, le serveur peut déduire `items` si cette propriété est l’unique collection racine admissible du contrat `gallery`. Il conserve la source `formations` et compile toute la correspondance avec `compileFicheMapping`. En cas d’ambiguïté, limiter les propositions aux destinations admissibles. Une liaison existante mais invalide ne suffit jamais. Cette déduction concerne la préparation IA et ne modifie pas silencieusement un fichier importé.
+
+## 5. Quand proposer la création ?
+
+- **À compléter** — Une information indispensable manque ou un composant requis est invalide. Le panneau indique quoi corriger et offre une action ciblée.
+- **Prêt à vérifier** — Tous les usages demandés sont représentés ou explicitement différés. Les composants requis et leurs liens ont passé les contrôles disponibles. L’utilisateur peut ouvrir le récapitulatif sans compléter les options facultatives.
+- **Prêt à créer** — Le serveur a assemblé le `ProjectSpec` sans génération globale, résolu les dépendances, obtenu les choix nécessaires et préparé un plan confirmable. L’action finale reste explicite.
+
+Un résultat `spec_valid` ne suffit jamais à annoncer un projet créable. Un blocage de résolution doit indiquer le composant, la règle, la conséquence et la prochaine action. Un conflit de droits ou de ressources appelle une nouvelle vérification serveur. Seule une erreur de proposition corrigeable justifie une réparation IA ciblée.
+
+Après confirmation, réutiliser le reçu lié au plan, la réautorisation, la transaction, l’idempotence et la compensation des fichiers. Les droits, versions et quotas peuvent évoluer entre deux étapes. En cas de changement, conserver le brouillon, expliquer la différence et redemander les seuls choix concernés. Le projet créé reste inactif.
+
+## 6. Interface et observabilité
+
+Sur ordinateur, la discussion occupe la zone principale. Le panneau rétractable de droite reprend le résumé de l’ancien assistant et la charte du backoffice. La sélection du template se fait dans le fil. Sur mobile, « Mon projet » ouvre ce même panneau sans perdre la réponse en cours.
+
+**Un onglet par étape** reprend les six rubriques de la section 3. Chaque onglet montre les valeurs déjà renseignées, leur origine, les éléments manquants et une action de modification. Les rubriques inutilisées restent discrètes. Les états « Configuré », « À compléter », « En préparation », « Facultatif » et « À corriger » restent lisibles sans couleur. Les onglets sont accessibles au clavier et leur consultation ne déclenche aucun appel IA. L’accès au récapitulatif reste visible dès que les conditions minimales sont réunies.
+
+Un septième onglet **Journal** reprend la timeline existante. Chaque traitement indique son objectif, le résultat obtenu, les erreurs et reprises éventuelles, la durée et les tokens connus. Relier les événements à la révision et au tour concernés. Les diagnostics de résolution restent consultables après rechargement. Ne jamais afficher de secrets, de données privées d’un autre projet ni de raisonnement interne du modèle.
+
+Conserver la comptabilité D1 et les ADR-0201 à 0205. Chaque appel et correction est comptabilisé. Un choix déterministe ou une reprise sans appel ne consomme aucun token. Les plafonds de correction automatique s’appliquent au cycle courant. Les quotas financiers restent applicables. Toute relance manuelle payante est signalée avant son exécution.
+
+## 7. Intégration dans le moteur existant
+
+| Zone du dépôt | Adaptation prévue |
+|---|---|
+| `ChatbotBuilderDialog.tsx`, `chatbot-builder.ts`, `chatbot-builder-prompt.ts` | Reprendre le dialogue, les suggestions et la détection des prérequis. Ne pas réintroduire les sources historiques ni le choix Starter par défaut |
+| `ProjectCreationWizard.tsx`, `ProjectTimeline.tsx`, `project-stream.ts` | Présenter le fil et les onglets à partir de l’état serveur et du flux existant |
+| `project-creation-orchestrator.ts`, `project-creation-revisions.ts` | Autoriser les modifications progressives, y compris hors réponse à une question existante. Conserver la sélection de rendu avant composition |
+| `frame-project-brief.ts`, `spec-template-context.ts` | Exploiter les intentions et les contrats techniques accessibles au moment utile |
+| `spec-workspace.ts`, ports de révision et de génération | Distinguer le brouillon utilisateur durable du candidat temporaire d’autocorrection. Préserver les anciennes sessions |
+| `generate-project-spec.ts`, `spec-coverage.ts`, `preview-bindings.ts` | Extraire l’assemblage déterministe, partager les compilateurs natifs et exposer les diagnostics exploitables |
+| `execute-project-ai-attempt.ts`, `commit-final-plan.ts` | Maintenir les chemins communs de comptabilisation et de création |
+
+Le domaine définit les règles de préparation, l’application orchestre les échanges et les adaptateurs gèrent le LLM, PostgreSQL et l’interface. L’import externe conserve ses permissions propres et rejoint le même chemin de résolution du projet complet. La création manuelle reste accessible.
+
+## 8. Transition et critères de livraison
+
+Le parcours précédent reste accessible pendant la transition. Aucune migration forcée des anciens brouillons. Une fonctionnalité encore indisponible est signalée avant de promettre la solution.
+
+| Livraison | Démonstration attendue |
+|---|---|
+| L1 — Conversation et présentation | Garage Rino choisit son template, voit ses paramètres évoluer, reprend après rechargement et crée une vitrine sans logo facultatif. Un assistant simple peut utiliser le rendu natif. Une demande de devis non satisfaite reste visible et empêche une création silencieusement réduite |
+| L2 — Applications dynamiques | A2DM présente ses formations dans la galerie et recueille une demande dans la fiche prévue. Changer de template conserve les données métier et signale les liaisons à revoir |
+| L3 — Suivi et automatisation | Un responsable consulte un indicateur calculé sur ses fiches. Les intégrations proposées correspondent à des déclencheurs réellement pris en charge et restent désactivées à la création |
+| L4 — Consolidation | Reprendre un ancien parcours, réexporter et réimporter un projet, vérifier la non-régression des permissions et des protections, puis retirer les règles devenues redondantes après preuve de parité |
+
+À chaque livraison, vérifier localement le domaine, les API et PostgreSQL avec un fournisseur déterministe, y compris concurrence, reprise, coûts et isolation. La première livraison doit permettre une validation produit par Rino avant de généraliser le parcours. La grande recette navigateur est regroupée en consolidation. Les déploiements font l’objet de décisions séparées.
+
+## 9. Conséquences
+
+La conversation peut multiplier les appels si chaque clic est confié au LLM. Les actions structurées restent traitées par le serveur et le contexte envoyé est borné aux composants concernés. La modification tardive d’un choix impose de suivre ses dépendances. En contrepartie, l’utilisateur peut corriger une liaison sans perdre les autres réglages ni repayer une génération complète.
