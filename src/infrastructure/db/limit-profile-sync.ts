@@ -3,6 +3,7 @@ import type { LimitProfile } from "@/application/ports/limit-profile-repository"
 import { AI_USAGES } from "@/domain/entities/ai-usage";
 import type { OrganizationAiTarget } from "@/domain/entities/organization-ai-quota";
 import type { OrganizationProvisioning } from "@/domain/entities/organization-provisioning";
+import { getPlatformPool } from "./pool";
 
 type ProfileRow = {
   id: string;
@@ -69,6 +70,7 @@ export async function applyLimitProfileWithClient(
   profile: LimitProfile,
   appliedBy: string,
 ): Promise<void> {
+  await client.query("SELECT set_config('app.organization_id', $1, true)", [organizationId]);
   const organization = await client.query("SELECT 1 FROM organizations WHERE id = $1 FOR UPDATE", [
     organizationId,
   ]);
@@ -235,12 +237,27 @@ export async function syncLimitProfileToOrganizations(
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    const organizations = await client.query<{ id: string }>(
-      "SELECT id FROM organizations WHERE limit_profile_id = $1 FOR UPDATE",
-      [profile.id],
-    );
-    for (const organization of organizations.rows) {
-      await applyLimitProfileWithClient(client, organization.id, profile, appliedBy);
+    const organizationIds: string[] = [];
+    if (process.env.PLATFORM_DATABASE_URL || process.env.DATABASE_URL) {
+      const platform = getPlatformPool();
+      try {
+        const organizations = await platform.query<{ id: string }>(
+          "SELECT id FROM organizations WHERE limit_profile_id = $1 FOR UPDATE",
+          [profile.id],
+        );
+        organizationIds.push(...organizations.rows.map((row) => row.id));
+      } finally {
+        await platform.end();
+      }
+    } else {
+      const organizations = await client.query<{ id: string }>(
+        "SELECT id FROM organizations WHERE limit_profile_id = $1 FOR UPDATE",
+        [profile.id],
+      );
+      organizationIds.push(...organizations.rows.map((row) => row.id));
+    }
+    for (const organizationId of organizationIds) {
+      await applyLimitProfileWithClient(client, organizationId, profile, appliedBy);
     }
     await client.query("COMMIT");
   } catch (error) {
