@@ -47,6 +47,12 @@ import { readFinalProjectArchive } from "@/infrastructure/project-bundle/project
 import { pgProjectFramingDependencies } from "@/infrastructure/project-bundle/project-framing";
 import { pgProjectSpecGenerationDependencies } from "@/infrastructure/project-bundle/project-spec-generation";
 import { sealAiKey } from "@/lib/ai-crypto";
+import {
+  a2dmDraft,
+  a2dmGalleryContract,
+  a2dmSessionsViewContract,
+  a2dmTemplateManifest,
+} from "../helpers/project-a2dm";
 import { functionalModel } from "../helpers/project-functional";
 import {
   catalogManifest,
@@ -234,12 +240,14 @@ async function seedTemplate(options: {
   capabilities?: string[];
   identificationModes?: string[];
   contracts?: unknown[];
+  params?: unknown[];
   imageParam?: boolean;
   widget?: boolean;
 }): Promise<{ templateId: string; versionId: string }> {
   const baseUi = catalogManifest(options.key).ui;
   const extra: Record<string, unknown> = {
     capabilities: options.capabilities ?? ["messages", "knowledge"],
+    ...(options.params === undefined ? {} : { params: options.params }),
     ...(options.imageParam
       ? { params: [{ key: "product_image", label: "Photo", type: "image", default: "" }] }
       : {}),
@@ -1126,6 +1134,112 @@ describe("R1 — moteur de composition de bout en bout", () => {
     ]);
     const models = await pgFicheCollecteRepository(owner, { bypassCache: true }).list(fixture.org);
     expect(models.filter((model) => model.key === "support")).toHaveLength(1);
+  });
+  it("A2DM — catalogue, sessions et collecte native enregistrable sur template compatible", async () => {
+    const fixture = await makeFixture();
+    const raw = a2dmTemplateManifest("gallery-and-collect");
+    await seedTemplate({
+      org: fixture.org,
+      key: "a2dm-r1-template",
+      capabilities: [...raw.capabilities],
+      identificationModes: [...raw.identificationModes],
+      contracts: [a2dmGalleryContract(), a2dmSessionsViewContract()],
+      params: [...raw.params],
+    });
+    const confirmed = await frameAndConfirm(
+      fixture,
+      framingOutput({
+        capabilities: ["website", "business_models", "lead_capture", "business_views"],
+        identificationMode: "anonymous",
+        requiredContracts: [
+          { key: "gallery", version: 1, provider: "fiche_model" },
+          { key: "sessions", version: 1, provider: "business_view" },
+        ],
+        resourceIntents: [
+          { ref: "formations", kind: "model", label: "Formation" },
+          { ref: "sessions", kind: "model", label: "Session" },
+          { ref: "demandes", kind: "model", label: "Demande" },
+          { ref: "equipe", kind: "model", label: "Équipe" },
+          { ref: "prochaines-sessions", kind: "business_view", label: "Prochaines sessions" },
+        ],
+        decisions: [
+          { kind: "set_identification_mode", surface: "page", identificationMode: "anonymous" },
+          { kind: "set_model_ownership", modelRef: "formations", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "sessions", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "demandes", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "equipe", ownershipPolicy: "shared" },
+        ],
+      }),
+    );
+    requests = [];
+    const a2dm = a2dmDraft({ galleryBinding: true, sessionsView: true, collectModel: true });
+    handler = respond(
+      {
+        ...a2dm,
+        project: {
+          ...a2dm.project,
+          ai: { mode: "preferred", preset: "custom", model: "r1-model", required: false },
+        },
+      },
+      140,
+      90,
+      50,
+    );
+    const generated = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      {
+        sessionId: fixture.sessionId,
+        revisionId: confirmed.revision.id,
+        selectedTemplate: {
+          publisherId: "onirtech",
+          key: "a2dm-r1-template",
+          version: "1.0.0",
+          confirmed: true,
+        },
+      },
+    );
+    expect(generated.status, JSON.stringify(generated.coverage)).toBe("spec_valid");
+    // Paramètre omis : la valeur par défaut du manifeste s'applique côté serveur.
+    expect(generated.bundle?.spec.project.channels.page.params).toMatchObject({
+      title: "A2DM Formation",
+      theme_color: "#0f766e",
+    });
+    expect(generated.bundle?.spec.bindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ contractKey: "gallery", mode: "fiche_model" }),
+        expect.objectContaining({ contractKey: "sessions", mode: "business_view" }),
+      ]),
+    );
+    const committed = await commitGenerated(fixture, generated.bundle);
+    const link = (
+      await owner.query<{ actif: boolean }>("SELECT actif FROM chat_links WHERE id=$1", [
+        committed.result.projectId,
+      ])
+    ).rows[0]!;
+    expect(link.actif).toBe(false);
+    const models = await pgFicheCollecteRepository(owner, { bypassCache: true }).list(fixture.org);
+    const demandModel = models.find((model) => model.key === "demandes");
+    expect(demandModel).toBeDefined();
+    expect(models.map((model) => model.key)).toEqual(
+      expect.arrayContaining(["formations", "sessions", "demandes", "equipe"]),
+    );
+    // Une demande synthétique est effectivement enregistrée via le service natif.
+    const created = await pgFicheRepository(owner).create(fixture.org, {
+      conversationId: null,
+      appUserId: null,
+      createdBy: fixture.actor.id,
+      ficheCollecteId: demandModel!.id,
+      ficheKey: demandModel!.key,
+      scopeMode: "global",
+      data: { nom: "Camille Synthétique", email: "camille@example.test", message: "Devis" },
+    });
+    const stored = await pgFicheRepository(owner).findById(fixture.org, created.id);
+    expect(stored?.data).toMatchObject({
+      nom: "Camille Synthétique",
+      email: "camille@example.test",
+      message: "Devis",
+    });
   });
   it("Mécanicien • pas de catalogue métier implicite, refus traçable et nouvelle analyse explicite", async () => {
     const fixture = await makeFixture();

@@ -99,6 +99,9 @@ const rules = new Set([
   "ficheBinding_mapping_invalid",
   "ficheBinding_conditions_invalid",
   "ficheBinding_maxRows_invalid",
+  "mandatory_contract_unbound",
+  "capability_role_ambiguous",
+  "view_binding_duplicate",
 ]);
 export function publicRule(errors: readonly string[] = []) {
   return errors.find((code) => rules.has(code)) ?? "";

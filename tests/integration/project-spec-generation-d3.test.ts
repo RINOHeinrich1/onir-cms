@@ -27,6 +27,7 @@ import { parseProjectBundle } from "@/infrastructure/project-bundle/parse-projec
 import { pgProjectFramingDependencies } from "@/infrastructure/project-bundle/project-framing";
 import { pgProjectSpecGenerationDependencies } from "@/infrastructure/project-bundle/project-spec-generation";
 import { sealAiKey } from "@/lib/ai-crypto";
+import { a2dmDraft, a2dmTemplateManifest } from "../helpers/project-a2dm";
 import {
   catalogManifest,
   ENTRY,
@@ -553,6 +554,178 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
       )
     ).rows[0]!.attempt_id;
     expect(generation.rows[0]?.attempt_ids).toEqual([attemptId]);
+  });
+
+  it("F6 — projette le contexte template complet et prouve catalogue, sessions, collecte native", async () => {
+    const fixture = await makeFixture();
+    const raw = a2dmTemplateManifest("gallery-and-collect");
+    await seedTemplate({
+      key: "a2dm-gallery-d3",
+      org: fixture.org,
+      assignedTo: fixture.org,
+      extra: {
+        capabilities: raw.capabilities,
+        identificationModes: raw.identificationModes,
+        recommendation: raw.recommendation,
+        params: raw.params,
+        data: raw.data,
+      },
+    });
+    await frame(
+      fixture,
+      framingOutput({
+        name: "A2DM Formation synthétique",
+        orientation: "website",
+        orientations: ["website", "assistant"],
+        capabilities: ["website", "business_models", "lead_capture", "business_views", "assistant"],
+        criteria: {
+          surface: "page",
+          identificationMode: "anonymous",
+          requiredCapabilities: ["messages", "modelForm", "data"],
+          requiredContracts: [
+            { key: "gallery", version: 1, provider: "fiche_model" },
+            { key: "sessions", version: 1, provider: "business_view" },
+          ],
+        },
+        resourceIntents: [
+          { ref: "formations", kind: "model", label: "Formation" },
+          { ref: "sessions", kind: "model", label: "Session" },
+          { ref: "demandes", kind: "model", label: "Demande" },
+          { ref: "equipe", kind: "model", label: "Équipe" },
+          { ref: "prochaines-sessions", kind: "business_view", label: "Prochaines sessions" },
+        ],
+        decisions: [
+          { kind: "set_model_ownership", modelRef: "formations", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "sessions", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "demandes", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "equipe", ownershipPolicy: "shared" },
+        ],
+      }),
+    );
+    requests = [];
+    handler = respond(
+      a2dmDraft({ galleryBinding: true, sessionsView: true, collectModel: true }),
+      140,
+      90,
+      50,
+    );
+    const result = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      generationInput(fixture, "a2dm-gallery-d3"),
+    );
+    expect(result.status, JSON.stringify(result.coverage)).toBe("spec_valid");
+    expect(result).toMatchObject({ specValid: true, resolved: false, readyToProvision: false });
+    expect(requests).toHaveLength(1);
+    const body = requests[0]! as { messages?: { content?: string }[] };
+    const user = body.messages
+      ?.map((message) => String(message.content ?? ""))
+      .find((content) => content.includes('"selectedTemplate"'));
+    expect(user).toBeDefined();
+    const submitted = JSON.parse(user ?? "{}") as {
+      selectedTemplate?: {
+        dataContracts?: { key: string; schema?: { properties?: Record<string, unknown> } }[];
+        params?: { count: number; items: { key: string; default: unknown }[] };
+        defaultsNote?: string;
+      };
+    };
+    const galleryContract = submitted.selectedTemplate?.dataContracts?.find(
+      (contract) => contract.key === "gallery",
+    );
+    expect(galleryContract?.schema?.properties).toHaveProperty("items");
+    expect(submitted.selectedTemplate?.dataContracts?.some((c) => c.key === "sessions")).toBe(true);
+    expect(submitted.selectedTemplate?.params?.count).toBe(3);
+    expect(submitted.selectedTemplate?.params?.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key: "title", default: "A2DM Formation" }),
+      ]),
+    );
+    expect(submitted.selectedTemplate?.defaultsNote).toContain("omise conserve");
+    expect(result.coverage.complete).toBe(true);
+    expect(result.coverage.evidence).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          capability: "lead_capture",
+          surface: "page",
+          resourceRefs: ["formations", "sessions", "equipe", "demandes"],
+        }),
+      ]),
+    );
+    expect(result.bundle?.spec.bindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ contractKey: "gallery", mode: "fiche_model" }),
+        expect.objectContaining({ contractKey: "sessions", mode: "business_view" }),
+      ]),
+    );
+    expect(result.bundle?.spec.dependencies.models.some((model) => model.ref === "demandes")).toBe(
+      true,
+    );
+
+    // Template sans formulaire natif : la collecte n'est pas couverte et aucun
+    // nouvel appel IA automatique n'est déclenché pour une lacune de template.
+    const negative = await makeFixture();
+    const rawNegative = a2dmTemplateManifest("gallery-only");
+    await seedTemplate({
+      key: "a2dm-gallery-only-d3",
+      org: negative.org,
+      assignedTo: negative.org,
+      extra: {
+        capabilities: rawNegative.capabilities,
+        identificationModes: rawNegative.identificationModes,
+        recommendation: rawNegative.recommendation,
+        params: rawNegative.params,
+        data: rawNegative.data,
+      },
+    });
+    await frame(
+      negative,
+      framingOutput({
+        name: "A2DM galerie seule",
+        orientation: "website",
+        orientations: ["website"],
+        capabilities: ["website", "lead_capture"],
+        criteria: {
+          surface: "page",
+          identificationMode: "anonymous",
+          requiredCapabilities: ["messages", "data"],
+          requiredContracts: [{ key: "gallery", version: 1, provider: "fiche_model" }],
+        },
+        resourceIntents: [
+          { ref: "formations", kind: "model", label: "Formation" },
+          { ref: "sessions", kind: "model", label: "Session" },
+          { ref: "equipe", kind: "model", label: "Équipe" },
+          { ref: "demandes", kind: "model", label: "Demande" },
+        ],
+        decisions: [
+          { kind: "set_model_ownership", modelRef: "formations", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "sessions", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "equipe", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "demandes", ownershipPolicy: "shared" },
+        ],
+      }),
+    );
+    requests = [];
+    handler = respond(
+      a2dmDraft({ galleryBinding: true, sessionsView: false, collectModel: true }),
+      90,
+      60,
+      30,
+    );
+    const blockedResult = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      negative.actor,
+      generationInput(negative, "a2dm-gallery-only-d3"),
+    );
+    expect(requests).toHaveLength(1);
+    expect(blockedResult.status).toBe("blocked");
+    expect(blockedResult.specValid).toBe(true);
+    expect(blockedResult.coverage.complete).toBe(false);
+    expect(
+      blockedResult.coverage.capabilities.find((entry) => entry.capability === "lead_capture"),
+    ).toEqual({ capability: "lead_capture", covered: false, reason: "template_form_missing" });
+    expect(blockedResult.coverage.mandatoryContracts).toEqual([
+      { key: "gallery", version: 1, provider: "fiche_model", bound: true, via: "fiche-model-1" },
+    ]);
   });
 
   it("F2 — corrige uniquement le statut fautif sans refabriquer source ni galerie", async () => {

@@ -189,6 +189,12 @@ export type ProjectSpecCoverage = Readonly<{
     consistent: boolean;
     reason: string | null;
   }>[];
+  evidence?: readonly Readonly<{
+    capability: string;
+    surface: "page" | "widget";
+    resourceRefs: readonly string[];
+    contracts: readonly string[];
+  }>[];
 }>;
 
 export type ProjectSpecGenerationRevisionRef = Readonly<{
@@ -285,12 +291,17 @@ function parseMappingItem(
   raw: unknown,
   modelKeys: ReadonlyMap<string, ProjectSpecDraftModel>,
   depth: number,
+  modelKey: string,
 ): boolean {
   if (depth > 8 || !isRecord(raw)) return false;
+  const model = modelKeys.get(modelKey);
+  if (model === undefined) return false;
+  const hasField = (name: unknown): boolean =>
+    typeof name === "string" && name !== "" && model.fields.some((field) => field.name === name);
   for (const node of Object.values(raw)) {
     if (!isRecord(node) || typeof node.kind !== "string") return false;
     if (node.kind === "field") {
-      if (!exactKeys(node, ["kind", "field"], ["kind", "field"]) || typeof node.field !== "string")
+      if (!exactKeys(node, ["kind", "field"], ["kind", "field"]) || !hasField(node.field))
         return false;
     } else if (node.kind === "meta") {
       if (
@@ -312,12 +323,12 @@ function parseMappingItem(
           ["kind", "field", "modelRef", "modelVersionRef", "item"],
           ["kind", "field", "modelRef", "modelVersionRef", "item"],
         ) ||
-        typeof node.field !== "string" ||
+        !hasField(node.field) ||
         typeof node.modelRef !== "string" ||
         typeof node.modelVersionRef !== "string" ||
         !modelKeys.has(node.modelRef) ||
         node.modelVersionRef !== `${node.modelRef}-v1` ||
-        !parseMappingItem(node.item, modelKeys, depth + 1)
+        !parseMappingItem(node.item, modelKeys, depth + 1, node.modelRef)
       )
         return false;
     } else return false;
@@ -328,6 +339,7 @@ function parseMappingItem(
 function parseFicheMapping(
   raw: unknown,
   modelKeys: ReadonlyMap<string, ProjectSpecDraftModel>,
+  rootModelKey: string,
 ): boolean {
   if (
     !isRecord(raw) ||
@@ -336,7 +348,7 @@ function parseFicheMapping(
     return false;
   if (typeof raw.collection !== "string" || raw.collection.trim() === "") return false;
   if (raw.constants !== undefined && !isRecord(raw.constants)) return false;
-  return parseMappingItem(raw.item, modelKeys, 0);
+  return parseMappingItem(raw.item, modelKeys, 0, rootModelKey);
 }
 
 function parseViewPlan(
@@ -1092,6 +1104,7 @@ export function parseProjectSpecGenerationDraft(
   if (!Array.isArray(raw.views) || raw.views.length > 20) add("views.list");
   else {
     const seen = new Set<string>();
+    const seenViewBindings = new Set<string>();
     for (const [viewIndex, item] of raw.views.entries()) {
       if (
         !isRecord(item) ||
@@ -1223,6 +1236,19 @@ export function parseProjectSpecGenerationDraft(
           });
           continue;
         }
+        const viewBindingKey = `${rawBinding.contractKey}:${rawBinding.surface}`;
+        if (seenViewBindings.has(viewBindingKey)) {
+          add("views.binding");
+          addDiagnostic({
+            code: "view_binding_duplicate",
+            path: `/views/${viewIndex}/binding`,
+            kind: "root",
+            ref: rawBinding.contractKey,
+            cause: "binding_duplicate",
+          });
+          continue;
+        }
+        seenViewBindings.add(viewBindingKey);
         const a = rawBinding.attachment;
         if (
           !exactKeys(
@@ -1396,7 +1422,7 @@ export function parseProjectSpecGenerationDraft(
           );
           continue;
         }
-        if (!parseFicheMapping(item.mapping, modelKeys)) {
+        if (!parseFicheMapping(item.mapping, modelKeys, item.modelKey)) {
           add("ficheBindings.item");
           addDiagnostic({
             code: "ficheBinding_mapping_invalid",

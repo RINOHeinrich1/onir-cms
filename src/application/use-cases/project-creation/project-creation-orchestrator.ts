@@ -206,13 +206,41 @@ function blockersFromGeneration(result: ProjectSpecGenerationResult): string[] {
   for (const gap of result.coverage.blocking) {
     if (gap.code === "capability_not_covered") {
       const capability = gap.path.split("/").pop() ?? "";
-      messages.push(
-        `Fonctionnalité non prise en charge par le socle actuel : ${
-          CAPABILITY_LABEL[capability] ?? capability
-        }.`,
-      );
+      const reason =
+        (result.coverage.capabilities ?? []).find((entry) => entry.capability === capability)
+          ?.reason ?? null;
+      if (
+        (capability === "lead_capture" || capability === "data_collection") &&
+        (reason === "template_form_missing" ||
+          reason === "collection_model_missing" ||
+          reason === "collection_mission_not_requested")
+      )
+        messages.push(
+          "Ce projet ne prévoit pas encore de moyen de transmettre une demande (formulaire natif ou modèle de collecte manquant).",
+        );
+      else if (reason === "capability_role_ambiguous")
+        messages.push(
+          "Plusieurs modèles peuvent porter la collecte : précisez lequel doit recevoir les demandes.",
+        );
+      else if (reason === "bound_business_view_missing")
+        messages.push(
+          "Une vue métier liée à la surface active est nécessaire pour lire ou suivre les données.",
+        );
+      else if (reason === "template_form_missing")
+        messages.push("Ce modèle visuel ne prévoit pas de formulaire natif de collecte.");
+      else
+        messages.push(
+          `Fonctionnalité non prise en charge par le socle actuel : ${
+            CAPABILITY_LABEL[capability] ?? capability
+          }.`,
+        );
     } else if (gap.code === "mandatory_contract_unbound") {
-      messages.push(`Le contrat obligatoire « ${gap.path.split("/").pop() ?? ""} » n'est pas lié.`);
+      const contract = gap.path.split("/").pop() ?? "";
+      messages.push(
+        `La liaison de données obligatoire « ${contract} » doit être complétée dans le rendu (galerie, catalogue ou formulaire concerné).`,
+      );
+    } else if (gap.code === "capability_role_ambiguous") {
+      messages.push("Plusieurs modèles ont un rôle ambigu : une clarification est nécessaire.");
     } else if (gap.code === "resource_intent_not_covered") {
       messages.push(
         `La ressource « ${gap.path.split("/").pop() ?? ""} » n'est pas représentée dans le projet.`,

@@ -1,0 +1,378 @@
+import type { TemplateManifest } from "@/domain/entities/visual-template";
+import type { ProjectFramingResult } from "@/domain/project-bundle/brief-framing";
+import {
+  channelIdentificationMode,
+  effectiveCriteria,
+  type ProjectDecision,
+} from "@/domain/project-bundle/creation-decisions";
+import type { ProjectSpecGenerationDraft } from "@/domain/project-bundle/spec-generation";
+
+export type ProjectSpecCoverageEvidence = Readonly<{
+  capability: string;
+  surface: "page" | "widget";
+  resourceRefs: readonly string[];
+  contracts: readonly string[];
+}>;
+
+export type ProjectSpecCoverageResult = Readonly<{
+  complete: boolean;
+  blocking: readonly { code: string; path: string; blocking: true }[];
+  warnings: readonly { code: string; path: string }[];
+  capabilities: readonly { capability: string; covered: boolean; reason: string | null }[];
+  mandatoryContracts: readonly {
+    key: string;
+    version: number;
+    provider: "fiche_model" | "business_view";
+    bound: boolean;
+    via: string | null;
+  }[];
+  decisions: readonly { decision: string; consistent: boolean; reason: string | null }[];
+  evidence: readonly ProjectSpecCoverageEvidence[];
+}>;
+
+export function evaluateProjectSpecCoverage(input: {
+  framing: ProjectFramingResult;
+  draft: ProjectSpecGenerationDraft;
+  aliasToKey: ReadonlyMap<string, string>;
+  manifest: TemplateManifest | null;
+}): ProjectSpecCoverageResult {
+  const { framing, draft, aliasToKey, manifest } = input;
+  const blocking: { code: string; path: string; blocking: true }[] = [];
+  const capabilities: { capability: string; covered: boolean; reason: string | null }[] = [];
+  const mandatoryContracts: {
+    key: string;
+    version: number;
+    provider: "fiche_model" | "business_view";
+    bound: boolean;
+    via: string | null;
+  }[] = [];
+  const decisionChecks: { decision: string; consistent: boolean; reason: string | null }[] = [];
+  const evidence: {
+    capability: string;
+    surface: "page" | "widget";
+    resourceRefs: readonly string[];
+    contracts: readonly string[];
+  }[] = [];
+  const decisions = framing.framing.decisions;
+  const resourceIntents = framing.framing.resourceIntents;
+  const criteria = effectiveCriteria(framing.framing.criteria, decisions);
+  const templateCaps = (manifest?.capabilities ?? ["messages"]) as readonly string[];
+  const dataModels = draft.models.filter(
+    (model) => model.role !== "profile" && model.fields.length > 0,
+  );
+  const profile = draft.models.find((model) => model.role === "profile") ?? null;
+  const hasOwner = draft.models.some((model) => model.ownershipPolicy === "owner");
+  const sourceEnabled = draft.sources.some((source) => source.enabled);
+  const registrationDecision = decisions.find(
+    (entry): entry is Extract<ProjectDecision, { kind: "set_registration_policy" }> =>
+      entry.kind === "set_registration_policy",
+  );
+  const warnings = framing.acceptedDeferred.map((entry, index) => ({
+    code: "deferred_feature_accepted",
+    path: `/coverage/deferredFeatures/${index}:${entry.requested}`,
+  }));
+
+  const boundBusinessView = draft.views.some((view) => {
+    if (!view.binding || !view.binding.attachment.enabled) return false;
+    if (view.binding.surface !== criteria.surface) return false;
+    return (manifest?.dataContracts ?? []).some(
+      (contract) =>
+        (contract.provider ?? "fiche_model") === "business_view" &&
+        contract.key === view.binding?.contractKey,
+    );
+  });
+
+  for (const contract of manifest?.dataContracts ?? []) {
+    const provider = contract.provider ?? "fiche_model";
+    let via: string | null = null;
+    if (provider === "business_view") {
+      const index = draft.views.findIndex(
+        (view) =>
+          view.binding !== null &&
+          view.binding.contractKey === contract.key &&
+          view.binding.surface === criteria.surface &&
+          view.binding.attachment.enabled,
+      );
+      if (index >= 0) via = `view-${index + 1}`;
+    } else {
+      const index = draft.ficheBindings.findIndex(
+        (binding) => binding.contractKey === contract.key && binding.surface === criteria.surface,
+      );
+      if (index >= 0) via = `fiche-model-${index + 1}`;
+    }
+    mandatoryContracts.push({
+      key: contract.key,
+      version: contract.version,
+      provider,
+      bound: via !== null,
+      via,
+    });
+    if (via === null)
+      blocking.push({
+        code: "mandatory_contract_unbound",
+        path: `/coverage/mandatoryContracts/${contract.key}`,
+        blocking: true,
+      });
+  }
+
+  const modelIntents = resourceIntents.filter((intent) => intent.kind === "model");
+  const viewIntents = resourceIntents.filter((intent) => intent.kind === "business_view");
+  const draftModelKeys = new Set(draft.models.map((model) => model.key));
+  const draftViewKeys = new Set(draft.views.map((view) => view.key));
+  for (const intent of resourceIntents) {
+    const mappedRef = aliasToKey.get(intent.ref) ?? intent.ref;
+    const consistent =
+      intent.kind === "model" ? draftModelKeys.has(mappedRef) : draftViewKeys.has(mappedRef);
+    decisionChecks.push({
+      decision: `resource_intent:${intent.kind}:${intent.ref}`,
+      consistent,
+      reason: consistent ? null : "resource_intent_missing",
+    });
+    if (!consistent)
+      blocking.push({
+        code: "resource_intent_not_covered",
+        path: `/coverage/resources/${intent.ref}`,
+        blocking: true,
+      });
+  }
+  for (const key of draftModelKeys) {
+    if (modelIntents.some((intent) => (aliasToKey.get(intent.ref) ?? intent.ref) === key)) continue;
+    decisionChecks.push({
+      decision: `model:${key}`,
+      consistent: false,
+      reason: "model_not_confirmed",
+    });
+    blocking.push({
+      code: "model_not_confirmed",
+      path: `/coverage/resources/${key}`,
+      blocking: true,
+    });
+  }
+  for (const key of draftViewKeys) {
+    if (viewIntents.some((intent) => (aliasToKey.get(intent.ref) ?? intent.ref) === key)) continue;
+    decisionChecks.push({
+      decision: `business_view:${key}`,
+      consistent: false,
+      reason: "business_view_not_confirmed",
+    });
+    blocking.push({
+      code: "business_view_not_confirmed",
+      path: `/coverage/resources/${key}`,
+      blocking: true,
+    });
+  }
+
+  for (const decision of decisions) {
+    if (decision.kind === "set_identification_mode") {
+      const consistent =
+        channelIdentificationMode(framing.framing.criteria, decisions, decision.surface) ===
+        decision.identificationMode;
+      decisionChecks.push({
+        decision: `set_identification_mode:${decision.surface}`,
+        consistent,
+        reason: consistent ? null : "channel_identification_mismatch",
+      });
+      if (!consistent)
+        blocking.push({
+          code: "decision_identification_contradiction",
+          path: `/coverage/decisions/identification/${decision.surface}`,
+          blocking: true,
+        });
+    } else if (decision.kind === "set_model_ownership") {
+      const targetRef = aliasToKey.get(decision.modelRef) ?? decision.modelRef;
+      const model = draft.models.find((candidate) => candidate.key === targetRef);
+      const consistent = model !== undefined && model.ownershipPolicy === decision.ownershipPolicy;
+      decisionChecks.push({
+        decision: `set_model_ownership:${decision.modelRef}`,
+        consistent,
+        reason: consistent
+          ? null
+          : model === undefined
+            ? "model_target_missing"
+            : "ownership_policy_mismatch",
+      });
+      if (!consistent)
+        blocking.push({
+          code:
+            model === undefined
+              ? "decision_model_target_missing"
+              : "decision_ownership_contradiction",
+          path: `/coverage/decisions/models/${decision.modelRef}`,
+          blocking: true,
+        });
+    } else if (decision.kind === "set_registration_policy") {
+      const consistent =
+        registrationDecision !== undefined &&
+        registrationDecision.approvalRequired === decision.approvalRequired &&
+        registrationDecision.twoFactorRequired === decision.twoFactorRequired;
+      decisionChecks.push({
+        decision: "set_registration_policy",
+        consistent,
+        reason: consistent ? null : "registration_policy_mismatch",
+      });
+    } else {
+      const targetRef = aliasToKey.get(decision.modelRef) ?? decision.modelRef;
+      const consistent = profile !== null && profile.key === targetRef;
+      decisionChecks.push({
+        decision: `set_profile_model:${decision.modelRef}`,
+        consistent,
+        reason: consistent ? null : "profile_model_mismatch",
+      });
+      if (!consistent)
+        blocking.push({
+          code: "decision_profile_contradiction",
+          path: `/coverage/decisions/profile`,
+          blocking: true,
+        });
+    }
+  }
+
+  for (const capability of framing.brief.requestedCapabilities) {
+    let covered = false;
+    let reason: string | null = null;
+    switch (capability) {
+      case "assistant":
+        covered = templateCaps.includes("messages");
+        if (!covered) reason = "template_missing_messages";
+        break;
+      case "public_chat":
+        covered =
+          templateCaps.includes("messages") &&
+          ["anonymous", "contact", "otp"].includes(criteria.identificationMode);
+        if (!covered) reason = "public_identification_or_messages_unsupported";
+        break;
+      case "website":
+        covered = criteria.surface === "page";
+        if (!covered) reason = "page_surface_required";
+        break;
+      case "lead_capture":
+      case "data_collection": {
+        const signatures = new Map<string, string[]>();
+        for (const model of dataModels) {
+          const signature = model.fields
+            .map((field) => field.name)
+            .sort()
+            .join("|");
+          signatures.set(signature, [...(signatures.get(signature) ?? []), model.key]);
+        }
+        const ambiguous = [...signatures.values()].find((keys) => keys.length > 1);
+        covered =
+          dataModels.length > 0 && templateCaps.includes("modelForm") && ambiguous === undefined;
+        if (!covered)
+          reason =
+            ambiguous !== undefined
+              ? "capability_role_ambiguous"
+              : templateCaps.includes("modelForm")
+                ? "collection_model_missing"
+                : "template_form_missing";
+        if (ambiguous !== undefined)
+          blocking.push({
+            code: "capability_role_ambiguous",
+            path: `/coverage/capabilities/${capability}/role`,
+            blocking: true,
+          });
+        break;
+      }
+      case "business_models":
+        covered =
+          dataModels.length > 0 &&
+          (templateCaps.includes("data") || templateCaps.includes("modelForm"));
+        if (!covered) reason = "business_model_missing";
+        break;
+      case "business_views":
+      case "activity_monitoring":
+        covered = draft.views.length > 0 && templateCaps.includes("data") && boundBusinessView;
+        if (!covered) reason = "bound_business_view_missing";
+        break;
+      case "knowledge":
+        covered = templateCaps.includes("knowledge") && sourceEnabled;
+        if (!covered) reason = "knowledge_template_or_source_missing";
+        break;
+      case "registered_users":
+        covered =
+          criteria.identificationMode === "registered" &&
+          profile?.ownershipPolicy === "shared" &&
+          registrationDecision !== undefined;
+        if (!covered) reason = "registered_profile_or_security_missing";
+        break;
+      default:
+        covered = false;
+        reason = "unknown_capability";
+    }
+    capabilities.push({ capability, covered, reason });
+    evidence.push({
+      capability,
+      surface: criteria.surface,
+      resourceRefs:
+        capability === "business_views" || capability === "activity_monitoring"
+          ? draft.views.map((view) => view.key)
+          : capability === "knowledge"
+            ? draft.sources.filter((source) => source.enabled).map((source) => source.modelKey)
+            : dataModels.map((model) => model.key),
+      contracts: mandatoryContracts
+        .filter((contract) => contract.bound)
+        .map((contract) => `${contract.provider}:${contract.key}@${contract.version}`),
+    });
+    if (!covered)
+      blocking.push({
+        code: "capability_not_covered",
+        path: `/coverage/capabilities/${capability}`,
+        blocking: true,
+      });
+  }
+  if (manifest === null && framing.framing.criteria.requiredContracts.length > 0)
+    blocking.push({
+      code: "native_rendering_contracts_unsupported",
+      path: "/coverage/rendering",
+      blocking: true,
+    });
+  if (manifest === null && draft.project.channels?.widget?.enabled === true)
+    blocking.push({
+      code: "widget_template_required",
+      path: "/coverage/channels/widget",
+      blocking: true,
+    });
+  return {
+    complete: blocking.length === 0,
+    blocking,
+    warnings,
+    capabilities,
+    mandatoryContracts,
+    decisions: decisionChecks,
+    evidence,
+  };
+}
+
+export type ProjectSpecCoverageGapCategory = "draft" | "template" | "resolution" | "installation";
+
+/** Classe un écart de couverture : seul un écart réparable par le brouillon
+ * justifie une relance IA automatique. Une insuffisance du template ou un
+ * choix local ne doivent jamais déclencher un nouvel appel payant. */
+export function coverageGapCategory(
+  gap: { code: string; path: string },
+  coverage: Pick<ProjectSpecCoverageResult, "capabilities">,
+): ProjectSpecCoverageGapCategory {
+  if (gap.code === "capability_role_ambiguous") return "resolution";
+  if (
+    gap.code === "widget_template_required" ||
+    gap.code === "native_rendering_contracts_unsupported"
+  )
+    return "template";
+  if (gap.code === "capability_not_covered") {
+    const capabilityKey = gap.path.split("/").pop() ?? "";
+    const reason =
+      coverage.capabilities.find((entry) => entry.capability === capabilityKey)?.reason ?? null;
+    if (
+      reason === "template_missing_messages" ||
+      reason === "template_missing_knowledge" ||
+      reason === "template_form_missing" ||
+      reason === "public_identification_or_messages_unsupported" ||
+      reason === "page_surface_required" ||
+      reason === "unknown_capability"
+    )
+      return "template";
+    if (reason === "capability_role_ambiguous") return "resolution";
+  }
+  if (gap.path.includes("/contracts/") || gap.path.includes("/install")) return "installation";
+  return "draft";
+}

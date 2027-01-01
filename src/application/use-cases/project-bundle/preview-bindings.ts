@@ -27,6 +27,15 @@ const obj = (x: unknown): Record<string, unknown> => {
   return x as Record<string, unknown>;
 };
 class MappingPending extends Error {}
+class ModelUnavailable extends Error {}
+class OwnerSurfaceForbidden extends Error {}
+class MappingInvalid extends Error {}
+export type PortableFicheCompileReason =
+  | "model_unavailable"
+  | "owner_surface_forbidden"
+  | "mapping_invalid"
+  | "mapping_required"
+  | "review";
 /** Pure native mapping compilation with synthetic local model identities. No
  * record reader; a historical definition or collision never becomes current. */
 function compilePortableFiche(input: {
@@ -36,7 +45,7 @@ function compilePortableFiche(input: {
   binding: Binding;
   contract: TemplateDataContract;
   resolveCurrentModel?: CurrentModelResolver;
-}): "review" | "mapping_required" | "blocked" {
+}): { state: "review" | "mapping_required" | "blocked"; reason: PortableFicheCompileReason } {
   const { spec, models, organizationId, binding, contract } = input;
   const used = new Map<string, FicheCollecte>();
   function model(ref: unknown, version: unknown, root: boolean) {
@@ -45,12 +54,12 @@ function compilePortableFiche(input: {
       ? input.resolveCurrentModel(ref, version)
       : portableCurrentModel(spec, models, ref, version, organizationId);
     if (result.state === "mapping_required") throw new MappingPending();
-    if (result.state !== "checked") throw Error("model unavailable");
+    if (result.state !== "checked") throw new ModelUnavailable();
     if (
       result.model.ownershipPolicy === "owner" &&
       (!root || !ownerSurfaceAllowed(spec, binding.surface))
     )
-      throw Error("owner");
+      throw new OwnerSurfaceForbidden();
     used.set(ref, result.model);
     return result.model;
   }
@@ -69,8 +78,12 @@ function compilePortableFiche(input: {
     );
   }
   try {
-    rejectKnownLocalResource(binding.mapping);
-    rejectKnownLocalResource(binding.conditions);
+    try {
+      rejectKnownLocalResource(binding.mapping);
+      rejectKnownLocalResource(binding.conditions);
+    } catch {
+      throw new MappingInvalid();
+    }
     const root = model(binding.modelRef, binding.modelVersionRef, true);
     const mapping = obj(binding.mapping);
     const resolved = { ...mapping, item: item(mapping.item) };
@@ -83,10 +96,15 @@ function compilePortableFiche(input: {
       maxRows: typeof binding.maxRows === "number" ? binding.maxRows : 100,
     });
     compileTemplateFicheConditions(root, binding.conditions);
-    return "review";
+    return { state: "review", reason: "review" };
   } catch (error) {
-    if (error instanceof MappingPending) return "mapping_required";
-    if (error instanceof Error) return "blocked";
+    if (error instanceof MappingPending)
+      return { state: "mapping_required", reason: "mapping_required" };
+    if (error instanceof OwnerSurfaceForbidden)
+      return { state: "blocked", reason: "owner_surface_forbidden" };
+    if (error instanceof ModelUnavailable) return { state: "blocked", reason: "model_unavailable" };
+    if (error instanceof Error || typeof error === "string")
+      return { state: "blocked", reason: "mapping_invalid" };
     throw error;
   }
 }
@@ -120,6 +138,7 @@ export async function previewBindings(input: {
         ? await reader.listDefaults(organizationId, versionIds)
         : null;
   const seen = new Set<number>();
+  const compiledFiche = new Map<number, ReturnType<typeof compilePortableFiche>>();
   for (const surface of ["page", "widget"] as const) {
     const templateRef = spec.project.channels[surface].templateRef;
     if (templateRef === null) continue;
@@ -204,21 +223,32 @@ export async function previewBindings(input: {
         continue;
       }
       if (mode === "fiche_model" && binding) {
-        const state = compilePortableFiche({
-          spec,
-          models,
-          organizationId,
-          binding,
-          contract,
-          ...(input.resolveCurrentModel ? { resolveCurrentModel: input.resolveCurrentModel } : {}),
-        });
-        if (state === "blocked") block("binding_fiche_compile_failed");
-        else
+        const compiled =
+          compiledFiche.get(pair?.i ?? -1) ??
+          compilePortableFiche({
+            spec,
+            models,
+            organizationId,
+            binding,
+            contract,
+            ...(input.resolveCurrentModel
+              ? { resolveCurrentModel: input.resolveCurrentModel }
+              : {}),
+          });
+        if (pair) compiledFiche.set(pair.i, compiled);
+        if (compiled.state === "blocked") {
+          block("binding_fiche_compile_failed");
+          if (compiled.reason === "owner_surface_forbidden")
+            diagnostic("binding_fiche_owner_surface_forbidden", path, "blocking");
+          else if (compiled.reason === "model_unavailable")
+            diagnostic("binding_fiche_model_unavailable", path, "blocking");
+          else diagnostic("binding_fiche_mapping_invalid", path, "blocking");
+        } else
           review(
-            state === "review"
+            compiled.state === "review"
               ? "binding_fiche_native_recompile_required"
               : "binding_fiche_model_mapping_required",
-            state,
+            compiled.state,
           );
         continue;
       }
