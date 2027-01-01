@@ -17,6 +17,7 @@ export type ProjectCreationRevisionProvenance = Readonly<{
   parentRevisionId: string | null;
   questionId?: string;
   optionId?: string;
+  guided?: import("./guided-creation").GuidedDraft;
   ai: ProjectFramingAiProvenance | null;
   changes?: readonly ProjectFramingChange[];
 }>;
@@ -45,6 +46,7 @@ export type ProjectCreationRevision = Readonly<{
 }>;
 
 export function revisionCanonicalDigest(input: {
+  presentation?: import("./guided-creation").GuidedPresentation;
   organizationId: string;
   actorId: string;
   sessionId: string;
@@ -57,6 +59,7 @@ export function revisionCanonicalDigest(input: {
     .update(
       canonicalBundleJson({
         version: 1,
+        ...(input.presentation ? { presentation: input.presentation } : {}),
         organizationId: input.organizationId,
         actorId: input.actorId,
         sessionId: input.sessionId,

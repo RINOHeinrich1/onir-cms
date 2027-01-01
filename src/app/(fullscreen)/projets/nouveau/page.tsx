@@ -20,7 +20,8 @@ export default async function NewProjectAiPage({
     !actorCan(context.actor, "project:write")
   )
     redirect("/liens");
-  const raw = (await searchParams).parcours;
+  const params = await searchParams;
+  const raw = params.parcours;
   const initialFlowId = typeof raw === "string" && raw.length > 0 ? raw : null;
-  return <ProjectCreationWizard initialFlowId={initialFlowId} />;
+  return <ProjectCreationWizard guided={params.mode !== "classic"} initialFlowId={initialFlowId} />;
 }

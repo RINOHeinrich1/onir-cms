@@ -131,3 +131,47 @@ Le parcours précédent reste accessible pendant la transition. Aucune migration
 ## 9. Conséquences
 
 La conversation peut multiplier les appels si chaque clic est confié au LLM. Les actions structurées restent traitées par le serveur et le contexte envoyé est borné aux composants concernés. La modification tardive d’un choix impose de suivre ses dépendances. En contrepartie, l’utilisateur peut corriger une liaison sans perdre les autres réglages ni repayer une génération complète.
+
+## 10. Guide des questions par orientation
+
+Cette grille guide le dialogue et les scénarios de recette. Elle ne constitue ni un script imposé ni une nouvelle liste de capacités à valider. Une information indispensable déjà fournie ne justifie aucune question. Le moteur réunit les besoins communs d'un projet hybride sans les demander deux fois. Un choix sensible ou une concession exige un accord explicite.
+
+### Assistant IA
+
+| Niveau | Informations à obtenir | Exemple de question |
+|---|---|---|
+| Indispensable | Mission, public, information, collecte ou combinaison | « Que doit pouvoir faire votre assistant pour vos clients ? » |
+| Si information | Contenus autorisés et données existantes à réutiliser | « Sur quelles informations peut-il s’appuyer pour répondre ? » |
+| Si collecte | Objectif, champs nécessaires et destination | « Pour une demande de devis, le nom, le téléphone et le véhicule suffisent-ils ? » |
+| Si accès restreint ou intégration | Compte, visibilité individuelle, emplacement du widget | « Chaque client doit-il retrouver uniquement ses propres demandes ? » |
+| Facultatif | Nom, ton, langues préférées, apparence, consignes supplémentaires et alertes disponibles | « Souhaitez-vous personnaliser son accueil ? » |
+
+### Site web ou application dynamique
+
+| Niveau | Informations à obtenir | Exemple de question |
+|---|---|---|
+| Indispensable | Objectif, audience, actions des visiteurs et choix du rendu | « Vos visiteurs doivent-ils simplement consulter vos prestations ou aussi demander un devis ? » |
+| Selon la présentation | Textes ou éléments indispensables sans valeur utilisable par défaut | « Quel nom afficher en haut de la page ? » |
+| Si contenu évolutif | Catalogue existant ou nouveau, structure, relations et mise à jour | « Voulez-vous pouvoir ajouter régulièrement de nouvelles formations ? » |
+| Si interaction | Informations à transmettre, moyen disponible, accès et visibilité | « La demande est-elle ouverte à tous ou réservée aux clients inscrits ? » |
+| Facultatif | Assistant, logo, couleurs, photos, équipe, suivi et intégrations | « Souhaitez-vous ajouter vos réalisations maintenant ou plus tard ? » |
+
+### Suivi et exploitation intelligente
+
+| Niveau | Informations à obtenir | Exemple de question |
+|---|---|---|
+| Indispensable | Activité, question métier, données disponibles ou à créer, destinataires et restitution | « Quelle décision souhaitez-vous prendre grâce à ce suivi ? » |
+| Si données à construire | Saisie, champs, statuts, périmètre d'accès | « Qui renseigne les ventes et qui peut les consulter ? » |
+| Si calcul ambigu | Définition, exclusions et période | « Le chiffre d’affaires doit-il inclure les factures émises ou seulement les paiements reçus ? » |
+| Si affichage visuel | Présentation et contrat de données compatibles | « Préférez-vous consulter les résultats dans un tableau ou un graphique ? » |
+| Facultatif | Comparaisons, questions par chat, personnalisation et alertes disponibles | « Souhaitez-vous comparer avec le mois précédent ? » |
+
+Un élément facultatif explicitement demandé devient un engagement à satisfaire ou à différer avec accord. La sélection du rendu se fait dans le fil. Ne proposer que les alternatives prises en charge. Une description complète peut conduire directement au choix visuel et à la revue, sans autre question de découverte.
+
+Repères UX à mesurer avant création, hors confirmation finale : 2 à 4 questions pour un assistant simple, 2 à 5 pour une vitrine, 4 à 8 pour une application dynamique ou un suivi. Pour un projet hybride, évaluer selon le besoin. Ces chiffres ne sont ni des minima, ni des plafonds, ni des budgets de tentatives IA.
+
+## 11. Première intégration L1 et limites
+
+Sur le parcours guidé, les réponses et les choix utilisent les opérations existantes de révision. La provenance JSON de la révision conserve les 24 derniers échanges de cadrage, le rendu choisi pendant le cadrage et les textes statiques simples explicitement enregistrés. La sélection et l’édition structurées ne demandent pas d’appel IA. Les textes sont validés contre le manifeste et ont priorité à l’assemblage pour la version choisie. Un autre template ne reprend pas ces valeurs. Ces informations internes sont exclues de l’export du journal technique.
+
+Le mode classique reste accessible par `?mode=classic`. La composition finale utilise encore le générateur existant. L1 ne réalise pas la composition incrémentale de tous les types de ressources, le transfert automatique des champs entre templates, la correction du mapping A2DM ou la restitution intégrale du journal après rechargement. Les tests de recette distinguent le dialogue, l’état de préparation, la résolution et la création effective.

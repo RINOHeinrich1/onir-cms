@@ -46,6 +46,7 @@ import {
   revisionCanonicalDigest,
   revisionToFramingResult,
 } from "@/domain/project-bundle/creation-revision";
+import { GUIDED_INSTRUCTIONS } from "@/domain/project-bundle/guided-creation";
 import { rankProjectTemplateRecommendations } from "@/domain/project-bundle/template-recommendations";
 import type { ProgressObserver } from "@/domain/project-creation-progress";
 import {
@@ -151,7 +152,8 @@ Règles strictes :
 - Les capacités et contrats viennent uniquement de technical du manifeste vérifié.
 - Ne privilégie jamais un template par défaut (pas de choix forcé vers Starter). preferredTemplate reste une simple préférence si pertinente, sinon null.
 - Trois orientations: assistant (interne/public), website (site dynamique), business-monitoring (suivi d'activité/vues métier), hybrides possibles.
-- Pose uniquement des questions qui changent réellement le projet, les données ou la sécurité (affects = project|data|security), au maximum 5 ; rien de cosmétique ; chaque option doit fournir les décisions structurées correspondantes.
+${GUIDED_INSTRUCTIONS}
+- Pose uniquement des questions qui changent réellement le projet, les données ou la sécurité (affects = project|data|security), au maximum une à la fois ; rien de cosmétique ; chaque option doit fournir les décisions structurées correspondantes.
 - Refuse toute promesse irréalisable par ONIR-CMS (application native, paiement intégré, blockchain, ERP externe, etc.) dans unsupportedPromises et mets feasibility partial/unsupported. Si unsupported, orientations=[] et orientation=null.
 ${CREATION_CAPABILITY_INSTRUCTIONS}
 - Aucun secret, aucune donnée privée de fiche, aucun contenu sensible dans la sortie.`;

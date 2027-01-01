@@ -16,6 +16,7 @@ import { confirmProjectCreationRevision } from "@/application/use-cases/project-
 import { projectResourceRef } from "@/application/use-cases/project-bundle/project-framing-inventory";
 import { resolveProjectFinalPlan } from "@/application/use-cases/project-bundle/resolve-final-plan";
 import {
+  answerProjectCreation,
   commitProjectCreation,
   composeProjectCreation,
   confirmProjectCreation,
@@ -23,6 +24,7 @@ import {
   getProjectCreation,
   type ProjectCreationOrchestratorDependencies,
   resolveProjectCreation,
+  selectProjectCreation,
 } from "@/application/use-cases/project-creation/project-creation-orchestrator";
 import { mimeByExtension, validateTemplateManifest } from "@/domain/entities/visual-template";
 import { sessionSecret } from "@/infrastructure/config/app-secrets";
@@ -1336,6 +1338,107 @@ describe("R1 — moteur de composition de bout en bout", () => {
     );
     expect(usage.rows[0]?.n).toBe(4);
   });
+  it("ADR-0206 — Garage Rino, précision spontanée, choix persisté et création", async () => {
+    const f = await makeFixture();
+    const deps = orchestratorDependencies();
+    await pgAiUsageRepository(owner).setDefault(
+      f.org,
+      "response",
+      { kind: "model", providerId: f.providerId, model: f.model },
+      null,
+    );
+    const key = "garage-rino-guide";
+    await seedTemplate({
+      key,
+      org: f.org,
+      identificationModes: ["anonymous"],
+      capabilities: ["messages", "theme"],
+      params: [{ key: "hero", label: "Titre", type: "string", default: "Garage" }],
+    });
+    requests = [];
+    const output = framingOutput({
+      capabilities: ["website"],
+      identificationMode: "anonymous",
+      resourceIntents: [],
+      decisions: [],
+    });
+    output.brief.orientation = "website";
+    output.brief.name = "Garage Rino";
+    output.framing.orientations = ["website"];
+    output.framing.criteria.requiredCapabilities = ["theme"];
+    handler = respond(output);
+    const start = await createProjectCreation(
+      deps,
+      f.actor,
+      f.session,
+      { request: "Créer un site public pour Garage Rino", orientation: "website" },
+      "garage-guide-00001",
+    );
+    const id = start.flowId;
+    const edit = await answerProjectCreation(deps, f.actor, id, {
+      expectedState: start.stateToken,
+      expectedRevision: start.revision?.number,
+      questionId: "@project",
+      answer: "Présenter aussi les vidanges.",
+    });
+    const presentation = { mode: "template", publisherId: "onirtech", key, version: "1.0.0" };
+    const choice = {
+      expectedState: edit.stateToken,
+      expectedRevision: edit.revision?.number,
+      presentation,
+    };
+    await expect(
+      selectProjectCreation(deps, f.actor, id, { ...choice, values: { unknown: "A" } }),
+    ).rejects.toThrow();
+    const saved = await selectProjectCreation(deps, f.actor, id, {
+      ...choice,
+      values: { hero: "Garage Rino" },
+    });
+    await expect(
+      selectProjectCreation(deps, f.actor, id, { ...choice, values: {} }),
+    ).rejects.toThrow();
+    const current = await getProjectCreation(deps, f.actor, id, f.session.id);
+    expect(current.revision?.guided?.presentation?.values).toEqual({ hero: "Garage Rino" });
+    expect(current.revision?.guided?.turns).toHaveLength(2);
+    expect(current.stateToken).toBe(saved.stateToken);
+    expect(requests).toHaveLength(2);
+    const confirmed = await confirmProjectCreation(deps, f.actor, id, {
+      expectedState: current.stateToken,
+      expectedRevision: current.revision?.number,
+      revisionId: current.revision?.id,
+    });
+    handler = respond(
+      draftOutput({
+        project: {
+          mission: "inform",
+          ai: { mode: "inherit" },
+          templateParams: { hero: "Titre proposé" },
+        },
+      }),
+    );
+    const composed = await composeProjectCreation(deps, f.actor, id, {
+      expectedState: confirmed.stateToken,
+      revisionId: confirmed.revision?.id,
+      rendering: presentation,
+    });
+    expect(composed.composition?.ready).toBe(true);
+    const rows = await owner.query(
+      "SELECT result #>> '{bundle,spec,project,channels,page,params,hero}' AS title FROM project_spec_generations WHERE organization_id=$1 AND session_id=$2 AND state='completed'",
+      [f.org, id],
+    );
+    expect(rows.rows).toEqual([{ title: "Garage Rino" }]);
+    const plan = await resolveProjectCreation(deps, f.actor, f.session, id, {
+      expectedState: composed.stateToken,
+      choices: [],
+    });
+    expect(plan.status).toBe("plan_ready");
+    const result = await commitProjectCreation(deps, f.actor, f.session, id, {
+      expectedState: plan.stateToken,
+    });
+    expect(result.project?.id).toBeTruthy();
+    expect(requests).toHaveLength(3);
+  });
+
   it("Site nutrition — image de présentation sans photothèque ni nouveau modèle, paiement différé", async () => {
     const f = await makeFixture();
     const deps = orchestratorDependencies();

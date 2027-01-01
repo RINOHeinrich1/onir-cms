@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RepairFailureAnalysis } from "@/domain/project-ai-repair";
 import { VISUAL_NOTE } from "@/domain/project-bundle/creation-capabilities";
+import { GUIDED_MESSAGE, type GuidedDraft } from "@/domain/project-bundle/guided-creation";
 import type { ProgressAction } from "@/domain/project-creation-progress";
+import { GuidedPanel } from "./GuidedPanel";
 import { ProjectTimeline, useProjectTimeline } from "./ProjectTimeline";
 
 type QuestionOption = { id: string; label: string };
@@ -51,7 +53,7 @@ type TemplateOptionsPage = {
   versions?: "latest" | "all";
 };
 type Choice = { key: string; subject: string; options: { action: string; label: string }[] };
-type CreationState = {
+export type CreationState = {
   flowId: string;
   stateToken: string;
   status: string;
@@ -69,6 +71,7 @@ type CreationState = {
     };
     framing: Framing;
     changes: readonly { kind: string; path: string; action: string }[];
+    guided?: GuidedDraft | undefined;
     templateOptions: readonly TemplateOption[];
     templateOptionsPage?: TemplateOptionsPage;
     reviewCapabilities?: boolean;
@@ -109,7 +112,7 @@ function savedRendering(state: CreationState): RenderingSelection {
   if (composition?.rendering === "native") return { mode: "native" };
   if (composition?.rendering === "template" && composition.template)
     return { mode: "template", ...composition.template };
-  return null;
+  return state.revision?.guided?.presentation?.rendering ?? null;
 }
 
 function sameRendering(left: RenderingSelection, right: RenderingSelection): boolean {
@@ -149,11 +152,27 @@ function newIdempotencyKey(): string {
   return `r2-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
-export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string | null }) {
+export function ProjectCreationWizard({
+  initialFlowId,
+  guided = false,
+}: {
+  initialFlowId: string | null;
+  guided?: boolean;
+}) {
+  const [panel, setPanel] = useState(true);
+
+  const [edits, setEdits] = useState<Record<string, string> | null>(null);
+  const mode = guided ? "" : "&mode=classic";
   const router = useRouter();
   const timeline = useProjectTimeline();
   const [flowId, setFlowId] = useState<string | null>(initialFlowId);
   const [state, setState] = useState<CreationState | null>(null);
+  const historyRef = useRef<HTMLDivElement>(null);
+  const turns = state?.revision?.guided?.turns;
+  useEffect(() => {
+    const el = historyRef.current;
+    if (el && turns?.length) el.scrollTop = el.scrollHeight;
+  }, [turns]);
   const [viewStep, setViewStep] = useState<"describe" | "prepare" | "create">("describe");
   const [request, setRequest] = useState("");
   const [useExistingResources, setUseExistingResources] = useState(false);
@@ -172,7 +191,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
   const [choiceActions, setChoiceActions] = useState<Record<string, string>>({});
   const [confirmedToken, setConfirmedToken] = useState<string | null>(null);
   const matchesComposition =
-    state !== null && sameRendering(selectedRendering, savedRendering(state));
+    !!state?.composition && sameRendering(selectedRendering, savedRendering(state));
   const confirmedPlan = matchesComposition && state !== null && confirmedToken === state.stateToken;
   const [pendingFlows, setPendingFlows] = useState<readonly { flowId: string; title: string }[]>(
     [],
@@ -238,7 +257,10 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
         setFlowId(null);
         setState(null);
         setViewStep("describe");
-        if (flowId) router.replace("/projets/nouveau", { scroll: false });
+        if (flowId)
+          router.replace(guided ? "/projets/nouveau" : "/projets/nouveau?mode=classic", {
+            scroll: false,
+          });
       }
       return body.error ?? "L'opération n'a pas abouti. Veuillez réessayer.";
     } catch {
@@ -270,6 +292,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
       setAcceptedDeferred(false);
       setConfirmedToken(null);
       setChoiceActions({});
+      setEdits(null);
       setSelectedRendering(savedRendering(next));
       setFlowId(next.flowId);
       setRequest(next.request);
@@ -401,7 +424,8 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
       }
       const next = (await response.json()) as CreationState;
       setState(next);
-      if (next.composition) setSelectedRendering(savedRendering(next));
+      setSelectedRendering(savedRendering(next));
+      setEdits(null);
       setConfirmedToken(null);
       setAcceptedDeferred(false);
       setChoiceActions({});
@@ -495,7 +519,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
       setFlowId(next.flowId);
       loadedFlowRef.current = next.flowId;
       setViewStep("prepare");
-      router.replace(`/projets/nouveau?parcours=${next.flowId}`, { scroll: false });
+      router.replace(`/projets/nouveau?parcours=${next.flowId}${mode}`, { scroll: false });
     } catch {
       setError("Le serveur n'a pas répondu. Réessayez : le parcours ne sera pas dupliqué.");
     } finally {
@@ -520,10 +544,36 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
   }
   async function chooseOption(questionId: string, optionId: string): Promise<void> {
     if (!state?.revision) return;
-    await post(
+    const next = await post(
       "select",
       { expectedRevision: state.revision.number, questionId, optionId },
       "Mise à jour du cadrage…",
+    );
+    if (next) setAnswers({});
+  }
+  async function selectRendering(value: NonNullable<RenderingSelection>) {
+    if (!guided || state?.revision?.status !== "proposed") {
+      setSelectedRendering(value);
+      return;
+    }
+    if (edits) {
+      setError("Enregistrez ou annulez les textes en cours avant de changer de modèle.");
+      return;
+    }
+    if (sameRendering(value, state.revision.guided?.presentation?.rendering ?? null)) return;
+    const prior = state.revision.guided?.presentation;
+    if (
+      prior &&
+      Object.keys(prior.values).length &&
+      !window.confirm(
+        "Changer de présentation remplacera les textes personnalisés de ce modèle. Continuer ?",
+      )
+    )
+      return;
+    await post(
+      "select",
+      { expectedRevision: state.revision.number, presentation: value, values: {} },
+      "Vérification de la présentation…",
     );
   }
   async function confirmRevision(): Promise<void> {
@@ -583,6 +633,8 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
     await post("commit", {}, "Création de votre projet…");
   }
   function resetToDescribe(): void {
+    setAnswers({});
+    setEdits(null);
     timeline.reset();
     keyRef.current = null;
     setRetryAnalysis(false);
@@ -596,7 +648,9 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
     setConfirmedToken(null);
     setViewStep("describe");
     setError(null);
-    router.replace("/projets/nouveau", { scroll: false });
+    router.replace(guided ? "/projets/nouveau" : "/projets/nouveau?mode=classic", {
+      scroll: false,
+    });
   }
 
   const revision = state?.revision;
@@ -609,79 +663,132 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
     (framing?.openQuestions.length ?? 0) === 0 &&
     (!partial || acceptedDeferred);
 
-  return (
-    <div className="project-ai-page">
-      <header className="project-ai-header">
-        <p>Création assistée ONIR-CMS</p>
-        <h1>Créer mon projet avec l’IA</h1>
-        <p>
-          Décrivez votre besoin en langage naturel. Vous gardez le contrôle : aucune création n’a
-          lieu avant votre confirmation finale.
-        </p>
-        <p>
-          Vous avez déjà un projet portable ?{" "}
-          <Link href="/liens/importer">Réutiliser un projet existant</Link>
-        </p>
-      </header>
-      <label className="project-ai-field">
-        <span>Effort de correction automatique de l’IA</span>
-        <select
-          value={maxAttempts}
-          onChange={(event) => setMaxAttempts(Number(event.target.value))}
-          disabled={loading}
-        >
-          <option value={3}>Minimum · 3 essais (par défaut)</option>
-          <option value={5}>Équilibré · 5 essais</option>
-          <option value={8}>Approfondi · 8 essais</option>
-        </select>
-        <small>
-          Ce maximum inclut le premier appel et les corrections automatiques. Une relance manuelle
-          ouvre un nouveau cycle et peut consommer des tokens.
-        </small>
-      </label>
-      <nav aria-label="Étapes de création du projet">
-        <ol className="project-ai-steps">
-          <li aria-current={activeStep === "describe" ? "step" : undefined}>
-            A. Décrire mon besoin
-          </li>
-          <li aria-current={activeStep === "prepare" ? "step" : undefined}>
-            B. Préparer mon projet
-          </li>
-          <li aria-current={activeStep === "create" ? "step" : undefined}>C. Créer mon projet</li>
-        </ol>
-      </nav>
-      <div aria-live="polite" className={error ? "project-ai-error" : undefined}>
-        {error ? <p role="alert">{error}</p> : null}
-        {repairFailure !== null ? (
-          <section className="project-ai-repair" aria-label="Analyse de l’échec">
-            <h3>Analyse de l’échec</h3>
-            <p>{repairFailure.summary}</p>
-            {repairFailure.rootCauses.map((cause) => (
-              <p key={`${cause.category}:${cause.cause}`}>
-                <strong>{cause.category} :</strong> {cause.cause}
-              </p>
-            ))}
-            <p>
-              <strong>À faire au prochain essai :</strong> {repairFailure.mustDoOnRetry.join(" ")}
-            </p>
-            <p>
-              <strong>À éviter :</strong> {repairFailure.mustNotDoOnRetry.join(" ")}
-            </p>
-            {lastRetry !== null ? (
-              <button
-                type="button"
-                className="btn primary"
-                disabled={loading}
-                onClick={() => void retryWithRepair()}
-              >
-                {lastRetry?.path === "compose"
-                  ? "Régénérer (appel IA payant)"
-                  : "Réessayer en tenant compte de l’analyse"}
-              </button>
-            ) : null}
-          </section>
+  const presentation = revision?.guided?.presentation;
+  const renderings = revision ? (
+    <>
+      {" "}
+      <p>
+        Le rendu natif crée un assistant simple ONIR-CMS sans modèle visuel. Un modèle visuel permet
+        une présentation personnalisée ; un widget nécessite un modèle visuel.
+      </p>
+      <fieldset className="project-ai-options" style={{ border: 0, padding: 0, margin: 0 }}>
+        <legend>Choix du rendu</legend>
+        <label className="project-ai-version-option">
+          <input
+            type="checkbox"
+            checked={latestVersionsOnly}
+            disabled={loading || templateLoading}
+            onChange={(event) => void toggleLatestVersions(event.target.checked)}
+          />{" "}
+          Afficher uniquement les dernières versions des templates de même nom
+        </label>
+        {templateOptions.map((template) => {
+          const selected =
+            selectedRendering?.mode === "template" &&
+            selectedRendering.key === template.key &&
+            selectedRendering.publisherId === template.publisherId &&
+            selectedRendering.version === template.version;
+          return (
+            <button
+              key={`${template.publisherId}/${template.key}@${template.version}`}
+              type="button"
+              className="project-ai-option"
+              aria-pressed={selected}
+              disabled={!template.selectable || loading || templateLoading}
+              onClick={() => {
+                setConfirmedToken(null);
+                void selectRendering({
+                  mode: "template",
+                  publisherId: template.publisherId,
+                  key: template.key,
+                  version: template.version,
+                });
+              }}
+            >
+              <span>
+                <strong>
+                  {template.name} ({template.version})
+                </strong>
+                <small>{template.description || "Modèle visuel disponible"}</small>
+                <small>
+                  {template.state}
+                  {template.selectableHint ? ` — ${template.selectableHint}` : ""}
+                  {template.installationRequired && template.selectable
+                    ? " — installation explicite au moment de la création"
+                    : ""}
+                </small>
+              </span>
+            </button>
+          );
+        })}
+        {templatePageInfo && templatePageInfo.total > templatePageInfo.pageSize ? (
+          <nav className="project-ai-pagination" aria-label="Pagination des modèles visuels">
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={loading || templateLoading || templatePageIndex === 0}
+              onClick={() => void previousTemplatePage()}
+            >
+              Précédent
+            </button>
+            <span>
+              Page {templatePageIndex + 1} sur{" "}
+              {Math.max(1, Math.ceil(templatePageInfo.total / templatePageInfo.pageSize))} —{" "}
+              {templatePageInfo.total} modèles
+            </span>
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={loading || templateLoading || !templatePageInfo.hasMore}
+              onClick={() => void nextTemplatePage()}
+            >
+              Suivant
+            </button>
+          </nav>
         ) : null}
-      </div>
+        <button
+          type="button"
+          className="project-ai-option"
+          aria-pressed={selectedRendering?.mode === "native"}
+          disabled={!revision.nativeRendering.available || loading}
+          onClick={() => {
+            setConfirmedToken(null);
+            void selectRendering({ mode: "native" });
+          }}
+        >
+          <span>
+            <strong>Rendu natif ONIR-CMS (sans modèle visuel)</strong>
+            <small>
+              {revision.nativeRendering.available
+                ? "Assistant simple avec le rendu natif, sans installation de Starter."
+                : (revision.nativeRendering.reason ?? "Indisponible pour ce besoin.")}
+            </small>
+          </span>
+        </button>
+      </fieldset>
+    </>
+  ) : null;
+  const journal = (
+    <>
+      <details>
+        <summary>Réglages de génération</summary>{" "}
+        <label className="project-ai-field">
+          <span>Effort de correction automatique de l’IA</span>
+          <select
+            value={maxAttempts}
+            onChange={(event) => setMaxAttempts(Number(event.target.value))}
+            disabled={loading}
+          >
+            <option value={3}>Minimum · 3 essais (par défaut)</option>
+            <option value={5}>Équilibré · 5 essais</option>
+            <option value={8}>Approfondi · 8 essais</option>
+          </select>
+          <small>
+            Ce maximum inclut le premier appel et les corrections automatiques. Une relance manuelle
+            ouvre un nouveau cycle et peut consommer des tokens.
+          </small>
+        </label>
+      </details>{" "}
       <ProjectTimeline runs={timeline.runs} />
       {flowId ? (
         <div className="project-ai-actions">
@@ -694,325 +801,273 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
           {message ? <span role="status">{message}</span> : null}
         </div>
       ) : null}
-      {loading && !timeline.runs.length ? (
-        <p role="status" className="project-ai-alert">
-          {loadingLabel ?? "Traitement…"}
+    </>
+  );
+  const pendingQuestion = framing?.openQuestions[0];
+  const free = answers[GUIDED_MESSAGE] ?? "";
+  return (
+    <div className={guided ? "project-ai-page guided-page" : "project-ai-page"}>
+      <header className="project-ai-header">
+        <p>Création assistée ONIR-CMS</p>
+        <h1>Créer mon projet avec l’IA</h1>
+        <p>
+          Décrivez votre besoin en langage naturel. Vous gardez le contrôle : aucune création n’a
+          lieu avant votre confirmation finale.
         </p>
-      ) : null}
-
-      {activeStep === "describe" ? (
-        <section className="project-ai-card" aria-labelledby="project-ai-describe-title">
-          <h2 id="project-ai-describe-title">A. Décrire votre besoin</h2>
-          <p>
-            Aucun paramétrage technique n’est nécessaire. Précisez le type de projet souhaité, ou
-            laissez l’IA vous guider.
-          </p>
-          {!flowId && pendingFlows.length > 0 ? (
-            <div className="project-ai-field">
-              <strong>Reprendre un projet en préparation</strong>
-              {pendingFlows.map((flow) => (
-                <Link
-                  key={flow.flowId}
-                  className="btn ghost"
-                  href={`/projets/nouveau?parcours=${flow.flowId}`}
-                >
-                  {flow.title}
-                </Link>
-              ))}
-            </div>
-          ) : null}
-          <form className="project-ai-field" onSubmit={startFlow}>
-            <label htmlFor="project-ai-request">Décrivez votre projet</label>
-            <textarea
-              id="project-ai-request"
-              rows={6}
-              maxLength={4000}
-              value={request}
-              readOnly={flowId !== null || loading}
-              onChange={(event) => setRequest(event.target.value)}
-              placeholder="Ex. Je vends des produits et je veux gérer les commandes de mes clients inscrits."
-              required
-            />
-            <small>
-              Exemples : boutique avec catalogue et commandes, assistant pour répondre aux clients,
-              suivi d’activité, ou site avec widget assistant.
-            </small>
-            <fieldset
-              disabled={flowId !== null || loading}
-              className="project-ai-options"
-              style={{ border: 0, padding: 0, margin: 0 }}
-            >
-              <legend>Orientation souhaitée (facultatif)</legend>
-              {(
-                [
-                  ["assistant", "Assistant IA"],
-                  ["website", "Site dynamique"],
-                  ["business-monitoring", "Suivi d’activité"],
-                ] as [string, string][]
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  className="project-ai-option"
-                  aria-pressed={orientation === id}
-                  onClick={() => setOrientation(orientation === id ? null : id)}
-                >
-                  <span>
-                    <strong>{label}</strong>
-                    <small>
-                      {orientation === id ? "Sélectionné" : "Cliquer pour guider la préparation"}
-                    </small>
-                  </span>
-                </button>
-              ))}
-            </fieldset>
-            <label>
-              <input
-                type="checkbox"
-                checked={useExistingResources}
-                disabled={flowId !== null || loading}
-                onChange={(event) => setUseExistingResources(event.target.checked)}
-              />{" "}
-              Proposer mes ressources existantes à l’IA
-            </label>
-            {useExistingResources ? (
-              <small>
-                L’IA peut consulter les noms des modèles et vues, les champs et les statuts. Les
-                fiches restent privées.
-              </small>
-            ) : null}
-            <div className="project-ai-actions">
-              <button type="submit" className="btn" disabled={loading}>
-                {flowId
-                  ? "Reprendre la préparation"
-                  : retryAnalysis
-                    ? "Relancer l’analyse"
-                    : "Continuer"}
-              </button>
-              {flowId ? (
-                <button
-                  type="button"
-                  className="btn ghost"
-                  disabled={loading}
-                  onClick={resetToDescribe}
-                >
-                  Réécrire mon besoin
-                </button>
-              ) : null}
-            </div>
-          </form>
-        </section>
-      ) : null}
-
-      {revision?.reviewCapabilities && !state?.project ? (
-        <section className="project-ai-card" aria-labelledby="project-ai-update-title">
-          <h2 id="project-ai-update-title">Actualiser le projet « {revision.brief.name} »</h2>
-          <p>Ce parcours utilise une ancienne liste de fonctionnalités.</p>
-          <ul className="project-ai-list">
-            {(revision.brief.requestedCapabilities?.includes("media") ||
-              framing?.criteria.requiredCapabilities.includes("media")) && <li>{VISUAL_NOTE}</li>}
-            {revision.brief.requestedCapabilities?.includes("webhooks") && (
-              <li>Les envois vers un service externe seront proposés en différé.</li>
-            )}
-            {revision.brief.requestedCapabilities?.includes("notifications") && (
-              <li>Les notifications automatiques seront proposées en différé.</li>
-            )}
-          </ul>
-          <p>
-            Vous pourrez vérifier les changements avant de confirmer. L’actualisation ne consomme
-            aucun token. La préparation suivante utilise l’IA.
-          </p>
-          <div className="project-ai-actions">
+        <p>
+          Vous avez déjà un projet portable ?{" "}
+          <Link href="/liens/importer">Réutiliser un projet existant</Link>
+        </p>
+        <div className="project-ai-actions">
+          {guided && (
             <button
               type="button"
-              className="btn"
-              disabled={loading}
-              onClick={async () => {
-                const next = await post(
-                  "select",
-                  { expectedRevision: revision.number, reviewCapabilities: true },
-                  "Actualisation du projet…",
-                );
-                if (next) {
-                  setSelectedRendering(null);
-                  setViewStep("prepare");
-                }
-              }}
-            >
-              Actualiser mon cadrage
-            </button>
-            <button
-              type="button"
+              aria-expanded={panel}
               className="btn ghost"
-              disabled={loading}
-              onClick={resetToDescribe}
+              onClick={() => setPanel(!panel)}
             >
-              Réécrire mon besoin
+              Mon projet
             </button>
-          </div>
-        </section>
-      ) : null}
-      {activeStep === "prepare" && revision && framing && !revision.reviewCapabilities ? (
-        <>
-          <section className="project-ai-card" aria-labelledby="project-ai-brief-title">
-            <h2 id="project-ai-brief-title">Votre besoin compris</h2>
-            <p>
-              <strong>{revision.brief.name}</strong> — {revision.brief.objective}
-            </p>
-            <p>Public visé : {revision.brief.audience}</p>
-            {framing.intentions.length > 0 ? (
-              <div>
-                <strong>Fonctionnalités prévues</strong>
-                <ul className="project-ai-list">
-                  {framing.intentions.map((intention) => (
-                    <li key={intention}>{intention}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-            {framing.assumptions.includes(VISUAL_NOTE) && <p>{VISUAL_NOTE}</p>}
-            {framing.resourceIntents.length > 0 && (
-              <div>
-                <strong>Ressources prévues</strong>
-                <div>
-                  {framing.resourceIntents.map((intent) => (
-                    <span key={`${intent.kind}:${intent.ref}`} className="project-ai-chip">
-                      {RESOURCE_KIND_LABEL[intent.kind] ?? intent.kind} : {intent.label}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-            <div>
-              <strong>Accès et sécurité</strong>
-              <ul className="project-ai-list">
-                {framing.decisions.map((decision) => (
-                  <li key={JSON.stringify(decision)}>{decisionText(decision)}</li>
-                ))}
-                <li>
-                  Surface : {framing.criteria.surface === "page" ? "Page" : "Widget"} ·
-                  Identification : {framing.criteria.identificationMode}
+          )}
+          <Link
+            href={
+              "/projets/nouveau?mode=" +
+              (guided ? "classic" : "guide") +
+              (flowId ? "&parcours=" + flowId : "")
+            }
+          >
+            {guided ? "Parcours classique" : "Discussion guidée"}
+          </Link>
+        </div>
+      </header>
+      <div className={guided && panel ? "guide-grid" : ""}>
+        {guided ? (
+          <GuidedPanel
+            state={state}
+            journal={journal}
+            pending={loading}
+            show={panel}
+            close={() => setPanel(false)}
+          />
+        ) : (
+          <>
+            {" "}
+            <nav aria-label="Étapes de création du projet">
+              <ol className="project-ai-steps">
+                <li aria-current={activeStep === "describe" ? "step" : undefined}>
+                  A. Décrire mon besoin
                 </li>
-              </ul>
-            </div>
-            {framing.unsupportedPromises.length > 0 ? (
-              <div className="project-ai-alert">
-                <strong>
-                  {partial
-                    ? "Fonctionnalités non prises en charge dans cette version"
-                    : "Fonctionnalités non réalisables"}
-                </strong>
-                <ul className="project-ai-list">
-                  {framing.unsupportedPromises.map((entry) => (
-                    <li key={entry.requested}>
-                      <strong>{entry.requested}</strong> — {entry.reason}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-            {revision.changes.length > 0 && state?.status !== "confirmed" ? (
-              <details>
-                <summary>Modifications proposées par rapport au cadrage précédent</summary>
-                <ul className="project-ai-list">
-                  {revision.changes.slice(0, 20).map((change) => (
-                    <li key={JSON.stringify(change)}>
-                      {change.action === "added"
-                        ? "Ajout"
-                        : change.action === "removed"
-                          ? "Retrait"
-                          : "Mise à jour"}{" "}
-                      : {change.kind}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            ) : null}
-          </section>
-
-          {framing.openQuestions.length > 0 ? (
-            <section className="project-ai-card" aria-labelledby="project-ai-questions-title">
-              <h2 id="project-ai-questions-title">Préciser votre besoin</h2>
-              {framing.openQuestions.map((question) => (
-                <div key={question.id} className="project-ai-field">
-                  <p>
-                    <strong>{question.question}</strong>
-                    <br />
-                    <small>{question.why}</small>
-                  </p>
-                  {question.options !== undefined && question.options.length > 0 ? (
-                    <div className="project-ai-options">
-                      {question.options.map((option) => (
-                        <button
-                          key={option.id}
-                          type="button"
-                          className="project-ai-option"
-                          disabled={loading}
-                          onClick={() => void chooseOption(question.id, option.id)}
-                        >
-                          <span>
-                            <strong>{option.label}</strong>
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
-                  <label htmlFor={`project-ai-answer-${question.id}`}>
-                    Votre réponse (français ou malagasy)
-                  </label>
-                  <textarea
-                    id={`project-ai-answer-${question.id}`}
-                    rows={3}
-                    value={answers[question.id] ?? ""}
-                    onChange={(event) =>
-                      setAnswers((current) => ({ ...current, [question.id]: event.target.value }))
-                    }
-                  />
-                  <div className="project-ai-actions">
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={loading}
-                      onClick={() => void sendAnswer(question.id)}
-                    >
-                      Envoyer ma réponse
-                    </button>
-                  </div>
+                <li aria-current={activeStep === "prepare" ? "step" : undefined}>
+                  B. Préparer mon projet
+                </li>
+                <li aria-current={activeStep === "create" ? "step" : undefined}>
+                  C. Créer mon projet
+                </li>
+              </ol>
+            </nav>
+            {journal}
+          </>
+        )}
+        <div className="guide-thread">
+          {guided && state?.request && (
+            <div ref={historyRef} className="guide-turns">
+              <p className="guide-user">{state.request}</p>
+              {revision?.guided?.turns.map((turn, i, all) => (
+                <div
+                  key={JSON.stringify([
+                    turn,
+                    all.slice(0, i).filter((t) => t.answer === turn.answer).length,
+                  ])}
+                >
+                  <p>{turn.question}</p>
+                  <p className="guide-user">{turn.answer}</p>
                 </div>
               ))}
-            </section>
+            </div>
+          )}
+          <div aria-live="polite" className={error ? "project-ai-error" : undefined}>
+            {error ? <p role="alert">{error}</p> : null}
+            {repairFailure !== null ? (
+              <section className="project-ai-repair" aria-label="Analyse de l’échec">
+                <h3>Analyse de l’échec</h3>
+                <p>{repairFailure.summary}</p>
+                {repairFailure.rootCauses.map((cause) => (
+                  <p key={`${cause.category}:${cause.cause}`}>
+                    <strong>{cause.category} :</strong> {cause.cause}
+                  </p>
+                ))}
+                <p>
+                  <strong>À faire au prochain essai :</strong>{" "}
+                  {repairFailure.mustDoOnRetry.join(" ")}
+                </p>
+                <p>
+                  <strong>À éviter :</strong> {repairFailure.mustNotDoOnRetry.join(" ")}
+                </p>
+                {lastRetry !== null ? (
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={loading}
+                    onClick={() => void retryWithRepair()}
+                  >
+                    {lastRetry?.path === "compose"
+                      ? "Régénérer (appel IA payant)"
+                      : "Réessayer en tenant compte de l’analyse"}
+                  </button>
+                ) : null}
+              </section>
+            ) : null}
+          </div>
+          {loading && !timeline.runs.length ? (
+            <p role="status" className="project-ai-alert">
+              {loadingLabel ?? "Traitement…"}
+            </p>
           ) : null}
 
-          {framing.feasibility === "unsupported" ? (
-            <button type="button" className="btn" onClick={resetToDescribe}>
-              Réécrire mon besoin
-            </button>
-          ) : framing.openQuestions.length === 0 && revision.status === "proposed" ? (
-            <section className="project-ai-card" aria-labelledby="project-ai-confirm-title">
-              <h2 id="project-ai-confirm-title">Confirmer le cadrage</h2>
+          {activeStep === "describe" ? (
+            <section className="project-ai-card" aria-labelledby="project-ai-describe-title">
+              <h2 id="project-ai-describe-title">A. Décrire votre besoin</h2>
               <p>
-                Les questions sont traitées. Confirmez le cadrage pour passer à la préparation du
-                projet. Toute modification ultérieure exigera une nouvelle confirmation.
+                Aucun paramétrage technique n’est nécessaire. Précisez le type de projet souhaité,
+                ou laissez l’IA vous guider.
               </p>
-              {partial ? (
+              {!flowId && pendingFlows.length > 0 ? (
+                <div className="project-ai-field">
+                  <strong>Reprendre un projet en préparation</strong>
+                  {pendingFlows.map((flow) => (
+                    <Link
+                      key={flow.flowId}
+                      className="btn ghost"
+                      href={`/projets/nouveau?parcours=${flow.flowId}${mode}`}
+                    >
+                      {flow.title}
+                    </Link>
+                  ))}
+                </div>
+              ) : null}
+              <form className="project-ai-field" onSubmit={startFlow}>
+                <label htmlFor="project-ai-request">Décrivez votre projet</label>
+                <textarea
+                  id="project-ai-request"
+                  rows={6}
+                  maxLength={4000}
+                  value={request}
+                  readOnly={flowId !== null || loading}
+                  onChange={(event) => setRequest(event.target.value)}
+                  placeholder="Ex. Je vends des produits et je veux gérer les commandes de mes clients inscrits."
+                  required
+                />
+                <small>
+                  Exemples : boutique avec catalogue et commandes, assistant pour répondre aux
+                  clients, suivi d’activité, ou site avec widget assistant.
+                </small>
+                <fieldset
+                  disabled={flowId !== null || loading}
+                  className="project-ai-options"
+                  style={{ border: 0, padding: 0, margin: 0 }}
+                >
+                  <legend>Orientation souhaitée (facultatif)</legend>
+                  {(
+                    [
+                      ["assistant", "Assistant IA"],
+                      ["website", "Site dynamique"],
+                      ["business-monitoring", "Suivi d’activité"],
+                    ] as [string, string][]
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className="project-ai-option"
+                      aria-pressed={orientation === id}
+                      onClick={() => setOrientation(orientation === id ? null : id)}
+                    >
+                      <span>
+                        <strong>{label}</strong>
+                        <small>
+                          {orientation === id
+                            ? "Sélectionné"
+                            : "Cliquer pour guider la préparation"}
+                        </small>
+                      </span>
+                    </button>
+                  ))}
+                </fieldset>
                 <label>
                   <input
                     type="checkbox"
-                    checked={acceptedDeferred}
-                    onChange={(event) => setAcceptedDeferred(event.target.checked)}
+                    checked={useExistingResources}
+                    disabled={flowId !== null || loading}
+                    onChange={(event) => setUseExistingResources(event.target.checked)}
                   />{" "}
-                  J’accepte explicitement que les fonctionnalités différées ci-dessus ne soient pas
-                  incluses dans cette version.
+                  Proposer mes ressources existantes à l’IA
                 </label>
-              ) : null}
+                {useExistingResources ? (
+                  <small>
+                    L’IA peut consulter les noms des modèles et vues, les champs et les statuts. Les
+                    fiches restent privées.
+                  </small>
+                ) : null}
+                <div className="project-ai-actions">
+                  <button type="submit" className="btn" disabled={loading}>
+                    {flowId
+                      ? "Reprendre la préparation"
+                      : retryAnalysis
+                        ? "Relancer l’analyse"
+                        : "Continuer"}
+                  </button>
+                  {flowId ? (
+                    <button
+                      type="button"
+                      className="btn ghost"
+                      disabled={loading}
+                      onClick={resetToDescribe}
+                    >
+                      Réécrire mon besoin
+                    </button>
+                  ) : null}
+                </div>
+              </form>
+            </section>
+          ) : null}
+
+          {revision?.reviewCapabilities && !state?.project ? (
+            <section className="project-ai-card" aria-labelledby="project-ai-update-title">
+              <h2 id="project-ai-update-title">Actualiser le projet « {revision.brief.name} »</h2>
+              <p>Ce parcours utilise une ancienne liste de fonctionnalités.</p>
+              <ul className="project-ai-list">
+                {(revision.brief.requestedCapabilities?.includes("media") ||
+                  framing?.criteria.requiredCapabilities.includes("media")) && (
+                  <li>{VISUAL_NOTE}</li>
+                )}
+                {revision.brief.requestedCapabilities?.includes("webhooks") && (
+                  <li>Les envois vers un service externe seront proposés en différé.</li>
+                )}
+                {revision.brief.requestedCapabilities?.includes("notifications") && (
+                  <li>Les notifications automatiques seront proposées en différé.</li>
+                )}
+              </ul>
+              <p>
+                Vous pourrez vérifier les changements avant de confirmer. L’actualisation ne
+                consomme aucun token. La préparation suivante utilise l’IA.
+              </p>
               <div className="project-ai-actions">
                 <button
                   type="button"
                   className="btn"
-                  disabled={loading || !canConfirm}
-                  onClick={() => void confirmRevision()}
+                  disabled={loading}
+                  onClick={async () => {
+                    const next = await post(
+                      "select",
+                      { expectedRevision: revision.number, reviewCapabilities: true },
+                      "Actualisation du projet…",
+                    );
+                    if (next) {
+                      setSelectedRendering(null);
+                      setViewStep("prepare");
+                    }
+                  }}
                 >
-                  Confirmer le cadrage
+                  Actualiser mon cadrage
                 </button>
                 <button
                   type="button"
@@ -1025,203 +1080,264 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
               </div>
             </section>
           ) : null}
-        </>
-      ) : null}
-
-      {activeStep === "create" && revision && framing && !revision.reviewCapabilities ? (
-        <>
-          {state?.status === "creating" ? (
-            <section className="project-ai-card">
-              <p>La création précédente doit être vérifiée avant toute nouvelle tentative.</p>
-              <button
-                type="button"
-                className="btn ghost"
-                disabled={loading}
-                onClick={() => void loadFlow(state.flowId)}
-              >
-                Actualiser
-              </button>
-            </section>
-          ) : null}
-          {!state?.project && state?.status !== "creating" ? (
-            <section className="project-ai-card" aria-labelledby="project-ai-rendering-title">
-              <h2 id="project-ai-rendering-title" tabIndex={-1}>
-                Choisir le rendu du projet
-              </h2>
-              <p>
-                Le rendu natif crée un assistant simple ONIR-CMS sans modèle visuel. Un modèle
-                visuel permet une présentation personnalisée ; un widget nécessite un modèle visuel.
-              </p>
-              <fieldset className="project-ai-options" style={{ border: 0, padding: 0, margin: 0 }}>
-                <legend>Choix du rendu</legend>
-                <label className="project-ai-version-option">
-                  <input
-                    type="checkbox"
-                    checked={latestVersionsOnly}
-                    disabled={loading || templateLoading}
-                    onChange={(event) => void toggleLatestVersions(event.target.checked)}
-                  />{" "}
-                  Afficher uniquement les dernières versions des templates de même nom
+          {guided &&
+            revision &&
+            !revision.reviewCapabilities &&
+            !pendingQuestion &&
+            !state?.project &&
+            state?.status !== "creating" && (
+              <details className="project-ai-card">
+                <summary>Préciser ou modifier mon besoin</summary>
+                <p>
+                  Votre proposition sera révisée et devra être confirmée à nouveau. Cette réponse
+                  utilise l’IA.
+                </p>
+                <label className="project-ai-field">
+                  Votre message
+                  <textarea
+                    rows={2}
+                    maxLength={2000}
+                    value={free}
+                    onChange={(e) => setAnswers({ ...answers, [GUIDED_MESSAGE]: e.target.value })}
+                  />
                 </label>
-                {templateOptions.map((template) => {
-                  const selected =
-                    selectedRendering?.mode === "template" &&
-                    selectedRendering.key === template.key &&
-                    selectedRendering.publisherId === template.publisherId &&
-                    selectedRendering.version === template.version;
-                  return (
-                    <button
-                      key={`${template.publisherId}/${template.key}@${template.version}`}
-                      type="button"
-                      className="project-ai-option"
-                      aria-pressed={selected}
-                      disabled={!template.selectable || loading || templateLoading}
-                      onClick={() => {
-                        setConfirmedToken(null);
-                        setSelectedRendering({
-                          mode: "template",
-                          publisherId: template.publisherId,
-                          key: template.key,
-                          version: template.version,
-                        });
-                      }}
-                    >
-                      <span>
-                        <strong>
-                          {template.name} ({template.version})
-                        </strong>
-                        <small>{template.description || "Modèle visuel disponible"}</small>
-                        <small>
-                          {template.state}
-                          {template.selectableHint ? ` — ${template.selectableHint}` : ""}
-                          {template.installationRequired && template.selectable
-                            ? " — installation explicite au moment de la création"
-                            : ""}
-                        </small>
-                      </span>
-                    </button>
-                  );
-                })}
-                {templatePageInfo && templatePageInfo.total > templatePageInfo.pageSize ? (
-                  <nav
-                    className="project-ai-pagination"
-                    aria-label="Pagination des modèles visuels"
-                  >
-                    <button
-                      type="button"
-                      className="btn ghost"
-                      disabled={loading || templateLoading || templatePageIndex === 0}
-                      onClick={() => void previousTemplatePage()}
-                    >
-                      Précédent
-                    </button>
-                    <span>
-                      Page {templatePageIndex + 1} sur{" "}
-                      {Math.max(1, Math.ceil(templatePageInfo.total / templatePageInfo.pageSize))} —{" "}
-                      {templatePageInfo.total} modèles
-                    </span>
-                    <button
-                      type="button"
-                      className="btn ghost"
-                      disabled={loading || templateLoading || !templatePageInfo.hasMore}
-                      onClick={() => void nextTemplatePage()}
-                    >
-                      Suivant
-                    </button>
-                  </nav>
-                ) : null}
                 <button
+                  className="btn"
                   type="button"
-                  className="project-ai-option"
-                  aria-pressed={selectedRendering?.mode === "native"}
-                  disabled={!revision.nativeRendering.available || loading}
-                  onClick={() => {
-                    setConfirmedToken(null);
-                    setSelectedRendering({ mode: "native" });
-                  }}
+                  disabled={loading || !!edits || !free.trim()}
+                  onClick={() => void sendAnswer(GUIDED_MESSAGE)}
                 >
-                  <span>
-                    <strong>Rendu natif ONIR-CMS (sans modèle visuel)</strong>
-                    <small>
-                      {revision.nativeRendering.available
-                        ? "Assistant simple avec le rendu natif, sans installation de Starter."
-                        : (revision.nativeRendering.reason ?? "Indisponible pour ce besoin.")}
-                    </small>
-                  </span>
+                  Envoyer la précision
                 </button>
-              </fieldset>
-              {!matchesComposition || state?.composition?.retryDraft ? (
-                <div className="project-ai-actions">
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={
-                      loading || selectedRendering === null || revision.status !== "confirmed"
-                    }
-                    onClick={() => void composeAndPrepare()}
-                  >
-                    {matchesComposition
-                      ? "Réessayer la préparation (appel IA payant)"
-                      : "Préparer mon projet"}
-                  </button>
-                  {revision.status !== "confirmed" ? (
-                    <span>Confirmez d’abord le cadrage à l’étape B.</span>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="btn ghost"
-                    disabled={loading}
-                    onClick={resetToDescribe}
-                  >
-                    Réécrire mon besoin
-                  </button>
+              </details>
+            )}
+          {activeStep === "prepare" && revision && framing && !revision.reviewCapabilities ? (
+            <>
+              <section className="project-ai-card" aria-labelledby="project-ai-brief-title">
+                <h2 id="project-ai-brief-title">Votre besoin compris</h2>
+                <p>
+                  <strong>{revision.brief.name}</strong> — {revision.brief.objective}
+                </p>
+                <p>Public visé : {revision.brief.audience}</p>
+                {framing.intentions.length > 0 ? (
+                  <div>
+                    <strong>Fonctionnalités prévues</strong>
+                    <ul className="project-ai-list">
+                      {framing.intentions.map((intention) => (
+                        <li key={intention}>{intention}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+                {framing.assumptions.includes(VISUAL_NOTE) && <p>{VISUAL_NOTE}</p>}
+                {framing.resourceIntents.length > 0 && (
+                  <div>
+                    <strong>Ressources prévues</strong>
+                    <div>
+                      {framing.resourceIntents.map((intent) => (
+                        <span key={`${intent.kind}:${intent.ref}`} className="project-ai-chip">
+                          {RESOURCE_KIND_LABEL[intent.kind] ?? intent.kind} : {intent.label}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <div>
+                  <strong>Accès et sécurité</strong>
+                  <ul className="project-ai-list">
+                    {framing.decisions.map((decision) => (
+                      <li key={JSON.stringify(decision)}>{decisionText(decision)}</li>
+                    ))}
+                    <li>
+                      Surface : {framing.criteria.surface === "page" ? "Page" : "Widget"} ·
+                      Identification : {framing.criteria.identificationMode}
+                    </li>
+                  </ul>
                 </div>
-              ) : null}
-              {matchesComposition && state?.composition?.blockers.length ? (
-                <div className="project-ai-alert" role="alert">
-                  {state.composition.collectionOptions?.length ? (
-                    <fieldset disabled={loading}>
-                      <legend>Quelle fiche doit recevoir les demandes ?</legend>
-                      <p>
-                        Conservez ce rendu et le cadrage. Seule la fiche choisie recevra les
-                        demandes. Les autres modèles restent dans votre projet. Aucun nouvel appel
-                        IA.
-                      </p>
-                      <div className="project-ai-actions">
-                        {state.composition.collectionOptions.map((option) => (
+                {framing.unsupportedPromises.length > 0 ? (
+                  <div className="project-ai-alert">
+                    <strong>
+                      {partial
+                        ? "Fonctionnalités non prises en charge dans cette version"
+                        : "Fonctionnalités non réalisables"}
+                    </strong>
+                    <ul className="project-ai-list">
+                      {framing.unsupportedPromises.map((entry) => (
+                        <li key={entry.requested}>
+                          <strong>{entry.requested}</strong> — {entry.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+                {revision.changes.length > 0 && state?.status !== "confirmed" ? (
+                  <details>
+                    <summary>Modifications proposées par rapport au cadrage précédent</summary>
+                    <ul className="project-ai-list">
+                      {revision.changes.slice(0, 20).map((change) => (
+                        <li key={JSON.stringify(change)}>
+                          {change.action === "added"
+                            ? "Ajout"
+                            : change.action === "removed"
+                              ? "Retrait"
+                              : "Mise à jour"}{" "}
+                          : {change.kind}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : null}
+              </section>
+
+              {framing.openQuestions.length > 0 ? (
+                <section className="project-ai-card" aria-labelledby="project-ai-questions-title">
+                  <h2 id="project-ai-questions-title">Préciser votre besoin</h2>
+                  {(guided ? framing.openQuestions.slice(0, 1) : framing.openQuestions).map(
+                    (question) => (
+                      <div key={question.id} className="project-ai-field">
+                        <p>
+                          <strong>{question.question}</strong>
+                          <br />
+                          <small>{question.why}</small>
+                        </p>
+                        {question.options !== undefined && question.options.length > 0 ? (
+                          <div className="project-ai-options">
+                            {question.options.map((option) => (
+                              <button
+                                key={option.id}
+                                type="button"
+                                className="project-ai-option"
+                                disabled={loading}
+                                onClick={() => void chooseOption(question.id, option.id)}
+                              >
+                                <span>
+                                  <strong>{option.label}</strong>
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        ) : null}
+                        <label htmlFor={`project-ai-answer-${question.id}`}>
+                          Votre réponse (français ou malagasy)
+                        </label>
+                        <textarea
+                          id={`project-ai-answer-${question.id}`}
+                          rows={3}
+                          value={answers[question.id] ?? ""}
+                          onChange={(event) =>
+                            setAnswers((current) => ({
+                              ...current,
+                              [question.id]: event.target.value,
+                            }))
+                          }
+                        />
+                        <div className="project-ai-actions">
                           <button
                             type="button"
                             className="btn"
-                            key={option.key}
-                            onClick={() => void composeAndPrepare(option.key)}
+                            disabled={loading}
+                            onClick={() => void sendAnswer(question.id)}
                           >
-                            Utiliser « {option.label} »
+                            Envoyer ma réponse
                           </button>
-                        ))}
+                        </div>
                       </div>
-                    </fieldset>
-                  ) : (
-                    <>
-                      <strong>Votre préparation est conservée.</strong>
-                      <ul className="project-ai-list">
-                        {state.composition.blockers.map((blocker) => (
-                          <li key={blocker}>{blocker}</li>
-                        ))}
-                      </ul>
-                    </>
+                    ),
                   )}
+                </section>
+              ) : null}
+
+              {guided && !pendingQuestion && framing.feasibility !== "unsupported" && (
+                <section className="project-ai-card">
+                  <h2>Quelle présentation préférez-vous ?</h2>
+                  {renderings}
+                  {presentation && <p>Choix enregistré · {presentation.name}</p>}
+                  {presentation && presentation.fields.length > 0 && (
+                    <details>
+                      <summary>Personnaliser les textes (facultatif)</summary>
+                      <p>Un changement de modèle remplace les textes propres à la présentation.</p>
+                      {presentation.fields.map((f) => (
+                        <label className="project-ai-field" key={f.key}>
+                          {f.label}
+                          <textarea
+                            rows={f.multiline ? 3 : 1}
+                            disabled={loading}
+                            maxLength={f.limit}
+                            value={(edits ?? presentation.values)[f.key] ?? ""}
+                            placeholder="Laisser le moteur proposer le texte"
+                            onChange={(e) => {
+                              const next = { ...(edits ?? presentation.values) };
+                              if (e.target.value) next[f.key] = e.target.value;
+                              else delete next[f.key];
+                              setEdits(next);
+                            }}
+                          />
+                        </label>
+                      ))}
+                      {edits && (
+                        <div className="project-ai-actions">
+                          <button
+                            type="button"
+                            className="btn"
+                            disabled={loading}
+                            onClick={() =>
+                              void post(
+                                "select",
+                                {
+                                  expectedRevision: revision.number,
+                                  presentation: presentation.rendering,
+                                  values: edits,
+                                },
+                                "Enregistrement…",
+                              )
+                            }
+                          >
+                            Enregistrer les textes
+                          </button>
+                          <button
+                            type="button"
+                            className="btn ghost"
+                            disabled={loading}
+                            onClick={() => setEdits(null)}
+                          >
+                            Annuler
+                          </button>
+                        </div>
+                      )}
+                    </details>
+                  )}
+                </section>
+              )}
+              {framing.feasibility === "unsupported" ? (
+                <button type="button" className="btn" onClick={resetToDescribe}>
+                  Réécrire mon besoin
+                </button>
+              ) : framing.openQuestions.length === 0 && revision.status === "proposed" ? (
+                <section className="project-ai-card" aria-labelledby="project-ai-confirm-title">
+                  <h2 id="project-ai-confirm-title">Confirmer le cadrage</h2>
+                  <p>
+                    Les questions sont traitées. Confirmez le cadrage pour passer à la préparation
+                    du projet. Toute modification ultérieure exigera une nouvelle confirmation.
+                  </p>
+                  {partial ? (
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={acceptedDeferred}
+                        onChange={(event) => setAcceptedDeferred(event.target.checked)}
+                      />{" "}
+                      J’accepte explicitement que les fonctionnalités différées ci-dessus ne soient
+                      pas incluses dans cette version.
+                    </label>
+                  ) : null}
                   <div className="project-ai-actions">
                     <button
                       type="button"
                       className="btn"
-                      disabled={loading}
-                      onClick={() => {
-                        setSelectedRendering(null);
-                        setConfirmedToken(null);
-                        document.getElementById("project-ai-rendering-title")?.focus();
-                      }}
+                      disabled={loading || !canConfirm || !!edits || !!free.trim()}
+                      onClick={() => void confirmRevision()}
                     >
-                      Changer de modèle visuel
+                      Confirmer le cadrage
                     </button>
                     <button
                       type="button"
@@ -1232,172 +1348,309 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
                       Réécrire mon besoin
                     </button>
                   </div>
-                </div>
+                </section>
               ) : null}
-            </section>
+            </>
           ) : null}
 
-          {state?.composition?.ready &&
-          matchesComposition &&
-          !state.project &&
-          state.status !== "creating" ? (
-            <section className="project-ai-card" aria-labelledby="project-ai-summary-title">
-              <h2 id="project-ai-summary-title">Vérifier le projet préparé</h2>
-              {(state.composition.resources.models.length > 0 ||
-                state.composition.resources.reusedModels.length > 0 ||
-                state.composition.resources.views.length > 0) && (
-                <div>
-                  <strong>Ressources prévues</strong>
-                  <div>
-                    {state.composition.resources.models.map((model) => (
-                      <span key={model} className="project-ai-chip">
-                        Modèle : {model}
-                      </span>
-                    ))}
-                    {state.composition.resources.reusedModels.map((model) => (
-                      <span key={`reuse-${model}`} className="project-ai-chip">
-                        Réutilisé : {model}
-                      </span>
-                    ))}
-                    {state.composition.resources.views.map((view) => (
-                      <span key={view} className="project-ai-chip">
-                        Vue : {view}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {state.plan?.status === "choices_required" ? (
-                <div>
-                  <strong>Choix restants</strong>
-                  {state.plan.choices.map((choice) => (
-                    <fieldset
-                      key={choice.key}
-                      style={{ border: 0, padding: 0, margin: "0 0 .75rem" }}
-                    >
-                      <legend>{choice.subject}</legend>
-                      <div className="project-ai-actions">
-                        {choice.options.map((option) => {
-                          const selected =
-                            (choiceActions[choice.key] ?? choice.options[0]?.action) ===
-                            option.action;
-                          return (
-                            <button
-                              key={option.action}
-                              type="button"
-                              className="btn"
-                              aria-pressed={selected}
-                              onClick={() =>
-                                setChoiceActions((current) => ({
-                                  ...current,
-                                  [choice.key]: option.action,
-                                }))
-                              }
-                            >
-                              {option.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </fieldset>
-                  ))}
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={loading}
-                    onClick={() => void submitChoices()}
-                  >
-                    Valider ces choix
-                  </button>
-                </div>
-              ) : state.plan?.status === "plan_ready" ? (
-                <div>
-                  <strong>Récapitulatif final</strong>
-                  <ul className="project-ai-list">
-                    {state.plan.summary.map((line) => (
-                      <li key={line}>{line}</li>
-                    ))}
-                  </ul>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={confirmedPlan}
-                      onChange={(event) =>
-                        setConfirmedToken(event.target.checked ? state.stateToken : null)
-                      }
-                    />{" "}
-                    Je confirme que ce récapitulatif correspond à mon projet. Le projet sera créé
-                    inactif ; son activation restera explicite.
-                  </label>
-                  <div className="project-ai-actions">
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={loading || !confirmedPlan}
-                      onClick={() => void commit()}
-                    >
-                      Confirmer et créer le projet
-                    </button>
-                    <button
-                      type="button"
-                      className="btn ghost"
-                      disabled={loading}
-                      onClick={() => void loadFlow(state.flowId)}
-                    >
-                      Actualiser
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="project-ai-actions">
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={loading}
-                    onClick={() =>
-                      void post("resolve", { choices: [] }, "Vérification des dépendances…")
-                    }
-                  >
-                    Vérifier les dépendances
-                  </button>
+          {activeStep === "create" && revision && framing && !revision.reviewCapabilities ? (
+            <>
+              {state?.status === "creating" ? (
+                <section className="project-ai-card">
+                  <p>La création précédente doit être vérifiée avant toute nouvelle tentative.</p>
                   <button
                     type="button"
                     className="btn ghost"
                     disabled={loading}
-                    onClick={resetToDescribe}
+                    onClick={() => void loadFlow(state.flowId)}
                   >
-                    Réécrire mon besoin
+                    Actualiser
                   </button>
-                </div>
-              )}
-            </section>
-          ) : null}
+                </section>
+              ) : null}
+              {!state?.project && state?.status !== "creating" ? (
+                <section className="project-ai-card" aria-labelledby="project-ai-rendering-title">
+                  <h2 id="project-ai-rendering-title" tabIndex={-1}>
+                    {guided && presentation
+                      ? "Présentation du projet"
+                      : "Choisir le rendu du projet"}
+                  </h2>
+                  {guided &&
+                  presentation &&
+                  sameRendering(selectedRendering, presentation.rendering) ? (
+                    <details>
+                      <summary>{presentation.name} · Voir les autres présentations</summary>
+                      {renderings}
+                      <p>
+                        Les textes personnalisés ne s’appliquent qu’au modèle choisi lors du
+                        cadrage.
+                      </p>
+                    </details>
+                  ) : (
+                    renderings
+                  )}
+                  {guided && matchesComposition && state?.composition?.ready && !state.plan && (
+                    <button
+                      className="btn"
+                      type="button"
+                      disabled={loading}
+                      onClick={() =>
+                        void post("resolve", { choices: [] }, "Vérification des dépendances…")
+                      }
+                    >
+                      Revérifier le plan sans appel IA
+                    </button>
+                  )}
+                  {!matchesComposition || state?.composition?.retryDraft ? (
+                    <div className="project-ai-actions">
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={
+                          loading || selectedRendering === null || revision.status !== "confirmed"
+                        }
+                        onClick={() => void composeAndPrepare()}
+                      >
+                        {matchesComposition
+                          ? "Réessayer la préparation (appel IA payant)"
+                          : "Préparer mon projet"}
+                      </button>
+                      {revision.status !== "confirmed" ? (
+                        <span>Confirmez d’abord le cadrage à l’étape B.</span>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="btn ghost"
+                        disabled={loading}
+                        onClick={resetToDescribe}
+                      >
+                        Réécrire mon besoin
+                      </button>
+                    </div>
+                  ) : null}
+                  {matchesComposition && state?.composition?.blockers.length ? (
+                    <div className="project-ai-alert" role="alert">
+                      {state.composition.collectionOptions?.length ? (
+                        <fieldset disabled={loading}>
+                          <legend>Quelle fiche doit recevoir les demandes ?</legend>
+                          <p>
+                            Conservez ce rendu et le cadrage. Seule la fiche choisie recevra les
+                            demandes. Les autres modèles restent dans votre projet. Aucun nouvel
+                            appel IA.
+                          </p>
+                          <div className="project-ai-actions">
+                            {state.composition.collectionOptions.map((option) => (
+                              <button
+                                type="button"
+                                className="btn"
+                                key={option.key}
+                                onClick={() => void composeAndPrepare(option.key)}
+                              >
+                                Utiliser « {option.label} »
+                              </button>
+                            ))}
+                          </div>
+                        </fieldset>
+                      ) : (
+                        <>
+                          <strong>Votre préparation est conservée.</strong>
+                          <ul className="project-ai-list">
+                            {state.composition.blockers.map((blocker) => (
+                              <li key={blocker}>{blocker}</li>
+                            ))}
+                          </ul>
+                        </>
+                      )}
+                      <div className="project-ai-actions">
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={loading}
+                          onClick={() => {
+                            setSelectedRendering(null);
+                            setConfirmedToken(null);
+                            document.getElementById("project-ai-rendering-title")?.focus();
+                          }}
+                        >
+                          Changer de modèle visuel
+                        </button>
+                        <button
+                          type="button"
+                          className="btn ghost"
+                          disabled={loading}
+                          onClick={resetToDescribe}
+                        >
+                          Réécrire mon besoin
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </section>
+              ) : null}
 
-          {state?.project ? (
-            <section
-              className="project-ai-card project-ai-success"
-              aria-labelledby="project-ai-done-title"
-            >
-              <h2 id="project-ai-done-title">Votre projet est créé</h2>
-              <p>
-                Le projet a été créé inactif. Vous pouvez maintenant le configurer, le tester ou
-                l’activer depuis les pages existantes.
-              </p>
-              <div className="project-ai-actions">
-                <Link className="btn" href={state.project.previewPath}>
-                  Tester le projet
-                </Link>
-                <Link className="btn" href={state.project.configurationPath}>
-                  Configurer le projet
-                </Link>
-                <Link className="btn ghost" href={state.project.activationPath}>
-                  Gérer l’activation
-                </Link>
-              </div>
-            </section>
+              {state?.composition?.ready &&
+              matchesComposition &&
+              !state.project &&
+              state.status !== "creating" ? (
+                <section className="project-ai-card" aria-labelledby="project-ai-summary-title">
+                  <h2 id="project-ai-summary-title">Vérifier le projet préparé</h2>
+                  {(state.composition.resources.models.length > 0 ||
+                    state.composition.resources.reusedModels.length > 0 ||
+                    state.composition.resources.views.length > 0) && (
+                    <div>
+                      <strong>Ressources prévues</strong>
+                      <div>
+                        {state.composition.resources.models.map((model) => (
+                          <span key={model} className="project-ai-chip">
+                            Modèle : {model}
+                          </span>
+                        ))}
+                        {state.composition.resources.reusedModels.map((model) => (
+                          <span key={`reuse-${model}`} className="project-ai-chip">
+                            Réutilisé : {model}
+                          </span>
+                        ))}
+                        {state.composition.resources.views.map((view) => (
+                          <span key={view} className="project-ai-chip">
+                            Vue : {view}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {state.plan?.status === "choices_required" ? (
+                    <div>
+                      <strong>Choix restants</strong>
+                      {state.plan.choices.map((choice) => (
+                        <fieldset
+                          key={choice.key}
+                          style={{ border: 0, padding: 0, margin: "0 0 .75rem" }}
+                        >
+                          <legend>{choice.subject}</legend>
+                          <div className="project-ai-actions">
+                            {choice.options.map((option) => {
+                              const selected =
+                                (choiceActions[choice.key] ?? choice.options[0]?.action) ===
+                                option.action;
+                              return (
+                                <button
+                                  key={option.action}
+                                  type="button"
+                                  className="btn"
+                                  aria-pressed={selected}
+                                  onClick={() =>
+                                    setChoiceActions((current) => ({
+                                      ...current,
+                                      [choice.key]: option.action,
+                                    }))
+                                  }
+                                >
+                                  {option.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </fieldset>
+                      ))}
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={loading}
+                        onClick={() => void submitChoices()}
+                      >
+                        Valider ces choix
+                      </button>
+                    </div>
+                  ) : state.plan?.status === "plan_ready" ? (
+                    <div>
+                      <strong>Récapitulatif final</strong>
+                      <ul className="project-ai-list">
+                        {state.plan.summary.map((line) => (
+                          <li key={line}>{line}</li>
+                        ))}
+                      </ul>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={confirmedPlan}
+                          onChange={(event) =>
+                            setConfirmedToken(event.target.checked ? state.stateToken : null)
+                          }
+                        />{" "}
+                        Je confirme que ce récapitulatif correspond à mon projet. Le projet sera
+                        créé inactif ; son activation restera explicite.
+                      </label>
+                      <div className="project-ai-actions">
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={loading || !confirmedPlan}
+                          onClick={() => void commit()}
+                        >
+                          Confirmer et créer le projet
+                        </button>
+                        <button
+                          type="button"
+                          className="btn ghost"
+                          disabled={loading}
+                          onClick={() => void loadFlow(state.flowId)}
+                        >
+                          Actualiser
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="project-ai-actions">
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={loading}
+                        onClick={() =>
+                          void post("resolve", { choices: [] }, "Vérification des dépendances…")
+                        }
+                      >
+                        Vérifier les dépendances
+                      </button>
+                      <button
+                        type="button"
+                        className="btn ghost"
+                        disabled={loading}
+                        onClick={resetToDescribe}
+                      >
+                        Réécrire mon besoin
+                      </button>
+                    </div>
+                  )}
+                </section>
+              ) : null}
+
+              {state?.project ? (
+                <section
+                  className="project-ai-card project-ai-success"
+                  aria-labelledby="project-ai-done-title"
+                >
+                  <h2 id="project-ai-done-title">Votre projet est créé</h2>
+                  <p>
+                    Le projet a été créé inactif. Vous pouvez maintenant le configurer, le tester ou
+                    l’activer depuis les pages existantes.
+                  </p>
+                  <div className="project-ai-actions">
+                    <Link className="btn" href={state.project.previewPath}>
+                      Tester le projet
+                    </Link>
+                    <Link className="btn" href={state.project.configurationPath}>
+                      Configurer le projet
+                    </Link>
+                    <Link className="btn ghost" href={state.project.activationPath}>
+                      Gérer l’activation
+                    </Link>
+                  </div>
+                </section>
+              ) : null}
+            </>
           ) : null}
-        </>
-      ) : null}
+        </div>
+      </div>
     </div>
   );
 }

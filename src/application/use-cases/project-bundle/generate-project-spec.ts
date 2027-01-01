@@ -1,6 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { type Actor, assertCan, organizationOf } from "@/application/actor";
-import { AiQuotaExceededError, BadGatewayError, ValidationError } from "@/application/errors";
+import {
+  AiQuotaExceededError,
+  BadGatewayError,
+  ConflictError,
+  ValidationError,
+} from "@/application/errors";
 import type { ProjectCreationRevisionStore } from "@/application/ports/project-creation-revision-store";
 import type {
   ProjectSpecGenerationStore,
@@ -926,6 +931,17 @@ export async function generateProjectSpec(
     templateContext = projected.value;
   }
 
+  const presentation = revision.provenance.guided?.presentation;
+  const pinned = presentation?.rendering;
+  const useSettings =
+    pinned?.mode === "template" &&
+    selected &&
+    pinned.key === selected.key &&
+    pinned.publisherId === selected.publisherId &&
+    pinned.version === selected.version;
+  if (useSettings && presentation?.digest !== manifestSha256)
+    throw new ConflictError("Le modèle a changé. Vérifiez vos textes avant de poursuivre.");
+  const overrides = useSettings ? presentation?.values : undefined;
   const policy = renderingPolicy(
     framing,
     entry?.technical ?? null,
@@ -1638,7 +1654,15 @@ export async function generateProjectSpec(
             deps.observe?.(stage);
           },
           framing,
-          draft: resolvedDraft.draft,
+          draft: overrides
+            ? {
+                ...resolvedDraft.draft,
+                project: {
+                  ...resolvedDraft.draft.project,
+                  templateParams: { ...resolvedDraft.draft.project.templateParams, ...overrides },
+                },
+              }
+            : resolvedDraft.draft,
           aliasToKey: resolvedDraft.aliasToKey,
           manifest,
           manifestSha256,

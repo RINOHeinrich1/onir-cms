@@ -108,7 +108,7 @@ function sanitize(value: unknown, depth = 0): unknown {
   if (!isRecord(value)) return value;
   const output: Record<string, unknown> = {};
   for (const [key, child] of Object.entries(value)) {
-    if (DENY_KEYS.has(key)) continue;
+    if (key === "guided" || DENY_KEYS.has(key)) continue;
     if (/session|token|secret|password/i.test(key) && key !== "session_id") continue;
     const clean = sanitize(child, depth + 1);
     if (clean !== undefined) output[key] = clean;

@@ -246,3 +246,89 @@
   border-radius: 8px;
   background: #fff8f8;
 }
+
+/* ADR-0206 — garder le projet visible pendant la discussion. */
+.project-ai-page.guided-page {
+  max-width: 86rem;
+}
+.guide-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) minmax(19rem, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+.guide-thread {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.guide-panel[hidden],
+.guide-panel [hidden] {
+  display: none;
+}
+.guide-panel {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+  position: sticky;
+  top: 1rem;
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.guide-panel [role="tablist"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.guide-panel [role="tab"] {
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.88rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 0.5rem 0.65rem;
+  border-radius: var(--r-md);
+  cursor: pointer;
+}
+.guide-panel [aria-selected="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.guide-panel [role="tabpanel"] {
+  padding-block: 1rem;
+}
+.guide-turns {
+  max-height: 36dvh;
+  overflow: auto;
+  display: block;
+}
+.guide-turns p {
+  white-space: pre-wrap;
+  margin: 0.6rem 0;
+}
+.guide-turns .guide-user {
+  background: var(--accent-soft);
+  margin-inline-start: auto;
+  padding: 0.75rem 1rem;
+  max-width: 85%;
+  border-radius: var(--r-md);
+  width: fit-content;
+}
+.guided-page summary {
+  cursor: pointer;
+}
+@media (max-width: 850px) {
+  .guide-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    align-items: stretch;
+  }
+  .guide-panel {
+    position: static;
+    max-height: 45dvh;
+  }
+}

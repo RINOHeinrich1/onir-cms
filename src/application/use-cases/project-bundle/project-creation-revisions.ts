@@ -40,16 +40,25 @@ import {
   type ProjectDecision,
   validateDecisionsAgainstIntents,
 } from "@/domain/project-bundle/creation-decisions";
-import { qualifyRenderings } from "@/domain/project-bundle/creation-rendering";
+import { qualifyRenderings, renderingPolicy } from "@/domain/project-bundle/creation-rendering";
 import {
   type ProjectCreationRevision,
   revisionCanonicalDigest,
   revisionToFramingResult,
 } from "@/domain/project-bundle/creation-revision";
 import {
+  appendGuidedTurn,
+  GUIDED_INSTRUCTIONS,
+  GUIDED_MESSAGE,
+  matchesTemplate,
+  presentationDraft,
+  readRendering,
+} from "@/domain/project-bundle/guided-creation";
+import {
   rankProjectTemplateRecommendations,
   selectLatestTemplateEntries,
 } from "@/domain/project-bundle/template-recommendations";
+import { validatedCatalogManifest } from "@/domain/project-template-catalog";
 import { publicRule, reportAi, reportContext } from "../project-creation/progress";
 import type { ProjectFramingDependencies } from "./frame-project-brief";
 import {
@@ -149,7 +158,9 @@ async function createNextRevision(input: {
     { brief, framing: recalculated.framing },
     current.status === "confirmed",
   );
+  const guided = provenance.guided ?? current.provenance.guided;
   const digest = revisionCanonicalDigest({
+    ...(guided?.presentation ? { presentation: guided.presentation } : {}),
     organizationId: organizationOf(actor),
     actorId: actor.id,
     sessionId: current.sessionId,
@@ -171,7 +182,7 @@ async function createNextRevision(input: {
     recommendations: recalculated.recommendations,
     inventorySummary: recalculated.inventorySummary,
     ai,
-    provenance: { ...provenance, changes },
+    provenance: { ...provenance, ...(guided ? { guided } : {}), changes },
     canonicalDigest: digest,
     sourceAnswerHash,
   });
@@ -236,6 +247,102 @@ export async function reviewPreviousCapabilities(
   return revisionToFramingResult(revision, false);
 }
 
+export async function saveGuidedPresentation(
+  deps: ProjectFramingDependencies,
+  actor: Actor,
+  sessionId: string,
+  expectedRevision: number,
+  raw: unknown,
+  values: unknown,
+) {
+  assertFramingPermissions(actor);
+  const current = await loadCurrentForChange(
+    deps,
+    actor,
+    assertSession(sessionId),
+    assertExpectedRevision(expectedRevision),
+  );
+  const rendering = readRendering(raw);
+  if (
+    !rendering ||
+    current.framing.feasibility === "unsupported" ||
+    current.framing.openQuestions.length
+  )
+    throw new ValidationError("Précisez votre besoin avant de choisir la présentation.");
+  let presentation: ReturnType<typeof presentationDraft>;
+  if (rendering.mode === "native") {
+    if (renderingPolicy(current, null, deps.inventory.chatViewsEnabled).issues.length)
+      throw new ValidationError("Rendu natif incompatible.");
+    presentation = presentationDraft(rendering, "Assistant natif", null, [], values);
+  } else {
+    const catalog = await listProjectTemplateCatalog(
+      deps.inventory.templates,
+      actor,
+      effectiveCriteria(current.framing.criteria, current.framing.decisions),
+    );
+    const entry = qualifyRenderings(catalog, current, deps.inventory.chatViewsEnabled).find((t) =>
+      matchesTemplate(rendering, t),
+    );
+    if (
+      !entry ||
+      !entry.manifestSha256 ||
+      entry.compatibility !== "compatible" ||
+      !(
+        (entry.availability === "installed" && entry.selectable) ||
+        (entry.availability === "available" && entry.installationAllowed)
+      )
+    )
+      throw new ValidationError("Modèle indisponible ou incompatible.");
+    const versions = await deps.inventory.templates.listVisibleVersions(organizationOf(actor));
+    const version = versions.find(
+      (v) =>
+        !v.versionDisabled &&
+        !v.templateDisabled &&
+        v.key === entry.key &&
+        v.version === entry.version &&
+        v.manifestSha256 === entry.manifestSha256 &&
+        (v.ownerOrganizationId === null || v.ownerOrganizationId === organizationOf(actor)),
+    );
+    const manifest = version && validatedCatalogManifest(version);
+    if (
+      !manifest ||
+      manifest.publisher.id !== entry.publisherId ||
+      manifest.id !== entry.key ||
+      manifest.version !== entry.version
+    )
+      throw new ConflictError("Le modèle a changé.");
+    presentation = presentationDraft(
+      rendering,
+      entry.name,
+      entry.manifestSha256,
+      manifest.params,
+      values,
+    );
+  }
+  if (!presentation) throw new ValidationError("Vérifiez les textes de la présentation.");
+  const guided = appendGuidedTurn(
+    current.provenance.guided,
+    "Présentation choisie",
+    presentation.name,
+  );
+  const revision = await createNextRevision({
+    deps,
+    actor,
+    current,
+    brief: current.brief,
+    framing: current.framing,
+    ai: current.ai,
+    sourceAnswerHash: null,
+    provenance: {
+      origin: "structured_selection",
+      parentRevisionId: current.id,
+      ai: null,
+      guided: { ...guided, presentation },
+    },
+  });
+  return revisionToFramingResult(revision, false);
+}
+
 export type SelectProjectCreationOptionInput = {
   sessionId: string;
   expectedRevision: number;
@@ -291,6 +398,7 @@ export async function selectProjectCreationOption(
       parentRevisionId: current.id,
       questionId: question.id,
       optionId: option.id,
+      guided: appendGuidedTurn(current.provenance.guided, question.question, option.label),
       ai: null,
     },
     ai: current.ai,
@@ -448,6 +556,8 @@ ProjectDecision (union stricte, aucune autre opération pour ce sous-contrat) :
 - {"kind":"set_profile_model","modelRef":"<ref resourceIntents kind=model>"}
 
 Règles :
+${GUIDED_INSTRUCTIONS}
+- Si question.id vaut @project, traite la réponse comme une modification libre du projet. Préserve toute question indispensable encore sans réponse.
 - Tu peux faire évoluer TOUT le ProjectFramingDraft : brief (objectif, audience, capacités), intentions, resourceIntents (ajout/mise à jour d'une ressource et de ses champs métier dans label/description), critères, décisions et questions. Ne réduis pas la réponse aux seules décisions techniques.
 - Préserve les décisions, ressources, intentions et besoins du cadrage courant sauf ce que la réponse utilisateur demande explicitement de modifier. Toute modification d'un élément déjà confirmé doit rester visible dans la nouvelle proposition complète : le serveur calcule et persiste le diff pour reconfirmation explicite.
 - La question répondue doit être retirée de openQuestions, sauf si la réponse est ambiguë : tu peux alors conserver/remplacer par une question de suivi précise avec options structurées {id,label,decisions[]}. N'invente pas de question cosmétique.
@@ -503,7 +613,10 @@ export async function answerProjectCreationQuestion(
   assertFramingPermissions(actor);
   const sessionId = assertSession(rawInput.sessionId);
   const expectedRevision = assertExpectedRevision(rawInput.expectedRevision);
-  if (typeof rawInput.questionId !== "string" || !QUESTION_ID.test(rawInput.questionId))
+  if (
+    typeof rawInput.questionId !== "string" ||
+    (rawInput.questionId !== GUIDED_MESSAGE && !QUESTION_ID.test(rawInput.questionId))
+  )
     throw new ValidationError("Question de cadrage invalide");
   const answer = typeof rawInput.answer === "string" ? rawInput.answer.trim() : "";
   if (answer === "" || answer.length > 2_000) throw new ValidationError("Réponse libre invalide");
@@ -544,10 +657,16 @@ export async function answerProjectCreationQuestion(
       throw new ConflictError("Révision de cadrage obsolète.");
     current = parent;
     replayStale = true;
-  } else if (latest.status !== "proposed") {
+  } else if (
+    latest.status !== "proposed" &&
+    !(latest.status === "confirmed" && rawInput.questionId === GUIDED_MESSAGE)
+  ) {
     throw new ConflictError("La révision courante n'est pas modifiable.");
   }
-  const question = current.framing.openQuestions.find((q) => q.id === rawInput.questionId);
+  const question =
+    rawInput.questionId === GUIDED_MESSAGE
+      ? { id: GUIDED_MESSAGE, question: "Que souhaitez-vous modifier ?", affects: "project" }
+      : current.framing.openQuestions.find((q) => q.id === rawInput.questionId);
   if (!question) throw new ValidationError("Question de cadrage introuvable");
   const answerHash = answerHashFor({
     organizationId: organizationOf(actor),
@@ -800,6 +919,7 @@ export async function answerProjectCreationQuestion(
         framing: recalculated.framing,
         provenance: {
           origin: "free_text_answer",
+          guided: appendGuidedTurn(current.provenance.guided, question.question, answer),
           parentRevisionId: current.id,
           questionId: question.id,
           ai: newAi,

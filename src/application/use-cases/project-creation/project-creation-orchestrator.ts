@@ -29,6 +29,7 @@ import {
   confirmProjectCreationRevision,
   recommendProjectTemplates,
   reviewPreviousCapabilities,
+  saveGuidedPresentation,
   selectProjectCreationOption,
 } from "@/application/use-cases/project-bundle/project-creation-revisions";
 import { resolveProjectFinalPlan } from "@/application/use-cases/project-bundle/resolve-final-plan";
@@ -365,6 +366,7 @@ export type ProjectCreationPublicState = Readonly<{
     status: "proposed" | "confirmed" | "superseded";
     brief: ProjectCreationRevision["brief"];
     framing: ProjectCreationRevision["framing"];
+    guided?: ProjectCreationRevision["provenance"]["guided"];
     changes: ProjectCreationRevision["provenance"]["changes"] extends undefined
       ? []
       : NonNullable<ProjectCreationRevision["provenance"]["changes"]>;
@@ -806,6 +808,8 @@ export async function answerProjectCreation(
       revisionNumber: result.revision.revisionNumber,
       revisionDigest: result.revision.canonicalDigest,
       status: statusForFramingResult(result),
+      rendering: null,
+      selectedTemplate: null,
       generationHash: null,
       planBasisHash: null,
       planHash: null,
@@ -843,7 +847,21 @@ export async function selectProjectCreation(
     throw new ValidationError("Choix de clarification invalide");
   const expectedRevision = input.expectedRevision;
   let result: ProjectFramingResult;
-  if (input.reviewCapabilities === true && Object.keys(input).length === 2) {
+  if (
+    Object.keys(input).length === 3 &&
+    Object.hasOwn(input, "presentation") &&
+    Object.hasOwn(input, "values")
+  ) {
+    if (flow.revisionNumber !== expectedRevision) throw new ConflictError("Parcours modifié.");
+    result = await saveGuidedPresentation(
+      deps.framing,
+      actor,
+      flow.id,
+      expectedRevision,
+      input.presentation,
+      input.values,
+    );
+  } else if (input.reviewCapabilities === true && Object.keys(input).length === 2) {
     if (
       !canReviewCapabilities(flow) ||
       !flow.revisionId ||
@@ -1182,6 +1200,10 @@ export async function resolveProjectCreation(
   }
   if (resolved.plan.status === "blocked" || resolved.plan.status === "resolution_required") {
     deps.observe?.("blocked", { tone: "error" });
+    if (resolved.plan.issues.some((issue) => issue.code === "binding_fiche_mapping_invalid"))
+      throw new ValidationError(
+        "Les champs du modèle de fiches ne correspondent pas à la collection du modèle visuel. Vérifiez la liaison de données.",
+      );
     throw new ValidationError("Une vérification native bloque encore la préparation du projet.");
   }
   if (resolved.plan.status === "choices_required") {
@@ -1422,6 +1444,7 @@ async function publicState(
       status: revision.status,
       brief: revision.brief,
       framing: revision.framing,
+      guided: revision.provenance.guided,
       changes: revision.provenance.changes ?? [],
       acceptedDeferred: revision.deferredAccepted,
       templateOptions: paged.items.map(publicTemplateOption),
