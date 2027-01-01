@@ -10,8 +10,9 @@ export type BeginProjectAiAttemptInput = {
   providerLabel: string;
   model: string;
   clusterId: string | null;
-  maxAttemptsPerSession: number;
-  maxAttemptsPerPhase: number;
+  /** null : la boucle serveur borne déjà les essais du cycle de création. */
+  maxAttemptsPerSession: number | null;
+  maxAttemptsPerPhase: number | null;
   maxSessionTokens: number | null;
   maxPhaseTokens: number | null;
   maxOutputTokens: number;

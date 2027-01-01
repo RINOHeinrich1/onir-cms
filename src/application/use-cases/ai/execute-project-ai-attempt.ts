@@ -18,6 +18,7 @@ import {
   type ProjectAiAttemptSummary,
   type ProjectAiExecutionLimitsInput,
   type ProjectAiUsage,
+  projectAiAttemptCaps,
   projectAiPhaseLimits,
   resolveProjectAiExecutionLimits,
 } from "@/domain/project-ai-execution";
@@ -41,6 +42,8 @@ export type ExecuteProjectAiAttemptInput = {
   phase: string;
   /** Clé d'idempotence serveur de CETTE tentative précise. Absente => UUID neuf. */
   attemptKey?: string;
+  /** Interne au serveur. Jamais dérivé du corps HTTP. */
+  attemptScope?: "creation_run";
   routingUsage?: AiUsage;
   target?: AiTargetRef | null;
   system: string;
@@ -190,6 +193,8 @@ export async function executeProjectAiAttempt(
   const phase = rawInput.phase;
   if (typeof phase !== "string" || !PHASE.test(phase))
     throw new ValidationError("Phase IA invalide");
+  if (rawInput.attemptScope === "creation_run" && rawInput.attemptKey === undefined)
+    throw new ValidationError("Clé de tentative du cycle de création absente");
   const attemptId =
     rawInput.attemptKey === undefined
       ? randomUUID()
@@ -287,8 +292,7 @@ export async function executeProjectAiAttempt(
     providerLabel: resolved.providerLabel,
     model: resolved.model,
     clusterId,
-    maxAttemptsPerSession: limits.session.maxAttempts,
-    maxAttemptsPerPhase: phaseLimits.maxAttempts,
+    ...projectAiAttemptCaps(limits, phase, rawInput.attemptScope),
     maxSessionTokens: limits.session.maxTotalTokens,
     maxPhaseTokens: phaseLimits.maxTotalTokens,
     maxOutputTokens: phaseLimits.maxOutputTokens,

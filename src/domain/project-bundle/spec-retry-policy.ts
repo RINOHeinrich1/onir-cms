@@ -1,9 +1,4 @@
-import {
-  type ProjectAiExecutionLimits,
-  type ProjectAiExecutionLimitsInput,
-  projectAiPhaseLimits,
-  resolveProjectAiExecutionLimits,
-} from "@/domain/project-ai-execution";
+import type { ProjectAiExecutionLimitsInput } from "@/domain/project-ai-execution";
 
 export type ProjectSpecRetryVerdict =
   | "accept"
@@ -171,36 +166,32 @@ export function decideProjectSpecRetry(input: ProjectSpecRetryInput): ProjectSpe
 export type CompositionAttemptBudget = Readonly<{
   requested: number;
   maxAttempts: number;
-  phaseMaxAttempts: number;
   maxOutputTokens: number;
-  limits: ProjectAiExecutionLimits;
+  limits: ProjectAiExecutionLimitsInput;
   outputTokensExplicitlyCapped: boolean;
 }>;
 
-/** Calcule côté serveur le budget de la composition à partir de la demande et
- * des limites D1 existantes. La valeur demandée (3/5/8) reste un maximum ;
- * on n'annonce jamais plus d'appels que le solde de phase configuré. Le plafond
- * de sortie historique de composition (12 000) reste le défaut s'il n'existe
- * aucun plafond spécifique plus faible. */
+/** ADR-0204. Le plafond du tour ne dépend pas du nombre d'appels historiques.
+ * Garder des surcharges partielles pour ne pas écraser les quotas D1 injectés. */
 export function resolveCompositionAttemptBudget(input: {
   requested: number;
-  limits?: ProjectAiExecutionLimitsInput | ProjectAiExecutionLimits;
+  limits?: ProjectAiExecutionLimitsInput;
 }): CompositionAttemptBudget {
   const requested = Number.isInteger(input.requested) && input.requested >= 1 ? input.requested : 3;
-  const explicitPhase = input.limits?.phases?.["project_creation.spec"];
-  const explicitDefault = input.limits?.defaultPhase;
-  const explicitOutput =
-    explicitPhase?.maxOutputTokens ?? explicitDefault?.maxOutputTokens ?? undefined;
+  const phase = input.limits?.phases?.["project_creation.spec"];
+  const defaults = input.limits?.defaultPhase;
+  const explicitOutput = phase?.maxOutputTokens ?? defaults?.maxOutputTokens;
   const maxOutputTokens = explicitOutput ?? 12_000;
-  const limits = resolveProjectAiExecutionLimits(input.limits, {
-    phases: { "project_creation.spec": { maxOutputTokens } },
-  });
-  const phase = projectAiPhaseLimits(limits, "project_creation.spec");
-  const maxAttempts = Math.max(0, Math.min(requested, phase.maxAttempts));
+  const limits = {
+    ...input.limits,
+    phases: {
+      ...input.limits?.phases,
+      "project_creation.spec": { ...phase, maxOutputTokens },
+    },
+  };
   return {
     requested,
-    maxAttempts,
-    phaseMaxAttempts: phase.maxAttempts,
+    maxAttempts: Math.min(requested, 8, phase?.maxAttempts ?? defaults?.maxAttempts ?? 8),
     maxOutputTokens,
     limits,
     outputTokensExplicitlyCapped: explicitOutput !== undefined,

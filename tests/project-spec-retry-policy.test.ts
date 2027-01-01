@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  projectAiAttemptCaps,
+  resolveProjectAiExecutionLimits,
+} from "@/domain/project-ai-execution";
+import {
   decideProjectSpecRetry,
   resolveCompositionAttemptBudget,
 } from "@/domain/project-bundle/spec-retry-policy";
@@ -109,12 +113,31 @@ describe("F7 · politique d'arrêt et de réparation", () => {
     });
   });
 
-  it("calcule un budget serveur borné par la phase D1 et conserve le plafond de sortie 12000", () => {
-    const budget = resolveCompositionAttemptBudget({ requested: 8 });
-    expect(budget.maxAttempts).toBe(4);
-    expect(budget.phaseMaxAttempts).toBe(4);
+  it.each(["brief", "answer", "spec"])(
+    "ADR-0203 — seuls les cycles serveur de création ignorent les compteurs cumulés (%s)",
+    (suffix) => {
+      const phase = "project_creation." + suffix;
+      const limits = resolveProjectAiExecutionLimits();
+      const standard = { maxAttemptsPerSession: 12, maxAttemptsPerPhase: 4 };
+      expect(projectAiAttemptCaps(limits, phase, "creation_run")).toEqual({
+        maxAttemptsPerSession: null,
+        maxAttemptsPerPhase: null,
+      });
+      expect(projectAiAttemptCaps(limits, phase)).toEqual(standard);
+      expect(projectAiAttemptCaps(limits, "project_creation.plan", "creation_run")).toEqual(
+        standard,
+      );
+    },
+  );
+
+  it.each([3, 5, 8])("ADR-0204 — conserve %i essais dans un cycle manuel", (requested) => {
+    const budget = resolveCompositionAttemptBudget({ requested });
+    expect(budget.maxAttempts).toBe(requested);
     expect(budget.maxOutputTokens).toBe(12_000);
     expect(budget.outputTokensExplicitlyCapped).toBe(false);
+  });
+
+  it("préserve une borne serveur explicite du cycle et les plafonds de sortie", () => {
     const capped = resolveCompositionAttemptBudget({
       requested: 5,
       limits: { phases: { "project_creation.spec": { maxAttempts: 2, maxOutputTokens: 6000 } } },

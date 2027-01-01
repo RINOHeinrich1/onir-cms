@@ -432,12 +432,7 @@ export async function frameProjectBrief(
           savedFailure.attemptLogs,
           savedFailure.failureAnalysis,
         );
-  let effectiveRepairRound =
-    savedFailure !== null &&
-    (input.manualRetry ||
-      (savedFailure.repairRound !== undefined && input.repairRound > savedFailure.repairRound))
-      ? Math.max((savedFailure.repairRound ?? 0) + 1, input.repairRound)
-      : 0;
+  let effectiveRepairRound = 0;
   const reserved = await deps.store.reserve(storeKey, {
     repairRound: effectiveRepairRound,
     manualRetry: input.manualRetry,
@@ -469,16 +464,9 @@ export async function frameProjectBrief(
         ? null
         : { brief: currentRevision.brief, framing: currentRevision.framing },
   };
-  const aiLimits =
-    rawInput.limits === undefined
-      ? {
-          session: { maxAttempts: 10_000 },
-          defaultPhase: { maxAttempts: 10_000, maxOutputTokens: MAX_OUTPUT_TOKENS },
-          phases: {
-            [PROJECT_FRAMING_PHASE]: { maxAttempts: 10_000, maxOutputTokens: MAX_OUTPUT_TOKENS },
-          },
-        }
-      : rawInput.limits;
+  const aiLimits = rawInput.limits ?? {
+    phases: { [PROJECT_FRAMING_PHASE]: { maxOutputTokens: MAX_OUTPUT_TOKENS } },
+  };
 
   try {
     const attempted: ProjectFramingAttemptUsage[] = [];
@@ -535,6 +523,7 @@ export async function frameProjectBrief(
         actor: { id: actor.id, organizationId },
         sessionId: input.sessionId,
         phase: PROJECT_FRAMING_PHASE,
+        attemptScope: "creation_run",
         attemptKey: attemptId,
         routingUsage: input.routingUsage,
         target: input.target,

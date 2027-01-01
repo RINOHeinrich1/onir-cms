@@ -958,14 +958,8 @@ export async function generateProjectSpec(
           savedFailure.attemptLogs,
           savedFailure.failureAnalysis,
         );
-  const requestedRepairRound = input.repairRound ?? 0;
   const manualRetry = input.manualRetry === true;
-  let effectiveRepairRound =
-    savedFailure !== null &&
-    (manualRetry ||
-      (savedFailure.repairRound !== undefined && requestedRepairRound > savedFailure.repairRound))
-      ? Math.max((savedFailure.repairRound ?? 0) + 1, requestedRepairRound)
-      : 0;
+  let effectiveRepairRound = 0;
   const executionId = input.executionId ?? randomUUID();
   const reserved = await deps.store.reserve(storeKey, framingRequestHash, {
     repairRound: effectiveRepairRound,
@@ -1313,6 +1307,7 @@ export async function generateProjectSpec(
               actor: { id: actor.id, organizationId },
               sessionId,
               phase: PROJECT_SPEC_GENERATION_PHASE,
+              attemptScope: "creation_run",
               attemptKey: attemptId,
               routingUsage: "assistant" as AiUsage,
               target: null,

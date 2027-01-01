@@ -798,6 +798,88 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     expect(rejectedUsage.rows[0]?.count).toBe(2);
   });
 
+  it("ADR-0203 — reprend le même parcours après 16 compositions mesurées, sans remise à zéro", async () => {
+    const f = await makeFixture();
+    const key = "a2dm-reprise";
+    await seedTemplate({
+      key,
+      org: f.org,
+      assignedTo: f.org,
+      extra: {
+        capabilities: ["messages", "knowledge", "theme"],
+        identificationModes: ["internal"],
+        recommendation: { scope: "generalist", orientations: ["assistant"] },
+      },
+    });
+    await frame(f, framingOutput());
+    const input = generationInput(f, key);
+    const deps = pgProjectSpecGenerationDependencies(runtime);
+    // Même volume A2DM, 16 tours courts pour franchir les deux anciens plafonds
+    // sans fabriquer de lignes comptables ou modifier les clés d'essai.
+    const totals = [
+      16810, 19406, 16190, 20911, 20596, 16692, 18371, 17975, 18035, 15252, 15919, 18680, 15420,
+      20064, 20976, 21212,
+    ];
+    for (const [index, total] of totals.entries()) {
+      handler = (_body, res) =>
+        json(res, 200, {
+          choices: [{ message: { content: "{" }, finish_reason: "length" }],
+          usage: { prompt_tokens: total - 10000, completion_tokens: 10000, total_tokens: total },
+        });
+      await expect(
+        generateProjectSpec(deps, f.actor, {
+          ...input,
+          maxAttempts: 1,
+          manualRetry: index > 0,
+          repairRound: 900,
+        }),
+      ).rejects.toThrow("motif fournisseur : length");
+    }
+    const history = async () =>
+      (
+        await owner.query<{
+          attempt_id: string;
+          attempt_number: number;
+          total_tokens: string;
+        }>(
+          `SELECT attempt_id,attempt_number,total_tokens FROM ai_usage_events
+         WHERE organization_id=$1 AND session_id=$2 AND phase='project_creation.spec'
+         ORDER BY attempt_number`,
+          [f.org, f.sessionId],
+        )
+      ).rows;
+    const before = await history();
+    expect(before.map((r) => Number(r.total_tokens))).toEqual(totals);
+    expect(before.reduce((sum, r) => sum + Number(r.total_tokens), 0)).toBe(292509);
+    expect(requests).toHaveLength(16);
+    // Un numéro local, même supérieur au tour en base, ne vaut pas consentement.
+    await expect(
+      generateProjectSpec(deps, f.actor, { ...input, repairRound: 999 }),
+    ).rejects.toBeInstanceOf(BadGatewayError);
+    expect(requests).toHaveLength(16);
+    handler = respond(draftOutput(), 100, 60, 40);
+    const resumed = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      f.actor,
+      { ...input, manualRetry: true, repairRound: 999, maxAttempts: 8 },
+    );
+    expect(resumed.status).toBe("spec_valid");
+    const again = await generateProjectSpec(deps, f.actor, input);
+    expect(again.replayed).toBe(true);
+    expect(again.generationHash).toBe(resumed.generationHash);
+    expect(requests).toHaveLength(17);
+    const after = await history();
+    expect(after.slice(0, 16)).toEqual(before);
+    expect(new Set(after.map((r) => r.attempt_id)).size).toBe(17);
+    expect(after[16]?.attempt_number).toBe(17);
+    expect(Number(after[16]?.total_tokens)).toBe(100);
+    const row = await owner.query(
+      "SELECT repair_round,attempts_used FROM project_spec_generations WHERE organization_id=$1 AND session_id=$2",
+      [f.org, f.sessionId],
+    );
+    expect(row.rows).toEqual([{ repair_round: 16, attempts_used: 1 }]);
+  });
+
   it("F7 — distingue longueur, troncature incertaine et validation valide au plafond", async () => {
     const templateExtra = {
       capabilities: ["messages", "knowledge", "theme"],

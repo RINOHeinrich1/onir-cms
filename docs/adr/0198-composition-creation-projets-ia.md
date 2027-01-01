@@ -1941,8 +1941,9 @@ Décisions et preuves acquises sur la base `b476d61c` (commits `6cf4720c`,
   avec JSON invalide est signalé « troncature possible » ; un JSON valide au
   plafond avec fin normale est validé sans appel supplémentaire ; quota,
   permission, révision périmée, sélection ou débit incertain n'entraînent aucun
-  appel supplémentaire. Le budget de composition est borné par les limites D1
-  de phase (4 par défaut) tout en conservant le plafond de sortie 12 000.
+  appel supplémentaire. Les ADR-0203 et 0204 fixent le maximum par cycle manuel
+  (3, 5 ou 8 essais). La composition conserve sa limite de sortie de 12 000
+  tokens sauf configuration explicite. Les quotas de tokens restent cumulatifs.
 - L'export de journal n'expose plus de brouillon privé, d'extrait brut, de
   prompt/instruction, de jeton ou d'identifiant de session d'authentification ;
   les usages D1 sont corrélés par identifiants (jamais par proximité horaire),

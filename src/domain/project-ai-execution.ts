@@ -139,6 +139,27 @@ export function projectAiPhaseLimits(
   return mergePhase(limits.defaultPhase, limits.phases[phase]);
 }
 
+/** ADR-0203/0204. Seules les boucles serveur de création possèdent leur
+ * propre budget par cycle. Tous les autres appels gardent les bornes D1. */
+export function projectAiAttemptCaps(
+  limits: ProjectAiExecutionLimits,
+  phase: string,
+  scope?: "creation_run",
+) {
+  if (
+    scope === "creation_run" &&
+    (phase === "project_creation.brief" ||
+      phase === "project_creation.answer" ||
+      phase === "project_creation.spec")
+  ) {
+    return { maxAttemptsPerSession: null, maxAttemptsPerPhase: null };
+  }
+  return {
+    maxAttemptsPerSession: limits.session.maxAttempts,
+    maxAttemptsPerPhase: projectAiPhaseLimits(limits, phase).maxAttempts,
+  };
+}
+
 export function normalizeProjectAiUsage(input: {
   quality?: ProjectAiUsageQuality;
   promptTokens: number;

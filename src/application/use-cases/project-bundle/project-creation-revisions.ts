@@ -510,7 +510,7 @@ export async function answerProjectCreationQuestion(
     throw new ValidationError("Round de réparation invalide");
   if (rawInput.manualRetry !== undefined && typeof rawInput.manualRetry !== "boolean")
     throw new ValidationError("Mode de réessai invalide");
-  const maxAttempts = rawInput.maxAttempts ?? MAX_ATTEMPTS;
+  const maxAttempts = rawInput.maxAttempts ?? 3;
   if (!Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > MAX_ATTEMPTS)
     throw new ValidationError("Nombre de tentatives invalide");
   if (rawInput.waitTimeoutMs !== undefined) {
@@ -583,39 +583,22 @@ export async function answerProjectCreationQuestion(
     question,
     answer,
   };
-  const aiLimits =
-    rawInput.limits === undefined
-      ? {
-          session: { maxAttempts: 10_000 },
-          defaultPhase: { maxAttempts: 10_000, maxOutputTokens: MAX_ANSWER_TOKENS },
-          phases: {
-            [PROJECT_ANSWER_PHASE]: { maxAttempts: 10_000, maxOutputTokens: MAX_ANSWER_TOKENS },
-          },
-        }
-      : rawInput.limits;
+  const aiLimits = rawInput.limits ?? {
+    phases: { [PROJECT_ANSWER_PHASE]: { maxOutputTokens: MAX_ANSWER_TOKENS } },
+  };
   const manualRetry = rawInput.manualRetry === true;
-  const priorFailure =
-    (manualRetry || requestedRound > 0) && deps.repairRuns !== undefined
-      ? manualRetry && deps.repairRuns.findLatestFailure !== undefined
-        ? await deps.repairRuns.findLatestFailure(
-            organizationOf(actor),
-            actor.id,
-            sessionId,
-            "answer",
-            answerHash,
-          )
-        : await deps.repairRuns.findFailure(
-            organizationOf(actor),
-            actor.id,
-            sessionId,
-            "answer",
-            answerHash,
-            Math.max(0, requestedRound - 1),
-          )
-      : null;
-  const repairRound = manualRetry
-    ? Math.max((priorFailure?.repairRound ?? -1) + 1, requestedRound)
-    : requestedRound;
+  // Les anciens clients envoient encore repairRound. Seul le serveur choisit
+  // le numéro à partir du dernier échec enregistré pour cette réponse.
+  const priorFailure = manualRetry
+    ? await deps.repairRuns?.findLatestFailure?.(
+        organizationOf(actor),
+        actor.id,
+        sessionId,
+        "answer",
+        answerHash,
+      )
+    : null;
+  const repairRound = (priorFailure?.repairRound ?? -1) + 1;
   const retryGuidance = priorFailure?.failureAnalysis;
   const attempted: import("@/domain/project-bundle/brief-framing").ProjectFramingAttemptUsage[] =
     [];
@@ -653,7 +636,11 @@ export async function answerProjectCreationQuestion(
   let attemptStartedAt = Date.now();
   let currentAttempt = 1;
   let attemptTokens = 0;
-  async function failAnswer(error: BadGatewayError, retryable = true): Promise<never> {
+  async function failAnswer(
+    error: BadGatewayError,
+    retryable = true,
+    failureCode = "invalid_answer_output",
+  ): Promise<never> {
     const analysis = buildFailureAnalysis(attemptLogs, retryable);
     await deps.repairRuns
       ?.saveFailure(
@@ -663,7 +650,7 @@ export async function answerProjectCreationQuestion(
         "answer",
         answerHash,
         repairRound,
-        "invalid_answer_output",
+        failureCode,
         attemptLogs,
         analysis,
         attemptLogs.length,
@@ -696,6 +683,7 @@ export async function answerProjectCreationQuestion(
       actor: { id: actor.id, organizationId: organizationOf(actor) },
       sessionId,
       phase: PROJECT_ANSWER_PHASE,
+      attemptScope: "creation_run",
       attemptKey: attemptId,
       routingUsage: rawInput.routingUsage ?? "assistant",
       target,
@@ -705,7 +693,7 @@ export async function answerProjectCreationQuestion(
           role: "user",
           content: JSON.stringify({
             ...userContentBase,
-            ...(attempt > 1
+            ...(attempt > 1 || priorFailure
               ? {
                   repair: repairPromptContext({
                     previousDraft: lastOutput,
@@ -740,8 +728,15 @@ export async function answerProjectCreationQuestion(
       throw new BadGatewayError("Interprétation IA incertaine ou déjà consommée.");
     attemptTokens = ai.attempt.usage.totalTokens;
     if (ai.status === "failed") {
-      if (ai.attempt.accountingState === "recorded" && attempt < maxAttempts) continue;
-      throw new BadGatewayError("L'interprétation IA de la réponse a échoué.");
+      lastOutput = null;
+      recordAnswerFailure("ai_failed", [{ code: "ai_failed", path: "$" }]);
+      const recorded = ai.attempt.accountingState === "recorded";
+      if (recorded && attempt < maxAttempts) continue;
+      return await failAnswer(
+        new BadGatewayError("L'interprétation IA de la réponse a échoué."),
+        recorded,
+        "ai_failed",
+      );
     }
     lastOutput = boundedRepairExcerpt(ai.content);
     const newAi = {

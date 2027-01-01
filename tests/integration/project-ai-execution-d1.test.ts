@@ -730,6 +730,49 @@ describe("UI05-D1 — exécution IA comptabilisée pour la composition de projet
     });
   });
 
+  it("ADR-0203 — les cycles gardent les limites de tokens, les quotas et le rejeu exact", async () => {
+    const fixture = await makeFixture();
+    await configureQuota(fixture, 100);
+    handler = (_body, res) => json(res, 200, measured("ok", 1, 1, 2));
+    const sessionId = randomUUID();
+    for (const phase of [
+      "project_creation.brief",
+      "project_creation.answer",
+      "project_creation.spec",
+    ]) {
+      const input = baseInput(fixture, sessionId, randomUUID(), {
+        target: fixture.target,
+        attemptScope: "creation_run",
+        phase,
+        limits: { phases: { [phase]: { maxTotalTokens: 2 } } },
+      });
+      const first = await executeProjectAiAttemptWithPool(owner, input);
+      expect(first.status).toBe("completed");
+      expect(requests.at(-1)?.body.max_tokens).toBe(2);
+      await expect(
+        executeProjectAiAttemptWithPool(owner, { ...input, attemptKey: randomUUID() }),
+      ).rejects.toThrow("Limite IA de phase atteinte (tokens)");
+      const replay = await executeProjectAiAttemptWithPool(owner, input);
+      expect(replay.status).toBe("already_recorded");
+    }
+    expect(requests).toHaveLength(3);
+    await owner.query(
+      "UPDATE organization_ai_budgets SET tokens_used=100 WHERE organization_id=$1",
+      [fixture.org],
+    );
+    await expect(
+      executeProjectAiAttemptWithPool(
+        owner,
+        baseInput(fixture, sessionId, randomUUID(), {
+          target: fixture.target,
+          phase: "project_creation.spec",
+          attemptScope: "creation_run",
+        }),
+      ),
+    ).rejects.toBeInstanceOf(AiQuotaExceededError);
+    expect(requests).toHaveLength(3);
+  });
+
   it("applique les plafonds configurables de session, phase et sortie sans nouvel appel", async () => {
     const fixture = await makeFixture();
     await configureQuota(fixture);

@@ -19,7 +19,7 @@ que la ligne échouée pouvait déjà être à un round supérieur ; le serveur 
      « Réessayer la préparation » ; il n’existe **aucun plafond** du nombre de runs
      manuels ;
    - à l’intérieur d’un run manuel, la **boucle automatique** de réparation reste
-     plafonnée à `maxAttempts` (défaut 3, maximum 3) et s’arrête à l’épuisement.
+     plafonnée à `maxAttempts` (défaut 3, maximum 8 selon ADR-0204) et s’arrête à l’épuisement.
 2. **Réessai manuel autoritaire côté serveur** : le client envoie
    `manualRetry: true` (sans dépendre d’un round local). Si la réservation est
    `failed`, le serveur la rouvre **toujours** et fixe lui-même
@@ -50,13 +50,21 @@ que la ligne échouée pouvait déjà être à un round supérieur ; le serveur 
 
 ## Complément — limites d’exécution IA
 
-Les plafonds techniques `project_ai_execution_limits` par session/phases
-(`maxAttempts` 12 / 4 par défaut) bloquaient aussi les réessais manuels
-(`AiQuotaExceededError : Limite IA de phase atteinte (tentatives)`). Pour les trois
-phases de création IA, lorsque l’appelant ne fournit pas de limites explicites, les
-limites de tentatives d’exécution sont portées à 10 000 (borne technique du
-resolveur) afin que le **seul** plafond de tentatives soit celui de la boucle
-automatique (`maxAttempts` de la phase). Les quotas de **tokens** de l’organisation
-restent inchangés et continuent de protéger la facturation. Une erreur de quota IA
-est désormais classée `ai_quota_exceeded` (avec analyse et journal) au lieu d’être
-perdue en `generation_internal_error`.
+La boucle serveur des phases `project_creation.brief`, `project_creation.answer`
+et `project_creation.spec` porte la limite du cycle. Elle marque explicitement
+ses appels D1 avec `attemptScope = creation_run` et une clé de tentative.
+Une réparation ciblée consomme un essai du même cycle. La portée est interne,
+jamais fournie par le navigateur. Les plafonds cumulatifs de **nombre**
+d'appels de session et de phase sont alors inapplicables. Les autres appels
+D1 gardent leurs limites, y compris les appels directs hors boucle.
+
+Les plafonds de tokens, les allocations, le contrôle de l'organisation,
+l'idempotence et la réconciliation des usages s'appliquent toujours.
+Le journal et les numéros de tentative D1 sont cumulatifs. Une nouvelle
+relance manuelle après échec conserve la même session et les données
+récupérables. Le serveur choisit le tour suivant. Un ancien champ
+`repairRound` reçu seul ne déclenche aucune relance.
+
+Aucune réinitialisation des compteurs ni migration SQL. Pour la composition,
+le meilleur candidat structuré disponible est la référence de travail, y
+compris après un échec plus récent. Les règles d'arrêt F7 restent applicables.

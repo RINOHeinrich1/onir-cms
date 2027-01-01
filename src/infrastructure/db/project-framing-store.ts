@@ -138,22 +138,28 @@ export function pgProjectFramingStore(pool: Pool): ProjectFramingStore {
         );
         if (inserted.rowCount === 1)
           return { kind: "acquired", repairRound: options?.repairRound ?? 0 };
-        const row = await selectRow(client, key);
+        let row = await selectRow(client, key);
         if (row === null) throw new Error("Réservation de cadrage illisible");
-        if (
-          row.state === "failed" &&
-          (options?.manualRetry === true ||
-            (options?.repairRound !== undefined && options.repairRound > row.repair_round))
-        ) {
-          const nextRound = Math.max(row.repair_round + 1, options?.repairRound ?? 0);
-          await client.query(
+        if (row.state === "failed" && options?.manualRetry === true) {
+          const nextRound = row.repair_round + 1;
+          const updated = await client.query(
             `UPDATE project_brief_framings
                 SET state='reserved', result=NULL, failure_code=NULL, validation_codes='{}',
                     repair_round=$5, attempts_used=0, attempt_ids='{}', failure_analysis=NULL
-              WHERE organization_id=$1 AND actor_id=$2 AND session_id=$3 AND request_hash=$4`,
-            [key.organizationId, key.actorId, key.sessionId, key.requestHash, nextRound],
+              WHERE organization_id=$1 AND actor_id=$2 AND session_id=$3 AND request_hash=$4
+                AND state='failed' AND repair_round=$6`,
+            [
+              key.organizationId,
+              key.actorId,
+              key.sessionId,
+              key.requestHash,
+              nextRound,
+              row.repair_round,
+            ],
           );
-          return { kind: "acquired", repairRound: nextRound };
+          if (updated.rowCount === 1) return { kind: "acquired", repairRound: nextRound };
+          row = await selectRow(client, key);
+          if (row === null) throw new Error("Réservation de cadrage illisible");
         }
         const reservation = reservationFromRow(row);
         if (reservation === null) throw new Error("Réservation de cadrage illisible");

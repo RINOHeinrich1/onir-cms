@@ -42,3 +42,10 @@ Les vues métier permettent déjà un effort paramétrable (3 par défaut, jusqu
   corrigées dans le même run avec contexte, au lieu d’échouer après 1 essai.
 - Les coûts restent plafonnés par `maxAttempts` et les quotas de tokens ; les
   réessais manuels restent illimités (ADR-0203).
+
+## Contrôle du cycle
+
+Le premier essai est inclus dans le nombre choisi. Un cycle peut finir plus
+tôt en cas de succès, de troncature, de correction sans progrès ou de quota
+épuisé. Les 3, 5 ou 8 essais ne sont pas minorés par les appels précédents
+de la session. Un rejeu sans demande explicite de relance n'ouvre pas de cycle.

@@ -132,12 +132,10 @@ export function pgProjectSpecGenerationStore(pool: Pool): ProjectSpecGenerationS
           };
         const row = await selectRow(client, key);
         if (row === null) throw new Error("Réservation de génération illisible");
-        const wantsRevive =
-          options?.manualRetry === true ||
-          (options?.repairRound !== undefined && options.repairRound > row.repair_round);
+        const wantsRevive = options?.manualRetry === true;
         const nonExecutable =
           row.state === "failed" || (row.state === "completed" && !resultExecutable(row.result));
-        const nextRound = Math.max(row.repair_round + 1, options?.repairRound ?? 0);
+        const nextRound = row.repair_round + 1;
         if (wantsRevive && nonExecutable) {
           // Transition atomique sur l'état/tour observés ; un concurrent perdant
           // relit ensuite la réservation existante sans second appel.

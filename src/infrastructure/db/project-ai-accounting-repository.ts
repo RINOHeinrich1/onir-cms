@@ -212,9 +212,9 @@ export function pgProjectAiAccountingRepository(pool: Pool): ProjectAiAccounting
         );
         const sessionAttempts = sessionStats.rows[0]?.attempts ?? 0;
         const phaseAttempts = phaseStats.rows[0]?.attempts ?? 0;
-        if (sessionAttempts >= input.maxAttemptsPerSession)
+        if (input.maxAttemptsPerSession !== null && sessionAttempts >= input.maxAttemptsPerSession)
           return { kind: "limit_exceeded", scope: "session", reason: "attempts" };
-        if (phaseAttempts >= input.maxAttemptsPerPhase)
+        if (input.maxAttemptsPerPhase !== null && phaseAttempts >= input.maxAttemptsPerPhase)
           return { kind: "limit_exceeded", scope: "phase", reason: "attempts" };
         const sessionTokens = BigInt(sessionStats.rows[0]?.tokens ?? "0");
         const phaseTokens = BigInt(phaseStats.rows[0]?.tokens ?? "0");

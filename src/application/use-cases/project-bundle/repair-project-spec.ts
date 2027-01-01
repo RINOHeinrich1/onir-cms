@@ -38,6 +38,7 @@ export async function executeProjectSpecRepair(input: {
     actor: input.actor,
     sessionId: input.sessionId,
     phase: PROJECT_SPEC_REPAIR_PHASE,
+    attemptScope: "creation_run",
     attemptKey: input.attemptId,
     routingUsage: "assistant" as import("@/domain/entities/ai-usage").AiUsage,
     target: null,

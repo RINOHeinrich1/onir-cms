@@ -162,7 +162,6 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
     path: ProgressAction;
     body: Record<string, unknown>;
     label: string;
-    repairRound: number;
   } | null>(null);
   const [orientation, setOrientation] = useState<string | null>(null);
   const [selectedRendering, setSelectedRendering] = useState<RenderingSelection>(null);
@@ -380,11 +379,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
     setLoadingLabel(label);
     setError(null);
     setRepairFailure(null);
-    const nextRound =
-      typeof body.repairRound === "number" && Number.isInteger(body.repairRound)
-        ? body.repairRound
-        : 0;
-    setLastRetry({ path, body, label, repairRound: nextRound });
+    setLastRetry({ path, body, label });
     try {
       const response = await timeline.tracked(
         path,
@@ -424,7 +419,6 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
       lastRetry.path,
       {
         ...lastRetry.body,
-        repairRound: lastRetry.repairRound + 1,
         manualRetry: true,
         maxAttempts,
       },
@@ -625,13 +619,13 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
           onChange={(event) => setMaxAttempts(Number(event.target.value))}
           disabled={loading}
         >
-          <option value={2}>2 tentatives maximum demandées</option>
-          <option value={3}>3 tentatives maximum demandées (défaut)</option>
-          <option value={4}>4 tentatives maximum demandées</option>
+          <option value={3}>Minimum · 3 essais (par défaut)</option>
+          <option value={5}>Équilibré · 5 essais</option>
+          <option value={8}>Approfondi · 8 essais</option>
         </select>
         <small>
-          Le nombre réel d’appels est plafonné par le quota de phase D1 de votre organisation (4 par
-          défaut). Une relance payante reste toujours une action explicite.
+          Ce maximum inclut le premier appel et les corrections automatiques. Une relance manuelle
+          ouvre un nouveau cycle et peut consommer des tokens.
         </small>
       </label>
       <nav aria-label="Étapes de création du projet">
