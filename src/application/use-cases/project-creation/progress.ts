@@ -102,6 +102,7 @@ const rules = new Set([
   "mandatory_contract_unbound",
   "capability_role_ambiguous",
   "view_binding_duplicate",
+  "telemetry_write_failed",
 ]);
 export function publicRule(errors: readonly string[] = []) {
   return errors.find((code) => rules.has(code)) ?? "";
@@ -115,6 +116,7 @@ export function reportAi(observe: ProgressObserver | undefined, ai: ProjectAiExe
   observe(uncertain ? "ai_uncertain" : ai.status === "completed" ? "received" : "ai_failed", {
     tone: uncertain || ai.status !== "completed" ? "warning" : "ok",
     quality: uncertain ? "unknown" : usage.quality,
+    attemptId: ai.attempt.attemptId,
     ...(!uncertain && usage.quality !== "unknown"
       ? {
           tokens: usage.totalTokens,

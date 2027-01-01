@@ -21,12 +21,13 @@ export async function POST(
     return creationResponse(
       request,
       "compose",
-      async (observe) =>
+      async (observe, meta) =>
         composeProjectCreation(
-          projectCreationDependencies(observe),
+          projectCreationDependencies(observe, meta?.executionId),
           actor,
           (await context.params).id,
           body,
+          meta === undefined ? undefined : { executionId: meta.executionId },
         ),
       { organizationId: actor.organizationId ?? "", actorId: actor.id, sessionId: session.id },
     );

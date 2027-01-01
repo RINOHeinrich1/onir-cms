@@ -11,6 +11,7 @@ import { pgProjectSpecGenerationDependencies } from "@/infrastructure/project-bu
 
 export function projectCreationDependencies(
   listener?: ProgressObserver,
+  executionId?: string,
 ): ProjectCreationOrchestratorDependencies {
   const pool = getPool();
   const flows = pgProjectCreationFlowStore(pool);
@@ -27,6 +28,7 @@ export function projectCreationDependencies(
   return {
     flows,
     ...progress,
+    ...(executionId === undefined ? {} : { executionId }),
     framing: { ...pgProjectFramingDependencies(pool), ...progress },
     generation: pgProjectSpecGenerationDependencies(pool, observe),
     preview: { ...projectPreviewDependencies(true, pool), ...progress },

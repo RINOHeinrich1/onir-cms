@@ -134,6 +134,8 @@ export type ProgressDetail = {
   rule?: string;
   tokens?: number;
   quality?: "measured" | "estimated" | "unknown";
+  attemptId?: string;
+  occurredAt?: string;
 };
 export type ProgressObserver = (stage: ProgressStage, detail?: ProgressDetail) => void;
 export type ProgressEvent = ProgressDetail & {

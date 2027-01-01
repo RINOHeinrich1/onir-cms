@@ -20,9 +20,11 @@ import {
   confirmProjectCreationRevision,
   selectProjectCreationOption,
 } from "@/application/use-cases/project-bundle/project-creation-revisions";
+import { readProjectCreationJournal } from "@/application/use-cases/project-creation/creation-journal-export";
 import { parseCatalogCriteria } from "@/domain/project-template-catalog";
 import { pgAiUsageRepository } from "@/infrastructure/db/ai-usage-repository";
 import { pgOrganizationAiQuotaRepository } from "@/infrastructure/db/organization-ai-quota-repository";
+import { pgProjectSpecGenerationStore } from "@/infrastructure/db/project-spec-generation-store";
 import { parseProjectBundle } from "@/infrastructure/project-bundle/parse-project-bundle";
 import { pgProjectFramingDependencies } from "@/infrastructure/project-bundle/project-framing";
 import { pgProjectSpecGenerationDependencies } from "@/infrastructure/project-bundle/project-spec-generation";
@@ -554,6 +556,604 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
       )
     ).rows[0]!.attempt_id;
     expect(generation.rows[0]?.attempt_ids).toEqual([attemptId]);
+  });
+
+  it("F3 — le correcteur reçoit le candidat structuré complet au-delà de 12000 caractères", async () => {
+    const fixture = await makeFixture();
+    await seedTemplate({
+      key: "recovery-long-d3",
+      org: fixture.org,
+      assignedTo: fixture.org,
+      extra: {
+        capabilities: ["messages", "theme", "data"],
+        identificationModes: ["internal"],
+        recommendation: { scope: "generalist", orientations: ["assistant"] },
+        data: {
+          contracts: [
+            {
+              key: "gallery",
+              label: "Galerie",
+              version: 1,
+              provider: "fiche_model",
+              schema: {
+                type: "object",
+                properties: {
+                  items: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      properties: { title: { type: "string" } },
+                      required: ["title"],
+                    },
+                  },
+                },
+                required: ["items"],
+              },
+            },
+          ],
+        },
+      },
+    });
+    await frame(
+      fixture,
+      framingOutput({
+        capabilities: ["assistant"],
+        resourceIntents: [{ ref: "formations", kind: "model", label: "Formation" }],
+        decisions: [
+          { kind: "set_model_ownership", modelRef: "formations", ownershipPolicy: "shared" },
+        ],
+      }),
+    );
+    const longFields = Array.from({ length: 5 }, (_, index) => ({
+      name: `champ_${index}`,
+      label: `Champ ${index}`,
+      type: "text",
+      required: false,
+      example: index === 4 ? `GARDE-FIN-${"Z".repeat(3800)}` : `Texte ${index} ${"x".repeat(3800)}`,
+    }));
+    const buildDraft = (isDefault: boolean) => {
+      const base = draftOutput({
+        models: [
+          {
+            key: "formations",
+            label: "Formation",
+            description: "Catalogue synthétique",
+            intent: "Présenter les formations",
+            fields: [
+              { name: "titre", label: "Titre", type: "text", required: true },
+              ...longFields,
+            ],
+            statuses: [
+              {
+                key: "draft",
+                label: "Brouillon",
+                color: "#a0aec0",
+                ...(isDefault ? { isDefault: true } : {}),
+              },
+              { key: "published", label: "Publié", color: "#2f855a" },
+            ],
+            renderTemplate: "{{titre}}",
+            instructions: "Descriptions factuelles synthétiques.",
+            ownershipPolicy: "shared",
+            role: null,
+          },
+        ],
+        sources: [
+          {
+            modelKey: "formations",
+            enabled: true,
+            mode: "all",
+            fieldUsage: { titre: "context_and_source" },
+          },
+        ],
+      });
+      return {
+        ...base,
+        ficheBindings: [
+          {
+            contractKey: "gallery",
+            surface: "page",
+            modelKey: "formations",
+            mapping: { collection: "items", item: { title: { kind: "field", field: "titre" } } },
+            conditions: [],
+            maxRows: 100,
+          },
+        ],
+      };
+    };
+    const broken = buildDraft(false);
+    expect(JSON.stringify(broken).length).toBeGreaterThan(12_000);
+    const fixed = buildDraft(true);
+    requests = [];
+    handler = (_body, res, index) => respond(index === 1 ? broken : fixed, 90, 60, 30)(_body, res);
+    const result = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      generationInput(fixture, "recovery-long-d3"),
+    );
+    expect(result.status).toBe("spec_valid");
+    expect(requests).toHaveLength(2);
+    const second = requests[1]! as { messages?: { content?: string }[] };
+    const repairMessage = second.messages?.find((message) =>
+      String(message.content ?? "").includes('"repair"'),
+    );
+    const payload = JSON.parse(String(repairMessage?.content ?? "{}")) as {
+      repair?: {
+        candidate?: {
+          project?: { simple?: { guardrails?: string[] } };
+          models?: unknown[];
+          ficheBindings?: unknown[];
+        };
+      };
+    };
+    const candidate = payload.repair?.candidate;
+    expect(candidate).toBeDefined();
+    const candidateJson = JSON.stringify(candidate);
+    expect(candidateJson.length).toBeGreaterThan(12_000);
+    expect(candidateJson).toContain("GARDE-FIN-");
+    expect(candidateJson.indexOf("GARDE-FIN-")).toBeGreaterThan(12_000);
+    expect(candidate?.models).toHaveLength(1);
+    expect(candidate?.ficheBindings).toHaveLength(1);
+    const savedFields = (
+      result.bundle?.spec.dependencies.models[0]?.definition as unknown as {
+        fields: { example?: string }[];
+      }
+    ).fields;
+    expect(savedFields.at(-1)?.example).toContain("GARDE-FIN-");
+  });
+
+  it("F5 — conserve le meilleur candidat après échec et reprise concurrente", async () => {
+    const templateExtra = {
+      capabilities: ["messages", "modelForm", "theme", "data"],
+      identificationModes: ["internal"],
+      recommendation: { scope: "generalist", orientations: ["assistant"] },
+      data: {
+        contracts: [
+          {
+            key: "gallery",
+            label: "Galerie",
+            version: 1,
+            provider: "fiche_model",
+            schema: {
+              type: "object",
+              properties: {
+                items: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: { title: { type: "string" } },
+                    required: ["title"],
+                  },
+                },
+              },
+              required: ["items"],
+            },
+          },
+        ],
+      },
+    };
+    const fixture = await makeFixture();
+    await seedTemplate({
+      key: "recovery-five-d3",
+      org: fixture.org,
+      assignedTo: fixture.org,
+      extra: templateExtra,
+    });
+    await frame(
+      fixture,
+      framingOutput({
+        capabilities: ["assistant", "lead_capture"],
+        resourceIntents: [
+          { ref: "formations", kind: "model", label: "Formation" },
+          { ref: "sessions", kind: "model", label: "Session" },
+          { ref: "demandes", kind: "model", label: "Demande" },
+          { ref: "equipe", kind: "model", label: "Équipe" },
+        ],
+        decisions: [
+          { kind: "set_model_ownership", modelRef: "formations", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "sessions", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "demandes", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "equipe", ownershipPolicy: "shared" },
+        ],
+      }),
+    );
+    const model = (key: string, field: string, label: string) => ({
+      key,
+      label,
+      description: `${label} synthétique`,
+      intent: `Présenter ${label}`,
+      fields: [{ name: field, label, type: "text", required: true }],
+      statuses: [],
+      renderTemplate: `{{${field}}}`,
+      instructions: "Contenu synthétique.",
+      ownershipPolicy: "shared",
+      role: null,
+    });
+    const fourModels = (binding: boolean) => ({
+      ...draftOutput({
+        project: { mission: "hybrid" },
+        models: [
+          model("formations", "titre", "Formation"),
+          model("sessions", "date_debut", "Session"),
+          model("demandes", "nom", "Demande"),
+          model("equipe", "role", "Équipe"),
+        ],
+        sources: [
+          {
+            modelKey: "formations",
+            enabled: true,
+            mode: "all",
+            fieldUsage: { titre: "context_and_source" },
+          },
+        ],
+      }),
+      ficheBindings: binding
+        ? [
+            {
+              contractKey: "gallery",
+              surface: "page",
+              modelKey: "formations",
+              mapping: { collection: "items", item: { title: { kind: "field", field: "titre" } } },
+              conditions: [],
+              maxRows: 100,
+            },
+          ]
+        : [],
+    });
+    const malformed = "pas un json de generation";
+    requests = [];
+    handler = (_body, res, index) => {
+      if (index === 1) return respond(fourModels(false), 80, 50, 30)(_body, res);
+      if (index === 2) return respond(malformed, 40, 20, 20)(_body, res);
+      return respond(fourModels(true), 90, 60, 30)(_body, res);
+    };
+    const input = { ...generationInput(fixture, "recovery-five-d3"), maxAttempts: 2 };
+    await expect(
+      generateProjectSpec(pgProjectSpecGenerationDependencies(runtime), fixture.actor, input),
+    ).rejects.toBeInstanceOf(BadGatewayError);
+    expect(requests).toHaveLength(2);
+    // Redémarrage des dépendances sur la même base : le meilleur candidat est relu.
+    const restarted = pgProjectSpecGenerationDependencies(runtime);
+    requests = [];
+    handler = (_body, res, index) => {
+      if (index === 1) return respond(fourModels(true), 100, 70, 30)(_body, res);
+      return respond(fourModels(true), 100, 70, 30)(_body, res);
+    };
+    const resumed = await generateProjectSpec(restarted, fixture.actor, {
+      ...input,
+      manualRetry: true,
+      maxAttempts: 2,
+    });
+    expect(resumed.status).toBe("spec_valid");
+    expect(requests).toHaveLength(1);
+    const resumedBody = requests[0]! as { messages?: { content?: string }[] };
+    const repairMessage = resumedBody.messages?.find((message) =>
+      String(message.content ?? "").includes('"repair"'),
+    );
+    const resumedPayload = JSON.parse(String(repairMessage?.content ?? "{}")) as {
+      repair?: { candidate?: { models?: { key: string }[] } };
+    };
+    expect(resumedPayload.repair?.candidate?.models?.map((entry) => entry.key)).toEqual([
+      "formations",
+      "sessions",
+      "demandes",
+      "equipe",
+    ]);
+    const generation = await owner.query<{ state: string; attempts_used: number }>(
+      "SELECT state, attempts_used FROM project_spec_generations WHERE organization_id=$1 AND session_id=$2",
+      [fixture.org, fixture.sessionId],
+    );
+    expect(generation.rows[0]).toEqual({ state: "completed", attempts_used: 1 });
+
+    // Relance concurrente : une seule réservation achète un appel pour le tour.
+    const concurrent = await makeFixture();
+    await seedTemplate({
+      key: "recovery-concurrent-d3",
+      org: concurrent.org,
+      assignedTo: concurrent.org,
+      extra: templateExtra,
+    });
+    await frame(
+      concurrent,
+      framingOutput({
+        capabilities: ["assistant", "lead_capture"],
+        resourceIntents: [
+          { ref: "formations", kind: "model", label: "Formation" },
+          { ref: "sessions", kind: "model", label: "Session" },
+          { ref: "demandes", kind: "model", label: "Demande" },
+          { ref: "equipe", kind: "model", label: "Équipe" },
+        ],
+        decisions: [
+          { kind: "set_model_ownership", modelRef: "formations", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "sessions", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "demandes", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "equipe", ownershipPolicy: "shared" },
+        ],
+      }),
+    );
+    requests = [];
+    handler = (_body, res, index) => {
+      if (index === 1) return respond(fourModels(false), 80, 50, 30)(_body, res);
+      if (index === 2) return respond(malformed, 40, 20, 20)(_body, res);
+      return respond(fourModels(true), 90, 60, 30)(_body, res);
+    };
+    const concurrentInput = {
+      ...generationInput(concurrent, "recovery-concurrent-d3"),
+      maxAttempts: 2,
+    };
+    await expect(
+      generateProjectSpec(
+        pgProjectSpecGenerationDependencies(runtime),
+        concurrent.actor,
+        concurrentInput,
+      ),
+    ).rejects.toBeInstanceOf(BadGatewayError);
+    requests = [];
+    let retryCalls = 0;
+    handler = (_body, res) => {
+      retryCalls += 1;
+      setTimeout(
+        () => respond(fourModels(true), 90, 60, 30)(_body, res),
+        retryCalls === 1 ? 150 : 0,
+      );
+    };
+    const deps = pgProjectSpecGenerationDependencies(runtime);
+    const replayInput = { ...concurrentInput, manualRetry: true, waitTimeoutMs: 5_000 };
+    const [left, right] = await Promise.all([
+      generateProjectSpec(deps, concurrent.actor, replayInput),
+      generateProjectSpec(
+        pgProjectSpecGenerationDependencies(runtime),
+        concurrent.actor,
+        replayInput,
+      ),
+    ]);
+    expect(retryCalls).toBe(1);
+    expect(requests).toHaveLength(1);
+    expect([left.replayed, right.replayed].sort()).toEqual([false, true]);
+    expect(left.bundle).toEqual(right.bundle);
+
+    // Ancien écrivain / autre exécution : sauvegarde refusée sans écrasement.
+    const store = pgProjectSpecGenerationStore(runtime);
+    const key = {
+      organizationId: concurrent.org,
+      actorId: concurrent.actor.id,
+      sessionId: randomUUID(),
+      generationHash: "a".repeat(64),
+    };
+    const executionA = randomUUID();
+    const executionB = randomUUID();
+    await store.reserve(key, "b".repeat(64), { repairRound: 0, executionId: executionA });
+    const wrong = await store.saveCandidate(
+      key,
+      { version: 1, candidate: { value: fourModels(false) } },
+      { turn: 0, executionId: executionB },
+    );
+    expect(wrong).toEqual({ saved: false, state: "owner_mismatch" });
+    const wrongTurn = await store.saveCandidate(
+      key,
+      { version: 1, candidate: { value: fourModels(false) } },
+      { turn: 2, executionId: executionA },
+    );
+    expect(wrongTurn.saved).toBe(false);
+    const otherActor = await store.inspect({ ...key, actorId: randomUUID() });
+    expect(otherActor).toBeNull();
+  });
+
+  it("F8 — corrèle usages, diagnostics et export expurgé sur fixture historique", async () => {
+    const fixture = await makeFixture();
+    const flowId = randomUUID();
+    const authSessionId = randomUUID();
+    const generationHash = "c".repeat(64);
+    await owner.query(
+      `INSERT INTO project_creations
+         (id, organization_id, actor_id, auth_session_id, request, idempotency_key, status,
+          commit_idempotency_key, state_token, generation_hash, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,'composed',$7,$8,$9,now(),now())`,
+      [
+        flowId,
+        fixture.org,
+        fixture.actor.id,
+        authSessionId,
+        "Demande synthétique A2DM",
+        `idem-${randomUUID()}`,
+        randomUUID(),
+        randomUUID(),
+        generationHash,
+      ],
+    );
+    // 2 cadrages + 16 compositions (fixture usages-synthetiques.json)
+    const framingTokens = [11744, 11326];
+    const compositionTours = [
+      { tour: 0, attempts: [16810, 19406, 16190, 20911, 20596] },
+      { tour: 1, attempts: [16692, 18371, 17975, 18035, 15252] },
+      { tour: 2, attempts: [15919, 18680, 15420] },
+      { tour: 3, attempts: [20064, 20976, 21212] },
+    ];
+    const usageIds: string[][] = compositionTours.map((tour) =>
+      tour.attempts.map(() => randomUUID()),
+    );
+    let attemptNumber = 0;
+    for (const total of framingTokens) {
+      attemptNumber += 1;
+      const id = randomUUID();
+      await owner.query(
+        `INSERT INTO ai_usage_events
+           (organization_id, provider_id, provider_label, model, usage, prompt_tokens,
+            completion_tokens, total_tokens, attempt_id, attempt_number, actor_id, session_id,
+            phase, usage_quality, accounting_state, created_at)
+         VALUES ($1,$2,'D3 Provider','d3-model','{}',$3,$4,$5,$6,$7,$8,$9,'project_creation.brief','measured','recorded',now())`,
+        [
+          fixture.org,
+          fixture.providerId,
+          Math.floor(total / 2),
+          total - Math.floor(total / 2),
+          total,
+          id,
+          attemptNumber,
+          fixture.actor.id,
+          flowId,
+        ],
+      );
+    }
+    for (const [tourIndex, tour] of compositionTours.entries()) {
+      for (const [attemptIndex, total] of tour.attempts.entries()) {
+        attemptNumber += 1;
+        await owner.query(
+          `INSERT INTO ai_usage_events
+             (organization_id, provider_id, provider_label, model, usage, prompt_tokens,
+              completion_tokens, total_tokens, attempt_id, attempt_number, actor_id, session_id,
+              phase, usage_quality, accounting_state, created_at)
+           VALUES ($1,$2,'D3 Provider','d3-model','{}',$3,$4,$5,$6,$7,$8,$9,'project_creation.spec','measured','recorded',now())`,
+          [
+            fixture.org,
+            fixture.providerId,
+            Math.floor(total / 2),
+            total - Math.floor(total / 2),
+            total,
+            usageIds[tourIndex]![attemptIndex]!,
+            tourIndex * 10 + attemptIndex + 1,
+            fixture.actor.id,
+            flowId,
+          ],
+        );
+      }
+    }
+    // Trois diagnostics de composition seulement (tours 0, 1 et 3).
+    for (const round of [0, 1, 3]) {
+      const ids =
+        round === 3
+          ? usageIds[3]!
+          : round === 0
+            ? usageIds[0]!.slice(0, 2)
+            : usageIds[1]!.slice(0, 1);
+      await owner.query(
+        `INSERT INTO project_ai_repair_runs
+           (organization_id, actor_id, session_id, phase, dedup_key, repair_round, state,
+            attempts_used, attempt_ids, execution_id, attempt_turn, started_at, finished_at,
+            failure_code, attempt_logs, failure_analysis, selection, revision, updated_at)
+         VALUES ($1,$2,$3,'spec',$4,$5,'failed',$6,$7::uuid[],$8,$5,now()-interval '1 second',now(),
+                 'generation_draft','[]'::jsonb,$9::jsonb,$10::jsonb,$11::jsonb,now())`,
+        [
+          fixture.org,
+          fixture.actor.id,
+          flowId,
+          generationHash,
+          round,
+          ids.length,
+          ids,
+          randomUUID(),
+          JSON.stringify({
+            rootCauses: [{ category: "generation_draft", cause: "Statut par défaut manquant" }],
+            outputExcerpt: "MARQUEUR-PRIVE-INTERDIT",
+          }),
+          JSON.stringify({ templateKey: "a2dm-gallery" }),
+          JSON.stringify({ revisionNumber: 1 }),
+        ],
+      );
+    }
+    await owner.query(
+      `INSERT INTO project_spec_generations
+         (organization_id, actor_id, session_id, generation_hash, framing_request_hash, state,
+          result, attempts_used, attempt_ids, repair_round, attempt_turn, attempt_logs,
+          failure_analysis, working_state, last_activity_at)
+       VALUES ($1,$2,$3,$4,$5,'completed',$6::jsonb,1,$7::uuid[],3,3,'[]'::jsonb,
+               $8::jsonb,$9::jsonb,now())`,
+      [
+        fixture.org,
+        fixture.actor.id,
+        flowId,
+        generationHash,
+        "d".repeat(64),
+        JSON.stringify({
+          version: 1,
+          status: "spec_valid",
+          specValid: true,
+          systemPrompt: "MARQUEUR-PRIVE-INTERDIT",
+        }),
+        [usageIds[3]![0]!],
+        JSON.stringify({ outputExcerpt: "MARQUEUR-PRIVE-INTERDIT" }),
+        JSON.stringify({
+          version: 1,
+          candidate: { value: { metadata: { name: "MARQUEUR-PRIVE-INTERDIT" } } },
+        }),
+      ],
+    );
+    await owner.query(
+      `INSERT INTO project_creation_journal_events
+         (organization_id, flow_id, actor_id, session_id, phase, stage, seq, tone, duration_ms,
+          run_id, attempt_id, occurred_at, created_at)
+       VALUES ($1,$2,$3,$4,'compose','generation',1,'step',10,$5,$6,now()-interval '2 second',now())`,
+      [fixture.org, flowId, fixture.actor.id, authSessionId, randomUUID(), usageIds[0]![0]!],
+    );
+    const journal = await readProjectCreationJournal(owner, fixture.actor, flowId);
+    expect(journal).not.toBeNull();
+    const text = JSON.stringify(journal);
+    expect(text).not.toContain("MARQUEUR-PRIVE-INTERDIT");
+    expect(text).not.toContain("state_token");
+    expect(text).not.toContain("auth_session_id");
+    expect(text).not.toContain('"working_state":');
+    const diagnostics = (journal as { diagnostics: Record<string, unknown> }).diagnostics as {
+      usage: {
+        totalTokens: number;
+        compositionTokens: number;
+        byPhase: { phase: string; calls: number; tokens: number }[];
+      };
+      composition: {
+        calls: number;
+        tokens: number;
+        detailedDiagnostics: number;
+        withoutDetailedDiagnostic: number;
+        lastTurn: number;
+        lastTurnTokens: number;
+      };
+      correlation: { lastTurnCorrelation: string };
+      flowStatus: string;
+      planExists: boolean;
+    };
+    expect(diagnostics.usage.totalTokens).toBe(315_579);
+    expect(diagnostics.usage.compositionTokens).toBe(292_509);
+    expect(diagnostics.composition).toMatchObject({
+      calls: 16,
+      tokens: 292_509,
+      detailedDiagnostics: 3,
+      withoutDetailedDiagnostic: 13,
+      lastTurn: 3,
+      lastTurnTokens: 62_252,
+    });
+    expect(diagnostics.correlation.lastTurnCorrelation).toBe("correlated");
+    expect(diagnostics.flowStatus).toBe("composed");
+    expect(diagnostics.planExists).toBe(false);
+    expect((journal as { events: unknown[] }).events).toHaveLength(1);
+    expect((journal as { eventsIncomplete: boolean }).eventsIncomplete).toBe(false);
+
+    // Contrôle d'accès local au journal : un lecteur sans droit compose est refusé,
+    // un autre acteur du tenant ne voit pas le parcours.
+    const reader = await makeFixture("lecteur");
+    await expect(readProjectCreationJournal(owner, reader.actor, flowId)).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+    const otherUser = await makeUser(owner, `${randomUUID()}@d3.test`);
+    await addMembership(owner, fixture.org, otherUser, "admin");
+    expect(
+      await readProjectCreationJournal(owner, { ...fixture.actor, id: otherUser }, flowId),
+    ).toBeNull();
+
+    // Limite de taille des événements : eventsIncomplete calculé après limite,
+    // les totaux restent disponibles.
+    await owner.query(
+      `INSERT INTO project_creation_journal_events
+         (organization_id, flow_id, actor_id, session_id, phase, stage, seq, duration_ms,
+          run_id, occurred_at)
+       SELECT $1,$2,$3,$4,'compose','draft',g,'0'::int,$5,now()
+         FROM generate_series(2, 520) g`,
+      [fixture.org, flowId, fixture.actor.id, authSessionId, randomUUID()],
+    );
+    const truncated = await readProjectCreationJournal(owner, fixture.actor, flowId);
+    expect((truncated as { events: unknown[] }).events).toHaveLength(500);
+    expect((truncated as { eventsIncomplete: boolean }).eventsIncomplete).toBe(true);
+    expect((truncated as { diagnostics: typeof diagnostics }).diagnostics.usage.totalTokens).toBe(
+      315_579,
+    );
   });
 
   it("F6 — projette le contexte template complet et prouve catalogue, sessions, collecte native", async () => {

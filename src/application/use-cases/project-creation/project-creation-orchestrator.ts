@@ -79,6 +79,7 @@ export type ProjectCreationCommitPort = (input: {
 
 export type ProjectCreationOrchestratorDependencies = Readonly<{
   observe?: ProgressObserver;
+  executionId?: string;
   flows: ProjectCreationFlowStore;
   framing: ProjectFramingDependencies;
   generation: ProjectSpecGenerationDependencies;
@@ -956,6 +957,7 @@ export async function composeProjectCreation(
   actor: Actor,
   flowId: string,
   rawInput: unknown,
+  context?: Readonly<{ executionId?: string }>,
 ): Promise<ProjectCreationPublicState> {
   const organizationId = organizationOf(actor);
   const flow = await loadFlow(deps, actor, flowId);
@@ -1028,10 +1030,12 @@ export async function composeProjectCreation(
   const composeMaxAttempts = creationMaxAttempts(
     (rawInput as { maxAttempts?: unknown }).maxAttempts,
   );
+  const executionId = context?.executionId ?? deps.executionId;
   const generationInput: GenerateProjectSpecInput = {
     useExistingResources: flow.useExistingResources,
     sessionId: flow.id,
     revisionId: current.id,
+    ...(executionId === undefined ? {} : { executionId }),
     ...(rawRepairRound === undefined ? {} : { repairRound: rawRepairRound as number }),
     ...(rawManualRetry === true ? { manualRetry: true } : {}),
     ...(composeMaxAttempts === undefined ? {} : { maxAttempts: composeMaxAttempts }),
