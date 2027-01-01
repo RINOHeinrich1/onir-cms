@@ -248,7 +248,11 @@ export function evaluateProjectSpecCoverage(input: {
       case "lead_capture":
       case "data_collection": {
         const signatures = new Map<string, string[]>();
-        for (const model of dataModels) {
+        const reusedKeys = new Set(draft.reuse.map((entry) => entry.key));
+        const candidateModels = dataModels.filter(
+          (model) => !reusedKeys.has(model.key) && model.reused !== true,
+        );
+        for (const model of candidateModels) {
           const signature = model.fields
             .map((field) => field.name)
             .sort()
