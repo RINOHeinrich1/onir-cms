@@ -4,6 +4,10 @@ export type RepairError = Readonly<{
   message?: string;
   expected?: string;
   received?: string;
+  /** Extension rétrocompatible : diagnostic structuré exploitable. */
+  ref?: string;
+  kind?: "root" | "dependent";
+  cause?: string;
 }>;
 
 export type RepairDiagnostic = Readonly<{
@@ -15,6 +19,8 @@ export type RepairDiagnostic = Readonly<{
   mustNotDo: readonly string[];
   retryable: boolean;
   lockedPaths: readonly string[];
+  /** Causes actives exploitables du dernier état de travail (racines d'abord). */
+  activeCauses?: readonly RepairError[];
 }>;
 
 export type RepairAttemptLog = Readonly<{
@@ -198,12 +204,46 @@ export function defaultDiagnostic(stage: string, errors: readonly RepairError[])
     mustDo: ["Corriger les éléments signalés en conservant les parties valides."],
     mustNotDo: ["Ne pas modifier les décisions confirmées ni les protections."],
   };
+  const ordered = [...errors].sort((a, b) => {
+    const rank = (entry: RepairError) => (entry.kind === "dependent" ? 1 : 0);
+    return rank(a) - rank(b);
+  });
+  const activeCauses = ordered
+    .filter((entry) => entry.kind !== "dependent")
+    .map((entry) => {
+      const cause = entry.cause ?? entry.code;
+      const label = entry.ref ? `${entry.ref} (${cause})` : cause;
+      return {
+        ...entry,
+        ...(entry.kind === undefined ? { kind: "root" as const } : {}),
+        ...(entry.path === undefined || entry.path === "" ? { path: entry.code } : {}),
+        cause,
+        message: entry.message ?? `${label} : ${info.rule}`,
+        expected: entry.expected ?? info.rule,
+      };
+    })
+    .slice(0, 12);
+  const mustDo =
+    activeCauses.length === 0
+      ? [...info.mustDo]
+      : [
+          ...new Set([
+            ...info.mustDo,
+            ...activeCauses
+              .slice(0, 6)
+              .map(
+                (entry) =>
+                  `Corriger ${entry.ref ?? entry.code} au chemin ${entry.path} (${entry.cause}).`,
+              ),
+          ]),
+        ];
   return {
     category: info.category,
     rootCause: info.rootCause,
     violatedRule: info.rule,
     errors: errors.slice(0, 24),
-    mustDo: [...info.mustDo],
+    activeCauses,
+    mustDo,
     mustNotDo: [...info.mustNotDo],
     retryable: true,
     lockedPaths: [],
@@ -240,6 +280,7 @@ export function repairPromptContext(input: {
       mustDo: input.diagnostic.mustDo,
       mustNotDo: input.diagnostic.mustNotDo,
       lockedPaths: input.diagnostic.lockedPaths,
+      activeCauses: (input.diagnostic.activeCauses ?? []).slice(0, 12),
     },
     ...(input.retryGuidance === undefined ? {} : { retryGuidance: input.retryGuidance }),
     instructions:
@@ -272,11 +313,15 @@ export function buildFailureAnalysis(
     attemptedFixes: attemptLogs.map((log) => `Tentative ${log.attempt} (${log.stage})`),
     remainingBlockers: [
       ...new Set(
-        attemptLogs.flatMap((log) =>
-          log.errors.map((error) =>
-            error.path && error.path !== error.code ? `${error.code} · ${error.path}` : error.code,
-          ),
-        ),
+        attemptLogs.flatMap((log) => {
+          const roots = log.errors.filter((error) => error.kind !== "dependent");
+          const source = roots.length > 0 ? roots : log.errors;
+          return source.map((error) =>
+            error.path && error.path !== error.code
+              ? `${error.code}${error.cause ? `:${error.cause}` : ""} · ${error.path}`
+              : error.code,
+          );
+        }),
       ),
     ],
     mustDoOnRetry:

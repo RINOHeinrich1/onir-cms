@@ -226,6 +226,15 @@ export type ProjectSpecGenerationResult = Readonly<{
   replayed: boolean;
 }>;
 
+export type ProjectSpecDraftDiagnostic = Readonly<{
+  code: string;
+  path: string;
+  kind: "root" | "dependent";
+  ref?: string;
+  cause?: string;
+  issues?: readonly Readonly<Record<string, unknown>>[];
+}>;
+
 export type ProjectSpecGenerationDraftContext = Readonly<{
   surface: "page" | "widget";
   authorizedResourceRefs?: readonly string[];
@@ -396,10 +405,27 @@ function parseViewPlan(
 export function parseProjectSpecGenerationDraft(
   raw: unknown,
   context: ProjectSpecGenerationDraftContext,
-): { ok: true; value: ProjectSpecGenerationDraft } | { ok: false; errors: string[] } {
+):
+  | { ok: true; value: ProjectSpecGenerationDraft }
+  | { ok: false; errors: string[]; diagnostics: ProjectSpecDraftDiagnostic[] } {
   const errors: string[] = [];
+  const diagnostics: ProjectSpecDraftDiagnostic[] = [];
   const add = (code: string): void => {
     if (errors.length < 32 && !errors.includes(code)) errors.push(code);
+  };
+  const addDiagnostic = (diagnostic: ProjectSpecDraftDiagnostic): void => {
+    if (diagnostics.length >= 64) return;
+    if (
+      diagnostics.some(
+        (existing) =>
+          existing.code === diagnostic.code &&
+          existing.path === diagnostic.path &&
+          existing.ref === diagnostic.ref &&
+          existing.cause === diagnostic.cause,
+      )
+    )
+      return;
+    diagnostics.push(diagnostic);
   };
   if (
     !isRecord(raw) ||
@@ -409,7 +435,11 @@ export function parseProjectSpecGenerationDraft(
       ["metadata", "project", "models", "sources", "views"],
     )
   ) {
-    return { ok: false, errors: ["draft.object"] };
+    return {
+      ok: false,
+      errors: ["draft.object"],
+      diagnostics: [{ code: "draft.object", path: "$", kind: "root" }],
+    };
   }
 
   // metadata
@@ -741,9 +771,22 @@ export function parseProjectSpecGenerationDraft(
   // models
   const models: ProjectSpecDraftModel[] = [];
   const modelKeys = new Map<string, ProjectSpecDraftModel>();
-  if (!Array.isArray(raw.models) || raw.models.length > 12) add("models.list");
+  const declaredModels = new Map<
+    string,
+    { index: number; state: "valid" | "invalid" | "ambiguous"; cause?: string }
+  >();
+  const rawModels = Array.isArray(raw.models) ? raw.models : null;
+  const modelKeyCounts = new Map<string, number>();
+  if (rawModels !== null) {
+    for (const item of rawModels) {
+      if (isRecord(item) && typeof item.key === "string") {
+        modelKeyCounts.set(item.key, (modelKeyCounts.get(item.key) ?? 0) + 1);
+      }
+    }
+  }
+  if (rawModels === null || rawModels.length > 12) add("models.list");
   else {
-    for (const item of raw.models) {
+    for (const [index, item] of rawModels.entries()) {
       if (
         !isRecord(item) ||
         !exactKeys(
@@ -779,10 +822,32 @@ export function parseProjectSpecGenerationDraft(
         (item.role !== undefined && item.role !== null && item.role !== "profile")
       ) {
         add("models.item");
+        const ref = isRecord(item) && typeof item.key === "string" ? item.key : undefined;
+        addDiagnostic({
+          code: "model_item_invalid",
+          path: `/models/${index}`,
+          kind: "root",
+          ...(ref === undefined ? {} : { ref }),
+        });
+        if (ref !== undefined && !declaredModels.has(ref))
+          declaredModels.set(ref, { index, state: "invalid", cause: "model_item_invalid" });
+        continue;
+      }
+      const key = item.key;
+      if ((modelKeyCounts.get(key) ?? 0) > 1) {
+        add("models.item");
+        addDiagnostic({
+          code: "model_key_duplicate",
+          path: `/models/${index}/key`,
+          kind: "root",
+          ref: key,
+          cause: "model_key_duplicate",
+        });
+        declaredModels.set(key, { index, state: "ambiguous", cause: "model_key_duplicate" });
         continue;
       }
       const validated = validateFicheCollecte({
-        key: item.key,
+        key,
         label: item.label,
         description: item.description,
         intent: item.intent,
@@ -798,11 +863,34 @@ export function parseProjectSpecGenerationDraft(
           const code = `models.definition:${detail.slice(0, 120)}`;
           if (errors.length < 32 && !errors.includes(code)) errors.push(code);
         }
+        const firstIssue = validated.statusIssues?.[0];
+        const cause = firstIssue?.code ?? "model_definition_invalid";
+        addDiagnostic({
+          code: "model_definition_invalid",
+          path: firstIssue === undefined ? `/models/${index}` : `/models/${index}/statuses`,
+          kind: "root",
+          ref: key,
+          cause,
+          ...(validated.statusIssues === undefined
+            ? {}
+            : {
+                issues: validated.statusIssues.map((issue) => ({ ...issue })),
+              }),
+        });
+        declaredModels.set(key, { index, state: "invalid", cause });
         continue;
       }
       if (item.retrieval !== undefined) {
         if (!isRecord(item.retrieval) || !Array.isArray(item.retrieval.indexFields)) {
           add("models.retrieval");
+          addDiagnostic({
+            code: "model_retrieval_invalid",
+            path: `/models/${index}/retrieval`,
+            kind: "root",
+            ref: key,
+            cause: "model_retrieval_invalid",
+          });
+          declaredModels.set(key, { index, state: "invalid", cause: "model_retrieval_invalid" });
           continue;
         }
         const rawRetrieval = item.retrieval as { mode: unknown; indexFields: { name: unknown }[] };
@@ -816,11 +904,19 @@ export function parseProjectSpecGenerationDraft(
           names.some((name) => !validated.value.fields.some((field) => field.name === name))
         ) {
           add("models.retrieval");
+          addDiagnostic({
+            code: "model_retrieval_invalid",
+            path: `/models/${index}/retrieval`,
+            kind: "root",
+            ref: key,
+            cause: "model_retrieval_invalid",
+          });
+          declaredModels.set(key, { index, state: "invalid", cause: "model_retrieval_invalid" });
           continue;
         }
       }
       const model: ProjectSpecDraftModel = {
-        key: item.key,
+        key,
         label: validated.value.label,
         description: validated.value.description,
         intent: validated.value.intent,
@@ -834,6 +930,7 @@ export function parseProjectSpecGenerationDraft(
       };
       models.push(model);
       modelKeys.set(model.key, model);
+      declaredModels.set(key, { index, state: "valid" });
     }
   }
   if (models.filter((model) => model.role === "profile").length > 1) add("models.profile");
@@ -850,7 +947,7 @@ export function parseProjectSpecGenerationDraft(
         (context.resourceModels ?? []).map((resource) => [resource.ref, resource]),
       );
       const seenResourceRefs = new Set<string>();
-      for (const item of raw.reuse) {
+      for (const [index, item] of raw.reuse.entries()) {
         if (
           !isRecord(item) ||
           !exactKeys(
@@ -864,11 +961,18 @@ export function parseProjectSpecGenerationDraft(
           !KEY.test(item.key) ||
           reuseKeys.has(item.key) ||
           modelKeys.has(item.key) ||
+          declaredModels.has(item.key) ||
           seenResourceRefs.has(item.resourceRef) ||
           !authorized.has(item.resourceRef) ||
           (item.role !== undefined && item.role !== null && item.role !== "profile")
         ) {
           add("reuse.item");
+          addDiagnostic({
+            code: "reuse_item_invalid",
+            path: `/reuse/${index}`,
+            kind: "root",
+            ...(isRecord(item) && typeof item.key === "string" ? { ref: item.key } : {}),
+          });
           continue;
         }
         const kind = item.kind as ProjectSpecDraftReuse["kind"];
@@ -876,6 +980,13 @@ export function parseProjectSpecGenerationDraft(
           const resource = resourceModels.get(item.resourceRef);
           if (!resource) {
             add("reuse.resource");
+            addDiagnostic({
+              code: "reuse_resource_missing",
+              path: `/reuse/${index}/resourceRef`,
+              kind: "root",
+              ref: item.key,
+              cause: "resource_unavailable",
+            });
             continue;
           }
           modelKeys.set(item.key, {
@@ -890,6 +1001,7 @@ export function parseProjectSpecGenerationDraft(
             ownershipPolicy: "shared",
             role: item.role ?? null,
           });
+          declaredModels.set(item.key, { index, state: "valid" });
         }
         seenResourceRefs.add(item.resourceRef);
         reuseKeys.add(item.key);
@@ -908,7 +1020,7 @@ export function parseProjectSpecGenerationDraft(
   if (!Array.isArray(raw.sources) || raw.sources.length > 40) add("sources.list");
   else {
     const seen = new Set<string>();
-    for (const item of raw.sources) {
+    for (const [sourceIndex, item] of raw.sources.entries()) {
       if (
         !isRecord(item) ||
         !exactKeys(
@@ -928,6 +1040,24 @@ export function parseProjectSpecGenerationDraft(
       const model = modelKeys.get(item.modelKey);
       if (!model) {
         add("sources.model");
+        const declared = declaredModels.get(item.modelKey);
+        if (declared !== undefined && declared.state !== "valid") {
+          addDiagnostic({
+            code: "source_model_dependent",
+            path: `/sources/${sourceIndex}`,
+            kind: "dependent",
+            ref: item.modelKey,
+            cause: declared.cause ?? "model_definition_invalid",
+          });
+        } else {
+          addDiagnostic({
+            code: "source_model_undeclared",
+            path: `/sources/${sourceIndex}`,
+            kind: "root",
+            ref: item.modelKey,
+            cause: "model_undeclared",
+          });
+        }
         continue;
       }
       const fieldNames = new Set(model.fields.map((field) => field.name));
@@ -962,7 +1092,7 @@ export function parseProjectSpecGenerationDraft(
   if (!Array.isArray(raw.views) || raw.views.length > 20) add("views.list");
   else {
     const seen = new Set<string>();
-    for (const item of raw.views) {
+    for (const [viewIndex, item] of raw.views.entries()) {
       if (
         !isRecord(item) ||
         !exactKeys(
@@ -986,6 +1116,34 @@ export function parseProjectSpecGenerationDraft(
         !modelKeys.has(item.modelKey)
       ) {
         add("views.item");
+        const ref = isRecord(item) && typeof item.key === "string" ? item.key : undefined;
+        if (isRecord(item) && typeof item.modelKey === "string" && !modelKeys.has(item.modelKey)) {
+          const declared = declaredModels.get(item.modelKey);
+          addDiagnostic(
+            declared !== undefined && declared.state !== "valid"
+              ? {
+                  code: "view_model_dependent",
+                  path: `/views/${viewIndex}`,
+                  kind: "dependent",
+                  ref: item.modelKey,
+                  cause: declared.cause ?? "model_definition_invalid",
+                }
+              : {
+                  code: "view_model_undeclared",
+                  path: `/views/${viewIndex}`,
+                  kind: "root",
+                  ref: item.modelKey,
+                  cause: "model_undeclared",
+                },
+          );
+        } else {
+          addDiagnostic({
+            code: "view_item_invalid",
+            path: `/views/${viewIndex}`,
+            kind: "root",
+            ...(ref === undefined ? {} : { ref }),
+          });
+        }
         continue;
       }
       const title = text(item.title, 4_000);
@@ -1021,6 +1179,48 @@ export function parseProjectSpecGenerationDraft(
           !isRecord(rawBinding.attachment)
         ) {
           add("views.binding");
+          if (isRecord(rawBinding) && typeof rawBinding.contractKey === "string") {
+            const contractKnown = context.templateContracts.some(
+              (contract) => contract.key === rawBinding.contractKey,
+            );
+            const contractProviderOk = context.templateContracts.some(
+              (contract) =>
+                contract.key === rawBinding.contractKey && contract.provider === "business_view",
+            );
+            addDiagnostic({
+              code:
+                contractProviderOk || !contractKnown
+                  ? "view_binding_contract_unavailable"
+                  : "view_binding_provider_mismatch",
+              path: `/views/${viewIndex}/binding/contractKey`,
+              kind: "root",
+              ref: rawBinding.contractKey,
+              cause: contractKnown ? "provider_mismatch" : "contract_unavailable",
+            });
+          } else if (isRecord(rawBinding) && rawBinding.surface !== context.surface) {
+            addDiagnostic({
+              code: "view_binding_surface_invalid",
+              path: `/views/${viewIndex}/binding/surface`,
+              kind: "root",
+              cause: "surface_mismatch",
+            });
+          } else {
+            addDiagnostic({
+              code: "view_binding_invalid",
+              path: `/views/${viewIndex}/binding`,
+              kind: "root",
+            });
+          }
+          continue;
+        }
+        if (rawBinding.surface !== context.surface) {
+          add("views.binding");
+          addDiagnostic({
+            code: "view_binding_surface_invalid",
+            path: `/views/${viewIndex}/binding/surface`,
+            kind: "root",
+            cause: "surface_mismatch",
+          });
           continue;
         }
         const a = rawBinding.attachment;
@@ -1098,33 +1298,145 @@ export function parseProjectSpecGenerationDraft(
     if (!Array.isArray(raw.ficheBindings) || raw.ficheBindings.length > 20)
       add("ficheBindings.list");
     else {
-      for (const item of raw.ficheBindings) {
+      const seenBindingKeys = new Set<string>();
+      for (const [bindingIndex, item] of raw.ficheBindings.entries()) {
+        const path = `/ficheBindings/${bindingIndex}`;
         if (
           !isRecord(item) ||
           !exactKeys(
             item,
             ["contractKey", "surface", "modelKey", "mapping", "conditions", "maxRows"],
             ["contractKey", "surface", "modelKey", "mapping"],
-          ) ||
+          )
+        ) {
+          add("ficheBindings.item");
+          addDiagnostic({ code: "ficheBinding_object_invalid", path, kind: "root" });
+          continue;
+        }
+        if (
           typeof item.contractKey !== "string" ||
           !context.templateContracts.some(
             (contract) => contract.key === item.contractKey && contract.provider === "fiche_model",
-          ) ||
-          (item.surface !== "page" && item.surface !== "widget") ||
-          item.surface !== context.surface ||
-          typeof item.modelKey !== "string" ||
-          !modelKeys.has(item.modelKey) ||
-          !parseFicheMapping(item.mapping, modelKeys) ||
-          (item.conditions !== undefined &&
-            (!Array.isArray(item.conditions) ||
-              item.conditions.length > 20 ||
-              item.conditions.some((c) => !isRecord(c)))) ||
-          (item.maxRows !== undefined &&
-            (!Number.isInteger(item.maxRows) ||
-              (item.maxRows as number) < 1 ||
-              (item.maxRows as number) > 1_000))
+          )
         ) {
           add("ficheBindings.item");
+          const known =
+            typeof item.contractKey === "string" &&
+            context.templateContracts.some((contract) => contract.key === item.contractKey);
+          addDiagnostic({
+            code: known ? "ficheBinding_provider_mismatch" : "ficheBinding_contract_unavailable",
+            path: `${path}/contractKey`,
+            kind: "root",
+            ...(typeof item.contractKey === "string" ? { ref: item.contractKey } : {}),
+            cause: known ? "provider_mismatch" : "contract_unavailable",
+          });
+          continue;
+        }
+        if (item.surface !== "page" && item.surface !== "widget") {
+          add("ficheBindings.item");
+          addDiagnostic({
+            code: "ficheBinding_surface_invalid",
+            path: `${path}/surface`,
+            kind: "root",
+            cause: "surface_invalid",
+          });
+          continue;
+        }
+        if (item.surface !== context.surface) {
+          add("ficheBindings.item");
+          addDiagnostic({
+            code: "ficheBinding_surface_invalid",
+            path: `${path}/surface`,
+            kind: "root",
+            cause: "surface_mismatch",
+          });
+          continue;
+        }
+        const bindingKey = `${item.contractKey}:${item.surface}`;
+        if (seenBindingKeys.has(bindingKey)) {
+          add("ficheBindings.item");
+          addDiagnostic({
+            code: "ficheBinding_duplicate",
+            path,
+            kind: "root",
+            ref: item.contractKey,
+            cause: "binding_duplicate",
+          });
+          continue;
+        }
+        seenBindingKeys.add(bindingKey);
+        if (typeof item.modelKey !== "string") {
+          add("ficheBindings.item");
+          addDiagnostic({
+            code: "ficheBinding_model_invalid",
+            path: `${path}/modelKey`,
+            kind: "root",
+          });
+          continue;
+        }
+        if (!modelKeys.has(item.modelKey)) {
+          add("ficheBindings.item");
+          const declared = declaredModels.get(item.modelKey);
+          addDiagnostic(
+            declared !== undefined && declared.state !== "valid"
+              ? {
+                  code: "ficheBinding_model_dependent",
+                  path,
+                  kind: "dependent",
+                  ref: item.modelKey,
+                  cause: declared.cause ?? "model_definition_invalid",
+                }
+              : {
+                  code: "ficheBinding_model_undeclared",
+                  path,
+                  kind: "root",
+                  ref: item.modelKey,
+                  cause: "model_undeclared",
+                },
+          );
+          continue;
+        }
+        if (!parseFicheMapping(item.mapping, modelKeys)) {
+          add("ficheBindings.item");
+          addDiagnostic({
+            code: "ficheBinding_mapping_invalid",
+            path: `${path}/mapping`,
+            kind: "root",
+            ref: item.modelKey,
+            cause: "mapping_invalid",
+          });
+          continue;
+        }
+        if (
+          item.conditions !== undefined &&
+          (!Array.isArray(item.conditions) ||
+            item.conditions.length > 20 ||
+            item.conditions.some((condition) => !isRecord(condition)))
+        ) {
+          add("ficheBindings.item");
+          addDiagnostic({
+            code: "ficheBinding_conditions_invalid",
+            path: `${path}/conditions`,
+            kind: "root",
+            ref: item.modelKey,
+            cause: "conditions_invalid",
+          });
+          continue;
+        }
+        if (
+          item.maxRows !== undefined &&
+          (!Number.isInteger(item.maxRows) ||
+            (item.maxRows as number) < 1 ||
+            (item.maxRows as number) > 1_000)
+        ) {
+          add("ficheBindings.item");
+          addDiagnostic({
+            code: "ficheBinding_maxRows_invalid",
+            path: `${path}/maxRows`,
+            kind: "root",
+            ref: item.modelKey,
+            cause: "maxRows_invalid",
+          });
           continue;
         }
         ficheBindings.push({
@@ -1140,8 +1452,14 @@ export function parseProjectSpecGenerationDraft(
       }
     }
   }
-  if (errors.length > 0 || metadata === null || project === null)
-    return { ok: false, errors: errors.length > 0 ? errors : ["draft.invalid"] };
+  if (errors.length > 0 || metadata === null || project === null) {
+    if (errors.length === 0) addDiagnostic({ code: "draft.invalid", path: "$", kind: "root" });
+    return {
+      ok: false,
+      errors: errors.length > 0 ? errors : ["draft.invalid"],
+      diagnostics,
+    };
+  }
   return {
     ok: true,
     value: { metadata, project, models, sources, views, ficheBindings, reuse },

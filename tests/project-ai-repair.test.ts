@@ -99,4 +99,43 @@ describe("socle d'autocorrection des phases IA", () => {
     );
     expect(analysis.mustDoOnRetry.join(" ")).toContain("Réessayer");
   });
+
+  it("propage les causes structurées et garde la lecture des anciens diagnostics", () => {
+    const errors = [
+      {
+        code: "source_model_dependent",
+        path: "/sources/0",
+        ref: "formations",
+        kind: "root" as const,
+        cause: "status_default_missing",
+      },
+      {
+        code: "ficheBinding_model_dependent",
+        path: "/ficheBindings/0",
+        ref: "formations",
+        kind: "dependent" as const,
+        cause: "status_default_missing",
+      },
+    ];
+    const diagnostic = defaultDiagnostic("generation_draft", errors);
+    expect(diagnostic.activeCauses).toEqual([
+      expect.objectContaining({
+        path: "/sources/0",
+        ref: "formations",
+        cause: "status_default_missing",
+      }),
+    ]);
+    expect(diagnostic.mustDo.join(" ")).toContain("/sources/0");
+    const context = repairPromptContext({
+      previousDraft: "{}",
+      errors: diagnostic.errors,
+      diagnostic,
+    });
+    expect(context.errors).toHaveLength(2);
+    expect(context.diagnostic.activeCauses?.[0]?.cause).toBe("status_default_missing");
+    // Ancien format : erreur simple sans champ étendu.
+    const legacy = restoreAttemptFromFailure("generation_draft:models.definition", [], null);
+    expect(legacy.errors).toEqual([{ code: "models.definition", path: "models.definition" }]);
+    expect(legacy.diagnostic.mustDo.length).toBeGreaterThan(0);
+  });
 });

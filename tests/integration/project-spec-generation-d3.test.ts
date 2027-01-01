@@ -461,6 +461,251 @@ beforeAll(async () => {
 });
 
 describe("UI05-D3 — génération de ProjectSpec v1", () => {
+  it("F1 — le contrat réellement envoyé au fournisseur est valide et la tentative unique est comptabilisée", async () => {
+    const fixture = await makeFixture();
+    await seedTemplate({
+      key: "contract-d3",
+      org: fixture.org,
+      assignedTo: fixture.org,
+      extra: {
+        capabilities: ["messages", "theme"],
+        identificationModes: ["internal"],
+        recommendation: { scope: "generalist", orientations: ["assistant"] },
+      },
+    });
+    await frame(
+      fixture,
+      framingOutput({
+        capabilities: ["assistant"],
+        resourceIntents: [
+          { ref: "formations", kind: "model", label: "Formation" },
+          { ref: "sessions", kind: "model", label: "Session" },
+        ],
+        decisions: [
+          { kind: "set_model_ownership", modelRef: "formations", ownershipPolicy: "shared" },
+          { kind: "set_model_ownership", modelRef: "sessions", ownershipPolicy: "shared" },
+        ],
+      }),
+    );
+    requests = [];
+    let extractedSystem = "";
+    handler = (body, res) => {
+      const messages = (body.messages ?? []) as { role?: string; content?: string }[];
+      extractedSystem = messages
+        .filter((message) => message.role === "system")
+        .map((message) => String(message.content ?? ""))
+        .join("\n");
+      const jsonLine = extractedSystem.split("\n").find((line) => line.startsWith('{"metadata"'));
+      if (!jsonLine) return json(res, 500, { error: "exemple absent du contrat" });
+      return respond(JSON.parse(jsonLine) as unknown, 100, 60, 40)(body, res);
+    };
+    const result = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      generationInput(fixture, "contract-d3"),
+    );
+    expect(result.status).toBe("spec_valid");
+    expect(result.ai).toMatchObject({
+      usageQuality: "measured",
+      totalTokens: 100,
+      attemptCount: 1,
+    });
+    expect(requests).toHaveLength(1);
+    const body = requests[0]!;
+    expect(extractedSystem).toContain("isDefault");
+    expect(extractedSystem).not.toContain('"statuses":[{"key":"kebab-case"');
+    const jsonLine = extractedSystem.split("\n").find((line) => line.startsWith('{"metadata"'));
+    const example = JSON.parse(jsonLine ?? "{}");
+    // Le contrat extrait du corps HTTP réel passe le validateur natif.
+    const { parseProjectSpecGenerationDraft } = await import(
+      "@/domain/project-bundle/spec-generation"
+    );
+    expect(
+      parseProjectSpecGenerationDraft(example, {
+        surface: "page",
+        templateContracts: [],
+        templateParams: [],
+        authorizedResourceRefs: [],
+        resourceModels: [],
+      }).ok,
+    ).toBe(true);
+    const usage = await owner.query<{ count: number; tokens: number }>(
+      `SELECT count(*)::int AS count, coalesce(sum(total_tokens),0)::int AS tokens
+         FROM ai_usage_events
+        WHERE organization_id=$1 AND phase='project_creation.spec'`,
+      [fixture.org],
+    );
+    expect(usage.rows[0]).toEqual({ count: 1, tokens: 100 });
+    const generation = await owner.query<{
+      state: string;
+      attempts_used: number;
+      attempt_ids: string[];
+    }>(
+      "SELECT state, attempts_used, attempt_ids FROM project_spec_generations WHERE organization_id=$1",
+      [fixture.org],
+    );
+    expect(generation.rows[0]?.state).toBe("completed");
+    expect(generation.rows[0]?.attempts_used).toBe(1);
+    const attemptId = (
+      await owner.query<{ attempt_id: string }>(
+        "SELECT attempt_id FROM ai_usage_events WHERE organization_id=$1 AND phase='project_creation.spec'",
+        [fixture.org],
+      )
+    ).rows[0]!.attempt_id;
+    expect(generation.rows[0]?.attempt_ids).toEqual([attemptId]);
+  });
+
+  it("F2 — corrige uniquement le statut fautif sans refabriquer source ni galerie", async () => {
+    const fixture = await makeFixture();
+    await seedTemplate({
+      key: "a2dm-d3",
+      org: fixture.org,
+      assignedTo: fixture.org,
+      extra: {
+        capabilities: ["messages", "modelForm", "theme", "data"],
+        identificationModes: ["internal", "anonymous", "contact"],
+        recommendation: { scope: "generalist", orientations: ["assistant"] },
+        data: {
+          contracts: [
+            {
+              key: "gallery",
+              label: "Galerie",
+              version: 1,
+              provider: "fiche_model",
+              schema: {
+                type: "object",
+                properties: {
+                  items: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      properties: { title: { type: "string" } },
+                      required: ["title"],
+                    },
+                  },
+                },
+                required: ["items"],
+              },
+            },
+          ],
+        },
+      },
+    });
+    await frame(
+      fixture,
+      framingOutput({
+        capabilities: ["assistant"],
+        resourceIntents: [{ ref: "formations", kind: "model", label: "Formation" }],
+        decisions: [
+          { kind: "set_model_ownership", modelRef: "formations", ownershipPolicy: "shared" },
+        ],
+      }),
+    );
+    const model = (statuses: unknown[]) => ({
+      key: "formations",
+      label: "Formation",
+      description: "Catalogue synthétique des formations",
+      intent: "Présenter les formations",
+      fields: [{ name: "titre", label: "Titre", type: "text", required: true }],
+      statuses,
+      renderTemplate: "{{titre}}",
+      instructions: "Descriptions factuelles synthétiques.",
+      ownershipPolicy: "shared",
+      role: null,
+    });
+    const sources = [
+      {
+        modelKey: "formations",
+        enabled: true,
+        mode: "all",
+        fieldUsage: { titre: "context_and_source" },
+        recordRefs: [],
+      },
+    ];
+    const ficheBindings = [
+      {
+        contractKey: "gallery",
+        surface: "page",
+        modelKey: "formations",
+        mapping: { collection: "items", item: { title: { kind: "field", field: "titre" } } },
+        conditions: [],
+        maxRows: 100,
+      },
+    ];
+    const broken = {
+      ...draftOutput({
+        models: [
+          model([
+            { key: "draft", label: "Brouillon", color: "#a0aec0" },
+            { key: "published", label: "Publié", color: "#2f855a" },
+          ]),
+        ],
+        sources,
+      }),
+      ficheBindings,
+    };
+    const fixed = {
+      ...draftOutput({
+        models: [
+          model([
+            { key: "draft", label: "Brouillon", color: "#a0aec0", isDefault: true },
+            { key: "published", label: "Publié", color: "#2f855a" },
+          ]),
+        ],
+        sources,
+      }),
+      ficheBindings,
+    };
+    requests = [];
+    let call = 0;
+    handler = (_body, res) => {
+      call += 1;
+      return respond(call === 1 ? broken : fixed, 80, 50, 30)(_body, res);
+    };
+    const result = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      generationInput(fixture, "a2dm-d3"),
+    );
+    expect(result.status, JSON.stringify(result.coverage)).toBe("spec_valid");
+    expect(result.bundle?.spec.dependencies.models[0]?.definition.statuses).toEqual(
+      expect.arrayContaining([expect.objectContaining({ key: "draft", isDefault: true })]),
+    );
+    expect(result.bundle?.spec.dependencies.models[0]?.definition.statuses).toEqual(
+      expect.arrayContaining([expect.objectContaining({ key: "published" })]),
+    );
+    expect(result.bundle?.spec.bindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          contractKey: "gallery",
+          mode: "fiche_model",
+          modelRef: "formations",
+          mapping: { collection: "items", item: { title: { kind: "field", field: "titre" } } },
+        }),
+      ]),
+    );
+    expect(requests).toHaveLength(2);
+    const second = requests[1]!;
+    const messages = (second.messages ?? []) as { role?: string; content?: string }[];
+    const repairMessage = messages.find((message) =>
+      String(message.content ?? "").includes('"repair"'),
+    );
+    const userContent = JSON.parse((repairMessage?.content ?? "{}") as string) as {
+      repair?: { errors?: { code: string; path?: string; cause?: string }[] };
+    };
+    const repairErrors = userContent.repair?.errors ?? [];
+    expect(repairErrors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          path: "/models/0/statuses",
+          cause: "status_default_missing",
+        }),
+      ]),
+    );
+    expect(repairErrors.some((error) => error.code === "sources.model")).toBe(false);
+    expect(repairErrors.some((error) => error.code === "ficheBindings.item")).toBe(false);
+  });
+
   it("compose un assistant interne valide, comptabilisé, résolu séparément et sans création métier", async () => {
     const role = await owner.query<{ rolsuper: boolean; rolbypassrls: boolean }>(
       "SELECT r.rolsuper, r.rolbypassrls FROM pg_roles r WHERE r.rolname='onir_app'",

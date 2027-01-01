@@ -1,5 +1,9 @@
 import type { TemplateField } from "@/domain/entities/chat-template";
-import type { FicheStatusDefinition } from "@/domain/entities/fiche-status";
+import {
+  type FicheStatusDefinition,
+  type FicheStatusIssue,
+  parseFicheStatusesDetailed,
+} from "@/domain/entities/fiche-status";
 import { validateTemplateDefinition } from "@/domain/template-schema";
 
 const FICHE_KEY_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -65,6 +69,7 @@ export type FicheCollecteInput = {
 };
 
 export type FicheCollecteValidationError = string;
+export type FicheCollecteStatusIssue = FicheStatusIssue;
 
 function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
@@ -73,12 +78,15 @@ function text(value: unknown): string {
 /** Valide et normalise une fiche réutilisable (réutilise le schéma de champs). */
 export function validateFicheCollecte(
   input: unknown,
-): { ok: true; value: FicheCollecteInput } | { ok: false; errors: string[] } {
+):
+  | { ok: true; value: FicheCollecteInput }
+  | { ok: false; errors: string[]; statusIssues?: readonly FicheCollecteStatusIssue[] } {
   const source =
     input !== null && typeof input === "object" && !Array.isArray(input)
       ? (input as Record<string, unknown>)
       : {};
   const errors: string[] = [];
+  let statusIssues: readonly FicheCollecteStatusIssue[] | undefined;
 
   const label = text(source.label);
   const key = text(source.key) === "" ? ficheKeyFromLabel(label) : text(source.key);
@@ -100,7 +108,11 @@ export function validateFicheCollecte(
     statuses: source.statuses,
     renderTemplate,
   });
-  if (!validated.ok) errors.push(...validated.errors);
+  if (!validated.ok) {
+    errors.push(...validated.errors);
+    const parsedStatuses = parseFicheStatusesDetailed(source.statuses);
+    if (!parsedStatuses.ok) statusIssues = parsedStatuses.issues;
+  }
   const ownershipPolicy = source.ownershipPolicy === undefined ? "shared" : source.ownershipPolicy;
   if (ownershipPolicy !== "shared" && ownershipPolicy !== "owner")
     errors.push("Politique de propriété invalide");
@@ -110,7 +122,8 @@ export function validateFicheCollecte(
     validated.value.fields.some((field) => field.name === "owner_id")
   )
     errors.push("owner_id est une métadonnée système réservée");
-  if (errors.length > 0) return { ok: false, errors };
+  if (errors.length > 0)
+    return { ok: false, errors, ...(statusIssues === undefined ? {} : { statusIssues }) };
 
   return {
     ok: true,
