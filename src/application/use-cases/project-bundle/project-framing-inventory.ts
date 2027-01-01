@@ -27,6 +27,7 @@ const MAX_PROMPT_DESCRIPTION = 240;
 const MAX_PROMPT_MODEL_DESCRIPTION = 160;
 
 export type ProjectAuthorizedInventoryDependencies = {
+  chatViewsEnabled?: boolean;
   templates: ProjectTemplateCatalogReader;
   models: Pick<FicheCollecteRepository, "list" | "listVersions">;
   views: Pick<BusinessViewRepository, "list">;

@@ -41,6 +41,7 @@ import {
   CREATION_TEMPLATE_CAPABILITIES,
 } from "@/domain/project-bundle/creation-capabilities";
 import { projectFramingChanges } from "@/domain/project-bundle/creation-changes";
+import { qualifyRenderings } from "@/domain/project-bundle/creation-rendering";
 import {
   revisionCanonicalDigest,
   revisionToFramingResult,
@@ -665,11 +666,18 @@ export async function frameProjectBrief(
       const recommendations =
         parsed.value.framing.feasibility === "unsupported"
           ? []
-          : rankProjectTemplateRecommendations(recommendationEntries, {
-              request: input.request,
-              brief: parsed.value.brief,
-              framing: parsed.value.framing,
-            });
+          : rankProjectTemplateRecommendations(
+              qualifyRenderings(
+                recommendationEntries,
+                parsed.value,
+                deps.inventory.chatViewsEnabled,
+              ),
+              {
+                request: input.request,
+                brief: parsed.value.brief,
+                framing: parsed.value.framing,
+              },
+            );
       const aiProvenance: ProjectFramingResult["ai"] = {
         attemptId: ai.attempt.attemptId,
         attemptNumber: ai.attempt.attemptNumber,

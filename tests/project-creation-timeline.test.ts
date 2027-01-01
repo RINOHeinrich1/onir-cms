@@ -224,6 +224,8 @@ describe("Suivi de la création de projet", () => {
           rendering: "template",
           template: { publisherId: "onirtech", key: "a2dm", version: "1.0.0" },
           ready: false,
+          collectionOptions: [],
+          retryDraft: true,
           resources: { models: ["Formation"], views: [], reusedModels: [] },
           blockers: [
             "La liaison de données obligatoire « gallery » doit être complétée dans le rendu.",

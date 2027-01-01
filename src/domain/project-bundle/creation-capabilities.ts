@@ -17,7 +17,8 @@ export const PROJECT_BRIEF_CAPABILITIES = [
 export type ProjectBriefCapability = (typeof PROJECT_BRIEF_CAPABILITIES)[number];
 
 export const CREATION_TEMPLATE_CAPABILITIES = TEMPLATE_CAPABILITIES.filter((c) => c !== "media");
-export const CREATION_CAPABILITY_INSTRUCTIONS = `- Photos, logo, bannière : intentions de présentation, paramètres image du modèle visuel. Photos variables : champs image/file des fiches et contrat de données adapté. N'exige pas la capacité historique media. Ne promets ni génération ni fourniture des fichiers.
+export const CREATION_CAPABILITY_INSTRUCTIONS = `- Collecte : exige modelForm pour un formulaire visuel demandé. Une collecte par conversation nécessite assistant ou public_chat et messages, sans modelForm. Une simple source de l'assistant n'impose pas data. Pour afficher une vue dans le template, exige son contrat business_view ; le chat seul ne remplace jamais cette demande.
+- Photos, logo, bannière : intentions de présentation, paramètres image du modèle visuel. Photos variables : champs image/file des fiches et contrat de données adapté. N'exige pas la capacité historique media. Ne promets ni génération ni fourniture des fichiers.
 - Une source pour les réponses est un modèle de fiches. Réserve knowledge aux fonctions explicites du template qui l'exigent.
 - Webhooks, notifications automatiques ou création de fichiers par IA : à mentionner dans unsupportedPromises si demandés, avec feasibility partial ou unsupported. Ne les inclus pas dans les fonctions prévues.`;
 

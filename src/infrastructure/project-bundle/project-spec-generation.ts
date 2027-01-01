@@ -25,6 +25,7 @@ export function pgProjectSpecGenerationDependencies(
     ...progress,
     revisions: pgProjectCreationRevisionStore(pool),
     inventory: {
+      chatViewsEnabled: process.env.ONIR_BUSINESS_VIEW_CHAT === "true",
       templates: pgProjectTemplateCatalogReader(pool),
       models: pgFicheCollecteRepository(pool, { bypassCache: true }),
       views: pgBusinessViewRepository(pool),

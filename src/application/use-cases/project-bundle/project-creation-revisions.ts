@@ -40,6 +40,7 @@ import {
   type ProjectDecision,
   validateDecisionsAgainstIntents,
 } from "@/domain/project-bundle/creation-decisions";
+import { qualifyRenderings } from "@/domain/project-bundle/creation-rendering";
 import {
   type ProjectCreationRevision,
   revisionCanonicalDigest,
@@ -97,10 +98,11 @@ export async function recommendProjectTemplates(
   const criteria = effectiveCriteria(framing.criteria, framing.decisions);
   const effectiveFraming = { ...framing, criteria };
   deps.observe?.("catalog");
-  const resolvedEntries = await listProjectTemplateCatalog(
-    deps.inventory.templates,
-    actor,
-    criteria,
+  const catalog = await listProjectTemplateCatalog(deps.inventory.templates, actor, criteria);
+  const resolvedEntries = qualifyRenderings(
+    catalog,
+    { brief: revision.brief, framing: effectiveFraming },
+    deps.inventory.chatViewsEnabled,
   );
   const entries =
     options?.versions === "all" ? resolvedEntries : selectLatestTemplateEntries(resolvedEntries);

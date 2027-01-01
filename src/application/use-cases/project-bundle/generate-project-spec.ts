@@ -29,6 +29,7 @@ import {
   withRepairOutcome,
 } from "@/domain/project-ai-repair";
 import type { ProjectFramingResult } from "@/domain/project-bundle/brief-framing";
+import { selectCollectionTarget } from "@/domain/project-bundle/collection-recovery";
 import type {
   ProjectBundle,
   ProjectRecordSnapshot,
@@ -41,6 +42,7 @@ import {
   effectiveCriteria,
   type ProjectDecision,
 } from "@/domain/project-bundle/creation-decisions";
+import { renderingPolicy } from "@/domain/project-bundle/creation-rendering";
 import {
   deferredFeaturesAccepted,
   revisionToFramingResult,
@@ -146,6 +148,8 @@ export type GenerateProjectSpecInput = {
   limits?: ProjectAiExecutionLimitsInput;
   repairRound?: number;
   manualRetry?: boolean;
+  /** Le parcours fournit lui-même l'empreinte parente. Jamais l'utilisateur. */
+  collectionSelection?: { sourceHash: string; key: string };
   retryGuidance?: unknown;
   /** Identifiant serveur d'exécution (jamais lu du body public). */
   executionId?: string;
@@ -157,7 +161,9 @@ Réponds uniquement par un objet JSON strict. Visuels fixes : utilise uniquement
 - metadata: {"name":"","description":"","language":"fr"}
 - project: {"label":"","mission":"collect|inform|hybrid","behaviorMode":"guided|expert","collectionMode":"ai|semi_heuristic","systemPrompt":"","simple":{"role":"","objective":"","language":{"mode":"auto"} ou {"mode":"fixed","value":""},"tone":"","guardrails":[],"extraInstructions":""},"replyMaxTokens":400,"fallback":{"enabled":true,"intro":"","questions":[],"showCollectionForm":true},"privacy":null|{"titre":"","texte":"","lien":""},"templateParams":{},"channels":{"page":{"enabled":true,"theme":{}},"widget":{"enabled":false,"theme":{},"widgetConfig":{}}}}
 - sources: [{"modelKey":"","enabled":true,"mode":"all|selected","fieldUsage":{"champ":"excluded|context|context_and_source"},"recordRefs":[]}]
-- views: [] si aucune vue métier n'est nécessaire ; sinon [{"key":"kebab-case","title":"","question":"","modelKey":"","parameterContractVersion":1,"plan":{"dslVersion":1,"kind":"plan","plan":{"source":{"modelId":"model:<modelKey>"},"joins":[...] (optionnel, DSL natif uniquement),"where":[...],"select":[...] ou "metrics":[{"alias":"total","op":"count"}],"parameters":[...] (filtres dynamiques)},"testVariables":{},"runtimeDefaults":{}},"visualization":null|{...},"binding":null|{"contractKey":"<contrat business_view du template>","surface":"page|widget","attachment":{"enabled":true,"surfaces":["page"],"parameterBindings":[],"runtimeDefaults":{},"exposedColumns":["<alias>"],"cacheTtlSeconds":30}}] (plan doit contenir source + au moins select ou metrics valide ; jamais de plan vide ; binding seulement si un contrat business_view du template est fourni ; les joins/parameters sont validés par le compilateur natif)
+- views: [] si aucune vue métier n'est nécessaire ; sinon [{"key":"kebab-case","title":"","question":"","modelKey":"","parameterContractVersion":1,"plan":{"dslVersion":1,"kind":"plan","plan":{"source":{"modelId":"model:<modelKey>"},"joins":[...] (optionnel, DSL natif uniquement),"where":[...],"select":[...] ou "metrics":[{"alias":"total","op":"count"}],"parameters":[...] (filtres dynamiques)},"testVariables":{},"runtimeDefaults":{}},"visualization":null|{...},"binding":null|{"contractKey":"<contrat business_view du template>","surface":"page|widget","attachment":{"enabled":true,"surfaces":["page"],"parameterBindings":[],"runtimeDefaults":{},"exposedColumns":["<alias>"],"cacheTtlSeconds":30}}] (plan doit contenir source + au moins select ou metrics valide ; jamais de plan vide ; binding visuel seulement pour un contrat business_view du template ; les joins/parameters sont validés par le compilateur natif)
+- Pour une vue uniquement conversationnelle autorisée par chatViewAllowed, utilise binding avec contractKey:null, surface:"chat", attachment.enabled:true et attachment.surfaces:["chat"], sans contrat visuel. Ne publie jamais une vue dans le chat sans cette autorisation.
+- Pour la collecte, utilise mission collect ou hybrid et project.collectionModelKeys, liste ordonnée des seules clés des modèles destinataires (principal en premier). Un catalogue en lecture seule et un profil ne sont pas des destinataires. Pour collecter par conversation utilise collectionMode:"ai".
 - ficheBindings: [] ou [{"contractKey":"<contrat fiche_model du template>","surface":"page|widget (surface active)","modelKey":"<clé modèle>","mapping":{"collection":"<nom>","item":{"<champ contrat>":{"kind":"field","field":"<champ modèle>"}}},"conditions":[],"maxRows":100}]
 
 Règles strictes :
@@ -461,9 +467,14 @@ function buildBundle(input: {
   const collectionFiches =
     draft.project.mission === "inform"
       ? []
-      : draft.models
-          .filter((model) => model.role !== "profile")
-          .map((model) => snapshotFor(model, new Set()));
+      : (
+          draft.project.collectionModelKeys?.map((key) => {
+            const model = modelsByKey.get(key);
+            if (!model || model.role === "profile" || !model.fields.length)
+              throw new BadGatewayError("Destination de collecte invalide.");
+            return model;
+          }) ?? draft.models.filter((model) => model.role !== "profile")
+        ).map((model) => snapshotFor(model, new Set()));
 
   const modelDependencies = draft.models.map((model) => ({
     ref: model.key,
@@ -508,7 +519,10 @@ function buildBundle(input: {
   }));
 
   input.step("connections");
-  if (selected === null && draft.views.some((view) => view.binding !== null))
+  if (
+    selected === null &&
+    draft.views.some((view) => view.binding !== null && view.binding.surface !== "chat")
+  )
     throw new BadGatewayError("Binding business_view exige un template.");
   const businessViews = draft.views.map((view, index) => {
     const referenced = new Set<string>([view.modelKey]);
@@ -556,6 +570,7 @@ function buildBundle(input: {
       exposedColumns: [...view.binding.attachment.exposedColumns],
       cacheTtlSeconds: view.binding.attachment.cacheTtlSeconds,
     });
+    if (view.binding.surface === "chat") return;
     bindings.push({
       surface: view.binding.surface,
       templateRef: TEMPLATE_REF,
@@ -911,6 +926,18 @@ export async function generateProjectSpec(
     templateContext = projected.value;
   }
 
+  const policy = renderingPolicy(
+    framing,
+    entry?.technical ?? null,
+    deps.inventory.chatViewsEnabled,
+  );
+  if (policy.issues.length)
+    return blocked(
+      input,
+      policy.issues.map((code) => diag(code, "/rendering")),
+      { framingRequestHash, revision: revisionRef, manifestSha256 },
+    );
+
   // 4) Empreinte de génération + réservation durable (aucun verrou pendant l'IA).
   const generationHash = sha256({
     version: 2,
@@ -940,6 +967,59 @@ export async function generateProjectSpec(
     sessionId,
     generationHash,
   };
+  if (input.collectionSelection) {
+    const selection = input.collectionSelection;
+    if (selection.sourceHash !== generationHash || input.manualRetry)
+      throw new ValidationError("Le rendu ou la révision a changé. Rechargez le projet.");
+    const saved = await deps.store.find(storeKey);
+    if (
+      !saved ||
+      saved.generationHash !== generationHash ||
+      saved.revision?.id !== revision.id ||
+      saved.revision.canonicalDigest !== revision.canonicalDigest ||
+      saved.framingRequestHash !== framingRequestHash
+    )
+      throw new ValidationError("La préparation a changé. Rechargez le projet.");
+    const next = selectCollectionTarget(saved, framing, policy, selection.key);
+    if (!next) throw new ValidationError("Cette fiche ne peut pas recevoir les demandes.");
+    deps.observe?.("reuse");
+    const text = JSON.stringify(next.bundle);
+    const parsed = parseProjectBundle(text);
+    if (!parsed.ok)
+      throw new ValidationError(
+        "La fiche choisie ne permet pas de conserver la structure du projet.",
+      );
+    const preview = await deps.preview(actor, text);
+    if (!preview.ok)
+      throw new ValidationError(
+        "La préparation n’est plus valide. Vérifiez les dépendances du projet.",
+      );
+    const current = await deps.revisions.getConfirmedCurrent(
+      organizationId,
+      actor.id,
+      sessionId,
+      revision.id,
+    );
+    if (current?.canonicalDigest !== revision.canonicalDigest)
+      throw new ValidationError("Cadrage obsolète.");
+    return deps.store.saveCollectionSelection(storeKey, {
+      ...saved,
+      status: "spec_valid",
+      coverage: next.coverage,
+      bundle: parsed.bundle,
+      specHash: parsed.specHash,
+      generationHash: sha256({
+        source: generationHash,
+        collectionTarget: selection.key,
+        spec: parsed.specHash,
+      }),
+      diagnostics: preview.preview.diagnostics,
+      resolutionStatus: preview.preview.status,
+      previewHash: preview.preview.previewHash,
+      ai: null,
+      replayed: false,
+    });
+  }
   const priorReservation = await deps.store.inspect(storeKey);
   const savedFailure = priorReservation?.state === "failed" ? priorReservation : null;
   const retryGuidance =
@@ -1021,6 +1101,7 @@ export async function generateProjectSpec(
       deferredFeatures: framing.acceptedDeferred.map((p) => p.requested),
     },
     authorizedInventory,
+    chatViewAllowed: policy.chatView,
     rendering: nativeRendering ? "native" : "template",
     selectedTemplate:
       selected === null || manifest === null || templateContext === null
@@ -1624,6 +1705,7 @@ export async function generateProjectSpec(
         framing,
         draft: resolvedDraft.draft,
         aliasToKey: resolvedDraft.aliasToKey,
+        chatViewsEnabled: deps.inventory.chatViewsEnabled === true,
         manifest,
       });
       await persistCandidate(

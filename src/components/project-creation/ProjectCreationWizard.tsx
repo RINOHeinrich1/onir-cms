@@ -79,6 +79,8 @@ type CreationState = {
     rendering: "template" | "native" | null;
     template: null | { publisherId: string; key: string; version: string };
     blockers: readonly string[];
+    collectionOptions?: readonly { key: string; label: string }[];
+    retryDraft?: boolean;
     resources: {
       models: readonly string[];
       views: readonly string[];
@@ -543,14 +545,23 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
       "Confirmation du cadrage…",
     );
   }
-  async function composeAndPrepare(): Promise<void> {
+  async function composeAndPrepare(collectionTarget?: string): Promise<void> {
     if (!state?.revision || selectedRendering === null) {
       setError("Choisissez le rendu de votre projet : rendu natif ou modèle visuel.");
       return;
     }
     const composed = await post(
       "compose",
-      { revisionId: state.revision.id, rendering: selectedRendering, maxAttempts },
+      {
+        revisionId: state.revision.id,
+        rendering: selectedRendering,
+        maxAttempts,
+        ...(collectionTarget
+          ? { collectionTarget }
+          : matchesComposition && state.composition?.retryDraft
+            ? { manualRetry: true }
+            : {}),
+      },
       "Préparation du projet…",
     );
     if (composed?.composition?.ready)
@@ -1034,7 +1045,9 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
           ) : null}
           {!state?.project && state?.status !== "creating" ? (
             <section className="project-ai-card" aria-labelledby="project-ai-rendering-title">
-              <h2 id="project-ai-rendering-title">Choisir le rendu du projet</h2>
+              <h2 id="project-ai-rendering-title" tabIndex={-1}>
+                Choisir le rendu du projet
+              </h2>
               <p>
                 Le rendu natif crée un assistant simple ONIR-CMS sans modèle visuel. Un modèle
                 visuel permet une présentation personnalisée ; un widget nécessite un modèle visuel.
@@ -1137,7 +1150,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
                   </span>
                 </button>
               </fieldset>
-              {!state?.composition?.ready || !matchesComposition ? (
+              {!matchesComposition || state?.composition?.retryDraft ? (
                 <div className="project-ai-actions">
                   <button
                     type="button"
@@ -1147,7 +1160,9 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
                     }
                     onClick={() => void composeAndPrepare()}
                   >
-                    Préparer mon projet
+                    {matchesComposition
+                      ? "Réessayer la préparation (appel IA payant)"
+                      : "Préparer mon projet"}
                   </button>
                   {revision.status !== "confirmed" ? (
                     <span>Confirmez d’abord le cadrage à l’étape B.</span>
@@ -1162,17 +1177,61 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
                   </button>
                 </div>
               ) : null}
-              {state?.composition?.blockers.length ? (
-                <div className="project-ai-alert">
-                  <strong>Ce projet ne peut pas encore être créé :</strong>
-                  <ul className="project-ai-list">
-                    {state.composition.blockers.map((blocker) => (
-                      <li key={blocker}>{blocker}</li>
-                    ))}
-                  </ul>
-                  <button type="button" className="btn ghost" onClick={resetToDescribe}>
-                    Réécrire mon besoin
-                  </button>
+              {matchesComposition && state?.composition?.blockers.length ? (
+                <div className="project-ai-alert" role="alert">
+                  {state.composition.collectionOptions?.length ? (
+                    <fieldset disabled={loading}>
+                      <legend>Quelle fiche doit recevoir les demandes ?</legend>
+                      <p>
+                        Conservez ce rendu et le cadrage. Seule la fiche choisie recevra les
+                        demandes. Les autres modèles restent dans votre projet. Aucun nouvel appel
+                        IA.
+                      </p>
+                      <div className="project-ai-actions">
+                        {state.composition.collectionOptions.map((option) => (
+                          <button
+                            type="button"
+                            className="btn"
+                            key={option.key}
+                            onClick={() => void composeAndPrepare(option.key)}
+                          >
+                            Utiliser « {option.label} »
+                          </button>
+                        ))}
+                      </div>
+                    </fieldset>
+                  ) : (
+                    <>
+                      <strong>Votre préparation est conservée.</strong>
+                      <ul className="project-ai-list">
+                        {state.composition.blockers.map((blocker) => (
+                          <li key={blocker}>{blocker}</li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                  <div className="project-ai-actions">
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={loading}
+                      onClick={() => {
+                        setSelectedRendering(null);
+                        setConfirmedToken(null);
+                        document.getElementById("project-ai-rendering-title")?.focus();
+                      }}
+                    >
+                      Changer de modèle visuel
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost"
+                      disabled={loading}
+                      onClick={resetToDescribe}
+                    >
+                      Réécrire mon besoin
+                    </button>
+                  </div>
                 </div>
               ) : null}
             </section>

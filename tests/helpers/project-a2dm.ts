@@ -251,6 +251,7 @@ export function a2dmDraft(
     },
     project: {
       label: "A2DM Formation",
+      ...(options.collectModel ? { collectionModelKeys: ["demandes"] } : {}),
       mission: options.collectModel ? "hybrid" : "inform",
       behaviorMode: "guided",
       collectionMode: "ai",

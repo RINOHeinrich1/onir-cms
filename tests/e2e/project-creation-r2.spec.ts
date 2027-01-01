@@ -224,6 +224,7 @@ const model = (
 const draftPayloads: Record<Scenario, () => unknown> = {
   S1: () =>
     baseDraft({
+      project: { ...baseDraft({}).project, collectionModelKeys: ["commandes"] },
       reuse: [{ resourceRef: seam.S1.productRef, kind: "model", key: "produits" }],
       models: [
         model(

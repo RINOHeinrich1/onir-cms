@@ -17,6 +17,7 @@ import { pgProjectTemplateCatalogReader } from "@/infrastructure/db/project-temp
 export function pgProjectFramingDependencies(pool: Pool): ProjectFramingDependencies {
   return {
     inventory: {
+      chatViewsEnabled: process.env.ONIR_BUSINESS_VIEW_CHAT === "true",
       templates: pgProjectTemplateCatalogReader(pool),
       models: pgFicheCollecteRepository(pool),
       views: pgBusinessViewRepository(pool),

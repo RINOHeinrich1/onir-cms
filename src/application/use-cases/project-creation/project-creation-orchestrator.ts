@@ -41,14 +41,16 @@ import type {
   ProjectFramingResult,
   ProjectTemplateRecommendation,
 } from "@/domain/project-bundle/brief-framing";
+import { collectionOptions } from "@/domain/project-bundle/collection-recovery";
 import { needsCapabilityReview } from "@/domain/project-bundle/creation-capabilities";
-import { effectiveCriteria } from "@/domain/project-bundle/creation-decisions";
+import { renderingMessage, renderingPolicy } from "@/domain/project-bundle/creation-rendering";
 import {
   deferredFeaturesAccepted,
   type ProjectCreationRevision,
 } from "@/domain/project-bundle/creation-revision";
 import type { ProjectDecisionChoice } from "@/domain/project-bundle/decision-draft";
 import type { ProjectPlanReceipt, ProjectResolutionPlan } from "@/domain/project-bundle/final-plan";
+import { coverageGapCategory } from "@/domain/project-bundle/spec-coverage";
 import type { ProjectSpecGenerationResult } from "@/domain/project-bundle/spec-generation";
 import type { ProgressObserver } from "@/domain/project-creation-progress";
 import { creationReview, hasInertSources, reviewedChoices } from "./creation-review";
@@ -169,37 +171,23 @@ function publicTemplateOption(rec: ProjectTemplateRecommendation) {
         : rec.bucket === "known_without_package"
           ? "Le package de ce modèle n'est pas disponible."
           : rec.bucket === "incompatible_or_unavailable"
-            ? "Ce modèle n'est pas compatible avec le besoin confirmé."
+            ? (rec.diagnostics.map(renderingMessage).find(Boolean) ??
+              "Ce modèle n'est pas compatible avec le besoin confirmé.")
             : null,
   };
 }
 
-function nativeRendering(revision: ProjectCreationRevision) {
-  const criteria = effectiveCriteria(revision.framing.criteria, revision.framing.decisions);
-  const excluded = revision.brief.requestedCapabilities.filter((capability) =>
-    [
-      "website",
-      "business_views",
-      "activity_monitoring",
-      "media",
-      "webhooks",
-      "notifications",
-    ].includes(capability),
-  );
-  const reasons: string[] = [];
-  if (criteria.surface !== "page")
-    reasons.push("Le rendu natif n'est disponible que sur une page.");
-  if (criteria.requiredContracts.length > 0)
-    reasons.push("Le besoin exige un contrat de template.");
-  if (revision.framing.feasibility === "unsupported" || !deferredFeaturesAccepted(revision))
-    reasons.push("Le cadrage doit d'abord être finalisé.");
-  if (excluded.length > 0)
-    reasons.push(
-      `Le rendu natif simple ne couvre pas : ${excluded
-        .map((entry) => CAPABILITY_LABEL[entry] ?? entry)
-        .join(", ")}.`,
-    );
-  return { available: reasons.length === 0, reason: reasons[0] ?? null };
+function nativeRendering(revision: ProjectCreationRevision, chatViewsEnabled = false) {
+  const { issues } = renderingPolicy(revision, null, chatViewsEnabled);
+  const reason =
+    revision.framing.feasibility === "unsupported" ||
+    !deferredFeaturesAccepted(revision) ||
+    needsCapabilityReview(revision)
+      ? "Le cadrage doit d’abord être finalisé."
+      : issues.length
+        ? (renderingMessage(issues[0] ?? "") ?? "Un modèle visuel est nécessaire.")
+        : null;
+  return { available: reason === null, reason };
 }
 
 function blockersFromGeneration(result: ProjectSpecGenerationResult): string[] {
@@ -210,31 +198,38 @@ function blockersFromGeneration(result: ProjectSpecGenerationResult): string[] {
       const reason =
         (result.coverage.capabilities ?? []).find((entry) => entry.capability === capability)
           ?.reason ?? null;
-      if (
-        (capability === "lead_capture" || capability === "data_collection") &&
-        (reason === "template_form_missing" ||
-          reason === "collection_model_missing" ||
-          reason === "collection_mission_not_requested")
-      )
+      if (reason === "template_form_missing")
         messages.push(
-          "Ce projet ne prévoit pas encore de moyen de transmettre une demande (formulaire natif ou modèle de collecte manquant).",
+          "Le modèle visuel ne fournit pas de formulaire. Choisissez un modèle avec formulaire ou vérifiez si la collecte par conversation est disponible.",
         );
+      else if (reason === "collection_model_missing")
+        messages.push("Il manque la fiche qui recevra les demandes.");
+      else if (reason === "collection_mission_not_requested")
+        messages.push(
+          "Le projet est configuré uniquement pour informer. Relancez la préparation pour activer la collecte prévue.",
+        );
+      else if (reason === "collection_chat_mode_missing")
+        messages.push("La collecte par conversation doit être activée pour ce rendu.");
+      else if (reason === "collection_target_required")
+        messages.push("Choisissez la fiche qui recevra les demandes.");
       else if (reason === "capability_role_ambiguous")
         messages.push(
           "Plusieurs modèles peuvent porter la collecte : précisez lequel doit recevoir les demandes.",
         );
       else if (reason === "bound_business_view_missing")
-        messages.push(
-          "Une vue métier liée à la surface active est nécessaire pour lire ou suivre les données.",
-        );
-      else if (reason === "template_form_missing")
-        messages.push("Ce modèle visuel ne prévoit pas de formulaire natif de collecte.");
+        messages.push("La vue doit être reliée à un affichage ou à une conversation autorisée.");
       else
         messages.push(
           `Fonctionnalité non prise en charge par le socle actuel : ${
             CAPABILITY_LABEL[capability] ?? capability
           }.`,
         );
+    } else if (renderingMessage(gap.code)) {
+      messages.push(renderingMessage(gap.code) ?? "");
+    } else if (gap.code === "primary_channel_disabled") {
+      messages.push("Le canal principal demandé est désactivé.");
+    } else if (gap.code === "chat_view_unavailable") {
+      messages.push("La consultation de cette vue par conversation est indisponible.");
     } else if (gap.code === "mandatory_contract_unbound") {
       const contract = gap.path.split("/").pop() ?? "";
       messages.push(
@@ -384,6 +379,8 @@ export type ProjectCreationPublicState = Readonly<{
     rendering: "template" | "native" | null;
     template: Readonly<{ publisherId: string; key: string; version: string }> | null;
     blockers: readonly string[];
+    collectionOptions: readonly { key: string; label: string }[];
+    retryDraft: boolean;
     resources: Readonly<{
       models: readonly string[];
       views: readonly string[];
@@ -968,7 +965,14 @@ export async function composeProjectCreation(
     Array.isArray(rawInput) ||
     Object.keys(rawInput as Record<string, unknown>).some(
       (key) =>
-        !["revisionId", "rendering", "repairRound", "manualRetry", "maxAttempts"].includes(key),
+        ![
+          "revisionId",
+          "rendering",
+          "repairRound",
+          "manualRetry",
+          "maxAttempts",
+          "collectionTarget",
+        ].includes(key),
     )
   )
     throw new ValidationError("Composition de projet invalide");
@@ -1031,7 +1035,22 @@ export async function composeProjectCreation(
     (rawInput as { maxAttempts?: unknown }).maxAttempts,
   );
   const executionId = context?.executionId ?? deps.executionId;
+  const target = (rawInput as { collectionTarget?: unknown }).collectionTarget;
+  if (
+    target !== undefined &&
+    (typeof target !== "string" ||
+      !target ||
+      target.length > 80 ||
+      rawManualRetry === true ||
+      flow.status !== "composed" ||
+      !flow.generationHash ||
+      flow.revisionId !== current.id)
+  )
+    throw new ValidationError("Sélection de collecte invalide.");
   const generationInput: GenerateProjectSpecInput = {
+    ...(typeof target === "string" && flow.generationHash
+      ? { collectionSelection: { sourceHash: flow.generationHash, key: target } }
+      : {}),
     useExistingResources: flow.useExistingResources,
     sessionId: flow.id,
     revisionId: current.id,
@@ -1054,16 +1073,7 @@ export async function composeProjectCreation(
   if (generated.generationHash === null) {
     deps.observe?.("blocked", { tone: "error" });
     const blockers = blockersFromGeneration(generated);
-    await deps.flows.update(organizationId, actor.id, flow.id, flow.stateToken, {
-      status: "failed",
-      generationHash: null,
-      rendering: null,
-      selectedTemplate: null,
-      planBasisHash: null,
-      planHash: null,
-      choices: [],
-      errorCode: "composition_blocked",
-    });
+    // Un refus préalable ne remplace jamais la dernière composition du parcours.
     throw new ValidationError(blockers[0] ?? "Le projet ne peut pas être préparé avec ces choix.");
   }
   const updated = await deps.flows.update(
@@ -1364,6 +1374,7 @@ async function publicState(
       flow.revisionId,
     );
   }
+  let activeRendering: ReturnType<typeof renderingPolicy> | null = null;
   let revisionPublic: ProjectCreationPublicState["revision"] = null;
   if (revision !== null) {
     const liveOptions = revision.status === "confirmed" || transient?.refreshOptions === true;
@@ -1375,6 +1386,35 @@ async function publicState(
           })
         ).recommendations
       : revision.recommendations;
+    if (
+      flow.status === "composed" &&
+      revision.status === "confirmed" &&
+      !needsCapabilityReview(revision)
+    ) {
+      const selected = flow.selectedTemplate;
+      if (flow.rendering === "native")
+        activeRendering = renderingPolicy(revision, null, deps.framing.inventory.chatViewsEnabled);
+      else if (selected) {
+        const match = (t: ProjectTemplateRecommendation) =>
+          t.identity.publisherId === selected.publisherId &&
+          t.identity.key === selected.key &&
+          t.identity.version === selected.version;
+        const current =
+          options.find(match) ??
+          (
+            await recommendProjectTemplates(deps.framing, actor, revision, revision.framing, {
+              limit: Number.MAX_SAFE_INTEGER,
+              versions: "all",
+            })
+          ).recommendations.find(match);
+        if (current?.technical && publicTemplateOption(current).selectable)
+          activeRendering = renderingPolicy(
+            revision,
+            current.technical,
+            deps.framing.inventory.chatViewsEnabled,
+          );
+      }
+    }
     const paged = pageTemplateRecommendations(options, revision.id, null, "latest");
     revisionPublic = {
       id: revision.id,
@@ -1387,7 +1427,7 @@ async function publicState(
       templateOptions: paged.items.map(publicTemplateOption),
       templateOptionsPage: paged.page,
       reviewCapabilities: canReviewCapabilities(flow) && needsCapabilityReview(revision),
-      nativeRendering: nativeRendering(revision),
+      nativeRendering: nativeRendering(revision, deps.framing.inventory.chatViewsEnabled),
     };
   }
   let composition: ProjectCreationPublicState["composition"] = null;
@@ -1422,11 +1462,47 @@ async function publicState(
         }
       }
 
+      const targets =
+        revision &&
+        activeRendering &&
+        generation.revision?.id === revision.id &&
+        generation.revision.canonicalDigest === revision.canonicalDigest
+          ? collectionOptions(generation, revision, activeRendering)
+          : [];
+      const compatible = activeRendering !== null && activeRendering.issues.length === 0;
+      const oldCollection =
+        compatible &&
+        generation.specValid &&
+        !targets.length &&
+        generation.coverage.capabilities?.some((c) => c.reason === "template_form_missing");
       composition = {
         ready: generation.status === "spec_valid",
         rendering: flow.rendering,
         template: flow.selectedTemplate,
-        blockers: blockersFromGeneration(generation),
+        blockers: targets.length
+          ? ["Choisissez la fiche qui recevra les demandes."]
+          : oldCollection
+            ? [
+                "Le rendu accepte la collecte, mais la préparation enregistrée ne contient pas de fiche de collecte utilisable.",
+              ]
+            : blockersFromGeneration(generation),
+        collectionOptions: targets,
+        retryDraft:
+          compatible &&
+          !targets.length &&
+          generation.status === "blocked" &&
+          generation.coverage.blocking.length > 0 &&
+          generation.coverage.blocking.every(
+            (gap) =>
+              coverageGapCategory(gap, generation.coverage) === "draft" ||
+              (oldCollection &&
+                gap.code === "capability_not_covered" &&
+                generation.coverage.capabilities?.some(
+                  (c) =>
+                    gap.path === `/coverage/capabilities/${c.capability}` &&
+                    c.reason === "template_form_missing",
+                )),
+          ),
         resources: {
           models: spec?.dependencies.models.map((model) => model.definition.label) ?? [],
           views: spec?.businessViews.map((view) => view.title) ?? [],

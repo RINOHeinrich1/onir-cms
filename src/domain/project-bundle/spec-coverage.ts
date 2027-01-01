@@ -5,6 +5,7 @@ import {
   effectiveCriteria,
   type ProjectDecision,
 } from "@/domain/project-bundle/creation-decisions";
+import { isCollection, renderingPolicy } from "@/domain/project-bundle/creation-rendering";
 import type { ProjectSpecGenerationDraft } from "@/domain/project-bundle/spec-generation";
 
 export type ProjectSpecCoverageEvidence = Readonly<{
@@ -35,6 +36,7 @@ export function evaluateProjectSpecCoverage(input: {
   draft: ProjectSpecGenerationDraft;
   aliasToKey: ReadonlyMap<string, string>;
   manifest: TemplateManifest | null;
+  chatViewsEnabled?: boolean;
 }): ProjectSpecCoverageResult {
   const { framing, draft, aliasToKey, manifest } = input;
   const blocking: { code: string; path: string; blocking: true }[] = [];
@@ -56,12 +58,32 @@ export function evaluateProjectSpecCoverage(input: {
   const decisions = framing.framing.decisions;
   const resourceIntents = framing.framing.resourceIntents;
   const criteria = effectiveCriteria(framing.framing.criteria, decisions);
-  const templateCaps = (manifest?.capabilities ?? ["messages"]) as readonly string[];
+  const policy = renderingPolicy(
+    framing,
+    manifest ? { capabilities: manifest.capabilities, contracts: manifest.dataContracts } : null,
+    input.chatViewsEnabled,
+  );
+  for (const issue of policy.issues) {
+    if (!framing.brief.requestedCapabilities.some((cap) => policy.reason(cap) === issue))
+      blocking.push({ code: issue, path: "/coverage/rendering", blocking: true });
+  }
+  const channelEnabled = draft.project.channels?.[criteria.surface]?.enabled !== false;
+  if (!channelEnabled)
+    blocking.push({
+      code: "primary_channel_disabled",
+      path: `/coverage/channels/${criteria.surface}`,
+      blocking: true,
+    });
+  const chatBindings = draft.views.filter(
+    (v) => v.binding?.attachment.enabled && v.binding.attachment.surfaces.includes("chat"),
+  );
+  if (chatBindings.some((v) => v.binding?.surface === "chat") && !policy.chatView)
+    blocking.push({ code: "chat_view_unavailable", path: "/coverage/views", blocking: true });
   const dataModels = draft.models.filter(
     (model) => model.role !== "profile" && model.fields.length > 0,
   );
   const profile = draft.models.find((model) => model.role === "profile") ?? null;
-  const hasOwner = draft.models.some((model) => model.ownershipPolicy === "owner");
+  const targets = draft.project.collectionModelKeys ?? dataModels.map((m) => m.key);
   const sourceEnabled = draft.sources.some((source) => source.enabled);
   const registrationDecision = decisions.find(
     (entry): entry is Extract<ProjectDecision, { kind: "set_registration_policy" }> =>
@@ -74,7 +96,11 @@ export function evaluateProjectSpecCoverage(input: {
 
   const boundBusinessView = draft.views.some((view) => {
     if (!view.binding || !view.binding.attachment.enabled) return false;
-    if (view.binding.surface !== criteria.surface) return false;
+    if (
+      view.binding.surface !== criteria.surface ||
+      !view.binding.attachment.surfaces.includes(criteria.surface)
+    )
+      return false;
     return (manifest?.dataContracts ?? []).some(
       (contract) =>
         (contract.provider ?? "fiche_model") === "business_view" &&
@@ -91,7 +117,8 @@ export function evaluateProjectSpecCoverage(input: {
           view.binding !== null &&
           view.binding.contractKey === contract.key &&
           view.binding.surface === criteria.surface &&
-          view.binding.attachment.enabled,
+          view.binding.attachment.enabled &&
+          view.binding.attachment.surfaces.includes(criteria.surface),
       );
       if (index >= 0) via = `view-${index + 1}`;
     } else {
@@ -230,85 +257,61 @@ export function evaluateProjectSpecCoverage(input: {
   for (const capability of framing.brief.requestedCapabilities) {
     let covered = false;
     let reason: string | null = null;
-    switch (capability) {
-      case "assistant":
-        covered = templateCaps.includes("messages");
-        if (!covered) reason = "template_missing_messages";
-        break;
-      case "public_chat":
-        covered =
-          templateCaps.includes("messages") &&
-          ["anonymous", "contact", "otp"].includes(criteria.identificationMode);
-        if (!covered) reason = "public_identification_or_messages_unsupported";
-        break;
-      case "website":
-        covered = criteria.surface === "page";
-        if (!covered) reason = "page_surface_required";
-        break;
-      case "lead_capture":
-      case "data_collection": {
-        const signatures = new Map<string, string[]>();
-        const reusedKeys = new Set(draft.reuse.map((entry) => entry.key));
-        const candidateModels = dataModels.filter(
-          (model) => !reusedKeys.has(model.key) && model.reused !== true,
-        );
-        for (const model of candidateModels) {
-          const signature = model.fields
-            .map((field) => field.name)
-            .sort()
-            .join("|");
-          signatures.set(signature, [...(signatures.get(signature) ?? []), model.key]);
-        }
-        const ambiguous = [...signatures.values()].find((keys) => keys.length > 1);
-        covered =
-          dataModels.length > 0 && templateCaps.includes("modelForm") && ambiguous === undefined;
-        if (!covered)
-          reason =
-            ambiguous !== undefined
-              ? "capability_role_ambiguous"
-              : templateCaps.includes("modelForm")
-                ? "collection_model_missing"
-                : "template_form_missing";
-        if (ambiguous !== undefined)
-          blocking.push({
-            code: "capability_role_ambiguous",
-            path: `/coverage/capabilities/${capability}/role`,
-            blocking: true,
-          });
-        break;
+    const renderingIssue = policy.reason(capability);
+    if (renderingIssue) reason = renderingIssue;
+    else
+      switch (capability) {
+        case "assistant":
+        case "public_chat":
+        case "website":
+          covered = true;
+          break;
+        case "lead_capture":
+        case "data_collection":
+          if (!targets.length || targets.some((key) => !dataModels.some((m) => m.key === key)))
+            reason = "collection_model_missing";
+          else if (draft.project.mission === "inform") reason = "collection_mission_not_requested";
+          else if (!policy.form && draft.project.collectionMode !== "ai")
+            reason = "collection_chat_mode_missing";
+          else if (!draft.project.collectionModelKeys && targets.length > 1)
+            reason = "collection_target_required";
+          else covered = true;
+          break;
+        case "business_models":
+          covered = dataModels.length > 0;
+          if (!covered) reason = "business_model_missing";
+          break;
+        case "business_views":
+        case "activity_monitoring":
+          covered =
+            (policy.visualView && boundBusinessView) ||
+            (policy.chatView && chatBindings.length > 0);
+          if (!covered) reason = "bound_business_view_missing";
+          break;
+        case "knowledge":
+          covered = sourceEnabled;
+          if (!covered) reason = "knowledge_template_or_source_missing";
+          break;
+        case "registered_users":
+          covered =
+            criteria.identificationMode === "registered" &&
+            profile?.ownershipPolicy === "shared" &&
+            registrationDecision !== undefined;
+          if (!covered) reason = "registered_profile_or_security_missing";
+          break;
+        default:
+          covered = false;
+          reason = "unknown_capability";
       }
-      case "business_models":
-        covered =
-          dataModels.length > 0 &&
-          (templateCaps.includes("data") || templateCaps.includes("modelForm"));
-        if (!covered) reason = "business_model_missing";
-        break;
-      case "business_views":
-      case "activity_monitoring":
-        covered = draft.views.length > 0 && templateCaps.includes("data") && boundBusinessView;
-        if (!covered) reason = "bound_business_view_missing";
-        break;
-      case "knowledge":
-        covered = templateCaps.includes("knowledge") && sourceEnabled;
-        if (!covered) reason = "knowledge_template_or_source_missing";
-        break;
-      case "registered_users":
-        covered =
-          criteria.identificationMode === "registered" &&
-          profile?.ownershipPolicy === "shared" &&
-          registrationDecision !== undefined;
-        if (!covered) reason = "registered_profile_or_security_missing";
-        break;
-      default:
-        covered = false;
-        reason = "unknown_capability";
-    }
     capabilities.push({ capability, covered, reason });
     evidence.push({
       capability,
       surface: criteria.surface,
-      resourceRefs:
-        capability === "business_views" || capability === "activity_monitoring"
+      resourceRefs: isCollection(capability)
+        ? covered
+          ? [...targets]
+          : []
+        : capability === "business_views" || capability === "activity_monitoring"
           ? draft.views.map((view) => view.key)
           : capability === "knowledge"
             ? draft.sources.filter((source) => source.enabled).map((source) => source.modelKey)
@@ -356,8 +359,10 @@ export function coverageGapCategory(
   gap: { code: string; path: string },
   coverage: Pick<ProjectSpecCoverageResult, "capabilities">,
 ): ProjectSpecCoverageGapCategory {
+  if (gap.path === "/coverage/rendering") return "template";
   if (gap.code === "capability_role_ambiguous") return "resolution";
   if (
+    gap.code === "chat_view_unavailable" ||
     gap.code === "widget_template_required" ||
     gap.code === "native_rendering_contracts_unsupported"
   )
@@ -365,17 +370,19 @@ export function coverageGapCategory(
   if (gap.code === "capability_not_covered") {
     const capabilityKey = gap.path.split("/").pop() ?? "";
     const reason =
-      coverage.capabilities.find((entry) => entry.capability === capabilityKey)?.reason ?? null;
+      coverage.capabilities?.find((entry) => entry.capability === capabilityKey)?.reason ?? null;
     if (
       reason === "template_missing_messages" ||
       reason === "template_missing_knowledge" ||
       reason === "template_form_missing" ||
       reason === "public_identification_or_messages_unsupported" ||
+      reason === "website_template_required" ||
       reason === "page_surface_required" ||
       reason === "unknown_capability"
     )
       return "template";
-    if (reason === "capability_role_ambiguous") return "resolution";
+    if (reason === "capability_role_ambiguous" || reason === "collection_target_required")
+      return "resolution";
   }
   if (gap.path.includes("/contracts/") || gap.path.includes("/install")) return "installation";
   return "draft";

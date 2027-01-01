@@ -1203,7 +1203,7 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     });
     const fourModels = (binding: boolean) => ({
       ...draftOutput({
-        project: { mission: "hybrid" },
+        project: { mission: "hybrid", collectionModelKeys: ["demandes"] },
         models: [
           model("formations", "titre", "Formation"),
           model("sessions", "date_debut", "Session"),
@@ -1683,7 +1683,7 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
         expect.objectContaining({
           capability: "lead_capture",
           surface: "page",
-          resourceRefs: ["formations", "sessions", "equipe", "demandes"],
+          resourceRefs: ["demandes"],
         }),
       ]),
     );
@@ -1752,16 +1752,87 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
       negative.actor,
       generationInput(negative, "a2dm-gallery-only-d3"),
     );
-    expect(requests).toHaveLength(1);
+    expect(requests).toHaveLength(0);
     expect(blockedResult.status).toBe("blocked");
-    expect(blockedResult.specValid).toBe(true);
-    expect(blockedResult.coverage.complete).toBe(false);
-    expect(
-      blockedResult.coverage.capabilities.find((entry) => entry.capability === "lead_capture"),
-    ).toEqual({ capability: "lead_capture", covered: false, reason: "template_form_missing" });
-    expect(blockedResult.coverage.mandatoryContracts).toEqual([
-      { key: "gallery", version: 1, provider: "fiche_model", bound: true, via: "fiche-model-1" },
+    expect(blockedResult.specValid).toBe(false);
+    expect(blockedResult.diagnostics.map((d) => d.code)).toContain("template_form_missing");
+    expect(blockedResult.generationHash).toBeNull();
+  });
+
+  it("P0 : galerie A2DM, choix de fiche sur place, rejeu sans nouveau débit", async () => {
+    const fixture = await makeFixture();
+    const tpl = a2dmTemplateManifest("gallery-only");
+    const key = "a2dm-chat-recovery";
+    await seedTemplate({
+      key,
+      org: fixture.org,
+      assignedTo: fixture.org,
+      extra: {
+        capabilities: tpl.capabilities,
+        identificationModes: tpl.identificationModes,
+        recommendation: tpl.recommendation,
+        params: tpl.params,
+        data: tpl.data,
+      },
+    });
+    const raw = a2dmDraft({ galleryBinding: true, sessionsView: false, collectModel: true });
+    await frame(
+      fixture,
+      framingOutput({
+        name: "A2DM",
+        orientation: "website",
+        orientations: ["website", "assistant"],
+        capabilities: [
+          "website",
+          "assistant",
+          "public_chat",
+          "business_models",
+          "lead_capture",
+          "data_collection",
+        ],
+        criteria: {
+          surface: "page",
+          identificationMode: "anonymous",
+          requiredCapabilities: ["messages", "data"],
+          requiredContracts: [{ key: "gallery", version: 1, provider: "fiche_model" }],
+        },
+        resourceIntents: raw.models.map((m) => ({ ref: m.key, kind: "model", label: m.label })),
+        decisions: raw.models.map((m) => ({
+          kind: "set_model_ownership",
+          modelRef: m.key,
+          ownershipPolicy: "shared",
+        })),
+      }),
+    );
+    const { collectionModelKeys: _targets, ...project } = raw.project;
+    handler = respond({ ...raw, project }, 90, 60, 30);
+    const deps = pgProjectSpecGenerationDependencies(runtime);
+    const input = generationInput(fixture, key);
+    const prior = await generateProjectSpec(deps, fixture.actor, input);
+    expect(prior.coverage.capabilities.filter((c) => !c.covered).map((c) => c.reason)).toEqual([
+      "collection_target_required",
+      "collection_target_required",
     ]);
+    expect(requests).toHaveLength(1);
+    const sourceHash = prior.generationHash;
+    if (!sourceHash) throw new Error("Empreinte de la préparation absente");
+    const select = (key: string) =>
+      generateProjectSpec(deps, fixture.actor, {
+        ...input,
+        collectionSelection: { key, sourceHash },
+      });
+    await expect(select("inconnu")).rejects.toThrow();
+    const [chosen, replay] = await Promise.all([select("demandes"), select("demandes")]);
+    expect(chosen.status).toBe("spec_valid");
+    expect(chosen.generationHash).not.toBe(sourceHash);
+    expect(replay.generationHash).toBe(chosen.generationHash);
+    expect(chosen.bundle?.spec.project.config.fiches.map((f) => f.key)).toEqual(["demandes"]);
+    expect(chosen.bundle?.spec.dependencies.models).toEqual(prior.bundle?.spec.dependencies.models);
+    expect(chosen.bundle?.spec.bindings).toEqual(prior.bundle?.spec.bindings);
+    expect(chosen.bundle?.spec.project.activationRequested).toBe(false);
+    expect(chosen.ai).toBeNull();
+    expect(requests).toHaveLength(1);
+    expect((await generateProjectSpec(deps, fixture.actor, input)).status).toBe("blocked");
   });
 
   it("F2 — corrige uniquement le statut fautif sans refabriquer source ni galerie", async () => {
@@ -4498,7 +4569,7 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     );
     handler = respond(
       draftOutput({
-        project: { label: "Catalogue produits synthétique", mission: "inform" },
+        project: { label: "Catalogue produits synthétique", mission: "hybrid" },
         models: [
           {
             key: "produits",
@@ -4748,8 +4819,18 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
       }),
     );
     handler = respond(draftOutput(), 90, 50, 40);
+    const deps = pgProjectSpecGenerationDependencies(runtime);
+    deps.inventory.chatViewsEnabled = false;
+    const denied = await generateProjectSpec(
+      deps,
+      fixture.actor,
+      generationInput(fixture, "coverage-d3"),
+    );
+    expect(denied.diagnostics.map((d) => d.code)).toContain("bound_business_view_missing");
+    expect(requests).toHaveLength(0);
+    deps.inventory.chatViewsEnabled = true;
     const result = await generateProjectSpec(
-      pgProjectSpecGenerationDependencies(runtime),
+      deps,
       fixture.actor,
       generationInput(fixture, "coverage-d3"),
     );

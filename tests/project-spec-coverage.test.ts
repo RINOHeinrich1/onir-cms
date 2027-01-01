@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { validateTemplateManifest } from "@/domain/entities/visual-template";
 import type { ProjectFramingResult } from "@/domain/project-bundle/brief-framing";
+import { selectCollectionTarget } from "@/domain/project-bundle/collection-recovery";
+import { qualifyRenderings, renderingPolicy } from "@/domain/project-bundle/creation-rendering";
 import {
   coverageGapCategory,
   evaluateProjectSpecCoverage,
 } from "@/domain/project-bundle/spec-coverage";
+import type { ProjectSpecGenerationResult } from "@/domain/project-bundle/spec-generation";
 import { parseProjectSpecGenerationDraft } from "@/domain/project-bundle/spec-generation";
 import { buildProjectTemplateContext } from "@/domain/project-bundle/spec-template-context";
+import type { ProjectTemplateCatalogEntry } from "@/domain/project-template-catalog";
 import { A2DM_SYNTHETIC_NOTE, a2dmDraft, a2dmTemplateManifest } from "./helpers/project-a2dm";
 
 function manifest(mode: "gallery-only" | "gallery-and-collect") {
@@ -179,7 +183,7 @@ describe("F6 · contexte template et couverture métier", () => {
     ]);
     expect(coverage.evidence?.find((entry) => entry.capability === "lead_capture")).toMatchObject({
       surface: "page",
-      resourceRefs: ["formations", "sessions", "equipe", "demandes"],
+      resourceRefs: ["demandes"],
       contracts: ["fiche_model:gallery@1", "business_view:sessions@1"],
     });
 
@@ -218,7 +222,7 @@ describe("F6 · contexte template et couverture métier", () => {
     ).toBe("template");
   });
 
-  it("signale une clarification si deux modèles ont un rôle ambigu au lieu de choisir", () => {
+  it("respecte la destination déclarée même avec deux schémas identiques", () => {
     const m = manifest("gallery-and-collect");
     const draftRaw = a2dmDraft({ galleryBinding: true, sessionsView: true, collectModel: true });
     const formations = draftRaw.models.find((model) => model.key === "formations")!;
@@ -254,18 +258,230 @@ describe("F6 · contexte template et couverture métier", () => {
       aliasToKey: new Map(),
       manifest: m,
     });
-    expect(coverage.complete).toBe(false);
-    expect(coverage.blocking.some((gap) => gap.code === "capability_role_ambiguous")).toBe(true);
+    expect(coverage.complete).toBe(true);
+    expect(coverage.evidence.find((e) => e.capability === "lead_capture")?.resourceRefs).toEqual([
+      "demandes",
+    ]);
+    const { collectionModelKeys: _keys, ...project } = draft.project;
+    const unresolved = evaluateProjectSpecCoverage({
+      framing,
+      draft: { ...draft, project },
+      aliasToKey: new Map(),
+      manifest: m,
+    });
+    expect(unresolved.capabilities[0]?.reason).toBe("collection_target_required");
+    const gap = unresolved.blocking[0];
+    if (!gap) throw new Error("Blocage de collecte absent");
+    expect(coverageGapCategory(gap, unresolved)).toBe("resolution");
+  });
+
+  it("A2DM : une galerie lit, le chat collecte, une exigence de formulaire reste contraignante", () => {
+    const framing = framingFor(
+      ["website", "assistant", "public_chat", "business_models", "lead_capture", "data_collection"],
+      "gallery-only",
+    );
+    const m = manifest("gallery-only");
+    const raw = a2dmDraft({ galleryBinding: true, collectModel: true });
+    const draft = parseDraft(raw, "gallery-only");
+    const simple = {
+      ...framing,
+      framing: {
+        ...framing.framing,
+        resourceIntents: framing.framing.resourceIntents.filter((r) => r.kind === "model"),
+      },
+    };
+    const evaluate = (project: typeof draft.project) =>
+      evaluateProjectSpecCoverage({
+        framing: simple,
+        draft: { ...draft, project },
+        aliasToKey: new Map(),
+        manifest: m,
+      });
+    expect(evaluate(draft.project).complete).toBe(true);
+    expect(evaluate({ ...draft.project, mission: "inform" }).capabilities.at(-1)?.reason).toBe(
+      "collection_mission_not_requested",
+    );
     expect(
-      coverageGapCategory(
-        coverage.blocking.find((gap) => gap.code === "capability_role_ambiguous")!,
-        coverage,
+      evaluate({ ...draft.project, collectionMode: "semi_heuristic" }).capabilities.at(-1)?.reason,
+    ).toBe("collection_chat_mode_missing");
+    simple.framing.criteria.requiredCapabilities.push("modelForm");
+    expect(evaluate(draft.project).capabilities.at(-1)?.reason).toBe("template_form_missing");
+    expect(() =>
+      parseDraft(
+        { ...raw, project: { ...raw.project, collectionModelKeys: ["absent"] } },
+        "gallery-only",
       ),
-    ).toBe("resolution");
+    ).toThrow();
+  });
+
+  it("assistant natif : les fiches ne requièrent aucun contrat visuel, la vue exige un attachement chat autorisé", () => {
+    const framing = framingFor(["assistant", "business_models", "business_views"]);
+    framing.framing.criteria.requiredContracts = [];
+    const raw = a2dmDraft({ galleryBinding: false, sessionsView: true, collectModel: true });
+    const first = raw.views[0];
+    if (!first) throw new Error("Vue de test absente");
+    const chat = {
+      ...raw,
+      views: [
+        {
+          ...first,
+          binding: {
+            surface: "chat",
+            contractKey: null,
+            attachment: { ...first.binding.attachment, surfaces: ["chat"] },
+          },
+        },
+      ],
+    };
+    const draft = parseDraft(chat, "gallery-and-collect");
+    const original = chat.views[0];
+    const parsedView = draft.views[0];
+    if (!parsedView || !original) throw new Error("Vue de test absente après validation");
+    const input = { framing, draft, aliasToKey: new Map<string, string>(), manifest: null };
+    expect(evaluateProjectSpecCoverage(input).complete).toBe(false);
+    expect(evaluateProjectSpecCoverage({ ...input, chatViewsEnabled: true }).complete).toBe(true);
+    expect(
+      evaluateProjectSpecCoverage({
+        ...input,
+        chatViewsEnabled: true,
+        draft: { ...draft, views: [{ ...parsedView, binding: null }] },
+      }).complete,
+    ).toBe(false);
+    expect(() =>
+      parseDraft(
+        {
+          ...chat,
+          views: [
+            {
+              ...first,
+              binding: { ...original.binding, attachment: first.binding.attachment },
+            },
+          ],
+        },
+        "gallery-and-collect",
+      ),
+    ).toThrow();
   });
 
   it("les paramètres absents conservent les défauts du manifeste pendant l'assemblage", () => {
     const m = manifest("gallery-and-collect");
     expect(m.params.find((param) => param.key === "title")?.default).toBe("A2DM Formation");
+  });
+});
+
+describe("P0 — exigences communes au catalogue et à la composition", () => {
+  it("filtre les rendus au cadrage et conserve le rendu natif pour un assistant sur fiches", () => {
+    const framing = framingFor(["assistant", "business_models", "data_collection"]);
+    framing.framing.criteria.requiredContracts = [];
+    expect(renderingPolicy(framing, null).issues).toEqual([]);
+    const entry = {
+      technical: { capabilities: ["messages"], contracts: [] },
+      diagnostics: [],
+      compatibility: "compatible",
+      selectable: true,
+    } as unknown as ProjectTemplateCatalogEntry;
+    expect(qualifyRenderings([entry], framing)[0]).toBe(entry);
+    framing.framing.criteria.requiredCapabilities.push("modelForm");
+    expect(renderingPolicy(framing, null).issues).toContain("template_form_missing");
+    expect(qualifyRenderings([entry], framing)[0]).toMatchObject({
+      compatibility: "incompatible",
+      selectable: false,
+    });
+    expect(renderingPolicy(framingFor(["website"]), null).issues).toContain(
+      "website_template_required",
+    );
+    expect(
+      renderingPolicy(
+        framingFor(["assistant", "business_views"]),
+        { capabilities: ["messages"], contracts: [] },
+        true,
+      ).issues,
+    ).toContain("bound_business_view_missing");
+  });
+  it("réévalue uniquement une ancienne collecte isolée sur les fiches du bundle enregistré", () => {
+    const framing = framingFor(
+      ["website", "assistant", "lead_capture", "data_collection"],
+      "gallery-only",
+    );
+    const policy = renderingPolicy(framing, {
+      capabilities: ["messages", "data"],
+      contracts: [{ provider: "fiche_model" }],
+    });
+    const refs = ["demandes", "catalogue", "profil"];
+    const caps = ["lead_capture", "data_collection"];
+    const saved = {
+      status: "blocked",
+      specValid: true,
+      revision: { current: true },
+      bundle: {
+        spec: {
+          project: {
+            channels: { page: { enabled: true } },
+            registration: { kind: "explicit", profileModelRef: "profil" },
+            config: {
+              mission: "hybrid",
+              collectionMode: "ai",
+              fiches: refs.map((key) => ({ key, sourceModelRef: key, fields: [{ name: "nom" }] })),
+            },
+          },
+          dependencies: {
+            models: refs.map((ref) => ({ ref, definition: { key: ref, label: ref } })),
+          },
+        },
+      },
+      coverage: {
+        complete: false,
+        mandatoryContracts: [{ key: "gallery", bound: true }],
+        decisions: [],
+        capabilities: caps.map((capability) => ({
+          capability,
+          covered: false,
+          reason: "template_form_missing",
+        })),
+        blocking: caps.map((capability) => ({
+          code: "capability_not_covered",
+          path: `/coverage/capabilities/${capability}`,
+          blocking: true,
+        })),
+      },
+    } as unknown as ProjectSpecGenerationResult;
+    const select = (key: string) => selectCollectionTarget(saved, framing, policy, key);
+    expect(select("profil")).toBeNull();
+    expect(select("inconnu")).toBeNull();
+    const next = select("demandes");
+    expect(next?.coverage.complete).toBe(true);
+    expect(next?.bundle.spec.project.config.fiches.map((f) => f.key)).toEqual(["demandes"]);
+    expect(saved.bundle?.spec.project.config.fiches).toHaveLength(3);
+    expect(saved.coverage.complete).toBe(false);
+    expect(
+      selectCollectionTarget(
+        {
+          ...saved,
+          coverage: {
+            ...saved.coverage,
+            blocking: [
+              ...saved.coverage.blocking,
+              {
+                code: "decision_profile_contradiction",
+                path: "/coverage/decisions/profile",
+                blocking: true,
+              },
+            ],
+          },
+        },
+        framing,
+        policy,
+        "demandes",
+      ),
+    ).toBeNull();
+    framing.framing.criteria.requiredCapabilities.push("modelForm");
+    expect(
+      selectCollectionTarget(
+        saved,
+        framing,
+        renderingPolicy(framing, { capabilities: ["messages", "data"], contracts: [] }),
+        "demandes",
+      ),
+    ).toBeNull();
   });
 });

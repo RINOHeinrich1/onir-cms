@@ -124,7 +124,10 @@ export function projectProgressOutput(state: ProjectCreationPublicState, action:
       );
       if (c.blockers.some((blocker) => /galerie|liaison de données/i.test(blocker)))
         lines.push("Corriger la galerie");
-      lines.push("Modifier mon choix (sans nouvel appel IA)", "Régénérer (appel IA payant)");
+      lines.push("Modifier mon choix (sans nouvel appel IA)");
+      if (c.collectionOptions?.length)
+        lines.push("Choisir la fiche de collecte (sans nouvel appel IA)");
+      else if (c.retryDraft) lines.push("Régénérer (appel IA payant)");
     }
     if (c.ready && !state.project)
       lines.push("Configuration préparée. La création reste à confirmer.");

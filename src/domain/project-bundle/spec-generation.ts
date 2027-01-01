@@ -57,11 +57,13 @@ export type ProjectSpecDraftView = Readonly<{
   parameterContractVersion: number;
   plan: BusinessViewPlan;
   visualization: VisualizationSpec | null;
-  binding: null | Readonly<{
-    contractKey: string;
-    surface: "page" | "widget";
-    attachment: ProjectSpecDraftAttachment;
-  }>;
+  binding:
+    | null
+    | (Readonly<{ attachment: ProjectSpecDraftAttachment }> &
+        (
+          | Readonly<{ surface: "chat"; contractKey: null }>
+          | Readonly<{ surface: "page" | "widget"; contractKey: string }>
+        ));
 }>;
 
 export type ProjectSpecDraftFicheBinding = Readonly<{
@@ -94,6 +96,7 @@ export type ProjectSpecGenerationDraft = Readonly<{
     label: string;
     mission: "collect" | "inform" | "hybrid";
     behaviorMode: "guided" | "expert";
+    collectionModelKeys?: readonly string[];
     collectionMode: "ai" | "semi_heuristic";
     systemPrompt: string;
     simple: Readonly<{
@@ -481,6 +484,7 @@ export function parseProjectSpecGenerationDraft(
         "label",
         "mission",
         "behaviorMode",
+        "collectionModelKeys",
         "collectionMode",
         "systemPrompt",
         "simple",
@@ -1099,6 +1103,24 @@ export function parseProjectSpecGenerationDraft(
     }
   }
 
+  if (project && isRecord(raw.project) && raw.project.collectionModelKeys !== undefined) {
+    const targets = raw.project.collectionModelKeys;
+    if (
+      !Array.isArray(targets) ||
+      !targets.length ||
+      project.mission === "inform" ||
+      new Set(targets).size !== targets.length ||
+      !targets.every(
+        (key) =>
+          typeof key === "string" &&
+          modelKeys.get(key)?.role === null &&
+          (modelKeys.get(key)?.fields.length ?? 0) > 0,
+      )
+    )
+      add("project.collectionModelKeys");
+    else project = { ...project, collectionModelKeys: [...targets] };
+  }
+
   // views + bindings
   const views: ProjectSpecDraftView[] = [];
   if (!Array.isArray(raw.views) || raw.views.length > 20) add("views.list");
@@ -1176,6 +1198,8 @@ export function parseProjectSpecGenerationDraft(
       let binding: ProjectSpecDraftView["binding"] = null;
       if (item.binding !== null && item.binding !== undefined) {
         const rawBinding = item.binding;
+        const chatOnly =
+          isRecord(rawBinding) && rawBinding.surface === "chat" && rawBinding.contractKey === null;
         if (
           !isRecord(rawBinding) ||
           !exactKeys(
@@ -1183,12 +1207,13 @@ export function parseProjectSpecGenerationDraft(
             ["contractKey", "surface", "attachment"],
             ["contractKey", "surface", "attachment"],
           ) ||
-          typeof rawBinding.contractKey !== "string" ||
-          (rawBinding.surface !== "page" && rawBinding.surface !== "widget") ||
-          !context.templateContracts.some(
-            (contract) =>
-              contract.key === rawBinding.contractKey && contract.provider === "business_view",
-          ) ||
+          (!chatOnly &&
+            (typeof rawBinding.contractKey !== "string" ||
+              (rawBinding.surface !== "page" && rawBinding.surface !== "widget") ||
+              !context.templateContracts.some(
+                (contract) =>
+                  contract.key === rawBinding.contractKey && contract.provider === "business_view",
+              ))) ||
           !isRecord(rawBinding.attachment)
         ) {
           add("views.binding");
@@ -1226,7 +1251,7 @@ export function parseProjectSpecGenerationDraft(
           }
           continue;
         }
-        if (rawBinding.surface !== context.surface) {
+        if (!chatOnly && rawBinding.surface !== context.surface) {
           add("views.binding");
           addDiagnostic({
             code: "view_binding_surface_invalid",
@@ -1237,13 +1262,13 @@ export function parseProjectSpecGenerationDraft(
           continue;
         }
         const viewBindingKey = `${rawBinding.contractKey}:${rawBinding.surface}`;
-        if (seenViewBindings.has(viewBindingKey)) {
+        if (!chatOnly && seenViewBindings.has(viewBindingKey)) {
           add("views.binding");
           addDiagnostic({
             code: "view_binding_duplicate",
             path: `/views/${viewIndex}/binding`,
             kind: "root",
-            ref: rawBinding.contractKey,
+            ref: rawBinding.contractKey as string,
             cause: "binding_duplicate",
           });
           continue;
@@ -1273,6 +1298,7 @@ export function parseProjectSpecGenerationDraft(
           typeof a.enabled !== "boolean" ||
           !Array.isArray(a.surfaces) ||
           a.surfaces.length === 0 ||
+          (chatOnly && (a.surfaces.length !== 1 || a.surfaces[0] !== "chat" || !a.enabled)) ||
           a.surfaces.some((surface) => !SURFACES.includes(surface as BusinessViewSurface)) ||
           !Array.isArray(a.parameterBindings) ||
           a.parameterBindings.some(
@@ -1293,8 +1319,12 @@ export function parseProjectSpecGenerationDraft(
           continue;
         }
         binding = {
-          contractKey: rawBinding.contractKey as string,
-          surface: rawBinding.surface as "page" | "widget",
+          ...(chatOnly
+            ? { contractKey: null, surface: "chat" as const }
+            : {
+                contractKey: rawBinding.contractKey as string,
+                surface: rawBinding.surface as "page" | "widget",
+              }),
           attachment: {
             enabled: a.enabled,
             surfaces: a.surfaces as BusinessViewSurface[],

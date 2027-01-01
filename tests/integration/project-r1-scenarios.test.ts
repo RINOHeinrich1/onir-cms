@@ -726,6 +726,7 @@ describe("R1 — moteur de composition de bout en bout", () => {
     requests = [];
     handler = respond(
       draftOutput({
+        project: { collectionModelKeys: ["commandes"] },
         reuse: [{ resourceRef: productRef, kind: "model", key: "produits" }],
         models: [
           {
@@ -2541,6 +2542,7 @@ describe("R1 — moteur de composition de bout en bout", () => {
     requests = [];
     handler = respond(
       draftOutput({
+        project: { collectionModelKeys: ["commandes"] },
         reuse: [{ resourceRef: ref, kind: "model", key: "produits" }],
         models: [
           {

@@ -98,6 +98,37 @@ export function pgProjectSpecGenerationStore(pool: Pool): ProjectSpecGenerationS
     value !== undefined && Number.isSafeInteger(value) && value >= 0 ? value : null;
 
   return {
+    async saveCollectionSelection(source, result) {
+      if (!result.generationHash || !result.framingRequestHash || result.status !== "spec_valid")
+        throw new Error("Sélection de collecte invalide.");
+      const generationHash = result.generationHash;
+      return withOrgTx(source.organizationId, async (client) => {
+        // INSERT atomique : pas de réservation orpheline si la réponse est perdue.
+        await client.query(
+          `INSERT INTO project_spec_generations
+             (organization_id,actor_id,session_id,generation_hash,framing_request_hash,state,result)
+           SELECT organization_id,actor_id,session_id,$5,framing_request_hash,'completed',$6::jsonb
+           FROM project_spec_generations
+           WHERE organization_id=$1 AND actor_id=$2 AND session_id=$3 AND generation_hash=$4
+             AND state='completed' AND result->>'status'='blocked' AND framing_request_hash=$7
+           ON CONFLICT (organization_id,actor_id,session_id,generation_hash) DO NOTHING`,
+          [
+            source.organizationId,
+            source.actorId,
+            source.sessionId,
+            source.generationHash,
+            generationHash,
+            JSON.stringify(result),
+            result.framingRequestHash,
+          ],
+        );
+        const row = await selectRow(client, { ...source, generationHash });
+        const saved = row?.state === "completed" ? normalizeResult(row.result) : null;
+        if (!saved || saved.specHash !== result.specHash || saved.status !== "spec_valid")
+          throw new Error("Sélection de collecte obsolète.");
+        return saved;
+      });
+    },
     async inspect(key) {
       return withOrgTx(key.organizationId, async (client) => {
         const row = await selectRow(client, key);

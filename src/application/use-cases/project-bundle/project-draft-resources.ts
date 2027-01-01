@@ -120,6 +120,9 @@ export function resolveProjectDraftResources(
   const resolved: ProjectSpecGenerationDraft = {
     ...draft,
     models: resolvedModels,
+    project: draft.project.collectionModelKeys
+      ? { ...draft.project, collectionModelKeys: draft.project.collectionModelKeys.map(mapKey) }
+      : draft.project,
     sources: draft.sources.map((source) => ({
       ...source,
       modelKey: mapKey(source.modelKey),
