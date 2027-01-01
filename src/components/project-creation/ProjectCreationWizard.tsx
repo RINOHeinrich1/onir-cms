@@ -625,10 +625,14 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
           onChange={(event) => setMaxAttempts(Number(event.target.value))}
           disabled={loading}
         >
-          <option value={3}>Minimum — 3 tentatives (défaut)</option>
-          <option value={5}>Équilibré — 5 tentatives</option>
-          <option value={8}>Approfondi — 8 tentatives</option>
+          <option value={2}>2 tentatives maximum demandées</option>
+          <option value={3}>3 tentatives maximum demandées (défaut)</option>
+          <option value={4}>4 tentatives maximum demandées</option>
         </select>
+        <small>
+          Le nombre réel d’appels est plafonné par le quota de phase D1 de votre organisation (4 par
+          défaut). Une relance payante reste toujours une action explicite.
+        </small>
       </label>
       <nav aria-label="Étapes de création du projet">
         <ol className="project-ai-steps">
@@ -666,7 +670,7 @@ export function ProjectCreationWizard({ initialFlowId }: { initialFlowId: string
                 onClick={() => void retryWithRepair()}
               >
                 {lastRetry?.path === "compose"
-                  ? "Réessayer la préparation"
+                  ? "Régénérer (appel IA payant)"
                   : "Réessayer en tenant compte de l’analyse"}
               </button>
             ) : null}

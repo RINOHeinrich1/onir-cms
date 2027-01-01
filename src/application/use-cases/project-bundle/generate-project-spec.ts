@@ -17,7 +17,6 @@ import { extractAiJsonObject } from "@/domain/chatbot-ai-draft";
 import type { AiUsage } from "@/domain/entities/ai-usage";
 import type { ProjectAiExecutionLimitsInput } from "@/domain/project-ai-execution";
 import {
-  boundedRepairExcerpt,
   buildFailureAnalysis,
   defaultDiagnostic,
   failureAnalysisFromCode,
@@ -27,6 +26,7 @@ import {
   repairPayload,
   restoreAttemptFromFailure,
   specRepairPromptContext,
+  withRepairOutcome,
 } from "@/domain/project-ai-repair";
 import type { ProjectFramingResult } from "@/domain/project-bundle/brief-framing";
 import type {
@@ -57,6 +57,15 @@ import {
   parseProjectSpecGenerationDraft,
 } from "@/domain/project-bundle/spec-generation";
 import { buildProjectSpecInstructions } from "@/domain/project-bundle/spec-instructions";
+import {
+  applySpecRepairCommand,
+  prepareSpecRepairTask,
+  specRepairCausesFingerprint,
+} from "@/domain/project-bundle/spec-repair";
+import {
+  decideProjectSpecRetry,
+  resolveCompositionAttemptBudget,
+} from "@/domain/project-bundle/spec-retry-policy";
 import {
   buildProjectTemplateContext,
   type ProjectTemplateContext,
@@ -92,6 +101,7 @@ import {
   type ProjectFramingInventoryDependencies,
   projectPromptInventory,
 } from "./project-framing-inventory";
+import { executeProjectSpecRepair } from "./repair-project-spec";
 
 export const PROJECT_SPEC_GENERATION_PHASE = "project_creation.spec";
 export const PROJECT_SPEC_MAX_ATTEMPTS = 8;
@@ -1035,20 +1045,14 @@ export async function generateProjectSpec(
           },
   };
   const repairRoundActive = effectiveRepairRound > 0 || retryGuidance !== undefined;
-  const aiLimits =
-    input.limits === undefined
-      ? {
-          session: { maxAttempts: 10_000 },
-          defaultPhase: { maxAttempts: 10_000, maxOutputTokens: MAX_OUTPUT_TOKENS },
-          phases: {
-            [PROJECT_SPEC_GENERATION_PHASE]: {
-              maxAttempts: 10_000,
-              maxOutputTokens: MAX_OUTPUT_TOKENS,
-            },
-          },
-        }
-      : input.limits;
-  const maxAttempts = input.maxAttempts ?? DEFAULT_ATTEMPTS;
+  const requestedAttempts = input.maxAttempts ?? DEFAULT_ATTEMPTS;
+  const attemptBudget = resolveCompositionAttemptBudget({
+    requested: requestedAttempts,
+    ...(input.limits === undefined ? {} : { limits: input.limits }),
+  });
+  const aiLimits = attemptBudget.limits;
+  const maxAttempts = attemptBudget.maxAttempts;
+  const maxOutputTokens = attemptBudget.maxOutputTokens;
   const attemptLogs: RepairAttemptLog[] = [];
   let repairErrors: readonly RepairError[] = [...(priorAttempt?.errors ?? [])];
   let repairDiagnostic = priorAttempt?.diagnostic ?? defaultDiagnostic("generation_draft", []);
@@ -1080,7 +1084,21 @@ export async function generateProjectSpec(
   let currentAttempt = 1;
   let attemptStartedAt = Date.now();
   let attemptTokens = 0;
+  let lastFailureFingerprint: string | null = workingCandidate
+    ? specRepairCausesFingerprint(workingCandidate.causes)
+    : null;
+  let currentTargetedPrevious: string | null = null;
+  let currentRepairTask: ReturnType<typeof prepareSpecRepairTask> = null;
   function recordFailure(stage: string, errors: readonly RepairError[]): void {
+    lastFailureFingerprint = specRepairCausesFingerprint(
+      errors.map((entry) => ({
+        code: entry.code,
+        path: entry.path,
+        ...(entry.ref === undefined ? {} : { ref: entry.ref }),
+        ...(entry.kind === undefined ? {} : { kind: entry.kind }),
+        ...(entry.cause === undefined ? {} : { cause: entry.cause }),
+      })),
+    );
     repairErrors = [...errors];
     repairDiagnostic = defaultDiagnostic(stage, errors);
     attemptLogs.push({
@@ -1105,14 +1123,14 @@ export async function generateProjectSpec(
     errors?: readonly string[],
     detailed?: readonly RepairError[],
     diagnostics?: readonly import("@/domain/project-bundle/spec-generation").ProjectSpecDraftDiagnostic[],
+    noMoreAttempts = false,
   ) {
     const rule = publicRule(errors);
     const nonRetryable = (errors ?? []).some(
       (code) =>
         code === "view.source" || code.startsWith("view.") || code === "generation_resources",
     );
-    const retry = !nonRetryable && attempt < maxAttempts;
-    deps.observe?.(stage, { tone: retry ? "warning" : "error", rule });
+    deps.observe?.(stage, { tone: attempt < maxAttempts ? "warning" : "error", rule });
     const structured: RepairError[] | null =
       diagnostics !== undefined && diagnostics.length > 0
         ? diagnostics.map((entry) => ({
@@ -1132,10 +1150,73 @@ export async function generateProjectSpec(
     const base: readonly RepairError[] = structured ?? fallback;
     const roots = base.filter((entry) => entry.kind !== "dependent");
     const dependents = base.filter((entry) => entry.kind === "dependent");
-    recordFailure(stage, [...roots, ...dependents]);
+    const ordered = [...roots, ...dependents];
+    const previousFingerprint = currentTargetedPrevious;
+    const nextFingerprint = specRepairCausesFingerprint(
+      ordered.map((entry) => ({
+        code: entry.code,
+        path: entry.path,
+        ...(entry.ref === undefined ? {} : { ref: entry.ref }),
+        ...(entry.kind === undefined ? {} : { kind: entry.kind }),
+        ...(entry.cause === undefined ? {} : { cause: entry.cause }),
+      })),
+    );
+    const nextTask = prepareSpecRepairTask({
+      candidate: (workingCandidate?.value ?? {}) as Record<string, unknown>,
+      causes: ordered,
+      surface: framing.framing.criteria.surface,
+      templateContracts,
+      templateContext,
+    });
+    const policy = decideProjectSpecRetry({
+      jsonValid: stage !== "generation_json",
+      rootCauseFingerprint: nextFingerprint,
+      previousRootCauseFingerprint: previousFingerprint,
+      ...(currentTargetedPrevious === null
+        ? {}
+        : { progress: nextFingerprint !== currentTargetedPrevious }),
+      target: nextTask?.targetPath ?? null,
+      remainingAttempts: maxAttempts - attempt,
+      candidateExists: workingCandidate !== null,
+    });
+    recordFailure(stage, ordered);
+    const policyStops =
+      policy.verdict === "stop_no_progress" ||
+      policy.verdict === "stop_budget" ||
+      policy.verdict === "needs_user" ||
+      policy.verdict === "uncertain" ||
+      policy.verdict === "stop_truncated";
+    const retry = !nonRetryable && !noMoreAttempts && !policyStops && attempt < maxAttempts;
     if (retry) return;
     const analysis = buildFailureAnalysis(attemptLogs, true);
     throw new GenerationContractError(rule ? `${stage}:${rule.toLowerCase()}` : stage, analysis);
+  }
+
+  async function stopWithExplicitFailure(
+    code: string,
+    message: string,
+    stage: "generation_json" | "generation_draft",
+    errorCode: string,
+    attemptId: string,
+  ): Promise<never> {
+    recordFailure(stage, [{ code: errorCode, path: "$", kind: "root", cause: errorCode }]);
+    deps.observe?.(stage, { tone: "error", rule: errorCode });
+    const analysis = buildFailureAnalysis(attemptLogs, false);
+    await deps.store
+      .fail(
+        storeKey,
+        code,
+        { attemptLogs, failureAnalysis: analysis },
+        {
+          turn,
+          executionId,
+          attemptId,
+        },
+      )
+      .catch(() => undefined);
+    const failure = new BadGatewayError(message);
+    attachRepair(failure, analysis);
+    throw failure;
   }
 
   async function persistCandidate(
@@ -1203,44 +1284,69 @@ export async function generateProjectSpec(
         throw new BadGatewayError("Réservation de génération incohérente.");
       deps.observe?.("generation", { attempt, limit: maxAttempts });
       attemptStartedAt = Date.now();
-      const ai = await deps.executeAi({
-        actor: { id: actor.id, organizationId },
-        sessionId,
-        phase: PROJECT_SPEC_GENERATION_PHASE,
-        attemptKey: attemptId,
-        routingUsage: "assistant" as AiUsage,
-        target: null,
-        system: SPEC_SYSTEM_PROMPT,
-        messages: [
-          {
-            role: "user",
-            content: JSON.stringify({
-              ...userContentBase,
-              ...(attempt > 1 || repairRoundActive
-                ? {
-                    repair: specRepairPromptContext({
-                      candidate: workingCandidate?.value ?? null,
-                      errors: repairErrors.filter((entry) => entry.kind !== "dependent"),
-                      diagnostic: {
-                        ...repairDiagnostic,
-                        errors: repairDiagnostic.errors.filter(
-                          (entry) => entry.kind !== "dependent",
-                        ),
-                        activeCauses: (repairDiagnostic.activeCauses ?? []).filter(
-                          (entry) => entry.kind !== "dependent",
-                        ),
-                      },
-                      retryGuidance,
-                    }),
-                  }
-                : {}),
-            }),
-          },
-        ],
-        structured: true,
-        maxTokens: MAX_OUTPUT_TOKENS,
-        limits: aiLimits,
-      });
+      currentRepairTask =
+        workingCandidate !== null && workingCandidate.causes.length > 0
+          ? prepareSpecRepairTask({
+              candidate: workingCandidate.value,
+              causes: workingCandidate.causes,
+              surface: framing.framing.criteria.surface,
+              templateContracts,
+              templateContext,
+            })
+          : null;
+      currentTargetedPrevious =
+        currentRepairTask !== null && workingCandidate !== null
+          ? specRepairCausesFingerprint(workingCandidate.causes)
+          : null;
+      const ai =
+        currentRepairTask !== null
+          ? await executeProjectSpecRepair({
+              executeAi: deps.executeAi,
+              actor: { id: actor.id, organizationId },
+              sessionId,
+              attemptId,
+              task: currentRepairTask,
+              maxTokens: maxOutputTokens,
+              limits: aiLimits,
+            })
+          : await deps.executeAi({
+              actor: { id: actor.id, organizationId },
+              sessionId,
+              phase: PROJECT_SPEC_GENERATION_PHASE,
+              attemptKey: attemptId,
+              routingUsage: "assistant" as AiUsage,
+              target: null,
+              system: SPEC_SYSTEM_PROMPT,
+              messages: [
+                {
+                  role: "user",
+                  content: JSON.stringify({
+                    ...userContentBase,
+                    ...(attempt > 1 || repairRoundActive
+                      ? {
+                          repair: specRepairPromptContext({
+                            candidate: workingCandidate?.value ?? null,
+                            errors: repairErrors.filter((entry) => entry.kind !== "dependent"),
+                            diagnostic: {
+                              ...repairDiagnostic,
+                              errors: repairDiagnostic.errors.filter(
+                                (entry) => entry.kind !== "dependent",
+                              ),
+                              activeCauses: (repairDiagnostic.activeCauses ?? []).filter(
+                                (entry) => entry.kind !== "dependent",
+                              ),
+                            },
+                            retryGuidance,
+                          }),
+                        }
+                      : {}),
+                  }),
+                },
+              ],
+              structured: true,
+              maxTokens: maxOutputTokens,
+              limits: aiLimits,
+            });
       reportAi(deps.observe, ai);
       attemptTokens = ai.attempt.usage.totalTokens;
       if (ai.status !== "already_recorded") {
@@ -1282,8 +1388,92 @@ export async function generateProjectSpec(
         });
         throw failureForCode(code);
       }
-      deps.observe?.("draft");
-      const rawJson = extractAiJsonObject(ai.content);
+      const finishReason = ai.status === "completed" ? (ai.finishReason ?? null) : null;
+      const completionTokens = ai.attempt.usage.completionTokens;
+      const atTokenCap =
+        ai.attempt.usage.quality !== "unknown" && completionTokens >= maxOutputTokens;
+      if (
+        ai.status === "completed" &&
+        decideProjectSpecRetry({
+          providerFinishReason: finishReason,
+          jsonValid: false,
+          remainingAttempts: 0,
+        }).verdict === "stop_truncated"
+      )
+        await stopWithExplicitFailure(
+          "generation_truncated",
+          `La sortie IA a été interrompue (motif fournisseur : ${finishReason}). Aucune régénération intégrale automatique.`,
+          "generation_json",
+          "provider_finish_length",
+          attemptId,
+        );
+      let rawJson: unknown;
+      if (currentRepairTask !== null && workingCandidate !== null) {
+        const command = extractAiJsonObject(ai.content);
+        if (command === null)
+          await stopWithExplicitFailure(
+            "repair_command_invalid",
+            "La correction ciblée n'est pas un objet JSON exploitable. Aucun nouvel appel automatique.",
+            "generation_draft",
+            "repair_command_invalid",
+            attemptId,
+          );
+        const fullDraftResponse =
+          command !== null &&
+          typeof command === "object" &&
+          !Array.isArray(command) &&
+          (Object.hasOwn(command, "metadata") ||
+            Array.isArray((command as { models?: unknown }).models));
+        const applied = fullDraftResponse
+          ? null
+          : applySpecRepairCommand(command, currentRepairTask, workingCandidate.value);
+        if (fullDraftResponse) {
+          rawJson = command;
+          deps.observe?.("draft", { tone: "ok" });
+        } else if (applied === null || !applied.ok) {
+          const rejectedCode = applied === null ? "repair_command_invalid" : applied.code;
+          const rejectedPath = applied === null ? currentRepairTask.targetPath : applied.path;
+          deps.observe?.("generation_draft", { tone: "error", rule: rejectedCode });
+          recordFailure("generation_draft", [
+            {
+              code: `repair.${rejectedCode}`,
+              path: rejectedPath,
+              kind: "root",
+              cause: rejectedCode,
+            },
+          ]);
+          const analysis = buildFailureAnalysis(attemptLogs, false);
+          await deps.store
+            .fail(
+              storeKey,
+              "repair_rejected",
+              { attemptLogs, failureAnalysis: analysis },
+              {
+                turn,
+                executionId,
+                attemptId,
+              },
+            )
+            .catch(() => undefined);
+          const failure = new BadGatewayError(
+            "Correction ciblée refusée : elle modifie une partie non autorisée ou contient une commande invalide.",
+          );
+          attachRepair(failure, analysis);
+          throw failure;
+        } else {
+          rawJson = applied.draft;
+          repairDiagnostic = withRepairOutcome(repairDiagnostic, {
+            acceptedChanges: applied.changedPaths,
+            refusedChanges: [],
+            revalidatedDependencies: applied.revalidatedDependencies,
+            remainingCauses: [],
+          });
+          deps.observe?.("draft", { tone: "ok" });
+        }
+      } else {
+        deps.observe?.("draft");
+        rawJson = extractAiJsonObject(ai.content);
+      }
       const parsed =
         rawJson === null
           ? null
@@ -1295,6 +1485,22 @@ export async function generateProjectSpec(
               resourceModels,
             });
       if (parsed === null || !parsed.ok) {
+        if (atTokenCap && !finishReason) {
+          const policy = decideProjectSpecRetry({
+            jsonValid: false,
+            atTokenCap: true,
+            remainingAttempts: 0,
+            candidateExists: workingCandidate !== null,
+          });
+          if (policy.verdict === "uncertain")
+            await stopWithExplicitFailure(
+              "generation_truncation_uncertain",
+              "La sortie IA est au plafond sans motif de fin : troncature possible, diagnostic incertain. Aucun nouvel appel automatique.",
+              "generation_json",
+              policy.reason,
+              attemptId,
+            );
+        }
         const parseCauses =
           parsed === null || parsed.ok
             ? [{ code: "invalid_json", path: "$", kind: "root" as const, cause: "invalid_json" }]
@@ -1455,6 +1661,32 @@ export async function generateProjectSpec(
           tone: "warning",
           rule: publicRule(coverage.blocking.map((g) => g.code)),
         });
+        const previousFingerprint = currentTargetedPrevious;
+        const coverageErrors = coverage.blocking.map((gap) => ({
+          code: gap.code,
+          path: gap.path,
+          kind: "root" as const,
+          cause: gap.code,
+        }));
+        const nextCoverageFingerprint = specRepairCausesFingerprint(coverageErrors);
+        const nextTask = prepareSpecRepairTask({
+          candidate: rawJson as Record<string, unknown>,
+          causes: coverageErrors,
+          surface: framing.framing.criteria.surface,
+          templateContracts,
+          templateContext,
+        });
+        const policy = decideProjectSpecRetry({
+          jsonValid: true,
+          rootCauseFingerprint: nextCoverageFingerprint,
+          previousRootCauseFingerprint: previousFingerprint,
+          ...(currentTargetedPrevious === null
+            ? {}
+            : { progress: nextCoverageFingerprint !== currentTargetedPrevious }),
+          target: nextTask?.targetPath ?? null,
+          remainingAttempts: maxAttempts - attempt,
+          candidateExists: workingCandidate !== null,
+        });
         recordFailure(
           "coverage",
           coverage.blocking.map((gap) => ({ code: gap.code, path: gap.path })),
@@ -1462,7 +1694,13 @@ export async function generateProjectSpec(
         const repairable = coverage.blocking.some(
           (gap) => coverageGapCategory(gap, coverage) === "draft",
         );
-        if (repairable && attempt < maxAttempts) continue;
+        const policyStops =
+          policy.verdict === "stop_no_progress" ||
+          policy.verdict === "stop_budget" ||
+          policy.verdict === "needs_user" ||
+          policy.verdict === "uncertain" ||
+          policy.verdict === "stop_truncated";
+        if (repairable && !policyStops && attempt < maxAttempts) continue;
       }
       const previewDiagnostics: ProjectResolutionDiagnostic[] = preview.ok
         ? [...preview.preview.diagnostics]

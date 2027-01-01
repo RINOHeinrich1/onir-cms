@@ -14,7 +14,10 @@ vi.mock("@/infrastructure/db/pool", () => ({ getPool: () => ({}) }));
 import { BadGatewayError, ConflictError } from "@/application/errors";
 import { reportSavedFailure } from "@/application/use-cases/project-creation/progress";
 import type { ProjectCreationPublicState } from "@/application/use-cases/project-creation/project-creation-orchestrator";
-import { ProjectTimeline } from "@/components/project-creation/ProjectTimeline";
+import {
+  ProjectTimeline,
+  projectProgressOutput,
+} from "@/components/project-creation/ProjectTimeline";
 import { readProjectStream } from "@/components/project-creation/project-stream";
 import type { ProgressEvent } from "@/domain/project-creation-progress";
 
@@ -187,6 +190,8 @@ describe("Suivi de la création de projet", () => {
       "modèles de fiches · 2",
       "Vue des commandes",
       "ProjectSpec",
+      "Coût du tour · 99 tokens mesurés ou estimés",
+      "Coût du parcours · 99 tokens",
     ])
       expect(html).toContain(label);
   });
@@ -210,6 +215,27 @@ describe("Suivi de la création de projet", () => {
     });
     expect(JSON.stringify(events) + (await logical.text())).not.toContain("private-token");
     expect(events[1]?.metrics).toEqual({});
+  });
+  it("distingue le travail conservé, la correction de galerie et la régénération payante", () => {
+    const lines = projectProgressOutput(
+      {
+        ...state,
+        composition: {
+          rendering: "template",
+          template: { publisherId: "onirtech", key: "a2dm", version: "1.0.0" },
+          ready: false,
+          resources: { models: ["Formation"], views: [], reusedModels: [] },
+          blockers: [
+            "La liaison de données obligatoire « gallery » doit être complétée dans le rendu.",
+          ],
+        },
+      },
+      "compose",
+    );
+    expect(lines.join("\n")).toContain("Travail conservé");
+    expect(lines).toContain("Corriger la galerie");
+    expect(lines).toContain("Modifier mon choix (sans nouvel appel IA)");
+    expect(lines).toContain("Régénérer (appel IA payant)");
   });
   it("ne fabrique aucun détail pour les échecs historiques", () => {
     const observer = vi.fn();

@@ -6,6 +6,7 @@ import type { Session } from "@/application/ports/session-repository";
 import {
   commitProjectCreation,
   composeProjectCreation,
+  getProjectCreation,
   type ProjectCreationOrchestratorDependencies,
   resolveProjectCreation,
 } from "@/application/use-cases/project-creation/project-creation-orchestrator";
@@ -101,5 +102,41 @@ describe("R2 authoritative workflow transitions", () => {
     ).rejects.toBeInstanceOf(ConflictError);
     expect(update).not.toHaveBeenCalled();
     expect(commit).not.toHaveBeenCalled();
+  });
+
+  it("expose un blocage de galerie lisible sans promouvoir un brouillon bloqué", async () => {
+    const { deps, update } = fixture({
+      status: "composed",
+      generationHash: "a".repeat(64),
+      rendering: "template",
+    });
+    const extended = deps as unknown as Record<string, unknown>;
+    extended.framing = { revisions: { getCurrent: async () => null } };
+    extended.generation = {
+      store: {
+        find: async () => ({
+          status: "blocked",
+          specValid: true,
+          bundle: null,
+          coverage: {
+            blocking: [
+              {
+                code: "mandatory_contract_unbound",
+                path: "/coverage/mandatoryContracts/gallery",
+              },
+            ],
+            capabilities: [],
+          },
+          diagnostics: [],
+          reusedResources: [],
+        }),
+      },
+    };
+    const real = await getProjectCreation(extended as never, actor, flowId, session.id);
+    expect(real.composition?.ready).toBe(false);
+    expect(real.composition?.blockers.join(" ")).toContain(
+      "La liaison de données obligatoire « gallery »",
+    );
+    expect(update).not.toHaveBeenCalled();
   });
 });

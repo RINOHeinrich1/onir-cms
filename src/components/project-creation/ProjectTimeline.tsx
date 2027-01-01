@@ -118,6 +118,14 @@ export function projectProgressOutput(state: ProjectCreationPublicState, action:
       lines.push(`Réutilisation prévue · ${c.resources.reusedModels.join(", ")}`);
     if (c.resources.views.length) lines.push(`Vues métier · ${c.resources.views.join(", ")}`);
     lines.push(...c.blockers);
+    if (c.blockers.length > 0) {
+      lines.push(
+        "Travail conservé : la dernière préparation admissible reste disponible sans refaire le catalogue.",
+      );
+      if (c.blockers.some((blocker) => /galerie|liaison de données/i.test(blocker)))
+        lines.push("Corriger la galerie");
+      lines.push("Modifier mon choix (sans nouvel appel IA)", "Régénérer (appel IA payant)");
+    }
     if (c.ready && !state.project)
       lines.push("Configuration préparée. La création reste à confirmer.");
   }
@@ -163,6 +171,19 @@ export function ProjectTimeline({ runs }: { runs: readonly Run[] }) {
   if (!latest) return null;
   const last = latest.events.at(-1);
   const current = last?.stage ?? latest.action;
+  const knownTokens = (run: Run) =>
+    run.events.reduce(
+      (sum, event) =>
+        sum +
+        (event.tokens !== undefined &&
+        (event.quality === "measured" || event.quality === "estimated")
+          ? event.tokens
+          : 0),
+      0,
+    );
+  const runCost = knownTokens(latest);
+  const journeyCost = runs.reduce((sum, run) => sum + knownTokens(run), 0);
+  const uncertainty = latest.events.some((event) => event.quality === "unknown");
   return (
     <section ref={panel} className="project-progress" aria-label="Suivi de la création">
       <div className="project-progress-live">
@@ -172,6 +193,11 @@ export function ProjectTimeline({ runs }: { runs: readonly Run[] }) {
         </strong>
         <span>{elapsedRun(latest, now)}</span>
       </div>
+      <p className="project-progress-cost">
+        Coût du tour · {runCost.toLocaleString("fr-FR")} tokens mesurés ou estimés
+        {uncertainty ? " (consommation inconnue incluse)" : ""} · Coût du parcours ·{" "}
+        {journeyCost.toLocaleString("fr-FR")} tokens
+      </p>
       <details>
         <summary>
           Comprendre le traitement · {runs.length} {runs.length === 1 ? "opération" : "opérations"}

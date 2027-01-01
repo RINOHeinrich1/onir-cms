@@ -558,6 +558,349 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     expect(generation.rows[0]?.attempt_ids).toEqual([attemptId]);
   });
 
+  it("F4 — répare uniquement statut puis galerie, et rejette une édition hors périmètre", async () => {
+    const galleryContract = {
+      key: "gallery",
+      label: "Galerie",
+      version: 1,
+      provider: "fiche_model",
+      schema: {
+        type: "object",
+        properties: {
+          items: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: { title: { type: "string" } },
+              required: ["title"],
+            },
+          },
+        },
+        required: ["items"],
+      },
+    };
+    const extra = {
+      capabilities: ["messages", "theme", "data"],
+      identificationModes: ["internal"],
+      recommendation: { scope: "generalist", orientations: ["assistant"] },
+      data: { contracts: [galleryContract] },
+    };
+    const fixture = await makeFixture();
+    await seedTemplate({
+      key: "repair-targeted-d3",
+      org: fixture.org,
+      assignedTo: fixture.org,
+      extra,
+    });
+    await frame(
+      fixture,
+      framingOutput({
+        capabilities: ["assistant"],
+        resourceIntents: [{ ref: "formations", kind: "model", label: "Formation" }],
+        decisions: [
+          { kind: "set_model_ownership", modelRef: "formations", ownershipPolicy: "shared" },
+        ],
+      }),
+    );
+    const build = (opts: { statusDefault: boolean; binding: boolean }) => {
+      const base = draftOutput({
+        project: {
+          channels: { page: { enabled: true, theme: { primary: "#123456" } } },
+          fallback: {
+            enabled: true,
+            intro: "PRESENTATION-TEXTE-INTERDIT",
+            questions: [],
+            showCollectionForm: true,
+          },
+        },
+        models: [
+          {
+            key: "formations",
+            label: "Formation",
+            description: "Catalogue synthétique",
+            intent: "Présenter les formations",
+            fields: [
+              { name: "titre", label: "Titre", type: "text", required: true },
+              { name: "resume", label: "Résumé", type: "textarea", required: false },
+            ],
+            statuses: [
+              {
+                key: "draft",
+                label: "Brouillon",
+                color: "#a0aec0",
+                ...(opts.statusDefault ? { isDefault: true } : {}),
+              },
+              { key: "published", label: "Publié", color: "#2f855a" },
+            ],
+            renderTemplate: "{{titre}}",
+            instructions: "Descriptions factuelles synthétiques.",
+            ownershipPolicy: "shared",
+            role: null,
+          },
+        ],
+        sources: [
+          {
+            modelKey: "formations",
+            enabled: true,
+            mode: "all",
+            fieldUsage: { titre: "context_and_source", resume: "context" },
+          },
+        ],
+      });
+      return {
+        ...base,
+        ficheBindings: opts.binding
+          ? [
+              {
+                contractKey: "gallery",
+                surface: "page",
+                modelKey: "formations",
+                mapping: {
+                  collection: "items",
+                  item: { title: { kind: "field", field: "titre" } },
+                },
+                conditions: [],
+                maxRows: 100,
+              },
+            ]
+          : [],
+      };
+    };
+    const statusCommand = {
+      kind: "replace_model_statuses",
+      modelKey: "formations",
+      statuses: [
+        { key: "draft", label: "Brouillon", color: "#a0aec0", isDefault: true },
+        { key: "published", label: "Publié", color: "#2f855a" },
+      ],
+    };
+    const bindingCommand = {
+      kind: "add_fiche_binding",
+      binding: {
+        contractKey: "gallery",
+        surface: "page",
+        modelKey: "formations",
+        mapping: {
+          collection: "items",
+          item: { title: { kind: "field", field: "titre" } },
+        },
+        conditions: [],
+        maxRows: 100,
+      },
+    };
+    requests = [];
+    let repairCalls = 0;
+    handler = (_body, res, index) => {
+      if (index === 1)
+        return respond(build({ statusDefault: false, binding: false }), 80, 50, 30)(_body, res);
+      repairCalls += 1;
+      const messages = ((_body.messages ?? []) as { content?: string }[]).map((m) =>
+        String(m.content ?? ""),
+      );
+      const text = messages.join("\n");
+      expect(text).not.toContain("PRESENTATION-TEXTE-INTERDIT");
+      expect(text).not.toContain("#123456");
+      expect(text).not.toContain("formatsJson");
+      if (repairCalls === 1) return respond(statusCommand, 40, 25, 15)(_body, res);
+      return respond(bindingCommand, 40, 25, 15)(_body, res);
+    };
+    const result = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      generationInput(fixture, "repair-targeted-d3"),
+    );
+    expect(result.status, JSON.stringify(result.coverage)).toBe("spec_valid");
+    expect(requests).toHaveLength(3);
+    const spec = result.bundle?.spec;
+    if (!spec) throw new Error("Bundle absent");
+    expect((spec.project.channels.page as { theme?: { primary?: string } }).theme?.primary).toBe(
+      "#123456",
+    );
+    expect((spec.project.config.fallback as { intro?: string }).intro).toBe(
+      "PRESENTATION-TEXTE-INTERDIT",
+    );
+    expect(spec?.dependencies.models[0]?.definition.statuses).toEqual(
+      expect.arrayContaining([expect.objectContaining({ key: "draft", isDefault: true })]),
+    );
+    expect(spec?.bindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ contractKey: "gallery", mode: "fiche_model" }),
+      ]),
+    );
+    expect(spec?.dependencies.models[0]?.definition.fields).toHaveLength(2);
+
+    // Édition inattendue : la réponse est comptabilisée, le brouillon reste intact.
+    const rejectedFixture = await makeFixture();
+    await seedTemplate({
+      key: "repair-reject-d3",
+      org: rejectedFixture.org,
+      assignedTo: rejectedFixture.org,
+      extra,
+    });
+    await frame(
+      rejectedFixture,
+      framingOutput({
+        capabilities: ["assistant"],
+        resourceIntents: [{ ref: "formations", kind: "model", label: "Formation" }],
+        decisions: [
+          { kind: "set_model_ownership", modelRef: "formations", ownershipPolicy: "shared" },
+        ],
+      }),
+    );
+    requests = [];
+    handler = (_body, res, index) => {
+      if (index === 1)
+        return respond(build({ statusDefault: true, binding: false }), 80, 50, 30)(_body, res);
+      return respond(
+        {
+          kind: "add_fiche_binding",
+          binding: {
+            contractKey: "gallery",
+            surface: "page",
+            modelKey: "formations",
+            mapping: { collection: "items", item: { title: { kind: "field", field: "titre" } } },
+          },
+          access: { mode: "anonymous" },
+        },
+        40,
+        25,
+        15,
+      )(_body, res);
+    };
+    await expect(
+      generateProjectSpec(
+        pgProjectSpecGenerationDependencies(runtime),
+        rejectedFixture.actor,
+        generationInput(rejectedFixture, "repair-reject-d3"),
+      ),
+    ).rejects.toThrow("Correction ciblée refusée");
+    expect(requests).toHaveLength(2);
+    const rejectedState = await owner.query<{
+      state: string;
+      failure_code: string;
+      working_state: {
+        candidate?: { value?: { ficheBindings?: unknown[]; models?: { label?: string }[] } };
+      };
+    }>(
+      "SELECT state, failure_code, working_state FROM project_spec_generations WHERE organization_id=$1 ORDER BY last_activity_at DESC LIMIT 1",
+      [rejectedFixture.org],
+    );
+    expect(rejectedState.rows[0]?.state).toBe("failed");
+    expect(rejectedState.rows[0]?.failure_code).toBe("repair_rejected");
+    expect(rejectedState.rows[0]?.working_state?.candidate?.value?.ficheBindings).toEqual([]);
+    expect(rejectedState.rows[0]?.working_state?.candidate?.value?.models?.[0]?.label).toBe(
+      "Formation",
+    );
+    const rejectedUsage = await owner.query<{ count: number }>(
+      "SELECT count(*)::int AS count FROM ai_usage_events WHERE organization_id=$1 AND phase='project_creation.spec'",
+      [rejectedFixture.org],
+    );
+    expect(rejectedUsage.rows[0]?.count).toBe(2);
+  });
+
+  it("F7 — distingue longueur, troncature incertaine et validation valide au plafond", async () => {
+    const templateExtra = {
+      capabilities: ["messages", "knowledge", "theme"],
+      identificationModes: ["internal"],
+      recommendation: { scope: "generalist", orientations: ["assistant"] },
+    };
+    const setup = async () => {
+      const fixture = await makeFixture();
+      await seedTemplate({
+        key: `limits-${randomUUID().slice(0, 8)}`,
+        org: fixture.org,
+        assignedTo: fixture.org,
+        extra: templateExtra,
+      });
+      await frame(fixture, framingOutput());
+      return fixture;
+    };
+    // Motif de longueur explicite : arrêt immédiat, aucune répétition intégrale.
+    const lengthFixture = await setup();
+    const templateKeyFor = async (fixture: Fixture) => {
+      const row = await owner.query<{ key: string }>(
+        "SELECT t.key FROM visual_templates t JOIN organization_visual_templates o ON o.template_id=t.id WHERE o.organization_id=$1 ORDER BY t.key LIMIT 1",
+        [fixture.org],
+      );
+      return row.rows[0]!.key;
+    };
+    const lengthKey = await templateKeyFor(lengthFixture);
+    requests = [];
+    handler = (_body, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          choices: [
+            { message: { content: JSON.stringify(draftOutput()) }, finish_reason: "length" },
+          ],
+          usage: { prompt_tokens: 60, completion_tokens: 12000, total_tokens: 12060 },
+        }),
+      );
+    };
+    await expect(
+      generateProjectSpec(
+        pgProjectSpecGenerationDependencies(runtime),
+        lengthFixture.actor,
+        generationInput(lengthFixture, lengthKey),
+      ),
+    ).rejects.toThrow("motif fournisseur : length");
+    expect(requests).toHaveLength(1);
+    const lengthRow = await owner.query<{ failure_code: string }>(
+      "SELECT failure_code FROM project_spec_generations WHERE organization_id=$1 ORDER BY last_activity_at DESC LIMIT 1",
+      [lengthFixture.org],
+    );
+    expect(lengthRow.rows[0]?.failure_code).toBe("generation_truncated");
+
+    // Plafond sans motif + JSON invalide : troncature possible incertaine, 1 appel.
+    const capFixture = await setup();
+    const capKey = await templateKeyFor(capFixture);
+    requests = [];
+    handler = (_body, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          choices: [{ message: { content: "pas un json" }, finish_reason: null }],
+          usage: { prompt_tokens: 100, completion_tokens: 12000, total_tokens: 12100 },
+        }),
+      );
+    };
+    await expect(
+      generateProjectSpec(
+        pgProjectSpecGenerationDependencies(runtime),
+        capFixture.actor,
+        generationInput(capFixture, capKey),
+      ),
+    ).rejects.toThrow("troncature possible");
+    expect(requests).toHaveLength(1);
+    const capRow = await owner.query<{ failure_code: string }>(
+      "SELECT failure_code FROM project_spec_generations WHERE organization_id=$1 ORDER BY last_activity_at DESC LIMIT 1",
+      [capFixture.org],
+    );
+    expect(capRow.rows[0]?.failure_code).toBe("generation_truncation_uncertain");
+
+    // JSON valide au plafond avec fin normale : validation normale, un seul appel.
+    const validFixture = await setup();
+    const validKey = await templateKeyFor(validFixture);
+    requests = [];
+    handler = (_body, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          choices: [{ message: { content: JSON.stringify(draftOutput()) }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 100, completion_tokens: 12000, total_tokens: 12100 },
+        }),
+      );
+    };
+    const validResult = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      validFixture.actor,
+      generationInput(validFixture, validKey),
+    );
+    expect(validResult.status).toBe("spec_valid");
+    expect(requests).toHaveLength(1);
+    expect(validResult.ai).toMatchObject({ totalTokens: 12100, attemptCount: 1 });
+  });
+
   it("F3 — le correcteur reçoit le candidat structuré complet au-delà de 12000 caractères", async () => {
     const fixture = await makeFixture();
     await seedTemplate({
@@ -674,9 +1017,10 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     expect(result.status).toBe("spec_valid");
     expect(requests).toHaveLength(2);
     const second = requests[1]! as { messages?: { content?: string }[] };
-    const repairMessage = second.messages?.find((message) =>
-      String(message.content ?? "").includes('"repair"'),
-    );
+    const repairMessage = second.messages?.find((message) => {
+      const content = String(message.content ?? "");
+      return content.includes('"repair"') || content.includes('"repairTask"');
+    });
     const payload = JSON.parse(String(repairMessage?.content ?? "{}")) as {
       repair?: {
         candidate?: {
@@ -685,20 +1029,26 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
           ficheBindings?: unknown[];
         };
       };
+      repairTask?: {
+        model?: { fields?: { example?: string }[] };
+        diagnostic?: { path?: string; cause?: string };
+      };
     };
-    const candidate = payload.repair?.candidate;
-    expect(candidate).toBeDefined();
-    const candidateJson = JSON.stringify(candidate);
-    expect(candidateJson.length).toBeGreaterThan(12_000);
-    expect(candidateJson).toContain("GARDE-FIN-");
-    expect(candidateJson.indexOf("GARDE-FIN-")).toBeGreaterThan(12_000);
-    expect(candidate?.models).toHaveLength(1);
-    expect(candidate?.ficheBindings).toHaveLength(1);
-    const savedFields = (
-      result.bundle?.spec.dependencies.models[0]?.definition as unknown as {
-        fields: { example?: string }[];
-      }
-    ).fields;
+    expect(payload.repairTask ?? payload.repair).toBeDefined();
+    const payloadJson = JSON.stringify(payload);
+    expect(payloadJson.length).toBeGreaterThan(12_000);
+    expect(payloadJson).toContain("GARDE-FIN-");
+    expect(payloadJson.indexOf("GARDE-FIN-")).toBeGreaterThan(12_000);
+    if (payload.repair?.candidate !== undefined) {
+      expect(payload.repair.candidate.models).toHaveLength(1);
+      expect(payload.repair.candidate.ficheBindings).toHaveLength(1);
+    } else {
+      expect(payload.repairTask?.model?.fields?.at(-1)?.example).toContain("GARDE-FIN-");
+    }
+    const savedModel = result.bundle?.spec.dependencies.models[0];
+    if (!savedModel) throw new Error("Modèle absent");
+    const savedFields = (savedModel.definition as unknown as { fields: { example?: string }[] })
+      .fields;
     expect(savedFields.at(-1)?.example).toContain("GARDE-FIN-");
   });
 
@@ -827,13 +1177,17 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     expect(resumed.status).toBe("spec_valid");
     expect(requests).toHaveLength(1);
     const resumedBody = requests[0]! as { messages?: { content?: string }[] };
-    const repairMessage = resumedBody.messages?.find((message) =>
-      String(message.content ?? "").includes('"repair"'),
-    );
+    const repairMessage = resumedBody.messages?.find((message) => {
+      const content = String(message.content ?? "");
+      return content.includes('"repair"') || content.includes('"repairTask"');
+    });
     const resumedPayload = JSON.parse(String(repairMessage?.content ?? "{}")) as {
       repair?: { candidate?: { models?: { key: string }[] } };
+      repairTask?: { models?: { key: string }[] };
     };
-    expect(resumedPayload.repair?.candidate?.models?.map((entry) => entry.key)).toEqual([
+    const resumedModels =
+      resumedPayload.repair?.candidate?.models ?? resumedPayload.repairTask?.models ?? [];
+    expect(resumedModels.map((entry) => entry.key)).toEqual([
       "formations",
       "sessions",
       "demandes",
@@ -1460,23 +1814,37 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     expect(requests).toHaveLength(2);
     const second = requests[1]!;
     const messages = (second.messages ?? []) as { role?: string; content?: string }[];
-    const repairMessage = messages.find((message) =>
-      String(message.content ?? "").includes('"repair"'),
-    );
+    const repairMessage = messages.find((message) => {
+      const content = String(message.content ?? "");
+      return content.includes('"repair"') || content.includes('"repairTask"');
+    });
     const userContent = JSON.parse((repairMessage?.content ?? "{}") as string) as {
       repair?: { errors?: { code: string; path?: string; cause?: string }[] };
+      repairTask?: {
+        kind?: string;
+        diagnostic?: { code: string; path?: string; cause?: string };
+      };
     };
-    const repairErrors = userContent.repair?.errors ?? [];
-    expect(repairErrors).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          path: "/models/0/statuses",
-          cause: "status_default_missing",
-        }),
-      ]),
-    );
-    expect(repairErrors.some((error) => error.code === "sources.model")).toBe(false);
-    expect(repairErrors.some((error) => error.code === "ficheBindings.item")).toBe(false);
+    if (userContent.repairTask !== undefined) {
+      expect(userContent.repairTask).toMatchObject({
+        kind: "replace_model_statuses",
+        diagnostic: { path: "/models/0/statuses", cause: "status_default_missing" },
+      });
+      expect(JSON.stringify(userContent)).not.toContain("sources.model");
+      expect(JSON.stringify(userContent)).not.toContain("ficheBindings.item");
+    } else {
+      const repairErrors = userContent.repair?.errors ?? [];
+      expect(repairErrors).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            path: "/models/0/statuses",
+            cause: "status_default_missing",
+          }),
+        ]),
+      );
+      expect(repairErrors.some((error) => error.code === "sources.model")).toBe(false);
+      expect(repairErrors.some((error) => error.code === "ficheBindings.item")).toBe(false);
+    }
   });
 
   it("compose un assistant interne valide, comptabilisé, résolu séparément et sans création métier", async () => {

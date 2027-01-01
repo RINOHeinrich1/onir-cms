@@ -306,6 +306,7 @@ export async function executeProjectAiAttempt(
     return existingAttemptResult(begin.attempt);
   }
 
+  let capturedFinishReason: string | null | undefined;
   const completionInput: AiCompletionInput = {
     system: rawInput.system,
     messages: rawInput.messages,
@@ -317,6 +318,9 @@ export async function executeProjectAiAttempt(
     ...(rawInput.tools === undefined ? {} : { tools: rawInput.tools }),
     ...(rawInput.toolChoice === undefined ? {} : { toolChoice: rawInput.toolChoice }),
     ...(rawInput.signal === undefined ? {} : { signal: rawInput.signal }),
+    onFinishReason: (reason) => {
+      capturedFinishReason = reason;
+    },
   };
 
   let output: { content: string; toolCalls?: AiToolCall[]; finishReason?: string | null } | null =
@@ -335,7 +339,11 @@ export async function executeProjectAiAttempt(
         finishReason: result.finishReason,
       };
     } else {
-      output = { content: await client.complete(completionInput) };
+      const content = await client.complete(completionInput);
+      output = {
+        content,
+        ...(capturedFinishReason === undefined ? {} : { finishReason: capturedFinishReason }),
+      };
     }
   } catch (error) {
     failure = failureOf(error);

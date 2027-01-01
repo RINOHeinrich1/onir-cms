@@ -21,6 +21,13 @@ export type RepairDiagnostic = Readonly<{
   lockedPaths: readonly string[];
   /** Causes actives exploitables du dernier état de travail (racines d'abord). */
   activeCauses?: readonly RepairError[];
+  /** Résultat d'une correction ciblée : acceptée, refusée, dépendances revalidées. */
+  repairOutcome?: {
+    acceptedChanges: readonly string[];
+    refusedChanges: readonly string[];
+    revalidatedDependencies: readonly string[];
+    remainingCauses: readonly RepairError[];
+  };
 }>;
 
 export type RepairAttemptLog = Readonly<{
@@ -248,6 +255,13 @@ export function defaultDiagnostic(stage: string, errors: readonly RepairError[])
     retryable: true,
     lockedPaths: [],
   };
+}
+
+export function withRepairOutcome(
+  diagnostic: RepairDiagnostic,
+  outcome: NonNullable<RepairDiagnostic["repairOutcome"]>,
+): RepairDiagnostic {
+  return { ...diagnostic, repairOutcome: outcome };
 }
 
 export function withLockedPaths(
