@@ -326,7 +326,7 @@ describe("UI05-D2 — cadrage intelligent et recommandations de templates", () =
         brief: {
           objective: "Assistant interne synthétique pour les collaborateurs",
           audience: "Collaborateurs internes",
-          requestedCapabilities: ["assistant", "knowledge", "registered_users"],
+          requestedCapabilities: ["assistant", "knowledge"],
         },
         framing: {
           assumptions: ["Les collaborateurs sont authentifiés en interne"],

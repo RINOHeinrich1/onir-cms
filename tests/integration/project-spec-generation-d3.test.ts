@@ -2784,7 +2784,7 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
       org: badDsl.org,
       assignedTo: badDsl.org,
       extra: {
-        capabilities: ["messages", "data"],
+        capabilities: ["messages", "knowledge", "data"],
         identificationModes: ["internal"],
         recommendation: { scope: "generalist", orientations: ["assistant"] },
       },
@@ -4617,7 +4617,7 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
             message: {
               content: JSON.stringify({
                 ...draftOutput({
-                  project: { label: "Catalogue produits synthétique", mission: "inform" },
+                  project: { label: "Catalogue produits synthétique", mission: "hybrid" },
                   models: [
                     {
                       key: "produits",
