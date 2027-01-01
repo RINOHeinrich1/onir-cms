@@ -190,3 +190,25 @@ ni donnée privée, ni instruction de modèle, ni plan SQL.
   vues homonymes, package manquant, droits/isolation, rollback/rejeu, refus de
   perte registered/owner). Réserve conservée : recette Playwright élargie et
   validation esthétique en préproduction.
+
+## Mise à jour UI05 — stabilisation A2DM (F1–F8, base `b476d61c`)
+
+Preuves exécutées : `tests/project-spec-{contract,diagnostics,coverage,recovery,repair,retry-policy}.test.ts`,
+`tests/integration/project-spec-generation-d3.test.ts` (25 tests),
+`tests/integration/project-r1-scenarios.test.ts` (16 tests). Fixtures A2DM
+synthétiques (`tests/helpers/project-a2dm.ts`) — Natural World 1.3.0 non
+disponible localement, fixture dépôt 1.1.0 seulement.
+
+| Besoin A2DM | Preuve positive | Contrôle négatif / écart | Statut |
+|---|---|---|---|
+| Catalogue formations | Contexte template projette `gallery` (fiche_model, collection `items`, champs requis/types) ; binding compilé publie le mapping ; paramètre omis conserve le défaut manifeste (`title=A2DM Formation`, `theme_color=#0f766e`) | Zéro binding → `mandatory_contract_unbound` ciblé ; champ inconnu / doublon / modification hors cible refusés | Prouvé (local synthétique) |
+| Sessions | Contrat `sessions` business_view lié sur la surface page ; vue DSL compilée et attachement publié dans le scénario R1 A2DM | Un modèle Sessions isolé ou une vue non liée ne suffit pas (`bound_business_view_missing`) | Prouvé (local synthétique) |
+| Inscription ou devis | Template avec `modelForm` + modèle `demandes` ; demande synthétique enregistrée via `pgFicheRepository` natif et relue | Template galerie seule sans formulaire → `template_form_missing`, `lead_capture` non couvert, 1 seul appel IA (pas de régénération) | Prouvé (local synthétique) ; collecte runtime réelle non testée navigateur |
+| Assistant | Capacité `assistant` liée aux `messages` du template ; sources formations/sessions/demandes déclarées et activées | Aucune donnée nominative dans le contexte public ; la collecte privée n’est pas exposée dans le contexte public | Prouvé structurellement |
+| Administration | Aucun espace privé autonome annoncé à partir d'une page anonyme | Besoin d'administration sans représentation structurée = signalé non prouvé ; aucun produit d'administration ajouté | Non prouvé / hors lot |
+| Gouvernance/qualité | Couverture sépare besoins, décisions, contrats et preuves ; rôles ambigus signalés (`capability_role_ambiguous`) sans choix aléatoire ; insuffisance template non relancée par IA | Modèles réutilisés exclus de l'ambiguïté de rôle (régression R3 corrigée) | Prouvé |
+
+Comparatif mesuré avant/après et tableau F1–F8 :
+[CREATION-IA-A2DM.md](CREATION-IA-A2DM.md). Les limites restent : Natural World
+1.3.0 réel, recette visuelle navigateur, fournisseur externe et préproduction
+non exécutés dans cette mission.

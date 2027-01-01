@@ -1884,3 +1884,74 @@ Pour un site vitrine, demander un logo ou une bannière ne doit ni imposer une a
 - Le champ obligatoire `legacySources` du format projet v1 reste renseigné. Aucun changement du format d’échange, des données existantes ou des autorisations d’import.
 
 Tests de référence dans `tests/project-creation-capabilities.test.ts`, `tests/project-ai-summary.test.ts`, `tests/project-final-plan.test.ts` et les suites PostgreSQL R1 et D3.
+
+### UI05 — stabilisation de la création IA (A2DM, missions A→D)
+
+Décisions et preuves acquises sur la base `b476d61c` (commits `6cf4720c`,
+`bc31a71c`, `532c6b11`, `ccaabaf6`, correctif `b6c38895`) :
+
+- Le contrat envoyé au modèle (`spec-instructions.ts`) est dérivé des constantes
+  natives et d'un exemple validé par le parseur réel ; les clés de statut sont
+  `^[a-z0-9_]+$` avec exactement un `isDefault: true`, jamais de remplacement
+  silencieux de `default`. Les erreurs de statuts exposent code/path/cause
+  structurés tout en conservant les messages publics existants.
+- `parseProjectSpecGenerationDraft` sépare modèles déclarés/valides/invalides/
+  ambigus et produit des diagnostics `root`/`dependent` avec chemins JSON réels ;
+  un modèle non déclaré reste bloquant et une seconde erreur indépendante n'est
+  pas effacée. La réparation ne transmet que les causes racines réparables.
+- Le contexte IA du template projette la version sélectionnée exacte : contrats
+  autorisés (fournisseur, version, inputs, collection, champs requis/types,
+  structure imbriquée) et paramètres récursifs bornés, sans valeur de fiche ni
+  référence locale privée. Aucune troncature JSON : dépassement = diagnostic
+  explicite avant appel. Les défauts de paramètres restent appliqués côté
+  serveur ; un paramètre omis conserve le rendu initial.
+- La couverture (`spec-coverage.ts`) exige le formulaire natif `modelForm` pour
+  `lead_capture`/`data_collection` (une capacité `data` seule ne prouve pas la
+  collecte), fournit une preuve par capacité (surface, ressources, contrats) et
+  sépare les causes réparables par brouillon des insuffisances de template ou
+  choix locaux. Un écart de template ne déclenche aucun nouvel appel IA.
+- Un espace de travail privé versionné et borné (`spec-workspace.ts`) conserve
+  le meilleur candidat admissible selon un classement déterministe
+  (admissibilité, décisions protégées, étapes, causes, non-régression), sans
+  jamais accepter un JSON malformé ni un secret. Le formulaire de correction
+  reçoit un objet structuré complet (ou une cible ciblée), jamais l'extrait
+  tronqué à 12 000 caractères ; `boundedRepairExcerpt` reste limité à la
+  présentation expurgée.
+- La migration additive `0196_project_spec_recovery.sql` ajoute l'état de
+  travail privé, la version, la dernière activité, l'exécution propriétaire, le
+  tour, le résultat précédent et la corrélation des tentatives (run/attempt/
+  occurred_at, unicité d'exécution+séquence). RLS et privilèges `onir_app`
+  restent inchangés ; aucune réécriture des lignes historiques. L'application
+  précédente tolère le schéma 0196 (colonnes additives/defaults) ; la nouvelle
+  application exige la migration avant déploiement.
+- Le brouillon privé est supprimé lors d'une finalisation `spec_valid`,
+  conservé pour une reprise explicite sur échec/blocage, jamais admis dans le
+  plan ou le commit avant validation complète. Un résultat conforme ou déjà
+  utilisé pour créer un projet n'est jamais rouvert.
+- La réparation ciblée (`spec-repair.ts`, `repair-project-spec.ts`) n'accepte
+  qu'une commande interne typée (`replace_model_statuses`, `add_fiche_binding`)
+  sur une copie du candidat, avec contrôle strict des clés, doublons, clés
+  dangereuses, cible et modifications non sollicitées ; les valeurs de sécurité,
+  d'accès, d'installation ou de politique ne sont jamais modifiables par ce
+  chemin.
+- La politique d'arrêt pure (`spec-retry-policy.ts`) distingue acceptation,
+  réparation ciblée, choix utilisateur, absence de progrès, budget, troncature
+  explicite et incertitude. Un motif de longueur fournisseur n'est jamais
+  complété ni régénéré intégralement automatiquement ; un plafond sans motif
+  avec JSON invalide est signalé « troncature possible » ; un JSON valide au
+  plafond avec fin normale est validé sans appel supplémentaire ; quota,
+  permission, révision périmée, sélection ou débit incertain n'entraînent aucun
+  appel supplémentaire. Le budget de composition est borné par les limites D1
+  de phase (4 par défaut) tout en conservant le plafond de sortie 12 000.
+- L'export de journal n'expose plus de brouillon privé, d'extrait brut, de
+  prompt/instruction, de jeton ou d'identifiant de session d'authentification ;
+  les usages D1 sont corrélés par identifiants (jamais par proximité horaire),
+  avec distinction des usages sans diagnostic détaillé, des corrélations
+  historiques inconnues et de la troncature d'export (`eventsIncomplete` calculé
+  après limite).
+
+Réserves maintenues : Natural World 1.3.0 réel non testé localement (fixtures
+synthétiques explicitement étiquetées), administration non représentée =
+non prouvée, fournisseur externe/coûts monétaires réels non mesurés, recette
+visuelle navigateur et validation préproduction réservées à Rino. Détail et
+comparatif mesuré dans [CREATION-IA-A2DM.md](../audits/CREATION-IA-A2DM.md).
