@@ -47,11 +47,18 @@ import {
   effectiveCriteria,
   type ProjectDecision,
 } from "@/domain/project-bundle/creation-decisions";
-import { renderingPolicy } from "@/domain/project-bundle/creation-rendering";
+import {
+  isCollection as collectsFiches,
+  renderingPolicy,
+} from "@/domain/project-bundle/creation-rendering";
 import {
   deferredFeaturesAccepted,
   revisionToFramingResult,
 } from "@/domain/project-bundle/creation-revision";
+import {
+  adaptPresentation,
+  checkDynamicCoverage,
+} from "@/domain/project-bundle/dynamic-presentation";
 import {
   coverageGapCategory,
   evaluateProjectSpecCoverage,
@@ -154,6 +161,7 @@ export type GenerateProjectSpecInput = {
   repairRound?: number;
   manualRetry?: boolean;
   /** Le parcours fournit lui-même l'empreinte parente. Jamais l'utilisateur. */
+  presentationSourceHash?: string;
   collectionSelection?: { sourceHash: string; key: string };
   retryGuidance?: unknown;
   /** Identifiant serveur d'exécution (jamais lu du body public). */
@@ -169,6 +177,7 @@ Réponds uniquement par un objet JSON strict. Visuels fixes : utilise uniquement
 - views: [] si aucune vue métier n'est nécessaire ; sinon [{"key":"kebab-case","title":"","question":"","modelKey":"","parameterContractVersion":1,"plan":{"dslVersion":1,"kind":"plan","plan":{"source":{"modelId":"model:<modelKey>"},"joins":[...] (optionnel, DSL natif uniquement),"where":[...],"select":[...] ou "metrics":[{"alias":"total","op":"count"}],"parameters":[...] (filtres dynamiques)},"testVariables":{},"runtimeDefaults":{}},"visualization":null|{...},"binding":null|{"contractKey":"<contrat business_view du template>","surface":"page|widget","attachment":{"enabled":true,"surfaces":["page"],"parameterBindings":[],"runtimeDefaults":{},"exposedColumns":["<alias>"],"cacheTtlSeconds":30}}] (plan doit contenir source + au moins select ou metrics valide ; jamais de plan vide ; binding visuel seulement pour un contrat business_view du template ; les joins/parameters sont validés par le compilateur natif)
 - Pour une vue uniquement conversationnelle autorisée par chatViewAllowed, utilise binding avec contractKey:null, surface:"chat", attachment.enabled:true et attachment.surfaces:["chat"], sans contrat visuel. Ne publie jamais une vue dans le chat sans cette autorisation.
 - Pour la collecte, utilise mission collect ou hybrid et project.collectionModelKeys, liste ordonnée des seules clés des modèles destinataires (principal en premier). Un catalogue en lecture seule et un profil ne sont pas des destinataires. Pour collecter par conversation utilise collectionMode:"ai".
+- mapping.collection est la propriété tableau racine du schéma du contrat, jamais déduite du nom du modèle. Respecte les champs obligatoires de ses objets. Une fiche de collecte ne doit pas alimenter la galerie publique.
 - ficheBindings: [] ou [{"contractKey":"<contrat fiche_model du template>","surface":"page|widget (surface active)","modelKey":"<clé modèle>","mapping":{"collection":"<nom>","item":{"<champ contrat>":{"kind":"field","field":"<champ modèle>"}}},"conditions":[],"maxRows":100}]
 
 Règles strictes :
@@ -983,6 +992,81 @@ export async function generateProjectSpec(
     sessionId,
     generationHash,
   };
+  if (input.presentationSourceHash) {
+    if (!manifest || !selected || !manifestSha256 || input.collectionSelection || input.manualRetry)
+      throw new ValidationError("Choisissez une présentation compatible.");
+    const source = { ...storeKey, generationHash: input.presentationSourceHash };
+    const saved = await deps.store.find(source);
+    if (
+      !saved ||
+      saved.generationHash !== source.generationHash ||
+      saved.revision?.id !== revision.id ||
+      !saved.revision.current ||
+      saved.revision.canonicalDigest !== revision.canonicalDigest ||
+      saved.framingRequestHash !== framingRequestHash
+    )
+      throw new ConflictError("Préparation obsolète.");
+    const target = {
+      publisherId: selected.publisherId,
+      key: selected.key,
+      version: selected.version,
+      manifestSha256,
+    };
+    deps.observe?.("reuse");
+    const candidate = adaptPresentation(saved, manifest, target, overrides);
+    if (!candidate)
+      throw new ValidationError(
+        "Les liaisons de cette présentation sont différentes. Votre préparation est conservée. Choisissez un modèle avec les mêmes données.",
+      );
+    if (
+      framing.brief.requestedCapabilities.some(collectsFiches) &&
+      (!candidate.spec.project.config.fiches.length ||
+        (!policy.form &&
+          (!policy.chatCollection || candidate.spec.project.config.collectionMode !== "ai")))
+    )
+      throw new ValidationError("Ce rendu ne permet pas de conserver la collecte des demandes.");
+    const text = JSON.stringify(candidate);
+    const parsed = parseProjectBundle(text);
+    if (!parsed.ok)
+      throw new ValidationError(
+        "La présentation ne permet pas de conserver la structure du projet.",
+      );
+    deps.observe?.("preview");
+    const preview = await deps.preview(actor, text);
+    if (!preview.ok || preview.preview.diagnostics.some((d) => d.kind === "blocking"))
+      throw new ValidationError(
+        "Les données ne peuvent pas être liées à cette présentation. Le projet préparé reste intact. Vérifiez les champs et les accès.",
+      );
+    const current = await deps.revisions.getConfirmedCurrent(
+      organizationId,
+      actor.id,
+      sessionId,
+      revision.id,
+    );
+    if (current?.canonicalDigest !== revision.canonicalDigest)
+      throw new ConflictError("Cadrage obsolète.");
+    if (saved.specHash === parsed.specHash) return { ...saved, replayed: true };
+    return deps.store.saveDerivedPreparation(
+      source,
+      {
+        ...saved,
+        selectedTemplate: target,
+        bundle: parsed.bundle,
+        specHash: parsed.specHash,
+        generationHash: sha256({
+          source: source.generationHash,
+          presentation: target,
+          spec: parsed.specHash,
+        }),
+        diagnostics: preview.preview.diagnostics,
+        resolutionStatus: preview.preview.status,
+        previewHash: preview.preview.previewHash,
+        ai: null,
+        replayed: false,
+      },
+      "presentation",
+    );
+  }
   if (input.collectionSelection) {
     const selection = input.collectionSelection;
     if (selection.sourceHash !== generationHash || input.manualRetry)
@@ -1018,7 +1102,7 @@ export async function generateProjectSpec(
     );
     if (current?.canonicalDigest !== revision.canonicalDigest)
       throw new ValidationError("Cadrage obsolète.");
-    return deps.store.saveCollectionSelection(storeKey, {
+    return deps.store.saveDerivedPreparation(storeKey, {
       ...saved,
       status: "spec_valid",
       coverage: next.coverage,
@@ -1573,6 +1657,7 @@ export async function generateProjectSpec(
               surface: framing.framing.criteria.surface,
               templateContracts,
               templateParams,
+              nativeContracts: manifest?.dataContracts ?? [],
               authorizedResourceRefs: inventory.resourceRefs,
               resourceModels,
             });
@@ -1725,13 +1810,20 @@ export async function generateProjectSpec(
         },
       });
       deps.observe?.("coverage");
-      const coverage = evaluateProjectSpecCoverage({
+      const initialCoverage = evaluateProjectSpecCoverage({
         framing,
         draft: resolvedDraft.draft,
         aliasToKey: resolvedDraft.aliasToKey,
         chatViewsEnabled: deps.inventory.chatViewsEnabled === true,
         manifest,
       });
+      deps.observe?.("preview");
+      const preview = await deps.preview(actor, textBundle);
+      const coverage = checkDynamicCoverage(
+        initialCoverage,
+        parsedBundle.bundle,
+        preview.ok ? preview.preview.diagnostics : preview.issues,
+      );
       await persistCandidate(
         rawJson,
         coverage.blocking.map((gap) => ({
@@ -1755,8 +1847,6 @@ export async function generateProjectSpec(
           unbound: coverage.mandatoryContracts.filter((contract) => !contract.bound).length,
         },
       });
-      deps.observe?.("preview");
-      const preview = await deps.preview(actor, textBundle);
       if (!coverage.complete) {
         deps.observe?.("incomplete", {
           tone: "warning",
@@ -1801,7 +1891,13 @@ export async function generateProjectSpec(
           policy.verdict === "needs_user" ||
           policy.verdict === "uncertain" ||
           policy.verdict === "stop_truncated";
-        if (repairable && !policyStops && attempt < maxAttempts) continue;
+        if (
+          repairable &&
+          !policyStops &&
+          attempt < maxAttempts &&
+          (nextTask || !coverage.blocking.some((g) => g.code.startsWith("binding_fiche_")))
+        )
+          continue;
       }
       const previewDiagnostics: ProjectResolutionDiagnostic[] = preview.ok
         ? [...preview.preview.diagnostics]

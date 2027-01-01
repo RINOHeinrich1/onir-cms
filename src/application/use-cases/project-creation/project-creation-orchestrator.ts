@@ -225,6 +225,12 @@ function blockersFromGeneration(result: ProjectSpecGenerationResult): string[] {
             CAPABILITY_LABEL[capability] ?? capability
           }.`,
         );
+    } else if (gap.code === "binding_fiche_mapping_invalid") {
+      messages.push(
+        "La liaison entre les champs de la fiche et la présentation doit être corrigée.",
+      );
+    } else if (gap.code === "binding_fiche_unavailable") {
+      messages.push("La fiche liée est indisponible ou son accès est interdit sur cette page.");
     } else if (renderingMessage(gap.code)) {
       messages.push(renderingMessage(gap.code) ?? "");
     } else if (gap.code === "primary_channel_disabled") {
@@ -387,6 +393,8 @@ export type ProjectCreationPublicState = Readonly<{
       models: readonly string[];
       views: readonly string[];
       reusedModels: readonly string[];
+      displays?: readonly string[];
+      receives?: readonly string[];
     }>;
   }> | null;
   plan: Readonly<{
@@ -990,6 +998,7 @@ export async function composeProjectCreation(
           "manualRetry",
           "maxAttempts",
           "collectionTarget",
+          "reusePreparation",
         ].includes(key),
     )
   )
@@ -1065,7 +1074,24 @@ export async function composeProjectCreation(
       flow.revisionId !== current.id)
   )
     throw new ValidationError("Sélection de collecte invalide.");
+  const reuse = (rawInput as { reusePreparation?: unknown }).reusePreparation;
+  if (
+    reuse !== undefined &&
+    (reuse !== true ||
+      !flow.generationHash ||
+      flow.revisionId !== current.id ||
+      flow.rendering !== "template" ||
+      rendering.mode !== "template" ||
+      rawManualRetry === true ||
+      target !== undefined ||
+      rawRepairRound !== undefined ||
+      !["composed", "plan_ready", "choices_required"].includes(flow.status))
+  )
+    throw new ValidationError("Reprise de présentation invalide.");
   const generationInput: GenerateProjectSpecInput = {
+    ...(reuse === true && flow.generationHash
+      ? { presentationSourceHash: flow.generationHash }
+      : {}),
     ...(typeof target === "string" && flow.generationHash
       ? { collectionSelection: { sourceHash: flow.generationHash, key: target } }
       : {}),
@@ -1527,6 +1553,24 @@ async function publicState(
                 )),
           ),
         resources: {
+          displays:
+            spec?.bindings.flatMap((b) =>
+              b.mode === "fiche_model"
+                ? [
+                    String(b.contractKey) +
+                      " ← " +
+                      (spec.dependencies.models.find((m) => m.ref === b.modelRef)?.definition
+                        .label ?? "Fiche"),
+                  ]
+                : [],
+            ) ?? [],
+          receives: targets.length
+            ? []
+            : (spec?.project.config.fiches.map(
+                (f) =>
+                  spec.dependencies.models.find((m) => m.ref === f.sourceModelRef)?.definition
+                    .label ?? f.key,
+              ) ?? []),
           models: spec?.dependencies.models.map((model) => model.definition.label) ?? [],
           views: spec?.businessViews.map((view) => view.title) ?? [],
           reusedModels:

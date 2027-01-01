@@ -359,6 +359,7 @@ export function coverageGapCategory(
   gap: { code: string; path: string },
   coverage: Pick<ProjectSpecCoverageResult, "capabilities">,
 ): ProjectSpecCoverageGapCategory {
+  if (gap.code === "binding_fiche_unavailable") return "resolution";
   if (gap.path === "/coverage/rendering") return "template";
   if (gap.code === "capability_role_ambiguous") return "resolution";
   if (

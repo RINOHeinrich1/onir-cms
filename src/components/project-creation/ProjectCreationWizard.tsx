@@ -88,6 +88,8 @@ export type CreationState = {
       models: readonly string[];
       views: readonly string[];
       reusedModels: readonly string[];
+      displays?: readonly string[];
+      receives?: readonly string[];
     };
   };
   plan: null | {
@@ -192,6 +194,12 @@ export function ProjectCreationWizard({
   const [confirmedToken, setConfirmedToken] = useState<string | null>(null);
   const matchesComposition =
     !!state?.composition && sameRendering(selectedRendering, savedRendering(state));
+  const preservePresentation = !!(
+    state?.composition?.ready &&
+    state.composition.rendering === "template" &&
+    selectedRendering?.mode === "template" &&
+    !matchesComposition
+  );
   const confirmedPlan = matchesComposition && state !== null && confirmedToken === state.stateToken;
   const [pendingFlows, setPendingFlows] = useState<readonly { flowId: string; title: string }[]>(
     [],
@@ -595,7 +603,7 @@ export function ProjectCreationWizard({
       "Confirmation du cadrage…",
     );
   }
-  async function composeAndPrepare(collectionTarget?: string): Promise<void> {
+  async function composeAndPrepare(collectionTarget?: string, recheck = false): Promise<void> {
     if (!state?.revision || selectedRendering === null) {
       setError("Choisissez le rendu de votre projet : rendu natif ou modèle visuel.");
       return;
@@ -606,6 +614,7 @@ export function ProjectCreationWizard({
         revisionId: state.revision.id,
         rendering: selectedRendering,
         maxAttempts,
+        ...(preservePresentation || recheck ? { reusePreparation: true } : {}),
         ...(collectionTarget
           ? { collectionTarget }
           : matchesComposition && state.composition?.retryDraft
@@ -1395,11 +1404,20 @@ export function ProjectCreationWizard({
                       type="button"
                       disabled={loading}
                       onClick={() =>
-                        void post("resolve", { choices: [] }, "Vérification des dépendances…")
+                        state.composition?.rendering === "template"
+                          ? void composeAndPrepare(undefined, true)
+                          : void post("resolve", { choices: [] }, "Vérification des dépendances…")
                       }
                     >
                       Revérifier le plan sans appel IA
                     </button>
+                  )}
+                  {preservePresentation && (
+                    <p>
+                      Vos fiches, leurs destinations et les accès restent inchangés. Le nouveau
+                      modèle utilisera ses propres paramètres. Si les liaisons ne conviennent pas,
+                      votre préparation actuelle sera conservée.
+                    </p>
                   )}
                   {!matchesComposition || state?.composition?.retryDraft ? (
                     <div className="project-ai-actions">
@@ -1413,7 +1431,9 @@ export function ProjectCreationWizard({
                       >
                         {matchesComposition
                           ? "Réessayer la préparation (appel IA payant)"
-                          : "Préparer mon projet"}
+                          : preservePresentation
+                            ? "Vérifier cette présentation sans appel IA"
+                            : "Préparer mon projet"}
                       </button>
                       {revision.status !== "confirmed" ? (
                         <span>Confirmez d’abord le cadrage à l’étape B.</span>
@@ -1518,6 +1538,20 @@ export function ProjectCreationWizard({
                       </div>
                     </div>
                   )}
+                  {state.composition.resources.displays?.length ? (
+                    <div>
+                      <strong>Données affichées</strong>
+                      {Array.from(new Set(state.composition.resources.displays)).map((s) => (
+                        <p key={s}>{s}</p>
+                      ))}
+                    </div>
+                  ) : null}
+                  {state.composition.resources.receives?.length ? (
+                    <div>
+                      <strong>Fiches qui recevront les demandes</strong>
+                      <p>{state.composition.resources.receives.join(", ")}</p>
+                    </div>
+                  ) : null}
                   {state.plan?.status === "choices_required" ? (
                     <div>
                       <strong>Choix restants</strong>

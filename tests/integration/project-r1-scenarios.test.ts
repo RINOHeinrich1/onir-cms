@@ -1149,6 +1149,14 @@ describe("R1 — moteur de composition de bout en bout", () => {
       contracts: [a2dmGalleryContract(), a2dmSessionsViewContract()],
       params: [...raw.params],
     });
+    await seedTemplate({
+      org: fixture.org,
+      key: "a2dm-compatible",
+      capabilities: [...raw.capabilities],
+      identificationModes: [...raw.identificationModes],
+      contracts: [a2dmGalleryContract(), a2dmSessionsViewContract()],
+      params: [...raw.params],
+    });
     const confirmed = await frameAndConfirm(
       fixture,
       framingOutput({
@@ -1179,6 +1187,10 @@ describe("R1 — moteur de composition de bout en bout", () => {
     handler = respond(
       {
         ...a2dm,
+        ficheBindings: a2dm.ficheBindings.map((b) => ({
+          ...b,
+          mapping: { ...b.mapping, collection: "formations" },
+        })),
         project: {
           ...a2dm.project,
           ai: { mode: "preferred", preset: "custom", model: "r1-model", required: false },
@@ -1214,7 +1226,52 @@ describe("R1 — moteur de composition de bout en bout", () => {
         expect.objectContaining({ contractKey: "sessions", mode: "business_view" }),
       ]),
     );
-    const committed = await commitGenerated(fixture, generated.bundle);
+    const spec = generated.bundle?.spec;
+    expect(spec?.bindings.find((b) => b.contractKey === "gallery")?.mapping).toMatchObject({
+      collection: "items",
+    });
+    expect(spec?.project.config.fiches.map((f) => f.key)).toEqual(["demandes"]);
+    expect(requests).toHaveLength(1);
+    const source = generated.generationHash;
+    if (!source || !spec) throw new Error("Préparation A2DM manquante");
+    // Reconstituer une génération antérieure à L2 dans la base de test seulement.
+    const historical = {
+      ...generated,
+      specHash: "sha256:" + "0".repeat(64),
+      bundle: {
+        ...generated.bundle,
+        spec: {
+          ...spec,
+          bindings: spec.bindings.map((b) =>
+            b.contractKey === "gallery"
+              ? { ...b, mapping: { ...(b.mapping as object), collection: "formations" } }
+              : b,
+          ),
+        },
+      },
+    };
+    await owner.query(
+      "UPDATE project_spec_generations SET result=$1::jsonb WHERE organization_id=$2 AND session_id=$3 AND generation_hash=$4",
+      [JSON.stringify(historical), fixture.org, fixture.sessionId, source],
+    );
+    const resume = (hash: string, key: string) =>
+      generateProjectSpec(pgProjectSpecGenerationDependencies(runtime), fixture.actor, {
+        sessionId: fixture.sessionId,
+        revisionId: confirmed.revision.id,
+        presentationSourceHash: hash,
+        selectedTemplate: { publisherId: "onirtech", key, version: "1.0.0", confirmed: true },
+      });
+    const restored = await resume(source, "a2dm-r1-template");
+    expect(restored.bundle).toEqual(generated.bundle);
+    expect(restored.generationHash).not.toBe(source);
+    expect((await resume(source, "a2dm-r1-template")).generationHash).toBe(restored.generationHash);
+    if (!restored.generationHash) throw new Error("Reprise manquante");
+    const changed = await resume(restored.generationHash, "a2dm-compatible");
+    expect(changed.bundle?.spec.dependencies.templates[0]?.key).toBe("a2dm-compatible");
+    expect(changed.bundle?.spec.dependencies.models).toEqual(spec.dependencies.models);
+    expect(changed.bundle?.spec.project.config).toEqual(spec.project.config);
+    expect(requests).toHaveLength(1);
+    const committed = await commitGenerated(fixture, restored.bundle);
     const link = (
       await owner.query<{ actif: boolean }>("SELECT actif FROM chat_links WHERE id=$1", [
         committed.result.projectId,

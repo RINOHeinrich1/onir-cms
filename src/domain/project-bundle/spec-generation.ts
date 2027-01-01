@@ -19,6 +19,7 @@ import {
   type TemplateParamValues,
   validateTemplateParamValues,
 } from "@/domain/template-params";
+import { alignGeneratedMapping } from "./dynamic-presentation";
 import type { ProjectReusedResourceProvenance } from "./reuse-provenance";
 
 export type ProjectSpecDraftModel = Readonly<{
@@ -257,6 +258,7 @@ export type ProjectSpecGenerationDraftContext = Readonly<{
     version: number;
     provider: "fiche_model" | "business_view";
   }>[];
+  nativeContracts?: import("@/domain/entities/visual-template").TemplateManifest["dataContracts"];
   templateParams: readonly TemplateParamSchema[];
 }>;
 
@@ -1452,7 +1454,12 @@ export function parseProjectSpecGenerationDraft(
           );
           continue;
         }
-        if (!parseFicheMapping(item.mapping, modelKeys, item.modelKey)) {
+        const mapping = alignGeneratedMapping(
+          item.mapping,
+          item.contractKey,
+          context.nativeContracts ?? [],
+        );
+        if (!parseFicheMapping(mapping, modelKeys, item.modelKey)) {
           add("ficheBindings.item");
           addDiagnostic({
             code: "ficheBinding_mapping_invalid",
@@ -1499,7 +1506,7 @@ export function parseProjectSpecGenerationDraft(
           contractKey: item.contractKey,
           surface: item.surface,
           modelKey: item.modelKey,
-          mapping: item.mapping as Record<string, unknown>,
+          mapping: mapping as Record<string, unknown>,
           ...(item.conditions === undefined
             ? {}
             : { conditions: item.conditions as Record<string, unknown>[] }),

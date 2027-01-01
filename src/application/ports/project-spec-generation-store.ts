@@ -43,9 +43,10 @@ export type ProjectSpecGenerationReservation =
 
 export interface ProjectSpecGenerationStore {
   /** Enregistre un choix local sans tentative IA. Le résultat source reste intact. */
-  saveCollectionSelection(
+  saveDerivedPreparation(
     source: ProjectSpecGenerationStoreKey,
     result: ProjectSpecGenerationResult,
+    operation?: "collection" | "presentation",
   ): Promise<ProjectSpecGenerationResult>;
   inspect(key: ProjectSpecGenerationStoreKey): Promise<ProjectSpecGenerationReservation | null>;
   reserve(

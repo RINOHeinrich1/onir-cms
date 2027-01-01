@@ -175,3 +175,25 @@ Repères UX à mesurer avant création, hors confirmation finale : 2 à 4 questi
 Sur le parcours guidé, les réponses et les choix utilisent les opérations existantes de révision. La provenance JSON de la révision conserve les 24 derniers échanges de cadrage, le rendu choisi pendant le cadrage et les textes statiques simples explicitement enregistrés. La sélection et l’édition structurées ne demandent pas d’appel IA. Les textes sont validés contre le manifeste et ont priorité à l’assemblage pour la version choisie. Un autre template ne reprend pas ces valeurs. Ces informations internes sont exclues de l’export du journal technique.
 
 Le mode classique reste accessible par `?mode=classic`. La composition finale utilise encore le générateur existant. L1 ne réalise pas la composition incrémentale de tous les types de ressources, le transfert automatique des champs entre templates, la correction du mapping A2DM ou la restitution intégrale du journal après rechargement. Les tests de recette distinguent le dialogue, l’état de préparation, la résolution et la création effective.
+
+## 12. L2 — Afficher les formations et recevoir les inscriptions
+
+Pour A2DM, la question « Quelles formations faut-il afficher ? » définit une lecture. La question « Où enregistrer les demandes d’inscription ? » définit une écriture. La revue distingue les données affichées et les fiches destinataires. Elle réutilise le choix de destination existant quand il reste à trancher. Aucun nom de champ, mot du dialogue ou ordre dans une liste ne permet au serveur de deviner une destination.
+
+### Liaison de données
+
+Le modèle de fiches `formations` est la source. Le contrat `gallery` de la version choisie définit le format attendu. Si son unique collection racine d’objets est `items`, le serveur complète ou rectifie cette clé dans la proposition IA, sans renommer le modèle. Avec plusieurs collections, aucune n’est choisie automatiquement. Le compilateur natif conserve le dernier mot sur les champs, types, conditions, accès et limites. Cette déduction ne s’applique jamais à un fichier importé.
+
+La couverture tient compte des diagnostics de compilation de la prévisualisation native avant de déclarer une liaison valide. Deux diagnostics du même échec donnent une seule cible de réparation. Pour un modèle défini dans le brouillon, une correction IA ciblée peut remplacer la correspondance, sans changer le modèle, la surface, le contrat, les conditions ou le nombre maximal de lignes. Elle suit le budget et la comptabilité existants. Un refus d’accès ne se corrige pas par IA.
+
+### Reprendre une préparation
+
+Sur une préparation de statut `spec_valid`, « Revérifier le plan sans appel IA » peut reprendre une ancienne liaison erronée de la même révision confirmée. Le serveur lit la génération du parcours. Le navigateur ne soumet ni identifiant de génération, ni définition de fiche, ni correspondance. La correction suit la validation du bundle et la prévisualisation native. Si elle modifie la spécification, elle produit une génération dérivée distincte sans écraser la source. Une nouvelle revue est nécessaire avant la création.
+
+Changer de présentation depuis une préparation valide conserve les définitions, sources, vues, collecte et protections si les contrats correspondent par clé, version et fournisseur et si la nouvelle présentation accepte ces liaisons. Ses paramètres sont ceux du nouveau modèle et ses éventuels textes confirmés. En cas d’incompatibilité, conserver la préparation précédente. Aucun transfert automatique entre des contrats de sens différent, aucune installation, publication ou activation implicite.
+
+### Limites et recette
+
+La correction déterministe de la collection ne garantit pas à elle seule la conformité des champs. Le plan final conserve ses vérifications et ses choix. L2 ne propose pas d’éditeur universel de liaisons, ne bascule pas automatiquement un projet natif en projet avec template et ne transforme pas une préparation bloquée en préparation valide par simple changement de statut.
+
+Tester la projection d’une formation synthétique et l’absence d’un champ privé dans le résultat, la conservation de la fiche de demande, une reprise rejouée sans appel fournisseur et un changement de présentation compatible. La fixture A2DM synthétique et la qualification du véritable template Natural World 1.3.0 sont deux preuves distinctes. Vérifier séparément le formulaire depuis le navigateur en recette finale.
