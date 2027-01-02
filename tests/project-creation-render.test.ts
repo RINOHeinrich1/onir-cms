@@ -240,7 +240,9 @@ describe("UI04 — vrais formulaires React, réseau simulé", () => {
     );
     expect(policy?.querySelector<HTMLInputElement>("input")?.checked).toBe(true);
     await click("Suivant");
-    expect(heading()).toBe("Affichage et mappings");
+    expect(heading()).toBe("Paramétrage IA");
+    const aiSwitch = container.querySelector<HTMLButtonElement>('[role="switch"]');
+    expect(aiSwitch?.getAttribute("aria-checked")).toBe("false");
     expect(requests.filter((entry) => entry.url === "/api/links")).toHaveLength(0);
     await click("Créer le projet");
     const creation = requests.filter((entry) => entry.url === "/api/links");
@@ -297,7 +299,7 @@ describe("UI04 — vrais formulaires React, réseau simulé", () => {
     await render(null, draftRow(serializeChatbotDraftState(draft)));
     await selectOption("Identification", "Anonyme");
     await click("Suivant");
-    expect(heading()).toBe("Affichage et mappings");
+    expect(heading()).toBe("Paramétrage IA");
     await click("Créer le projet");
     expect(requests.find((entry) => entry.url === "/api/links")?.body).toMatchObject({
       aiEnabled: false,
@@ -339,11 +341,11 @@ describe("UI04 — vrais formulaires React, réseau simulé", () => {
   it("une reprise à la validation ne contourne pas une section invalide", async () => {
     const draft = defaultChatbotDraftState();
     draft.projectOrientation = "website";
-    draft.step = 2;
+    draft.step = 3;
     draft.label = "Site incomplet";
     draft.channels.page.identificationMode = "registered";
     await render(null, draftRow(serializeChatbotDraftState(draft)));
-    expect(heading()).toBe("Affichage et mappings");
+    expect(heading()).toBe("Paramétrage IA");
     await click("Créer le projet");
     expect(heading()).toBe("Template, identification et confidentialité");
     expect(container.textContent).toContain("Choisissez un modèle de fiches de profil");

@@ -61,10 +61,10 @@ const ORIENTED_DETAILS: Record<ProjectOrientation, Record<number, StepDetails>> 
         "Personnalisez les paramètres du template et ses mappings dynamiques si des contrats sont déclarés.",
     },
     3: {
-      title: "Fonctionnalités IA",
-      sidebar: "IA optionnelle",
+      title: "Paramétrage IA",
+      sidebar: "Assistant IA",
       description:
-        "Activez et configurez l’assistant IA uniquement si le template le permet ; sinon cette étape est ignorée.",
+        "Activez l’assistant IA si le template le permet, puis configurez-le ; par défaut l’activation est désactivée.",
     },
     4: {
       ...PRESENTATION,
@@ -114,15 +114,7 @@ export function projectCreationStepIndices(
 ): number[] {
   const visible = visibleChatbotStepIndices(mission);
   if (orientation === "website") {
-    const aiActive = ai.enabled !== false && ai.supported !== false;
-    const sequence = [
-      0,
-      4,
-      ...(visible.includes(1) ? [1] : []),
-      ...(aiActive && visible.includes(3) ? [3] : []),
-      ...(visible.includes(2) ? [2] : []),
-    ];
-    return sequence.filter((step, index) => sequence.indexOf(step) === index);
+    return [0, 4, 3];
   }
   const order = orientation === "business-monitoring" ? MONITORING_ORDER : visible;
   return order.filter((step) => visible.includes(step));

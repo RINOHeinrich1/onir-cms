@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
+import { ToggleSwitch } from "@/components/ui/ToggleSwitch";
 import type { AiLinkTarget, AiLinkUsage } from "@/domain/entities/ai-usage";
 import {
   type ChatLinkSources,
@@ -232,7 +233,11 @@ export function ChatbotEditForm({
         return "Choisissez un modèle visuel compatible avec le widget";
       }
     }
-    if (index === 3 && config !== null) {
+    if (
+      index === 3 &&
+      config !== null &&
+      (projectOrientation !== "website" || effectiveAiEnabled)
+    ) {
       if (
         config.fallback.enabled &&
         config.fallback.questions.length === 0 &&
@@ -602,34 +607,75 @@ export function ChatbotEditForm({
         ) : null}
 
         {step === 3 ? (
-          <section className="chatbot-step-panel" aria-label={CHATBOT_STEPS[3].title}>
-            <div className="chatbot-step-head">
-              <h4>IA & secours</h4>
-              <p className="hint">
-                Choisissez les modèles IA et le comportement de secours si l’IA ne répond pas.
-              </p>
-            </div>
-            {oriented && projectOrientation === "website" && config !== null ? (
+          <section className="chatbot-step-panel" aria-label={currentStepDetails?.title}>
+            {projectOrientation === "website" ? (
+              <div className="chatbot-card">
+                <ToggleSwitch
+                  checked={effectiveAiEnabled}
+                  onChange={setAiEnabled}
+                  disabled={!aiFeatureAvailable}
+                  label="Activer l’assistant IA"
+                  description={
+                    aiFeatureAvailable
+                      ? "Désactivé par défaut. Activez l’assistant IA pour ce site, puis configurez-le ci-dessous."
+                      : "Ce template ne prend pas en charge l’assistant IA ; aucune configuration IA n’est nécessaire."
+                  }
+                />
+                {effectiveAiEnabled ? (
+                  <>
+                    {config !== null ? (
+                      <>
+                        <ChatbotMissionField value={config.mission} onChange={changeMission} />
+                        <ChatbotBehaviorFields value={config} onChange={setConfig} />
+                      </>
+                    ) : null}
+                    <AiUsageOverridesField
+                      chatLinkId={link.id}
+                      providers={aiProviders}
+                      value={aiUsage}
+                      onChange={setAiUsage}
+                      canAssign={canAssignAi}
+                    />
+                    {config !== null ? (
+                      <ChatbotFallbackFields
+                        value={config.fallback}
+                        onChange={(fallback) =>
+                          setConfig((current) =>
+                            current === null ? current : { ...current, fallback },
+                          )
+                        }
+                      />
+                    ) : null}
+                  </>
+                ) : null}
+              </div>
+            ) : (
               <>
-                <ChatbotMissionField value={config.mission} onChange={changeMission} />
-                <ChatbotBehaviorFields value={config} onChange={setConfig} />
+                <div className="chatbot-step-head">
+                  <h4>IA & secours</h4>
+                  <p className="hint">
+                    Choisissez les modèles IA et le comportement de secours si l’IA ne répond pas.
+                  </p>
+                </div>
+                <AiUsageOverridesField
+                  chatLinkId={link.id}
+                  providers={aiProviders}
+                  value={aiUsage}
+                  onChange={setAiUsage}
+                  canAssign={canAssignAi}
+                />
+                {config !== null ? (
+                  <ChatbotFallbackFields
+                    value={config.fallback}
+                    onChange={(fallback) =>
+                      setConfig((current) =>
+                        current === null ? current : { ...current, fallback },
+                      )
+                    }
+                  />
+                ) : null}
               </>
-            ) : null}
-            <AiUsageOverridesField
-              chatLinkId={link.id}
-              providers={aiProviders}
-              value={aiUsage}
-              onChange={setAiUsage}
-              canAssign={canAssignAi}
-            />
-            {config !== null ? (
-              <ChatbotFallbackFields
-                value={config.fallback}
-                onChange={(fallback) =>
-                  setConfig((current) => (current === null ? current : { ...current, fallback }))
-                }
-              />
-            ) : null}
+            )}
           </section>
         ) : null}
 
@@ -665,25 +711,6 @@ export function ChatbotEditForm({
                     setRegistrationTwoFactorRequired(settings.registrationTwoFactorRequired);
                   }}
                 />
-                {projectOrientation === "website" ? (
-                  aiFeatureAvailable ? (
-                    <label className="field">
-                      <input
-                        type="checkbox"
-                        checked={effectiveAiEnabled}
-                        onChange={(event) => setAiEnabled(event.target.checked)}
-                      />{" "}
-                      Fonctionnalités IA
-                      <span className="hint">
-                        Désactivées par défaut. Activez l’assistant IA si ce template le permet.
-                      </span>
-                    </label>
-                  ) : (
-                    <p className="hint" data-ai-unavailable="true">
-                      Ce template est réservé au site : aucune fonctionnalité IA n’est proposée.
-                    </p>
-                  )
-                ) : null}
               </div>
             </section>
           ) : (

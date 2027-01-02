@@ -152,21 +152,16 @@ test("site — présentation avant les données, modèle réel, accès anonyme e
   const name = "Site UI04";
   await entry(page, "website", "Site web dynamique", name);
   await expect(page.getByRole("heading", { level: 1, name: "Votre site" })).toBeVisible();
-  await expect(page.locator("details.project-advanced").first()).not.toHaveAttribute("open", "");
-  await next(page, "Présentation et accès");
+  await expect(page.locator("details.project-advanced")).toHaveCount(0);
+  await next(page, "Template, identification et confidentialité");
   await choose(page, "Modèle visuel", "Affichage par défaut");
   await choose(page, "Modèle visuel", `${template.name} (${template.version})`);
   await choose(page, "Identification", "Anonyme");
   await screenshots(page, testInfo, "site-presentation");
-  await next(page, "Contenus et données");
-  await next(page, "Options avancées");
-  await next(page, "Vérifier le projet");
-  await expect(
-    page
-      .locator(".chatbot-summary dd")
-      .filter({ hasText: template.name })
-      .filter({ hasText: "Anonyme" }),
-  ).toBeVisible();
+  await next(page, "Paramétrage IA");
+  const aiSwitch = page.getByRole("switch", { name: "Activer l’assistant IA" });
+  await expect(aiSwitch).toHaveAttribute("aria-checked", "false");
+  await expect(page.getByText("Affichage et mappings", { exact: true })).toHaveCount(0);
   const stored = await createProject(page, name, "studio");
   expect(stored.channels.page).toMatchObject({
     identificationMode: "anonymous",

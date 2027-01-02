@@ -5,6 +5,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import type { ConnaissanceConflict } from "@/components/links/connaissance-conflict-types";
 import { HelpHint } from "@/components/ui/HelpHint";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
+import { ToggleSwitch } from "@/components/ui/ToggleSwitch";
 import { UiSelect } from "@/components/ui/UiSelect";
 import type { AiLinkTarget, AiLinkUsage } from "@/domain/entities/ai-usage";
 import {
@@ -445,7 +446,7 @@ export function ChatbotCreateForm({
       }
       return null;
     }
-    if (index === 3) {
+    if (index === 3 && effectiveAiEnabled) {
       if (
         config.fallback.enabled &&
         config.fallback.questions.length === 0 &&
@@ -1032,7 +1033,27 @@ export function ChatbotCreateForm({
                   </p>
                 </div>
               )}
-              {contentFirst ? (
+              {projectOrientation === "website" ? (
+                <div className="chatbot-card">
+                  <ToggleSwitch
+                    checked={effectiveAiEnabled}
+                    onChange={setAiEnabled}
+                    disabled={!aiFeatureAvailable}
+                    label="Activer l’assistant IA"
+                    description={
+                      aiFeatureAvailable
+                        ? "Désactivé par défaut. Activez l’assistant IA pour ce site, puis configurez-le ci-dessous."
+                        : "Ce template ne prend pas en charge l’assistant IA ; aucune configuration IA n’est nécessaire."
+                    }
+                  />
+                  {effectiveAiEnabled ? (
+                    <>
+                      {assistantSettings}
+                      {aiSettings}
+                    </>
+                  ) : null}
+                </div>
+              ) : contentFirst ? (
                 <details
                   className="chatbot-card project-advanced"
                   open={stepError !== null ? true : undefined}
@@ -1082,25 +1103,6 @@ export function ChatbotCreateForm({
                     }}
                     compact
                   />
-                  {projectOrientation === "website" ? (
-                    aiFeatureAvailable ? (
-                      <label className="field">
-                        <input
-                          type="checkbox"
-                          checked={effectiveAiEnabled}
-                          onChange={(event) => setAiEnabled(event.target.checked)}
-                        />{" "}
-                        Fonctionnalités IA
-                        <span className="hint">
-                          Désactivées par défaut. Activez l’assistant IA si ce template le permet.
-                        </span>
-                      </label>
-                    ) : (
-                      <p className="hint" data-ai-unavailable="true">
-                        Ce template est réservé au site : aucune fonctionnalité IA n’est proposée.
-                      </p>
-                    )
-                  ) : null}
                   {contentFirst ? (
                     <p className="hint">
                       Choisissez un modèle adapté à votre besoin. Sans modèle adapté, le projet ne

@@ -17,13 +17,13 @@ describe("UI04 — sections stables, parcours distincts", () => {
   it("fait passer le site par template, IA optionnelle puis affichage", () => {
     expect(
       projectCreationStepIndices("website", "inform", { enabled: false, supported: false }),
-    ).toEqual([0, 4, 2]);
+    ).toEqual([0, 4, 3]);
     expect(
       projectCreationStepIndices("website", "inform", { enabled: true, supported: true }),
-    ).toEqual([0, 4, 3, 2]);
+    ).toEqual([0, 4, 3]);
     expect(
       projectCreationStepIndices("website", "inform", { enabled: true, supported: false }),
-    ).toEqual([0, 4, 2]);
+    ).toEqual([0, 4, 3]);
     expect(projectCreationStepIndices("business-monitoring", "inform")).toEqual([0, 2, 4, 3, 5]);
     expect(projectCreationStepIndices("assistant", "inform")).toEqual([0, 2, 3, 4, 5]);
     expect(projectCreationStepDetails("website", 4).title).toBe(
@@ -69,11 +69,11 @@ describe("UI04 — sections stables, parcours distincts", () => {
     const hydrated = hydrateChatbotDraftState(serialized, defaultChatbotDraftState());
     expect(serialized.wizardVersion).toBe(3);
     expect(hydrated.step).toBe(4);
-    expect(orientedDraftProgress(serialized)).toEqual({ current: 2, total: 4 });
+    expect(orientedDraftProgress(serialized)).toEqual({ current: 2, total: 3 });
     expect(
       orientedDraftProgress({ ...serialized, projectOrientation: "business-monitoring" }),
     ).toEqual({ current: 3, total: 5 });
-    expect(orientedDraftProgress({ ...serialized, step: 6 })).toEqual({ current: 1, total: 4 });
+    expect(orientedDraftProgress({ ...serialized, step: 6 })).toEqual({ current: 1, total: 3 });
     expect(orientedDraftProgress({ ...serialized, projectOrientation: null })).toBeNull();
   });
 
