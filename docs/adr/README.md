@@ -194,6 +194,7 @@ ADR qui remplace la précédente.
 | [0208](./0208-defauts-creation-manuelle-site-anonyme-sources.md) | Défauts de création manuelle par orientation : site anonyme et sources non imposées | Proposé |
 | [0209](./0209-supported-usecase-templates-creation-manuelle.md) | `supportedUsecase` des templates et proposition selon l’orientation en création manuelle | Proposé |
 | [0210](./0210-creation-site-manuelle-sans-ia-optionnelle.md) | Création manuelle d’un site : IA optionnelle, template site-only et priorité aux paramètres d’affichage | Proposé |
+| [0211](./0211-persistance-orientation-projet-creation-manuelle.md) | Persistance de l’orientation projet pour la création manuelle | Proposé |
 
 ## Dettes techniques
 
