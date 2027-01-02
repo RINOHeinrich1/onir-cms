@@ -82,7 +82,33 @@ Le toggle `aiEnabled` reste indépendant et n’est jamais requis par la collect
 - Le template ne choisit jamais un modèle ou un `ficheKey` hors de la liaison autorisée
   par le cœur ; il ne fait aucun accès direct à la base ou à une API interne.
 
-### 4. Routage hôte
+### 4. Pièces jointes : upload staging puis soumission atomique
+
+Les champs `file`/`image` des modèles de fiches sont supportés sans conversation par un
+flux en deux temps :
+
+1. **Upload staging projet** : `ctx.actions.attachFile(fieldName, file)` en mode collecte
+   directe appelle un endpoint d’upload rattaché au lien (et non à une conversation),
+   valide que le champ appartient au binding, applique les contraintes existantes du
+   champ (`accept`, `maxFiles`, `maxBytes`), stocke le fichier et retourne une référence
+   (`attachmentId`, `fieldName`, nom, taille, type). Le template peut lire
+   `ctx.state.pendingAttachments` et retirer une pièce via `ctx.actions.removeAttachment`.
+2. **Soumission atomique** : `ctx.actions.submitFiche` envoie les références des pièces
+   en attente (`{ fieldName, attachmentId }`). Le cœur vérifie que chaque pièce appartient
+   au même lien/session/identité et à un champ autorisé, compte les pièces par champ,
+   valide la fiche avec les mêmes règles que la collecte IA, crée la fiche puis associe
+   les pièces (`attachToFiche`) et émet les événements webhooks après commit. En cas
+   d’échec de validation, la fiche n’est pas créée et les uploads restent temporairement
+   réutilisables pour correction.
+
+Le modèle de stockage existant des pièces est généralisé de façon additive : le
+`conversation_id` devient nullable et un `chat_link_id` est ajouté, avec une contrainte
+« conversation ou lien obligatoire ». Le chemin conversationnel existant reste inchangé.
+Les uploads non soumis sont supprimés après un délai d’expiration (TTL) ; pour `owner`,
+l’upload et la soumission exigent l’utilisateur inscrit comme pour la collecte IA. Aucun
+fichier ne transite dans `values` ; le template ne voit jamais la clé de stockage.
+
+### 5. Routage hôte
 
 Ajouter une route hôte de collecte par projet/lien (ou une action serveur équivalente)
 qui :
@@ -98,7 +124,7 @@ qui :
 Aucune nouvelle règle de sécurité, aucun nouveau quota et aucun nouveau webhook ne sont
 introduits : ce sont ceux déjà appliqués par le pipeline de collecte IA qui s’appliquent.
 
-### 5. Impacts SDK, skills et templates
+### 6. Impacts SDK, skills et templates
 
 - **SDK** : ajouter `submitFiche` aux actions typées (`TemplateActions`), au contexte mock
   et aux tests ; conserver `modelForm`, `collectionForm`, `submitCollection`,
@@ -113,7 +139,7 @@ introduits : ce sont ceux déjà appliqués par le pipeline de collecte IA qui s
   fondé sur `modelForm` et `submitFiche` ; exemple minimal et tests de rendu/soumission.
   Aucune dépendance à `messages` ou à l’UI de chat n’est requise.
 
-### 6. Impacts backoffice ONIR-CMS
+### 7. Impacts backoffice ONIR-CMS
 
 - Ajouter une section « Collecte de fiches » dans le paramétrage du projet/studio
   (ou les paramètres d’affichage selon l’emplacement retenu) avec sélection du modèle,

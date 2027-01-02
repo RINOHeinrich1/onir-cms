@@ -122,6 +122,63 @@ describe("collecte directe de fiches (ADR-0212)", () => {
     expect(d.created[0]).toMatchObject({ appUserId: "user-1", conversationId: null });
   });
 
+  it("associe les pièces jointes directes à la fiche créée", async () => {
+    const d = deps();
+    const fileModel = {
+      ...definitionModel,
+      fields: [
+        { name: "nom", label: "Nom", type: "text" as const, required: true },
+        { name: "cv", label: "CV", type: "file" as const, required: false },
+      ],
+    };
+    const fileLink = {
+      ...link,
+      collectionBinding: {
+        ownership: "shared" as const,
+        fiches: [
+          {
+            modelId: "model-1",
+            ficheKey: "portfolio",
+            label: "Portfolio",
+            fields: fileModel.fields as never,
+          },
+        ],
+      },
+    } as ChatLink;
+    d.ficheCollectes.findById = vi.fn(async () => fileModel) as never;
+    const attachToFiche = vi.fn(async () => undefined);
+    const attachment = {
+      id: "att-1",
+      organizationId: "org-1",
+      conversationId: "",
+      chatLinkId: "link-1",
+      messageId: null,
+      fieldName: "cv",
+      fieldLabel: "CV",
+      originalName: "cv.pdf",
+      mime: "application/pdf",
+      sizeBytes: 100,
+      storageKey: "k",
+      sha256: "h",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    };
+    Object.assign(d, {
+      attachments: {
+        listForLinkAndIds: vi.fn(async () => [attachment]),
+        attachToFiche,
+      },
+    });
+    await submitLinkFiche(d as never, {
+      link: fileLink,
+      values: { nom: "Awa" },
+      attachments: [{ attachmentId: "att-1", fieldName: "cv" }],
+    });
+    expect(attachToFiche).toHaveBeenCalledWith("org-1", "fiche-1", [attachment]);
+    expect(d.events[0]).toMatchObject({
+      payload: { attachmentCounts: { cv: 1 } },
+    });
+  });
+
   it("ne crée pas de fiche si un champ requis manque", async () => {
     const d = deps();
     await expect(submitLinkFiche(d as never, { link, values: {} })).rejects.toThrow();

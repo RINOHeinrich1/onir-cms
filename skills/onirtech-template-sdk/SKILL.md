@@ -253,7 +253,11 @@ if (!result.ok) {
 - `submitCollection` reste l’action de collecte conversationnelle existante ;
   `submitFiche` ne crée aucune conversation.
 - Champs fichier : `ctx.actions.attachFile` / `removeAttachment` selon la capacité
-  `attachments` et les descripteurs `file` du modèle.
+  `attachments` et les descripteurs `file` du modèle. En collecte directe, l’upload est
+  un staging lié au projet (aucune conversation) : la référence est ajoutée à
+  `ctx.state.pendingAttachments`, puis automatiquement transmise avec `submitFiche`.
+  Le template gère le rendu, l’aperçu et la suppression ; le cœur valide
+  `accept`/`maxFiles`/`maxBytes`, stocke et associe les pièces à la fiche.
 - Testez le formulaire avec `aiEnabled: false`, sans capacité `messages`.
 
 ## Identification (`identificationModes`)

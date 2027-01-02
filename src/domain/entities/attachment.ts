@@ -59,6 +59,8 @@ export type Attachment = {
   id: string;
   organizationId: string;
   conversationId: string;
+  /** Lien propriétaire pour un upload de collecte directe (ADR-0212). */
+  chatLinkId?: string | null;
   messageId: string | null;
   fieldName: string;
   fieldLabel: string;
@@ -72,6 +74,7 @@ export type Attachment = {
 
 export type CreateAttachmentInput = {
   conversationId: string;
+  chatLinkId?: string | null;
   messageId: string | null;
   fieldName: string;
   fieldLabel: string;

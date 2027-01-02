@@ -305,6 +305,7 @@ L'hôte monte `<iframe sandbox="allow-scripts allow-forms">` (**sans**
   - `{ __onirtech: 1, type: "action", action: "openCollectionForm" }`
   - `{ __onirtech: 1, type: "action", action: "submitCollection", payload: { values } }`
   - `{ __onirtech: 1, type: "action", action: "submitFiche", payload: { values, ficheKey?, ficheInstanceId? } }` (collecte directe sans conversation, ADR-0212)
+  - Pièces jointes directes : l’upload staging est rattaché au lien (aucune conversation), la référence figure dans `state.pendingAttachments`, puis le heartbeat de soumission joint automatiquement `{ fieldName, attachmentId }` ; le cœur valide les contraintes du champ `file`, associe la pièce à la fiche et déclenche les mêmes événements/webhooks.
   - `{ __onirtech: 1, type: "action", action: "request", payload: { capability } }`
   - `{ __onirtech: 1, type: "action", action: "openMedia", payload: { url } }`
   - `{ __onirtech: 1, type: "resize", payload: { height } }`

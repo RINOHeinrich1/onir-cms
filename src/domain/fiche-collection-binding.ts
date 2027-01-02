@@ -51,19 +51,11 @@ function parseField(value: unknown): TemplateFormField | null {
       ? { options: value.options.filter((entry): entry is string => typeof entry === "string") }
       : {}),
     ...(typeof value.unit === "string" ? { unit: value.unit } : {}),
-    ...(isRecord(value.file)
-      ? {
-          file: {
-            ...(typeof value.file.accept === "string" ? { accept: value.file.accept } : {}),
-            ...(typeof value.file.maxFiles === "number"
-              ? { maxFiles: Number(value.file.maxFiles) }
-              : {}),
-            ...(typeof value.file.maxBytes === "number"
-              ? { maxBytes: Number(value.file.maxBytes) }
-              : {}),
-          },
-        }
+    ...(Array.isArray(value.accept)
+      ? { accept: value.accept.filter((entry): entry is string => typeof entry === "string") }
       : {}),
+    ...(typeof value.maxFiles === "number" ? { maxFiles: value.maxFiles } : {}),
+    ...(typeof value.maxBytes === "number" ? { maxBytes: value.maxBytes } : {}),
     ...(typeof value.ficheKey === "string" ? { ficheKey: value.ficheKey } : {}),
   };
 }

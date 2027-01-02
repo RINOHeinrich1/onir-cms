@@ -8,6 +8,7 @@ import {
 import { submitLinkFiche } from "@/application/use-cases/fiches-collecte/submit-link-fiche";
 import { channelsForLink, isChatLinkSurface } from "@/domain/entities/chat";
 import { hashLinkToken } from "@/domain/link-token";
+import { pgAttachmentRepository } from "@/infrastructure/db/attachment-repository";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
 import { pgFicheEventRepository } from "@/infrastructure/db/fiche-event-repository";
@@ -68,11 +69,26 @@ export async function POST(request: Request): Promise<NextResponse> {
       }
     }
     const ficheKey = stringField(body, "ficheKey");
+    const rawAttachments = Array.isArray(body.attachments) ? body.attachments : [];
+    const attachments = rawAttachments.flatMap((entry) => {
+      if (entry === null || typeof entry !== "object" || Array.isArray(entry)) return [];
+      const attachmentId =
+        typeof (entry as Record<string, unknown>).attachmentId === "string"
+          ? ((entry as Record<string, unknown>).attachmentId as string).trim()
+          : "";
+      if (attachmentId === "") return [];
+      const fieldName =
+        typeof (entry as Record<string, unknown>).fieldName === "string"
+          ? ((entry as Record<string, unknown>).fieldName as string).trim()
+          : undefined;
+      return [{ attachmentId, ...(fieldName === undefined ? {} : { fieldName }) }];
+    });
     const result = await submitLinkFiche(
       {
         links: pgChatLinkRepository(pool),
         fiches: pgFicheRepository(pool),
         ficheCollectes: pgFicheCollecteRepository(pool),
+        attachments: pgAttachmentRepository(pool),
         ficheEvents: {
           endpoints: pgWebhookEndpointRepository(pool),
           events: pgFicheEventRepository(pool),
@@ -82,6 +98,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         link,
         ...(ficheKey === undefined ? {} : { ficheKey }),
         values: rawValues as Record<string, unknown>,
+        attachments,
         appUserId,
       },
     );

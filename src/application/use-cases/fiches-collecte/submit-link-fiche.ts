@@ -4,6 +4,7 @@ import {
   UnprocessableError,
   ValidationError,
 } from "@/application/errors";
+import type { AttachmentRepository } from "@/application/ports/attachment-repository";
 import type { ChatLinkRepository } from "@/application/ports/chat-link-repository";
 import type { FicheCollecteRepository } from "@/application/ports/fiche-collecte-repository";
 import type { FicheRepository } from "@/application/ports/fiche-repository";
@@ -17,6 +18,7 @@ export type SubmitLinkFicheDependencies = {
   links: ChatLinkRepository;
   fiches: FicheRepository;
   ficheCollectes: FicheCollecteRepository;
+  attachments?: AttachmentRepository;
   ficheEvents?: FicheEventRecorderDependencies;
 };
 
@@ -24,6 +26,7 @@ export type SubmitLinkFicheInput = {
   link: ChatLink;
   ficheKey?: string;
   values: Record<string, unknown>;
+  attachments?: Array<{ attachmentId: string; fieldName?: string }>;
   appUserId?: string | null;
 };
 
@@ -131,7 +134,34 @@ export async function submitLinkFiche(
     throw new ValidationError("Aucun champ valide à enregistrer");
   }
   const definition = definitionFromModel(model);
-  const validated = validateTemplateData(definition, values, {}, true);
+  const requestedAttachments = input.attachments ?? [];
+  let storedAttachments: Awaited<
+    ReturnType<NonNullable<AttachmentRepository["listForLinkAndIds"]>>
+  > = [];
+  const attachmentCounts: Record<string, number> = {};
+  if (requestedAttachments.length > 0) {
+    if (deps.attachments?.listForLinkAndIds === undefined) {
+      throw new UnprocessableError("Pièces jointes indisponibles pour cette collecte");
+    }
+    const ids = [...new Set(requestedAttachments.map((entry) => entry.attachmentId))];
+    storedAttachments = await deps.attachments.listForLinkAndIds(link.organizationId, link.id, ids);
+    if (storedAttachments.length !== ids.length) {
+      throw new ValidationError("Pièce jointe introuvable");
+    }
+    for (const requested of requestedAttachments) {
+      const attachment = storedAttachments.find((entry) => entry.id === requested.attachmentId);
+      if (attachment === undefined) throw new ValidationError("Pièce jointe introuvable");
+      if (requested.fieldName !== undefined && requested.fieldName !== attachment.fieldName) {
+        throw new ValidationError("Champ de pièce jointe incohérent");
+      }
+      const field = target.fields.find(
+        (entry) => entry.name === attachment.fieldName && entry.type === "file",
+      );
+      if (field === undefined) throw new ValidationError("Champ de pièce jointe non autorisé");
+      attachmentCounts[attachment.fieldName] = (attachmentCounts[attachment.fieldName] ?? 0) + 1;
+    }
+  }
+  const validated = validateTemplateData(definition, values, attachmentCounts, true);
   if (!validated.ok) throw new UnprocessableError(validated.errors.join(" ; "));
 
   let reserved = true;
@@ -157,6 +187,9 @@ export async function submitLinkFiche(
       ficheKey: model.key,
       qualificationStatusKey: target.status ?? defaultStatusKeyFor(definition),
     });
+    if (storedAttachments.length > 0) {
+      await deps.attachments?.attachToFiche(link.organizationId, fiche.id, storedAttachments);
+    }
     if (deps.ficheEvents !== undefined) {
       const hasTriggers = await deps.ficheEvents.endpoints.hasAutomaticTriggers(
         link.organizationId,
@@ -181,7 +214,7 @@ export async function submitLinkFiche(
             definition,
             data: fiche.data,
             missingFields: [],
-            attachmentCounts: {},
+            attachmentCounts,
             status: "complete",
             conversationId: "",
             appUserId: ownership === "owner" ? appUserId : null,

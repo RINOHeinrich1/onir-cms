@@ -11,7 +11,8 @@ import {
 type AttachmentRow = {
   id: string;
   organization_id: string;
-  conversation_id: string;
+  conversation_id: string | null;
+  chat_link_id?: string | null;
   message_id: string | null;
   field_name: string;
   field_label: string;
@@ -24,7 +25,7 @@ type AttachmentRow = {
 };
 
 const COLUMNS =
-  "id, organization_id, conversation_id, message_id, field_name, field_label, original_name, mime, size_bytes, storage_key, sha256, created_at";
+  "id, organization_id, conversation_id, chat_link_id, message_id, field_name, field_label, original_name, mime, size_bytes, storage_key, sha256, created_at";
 
 function toEntity(row: AttachmentRow): Attachment {
   if (!isAttachmentMime(row.mime)) {
@@ -33,7 +34,8 @@ function toEntity(row: AttachmentRow): Attachment {
   return {
     id: row.id,
     organizationId: row.organization_id,
-    conversationId: row.conversation_id,
+    conversationId: row.conversation_id ?? "",
+    chatLinkId: row.chat_link_id ?? null,
     messageId: row.message_id,
     fieldName: row.field_name,
     fieldLabel: row.field_label,
@@ -52,13 +54,14 @@ export function pgAttachmentRepository(pool: Pool): AttachmentRepository {
     async create(organizationId, input: CreateAttachmentInput): Promise<Attachment> {
       const { rows } = await pool.query<AttachmentRow>(
         `INSERT INTO conversation_attachments
-           (organization_id, conversation_id, message_id, field_name, field_label,
+           (organization_id, conversation_id, chat_link_id, message_id, field_name, field_label,
             original_name, mime, size_bytes, storage_key, sha256)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
          RETURNING ${COLUMNS}`,
         [
           organizationId,
-          input.conversationId,
+          input.conversationId === "" ? null : input.conversationId,
+          input.chatLinkId ?? null,
           input.messageId,
           input.fieldName,
           input.fieldLabel,
@@ -118,6 +121,25 @@ export function pgAttachmentRepository(pool: Pool): AttachmentRepository {
         [organizationId, conversationId, fieldName],
       );
       return Number(rows[0]?.count ?? 0);
+    },
+
+    async countForLinkField(organizationId, chatLinkId, fieldName): Promise<number> {
+      const { rows } = await pool.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM conversation_attachments
+          WHERE organization_id = $1 AND chat_link_id = $2 AND field_name = $3`,
+        [organizationId, chatLinkId, fieldName],
+      );
+      return Number(rows[0]?.count ?? 0);
+    },
+
+    async listForLinkAndIds(organizationId, chatLinkId, ids): Promise<Attachment[]> {
+      if (ids.length === 0) return [];
+      const { rows } = await pool.query<AttachmentRow>(
+        `SELECT ${COLUMNS} FROM conversation_attachments
+          WHERE organization_id = $1 AND chat_link_id = $2 AND id = ANY($3::uuid[])`,
+        [organizationId, chatLinkId, ids],
+      );
+      return rows.map(toEntity);
     },
 
     async deletePending(organizationId, id): Promise<boolean> {

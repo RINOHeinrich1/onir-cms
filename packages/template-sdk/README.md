@@ -268,7 +268,10 @@ Avec la capacité `modelForm`, le contexte expose `resources.modelForm` /
 `await ctx.actions.submitFiche({ values, ficheKey? })` ; le résultat
 `{ ok, ficheId?, ficheKey?, status?, errors? }` permet d’afficher succès/erreurs sans créer
 de conversation. `submitCollection` reste l’action conversationnelle.
-`createMockContext({})` inclut un mock `submitFiche` ; adaptez-le pour tester les erreurs.
+Les champs `file` utilisent le même `attachFile`/`removeAttachment` : en collecte directe
+l’upload est un staging lié au projet, exposé dans `state.pendingAttachments`, puis associé
+automatiquement à la fiche lors du `submitFiche`. `createMockContext({})` inclut un mock
+`submitFiche` ; adaptez-le pour tester les erreurs.
 
 ## Ressources de données (ADR-0026)
 

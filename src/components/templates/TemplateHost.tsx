@@ -453,6 +453,9 @@ function TemplateHostRuntime({
   const optimisticUserMessagesRef = useRef<Array<{ id: string; content: string }>>([]);
   const localMessageSequenceRef = useRef(0);
   const allowAttachments = template.capabilities.includes("attachments");
+  const directCollection =
+    template.capabilities.includes("modelForm") &&
+    (baseContext.aiEnabled === false || !template.capabilities.includes("messages"));
 
   const receiveMessages = useCallback((incoming: TemplateMessage[]): void => {
     if (incoming.length === 0) return;
@@ -604,6 +607,31 @@ function TemplateHostRuntime({
   const uploadAttachment = useCallback(
     async (fieldName: string, file: File): Promise<void> => {
       if (preview || !template.capabilities.includes("attachments")) return;
+      if (directCollection) {
+        const form = new FormData();
+        form.append("token", token);
+        form.append("surface", surface);
+        form.append("fieldName", fieldName);
+        form.append("fichier", file);
+        try {
+          const response = await fetch(`${platform}/fiche-collection/attachments`, {
+            method: "POST",
+            body: form,
+          });
+          const json = (await response.json()) as {
+            attachment?: TemplateAttachment;
+            error?: string;
+          };
+          if (!response.ok || json.attachment === undefined) {
+            setError(json.error ?? "Envoi du fichier impossible");
+            return;
+          }
+          setPendingAttachments((previous) => [...previous, json.attachment as TemplateAttachment]);
+        } catch {
+          setError("Erreur réseau pendant l'envoi du fichier");
+        }
+        return;
+      }
       const activeConversationId = await ensureConversation();
       if (activeConversationId === null) return;
       const form = new FormData();
@@ -628,7 +656,7 @@ function TemplateHostRuntime({
         setError("Erreur réseau pendant l'envoi du fichier");
       }
     },
-    [ensureConversation, platform, preview, template],
+    [directCollection, ensureConversation, platform, preview, surface, template, token],
   );
 
   const removeAttachment = useCallback(
@@ -638,6 +666,13 @@ function TemplateHostRuntime({
         previous.filter((attachment) => attachment.id !== attachmentId),
       );
       if (preview) return;
+      if (directCollection) {
+        await fetch(
+          `${platform}/fiche-collection/attachments/${encodeURIComponent(attachmentId)}?token=${encodeURIComponent(token)}`,
+          { method: "DELETE" },
+        ).catch(() => undefined);
+        return;
+      }
       const activeConversationId = await ensureConversation();
       if (activeConversationId === null) return;
       await fetch(
@@ -647,7 +682,7 @@ function TemplateHostRuntime({
         { method: "DELETE" },
       ).catch(() => undefined);
     },
-    [ensureConversation, platform, preview, template],
+    [directCollection, ensureConversation, platform, preview, template, token],
   );
 
   const selectFallbackQuestion = useCallback(
@@ -1326,6 +1361,10 @@ function TemplateHostRuntime({
               ...(payload.ficheInstanceId === undefined
                 ? {}
                 : { ficheInstanceId: payload.ficheInstanceId }),
+              attachments: pendingAttachments.map((attachment) => ({
+                attachmentId: attachment.id,
+                fieldName: attachment.fieldName,
+              })),
             }),
           });
           const json = (await response.json().catch(() => null)) as {
@@ -1344,6 +1383,7 @@ function TemplateHostRuntime({
             };
           }
           setError(null);
+          setPendingAttachments([]);
           return {
             ok: true,
             ...(json.ficheId === undefined ? {} : { ficheId: json.ficheId }),
