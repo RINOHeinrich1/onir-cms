@@ -20,6 +20,12 @@ describe("UI04 — sections stables, parcours distincts", () => {
     ).toEqual([0, 4, 3]);
     expect(
       projectCreationStepIndices("website", "inform", { enabled: true, supported: true }),
+    ).toEqual([0, 4, 3, 2, 6, 7]);
+    expect(
+      projectCreationStepIndices("website", "collect", { enabled: true, supported: true }),
+    ).toEqual([0, 4, 3, 1, 6, 7]);
+    expect(
+      projectCreationStepIndices("website", "hybrid", { enabled: true, supported: true }),
     ).toEqual([0, 4, 3, 2, 1, 6, 7]);
     expect(
       projectCreationStepIndices("website", "inform", { enabled: true, supported: false }),
@@ -73,11 +79,11 @@ describe("UI04 — sections stables, parcours distincts", () => {
       current: 2,
       total: 3,
     });
-    expect(orientedDraftProgress(serialized)).toEqual({ current: 2, total: 7 });
+    expect(orientedDraftProgress(serialized)).toEqual({ current: 2, total: 6 });
     expect(
       orientedDraftProgress({ ...serialized, projectOrientation: "business-monitoring" }),
     ).toEqual({ current: 3, total: 5 });
-    expect(orientedDraftProgress({ ...serialized, step: 6 })).toEqual({ current: 6, total: 7 });
+    expect(orientedDraftProgress({ ...serialized, step: 6 })).toEqual({ current: 5, total: 6 });
     expect(orientedDraftProgress({ ...serialized, projectOrientation: null })).toBeNull();
   });
 

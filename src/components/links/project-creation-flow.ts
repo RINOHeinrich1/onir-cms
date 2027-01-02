@@ -123,7 +123,16 @@ export function projectCreationStepIndices(
 ): number[] {
   const visible = visibleChatbotStepIndices(mission);
   if (orientation === "website") {
-    return ai.enabled !== false && ai.supported !== false ? [0, 4, 3, 2, 1, 6, 7] : [0, 4, 3];
+    if (ai.enabled === false || ai.supported === false) return [0, 4, 3];
+    return [
+      0,
+      4,
+      3,
+      ...(visible.includes(2) ? [2] : []),
+      ...(visible.includes(1) ? [1] : []),
+      6,
+      7,
+    ];
   }
   const order = orientation === "business-monitoring" ? MONITORING_ORDER : visible;
   return order.filter((step) => visible.includes(step));
