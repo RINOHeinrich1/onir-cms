@@ -52,7 +52,11 @@ import {
 import { hasDraftInformationSource } from "./chatbot-source-draft";
 import { type ChannelDrafts, channelApiPayload, LinkChannelsFields } from "./LinkChannelsFields";
 import { type LinkQuotaDraft, LinkQuotaFields } from "./LinkQuotaFields";
-import { projectCreationStepDetails, projectCreationStepIndices } from "./project-creation-flow";
+import {
+  projectCreationStepDetails,
+  projectCreationStepIndices,
+  requiresInformationSource,
+} from "./project-creation-flow";
 import { type ProjectOrientation, projectOrientationDetails } from "./project-orientation";
 import type {
   AiProviderOption,
@@ -399,7 +403,9 @@ export function ChatbotCreateForm({
               sources.phototheque ||
               sources.lien,
       );
-      if (!hasSource) return "Activez au moins une source d’information pour cette opération.";
+      if (requiresInformationSource(projectOrientation, config.mission) && !hasSource) {
+        return "Activez au moins une source d’information pour cette opération.";
+      }
       return null;
     }
     if (index === 3) {

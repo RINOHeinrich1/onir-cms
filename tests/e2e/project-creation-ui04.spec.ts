@@ -159,13 +159,6 @@ test("site — présentation avant les données, modèle réel, accès anonyme e
   await choose(page, "Identification", "Anonyme");
   await screenshots(page, testInfo, "site-presentation");
   await next(page, "Contenus et données");
-  await page.getByRole("button", { name: "Suivant", exact: true }).click();
-  await expect(
-    page
-      .getByText("Activez au moins une source d’information pour cette opération.", { exact: true })
-      .first(),
-  ).toBeVisible();
-  await sources(page);
   await next(page, "Options avancées");
   await next(page, "Vérifier le projet");
   await expect(

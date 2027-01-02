@@ -238,10 +238,6 @@ describe("UI04 — vrais formulaires React, réseau simulé", () => {
     await click("Suivant");
     expect(heading()).toBe("Contenus et données");
     await click("Suivant");
-    expect(heading()).toBe("Contenus et données");
-    expect(container.textContent).toContain("Activez au moins une source d’information");
-    await check("Produits");
-    await click("Suivant");
     expect(heading()).toBe("Options avancées");
     expect(container.querySelector<HTMLDetailsElement>(".project-advanced")?.open).toBe(false);
     await click("Suivant");

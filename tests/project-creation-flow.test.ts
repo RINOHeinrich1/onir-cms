@@ -9,6 +9,7 @@ import {
   orientedDraftProgress,
   projectCreationStepDetails,
   projectCreationStepIndices,
+  requiresInformationSource,
 } from "@/components/links/project-creation-flow";
 import { PROJECT_ORIENTATIONS } from "@/components/links/project-orientation";
 
@@ -58,6 +59,15 @@ describe("UI04 — sections stables, parcours distincts", () => {
     ).toEqual({ current: 3, total: 5 });
     expect(orientedDraftProgress({ ...serialized, step: 6 })).toEqual({ current: 1, total: 5 });
     expect(orientedDraftProgress({ ...serialized, projectOrientation: null })).toBeNull();
+  });
+
+  it("n’exige pas de source d’information pour un site ni pour une collecte", () => {
+    expect(requiresInformationSource("website", "inform")).toBe(false);
+    expect(requiresInformationSource("website", "hybrid")).toBe(false);
+    expect(requiresInformationSource("assistant", "collect")).toBe(false);
+    expect(requiresInformationSource("assistant", "inform")).toBe(true);
+    expect(requiresInformationSource("business-monitoring", "inform")).toBe(true);
+    expect(requiresInformationSource(null, "collect")).toBe(false);
   });
 
   it("préserve profil, validation admin, 2FA et confidentialité explicitement vide", () => {

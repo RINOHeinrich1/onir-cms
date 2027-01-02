@@ -127,3 +127,11 @@ export function orientedDraftProgress(
   const index = typeof state.step === "number" ? steps.indexOf(Math.trunc(state.step)) : -1;
   return { current: index < 0 ? 1 : index + 1, total: steps.length };
 }
+/** Un site vitrine n'exige une source que si une liaison dynamique la référence. */
+export function requiresInformationSource(
+  orientation: ProjectOrientation | null,
+  mission: ChatbotMission,
+): boolean {
+  if (orientation === "website") return false;
+  return mission !== "collect";
+}
