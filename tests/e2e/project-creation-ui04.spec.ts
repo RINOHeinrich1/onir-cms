@@ -128,7 +128,7 @@ async function createProject(page: Page, name: string, target: "studio" | "list"
   const response = await result;
   expect(response.status()).toBe(201);
   const sent = response.request().postDataJSON() as Record<string, unknown>;
-  expect(sent).not.toHaveProperty("projectOrientation");
+  expect(sent.projectOrientation).toBe("website");
   // Avoid reading the response body after navigation. Check the actual stored link by name.
   await expect(page).toHaveURL(target === "studio" ? /\/liens\/[^/]+\/apercu$/ : /\/liens$/);
   if (target === "studio") {

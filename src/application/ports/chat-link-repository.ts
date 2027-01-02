@@ -6,6 +6,7 @@ import type {
   ChatLinkSources,
   ChatLinkSurface,
   ChatLinkType,
+  LinkProjectOrientation,
   TokenResetMode,
 } from "@/domain/entities/chat";
 import type { TemplateParamValues } from "@/domain/template-params";
@@ -38,6 +39,8 @@ export type CreateChatLinkInput = {
   widgetConfig: Record<string, unknown>;
   /** Canaux page/widget (ADR-0041) ; absent = dérivé des champs legacy. */
   channels?: ChatLinkChannels;
+  /** Orientation produit persistée (ADR-0211) ; null = legacy/non classé. */
+  projectOrientation?: LinkProjectOrientation | null;
   /** Activation des fonctionnalités IA (ADR-0210). */
   aiEnabled?: boolean;
   /** Affectation IA explicite (ADR-0029) ; absent/null = hériter. */
@@ -72,7 +75,10 @@ export interface ChatLinkRepository {
   findById(organizationId: string, id: string): Promise<ChatLink | null>;
   /** Résolution publique : le token porte l'organisation (jamais le client). */
   findByTokenHash(tokenHash: string): Promise<ChatLink | null>;
-  list(organizationId: string): Promise<ChatLink[]>;
+  list(
+    organizationId: string,
+    filter?: { projectOrientation?: LinkProjectOrientation | "unclassified" | null },
+  ): Promise<ChatLink[]>;
   /** Liens actifs les plus récemment utilisés, pour le warm-up du cache (ADR-0094). */
   listRecentlyActive?(limit: number): Promise<RecentChatLink[]>;
   /** Incrémente le compteur d'ouvertures publiques du lien. */
@@ -102,6 +108,7 @@ export interface ChatLinkRepository {
       registrationRequiresApproval?: boolean;
       registrationTwoFactorRequired?: boolean;
       profileModelId?: string | null;
+      projectOrientation?: LinkProjectOrientation | null;
       aiEnabled?: boolean;
       aiProviderId?: string | null;
       aiModel?: string | null;

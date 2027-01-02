@@ -20,8 +20,22 @@ export function ChatbotEditPage({
     router.refresh();
   };
 
+  const orientationLabel =
+    link.projectOrientation === "website"
+      ? "Site web dynamique"
+      : link.projectOrientation === "assistant"
+        ? "Assistant IA"
+        : link.projectOrientation === "business-monitoring"
+          ? "Suivi de l’activité (observabilité)"
+          : null;
+
   return (
     <section className="chatbot-config-page">
+      {orientationLabel === null ? null : (
+        <p className="chatbot-page-eyebrow" data-project-orientation={link.projectOrientation}>
+          {orientationLabel}
+        </p>
+      )}
       <ChatbotEditForm
         link={link}
         confidentialites={options.confidentialites}

@@ -13,6 +13,20 @@ export const CHAT_LINK_TYPES = ["specifique", "standard"] as const;
 
 export type ChatLinkType = (typeof CHAT_LINK_TYPES)[number];
 
+/** Orientation produit persistée d'un projet manuel (ADR-0211). */
+export const LINK_PROJECT_ORIENTATIONS = ["website", "assistant", "business-monitoring"] as const;
+export type LinkProjectOrientation = (typeof LINK_PROJECT_ORIENTATIONS)[number];
+export function parseLinkProjectOrientation(
+  value: unknown,
+): LinkProjectOrientation | null | undefined {
+  if (value === null) return null;
+  if (value === undefined) return undefined;
+  return typeof value === "string" &&
+    (LINK_PROJECT_ORIENTATIONS as readonly string[]).includes(value)
+    ? (value as LinkProjectOrientation)
+    : undefined;
+}
+
 export function isChatLinkType(value: string): value is ChatLinkType {
   return (CHAT_LINK_TYPES as readonly string[]).includes(value);
 }
@@ -307,6 +321,8 @@ export type ChatLink = {
   widgetConfig: ChatLinkWidgetConfig;
   /** Canaux de diffusion (ADR-0041) ; optionnel pour les lignes/fixtures legacy. */
   channels?: ChatLinkChannels;
+  /** Orientation produit persistée (ADR-0211) ; null = legacy/non classé. */
+  projectOrientation?: LinkProjectOrientation | null;
   /** Activation des fonctionnalités IA du lien (ADR-0210) ; absent legacy = true. */
   aiEnabled?: boolean;
   /** Fournisseur IA explicite du lien (ADR-0029) ; null = hériter. */

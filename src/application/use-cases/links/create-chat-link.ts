@@ -24,6 +24,7 @@ import {
   parseLabel,
   parseLinkQuotas,
 } from "@/application/use-cases/links/link-fields";
+import { parseProjectOrientationInput } from "@/application/use-cases/links/link-project-orientation";
 import { resolveProfileModelId } from "@/application/use-cases/links/profile-model";
 import { parseRegistrationSettings } from "@/domain/entities/app-user-auth";
 import {
@@ -180,6 +181,7 @@ export async function createChatLinkForOrganization(
     organizationId,
   });
   const summary = legacyChannelFields(channels);
+  const projectOrientation = parseProjectOrientationInput(source.projectOrientation);
   const templateSupport = await selectedTemplateAiSupport(deps.visualTemplates, channels);
   const aiEnabled =
     source.aiEnabled === undefined
@@ -245,6 +247,7 @@ export async function createChatLinkForOrganization(
     ...registrationSettings,
     profileModelId,
     channels,
+    projectOrientation,
     aiEnabled,
     aiProviderId: aiAssignment?.aiProviderId ?? null,
     aiModel: aiAssignment?.aiModel ?? null,

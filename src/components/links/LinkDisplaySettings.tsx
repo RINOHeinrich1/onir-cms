@@ -45,7 +45,9 @@ import {
   editorForSelection,
   mergeParamsForSelection,
   paramsSchemaForSelection,
+  selectedTemplateVersion,
   shadowDomForSelection,
+  usecaseForOrientation,
   widgetDisplayForSelection,
 } from "./visual-template-selection";
 
@@ -319,6 +321,14 @@ export function LinkDisplaySettings({
   });
   const selected = splitSelection(draft.visualTemplate);
   const selectedTemplate = visualTemplates.find((template) => template.id === selected.id) ?? null;
+  const orientationUsecase = usecaseForOrientation(
+    (link.projectOrientation ?? null) as "website" | "assistant" | "business-monitoring" | null,
+  );
+  const selectedOrientationVersion = selectedTemplateVersion(visualTemplates, draft.visualTemplate);
+  const orientationMismatch =
+    orientationUsecase !== null &&
+    selectedOrientationVersion !== null &&
+    !selectedOrientationVersion.supportedUsecase.includes(orientationUsecase);
   const paramTabs = useMemo(() => paramTabsForSchema(paramsSchema), [paramsSchema]);
   const activeParamTab: ParamTab =
     paramTab === "dynamic"
@@ -1432,6 +1442,13 @@ export function LinkDisplaySettings({
                     {selectedTemplate?.description ? (
                       <p className="display-studio-summary-description">
                         {selectedTemplate.description}
+                      </p>
+                    ) : null}
+                    {orientationMismatch ? (
+                      <p className="hint" data-orientation-mismatch="true">
+                        Le template sélectionné ne déclare pas l’usage correspondant à l’orientation
+                        du projet ({link.projectOrientation}). L’orientation est conservée ; vous
+                        pouvez choisir un template compatible.
                       </p>
                     ) : null}
                     {selectedTemplate !== null ? (

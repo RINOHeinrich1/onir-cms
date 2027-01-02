@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createChatLink } from "@/application/use-cases/links/create-chat-link";
+import { parseProjectOrientationFilter } from "@/application/use-cases/links/link-project-orientation";
 import { linkListItems } from "@/application/use-cases/links/link-urls";
 import { deleteChatLinks, listChatLinks } from "@/application/use-cases/links/manage-chat-links";
 import { buildWidgetSnippet, widgetEmbedUrl } from "@/application/use-cases/links/widget-code";
@@ -32,7 +33,14 @@ export async function GET(request: Request): Promise<NextResponse> {
     const actor = await requireRole(request, "links:list");
     const pool = getPool();
     const repository = pgChatLinkRepository(pool);
-    const links = await listChatLinks({ links: repository }, actor);
+    const orientationFilter = parseProjectOrientationFilter(
+      new URL(request.url).searchParams.get("orientation"),
+    );
+    const links = await listChatLinks(
+      { links: repository },
+      actor,
+      orientationFilter === null ? undefined : { projectOrientation: orientationFilter },
+    );
     const descriptions =
       actor.organizationId === null
         ? new Map<string, string>()

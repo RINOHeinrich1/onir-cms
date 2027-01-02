@@ -260,7 +260,7 @@ describe("UI04 — vrais formulaires React, réseau simulé", () => {
         },
       },
     });
-    expect(creation[0]?.body).not.toHaveProperty("projectOrientation");
+    expect(creation[0]?.body).toMatchObject({ projectOrientation: "website" });
     expect(navigation.push).toHaveBeenLastCalledWith("/liens/created-ui04/apercu");
   });
 

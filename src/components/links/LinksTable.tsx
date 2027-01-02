@@ -85,6 +85,13 @@ function linkStatus(link: ChatLinkRow, nowIso: string): { label: string; tone: C
   return { label: "Actif", tone: "success" };
 }
 
+function projectOrientationLabel(value: ChatLinkRow["projectOrientation"]): string | null {
+  if (value === "website") return "Site web dynamique";
+  if (value === "assistant") return "Assistant IA";
+  if (value === "business-monitoring") return "Suivi de l’activité";
+  return null;
+}
+
 function linkSurfaceSummary(link: ChatLinkRow): string {
   const channels = channelsForLink(link);
   if (channels.page.enabled && channels.page.identificationMode === "internal")
@@ -293,6 +300,7 @@ export function LinksTable({
   canViewUsers,
   initialLinks,
   initialDrafts,
+  initialOrientationFilter = null,
   aiProviders,
   nowIso,
 }: {
@@ -308,6 +316,7 @@ export function LinksTable({
   canViewUsers: boolean;
   initialLinks: ChatLinkRow[];
   initialDrafts: ChatbotDraftRow[];
+  initialOrientationFilter?: string | null;
   aiProviders: AiProviderOption[];
   /** Instant de référence (calcul serveur) → rendu identique SSR/client. */
   nowIso: string;
@@ -408,6 +417,9 @@ export function LinksTable({
   const [error, setError] = useState<string | null>(null);
   useToastOnMessage(error);
   const [creatorFilter, setCreatorFilter] = useState<string[]>([]);
+  const [orientationFilter, setOrientationFilter] = useState<string>(
+    initialOrientationFilter ?? "",
+  );
   const [search, setSearch] = useState("");
   const [section, setSection] = useState<ChatbotSection>("all");
   const [selectionMode, setSelectionMode] = useState(false);
@@ -423,6 +435,14 @@ export function LinksTable({
     query === "" || values.join(" ").toLocaleLowerCase("fr").includes(query);
   const filteredLinks = links.filter((link) => {
     if (!matchesCreator(link, creatorFilter)) return false;
+    if (
+      orientationFilter !== "" &&
+      (orientationFilter === "unclassified"
+        ? link.projectOrientation != null
+        : link.projectOrientation !== orientationFilter)
+    ) {
+      return false;
+    }
     const provider = aiProviders.find((entry) => entry.id === link.aiProviderId)?.label ?? "";
     return matchesSearch([
       link.label,
@@ -752,12 +772,30 @@ export function LinksTable({
                 options: creatorFilterOptions,
                 value: creatorFilter,
               },
+              {
+                id: "orientation",
+                label: "Type de projet",
+                options: [
+                  { value: "website", label: "Site web dynamique" },
+                  { value: "assistant", label: "Assistant IA" },
+                  { value: "business-monitoring", label: "Suivi de l’activité (observabilité)" },
+                  { value: "unclassified", label: "Non classés" },
+                ],
+                value: orientationFilter === "" ? [] : [orientationFilter],
+              },
             ] satisfies FilterMenuSection[]
           }
           onApply={(values) => {
             setCreatorFilter(values.createur ?? []);
+            const nextOrientation = values.orientation?.[0] ?? "";
+            setOrientationFilter(nextOrientation);
             setSelectedIds([]);
             setSelectedDraftIds([]);
+            const params = new URLSearchParams();
+            if (nextOrientation !== "") params.set("orientation", nextOrientation);
+            const queryString = params.toString();
+            router.push(queryString === "" ? "/liens" : `/liens?${queryString}`);
+            router.refresh();
           }}
         />
         {canRevoke ? (
@@ -1155,7 +1193,12 @@ export function LinksTable({
                   <strong>{link.createdByLabel ?? "Créateur non renseigné"}</strong>
                 </p>
                 <p className="chatbot-card-subtitle">
-                  {link.description?.trim() || linkSurfaceSummary(link)}
+                  {[
+                    projectOrientationLabel(link.projectOrientation),
+                    link.description?.trim() || linkSurfaceSummary(link),
+                  ]
+                    .filter((entry): entry is string => entry !== null && entry !== "")
+                    .join(" · ")}
                 </p>
                 <div className="chatbot-card-footer">
                   <span className="chatbot-card-visits">

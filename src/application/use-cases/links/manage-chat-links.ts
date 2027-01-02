@@ -21,6 +21,10 @@ import {
   parseLabel,
   parseLinkQuotas,
 } from "@/application/use-cases/links/link-fields";
+import {
+  type ProjectOrientationFilter,
+  parseProjectOrientationInput,
+} from "@/application/use-cases/links/link-project-orientation";
 import { resolveProfileModelId } from "@/application/use-cases/links/profile-model";
 import { parseRegistrationSettings } from "@/domain/entities/app-user-auth";
 import {
@@ -77,9 +81,10 @@ function assertPublicSearchToolConfig(
 export async function listChatLinks(
   deps: ChatLinksDependencies,
   actor: Actor,
+  filter?: { projectOrientation?: ProjectOrientationFilter | null },
 ): Promise<ChatLink[]> {
   assertCan(actor, "links:list");
-  return deps.links.list(organizationOf(actor));
+  return deps.links.list(organizationOf(actor), filter);
 }
 
 export type CopiedChatLink = {
@@ -178,6 +183,7 @@ export async function updateChatLinkForOrganization(
     !("registrationRequiresApproval" in source) &&
     !("registrationTwoFactorRequired" in source) &&
     !("profileModelId" in source) &&
+    !("projectOrientation" in source) &&
     !("aiEnabled" in source) &&
     !("aiProviderId" in source) &&
     !("aiModel" in source) &&
@@ -266,6 +272,10 @@ export async function updateChatLinkForOrganization(
       )
     : (existing.profileModelId ?? null);
   const summary = legacyChannelFields(channels);
+  const nextProjectOrientation =
+    "projectOrientation" in source
+      ? parseProjectOrientationInput(source.projectOrientation)
+      : undefined;
   const nextAiEnabled =
     "aiEnabled" in source
       ? parseAiEnabled(source.aiEnabled, existing.aiEnabled !== false)
@@ -334,6 +344,7 @@ export async function updateChatLinkForOrganization(
       ? { registrationTwoFactorRequired: registrationSettings.registrationTwoFactorRequired }
       : {}),
     ...(profileEdited ? { profileModelId } : {}),
+    ...(nextProjectOrientation === undefined ? {} : { projectOrientation: nextProjectOrientation }),
     ...("aiEnabled" in source ? { aiEnabled: nextAiEnabled } : {}),
     aiProviderId: aiAssignment === null ? existing.aiProviderId : aiAssignment.aiProviderId,
     aiModel: aiAssignment === null ? existing.aiModel : aiAssignment.aiModel,

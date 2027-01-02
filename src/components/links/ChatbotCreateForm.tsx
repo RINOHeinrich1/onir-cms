@@ -629,6 +629,7 @@ export function ChatbotCreateForm({
             quota.tokenResetMode === "duration" && quota.tokenResetDays !== ""
               ? Number(quota.tokenResetDays)
               : null,
+          projectOrientation: projectOrientation ?? null,
           aiEnabled: effectiveAiEnabled,
           aiProviderId: effectiveAiEnabled ? ai.aiProviderId : null,
           aiModel: effectiveAiEnabled ? ai.aiModel : null,

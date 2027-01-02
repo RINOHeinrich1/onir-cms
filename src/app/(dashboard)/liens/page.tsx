@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { actorCan } from "@/application/actor";
 import { listAiProviders } from "@/application/use-cases/ai/manage-ai-providers";
 import { listChatbotDrafts } from "@/application/use-cases/chatbot-drafts/manage-chatbot-drafts";
+import { parseProjectOrientationFilter } from "@/application/use-cases/links/link-project-orientation";
 import { linkListItems } from "@/application/use-cases/links/link-urls";
 import { listChatLinks } from "@/application/use-cases/links/manage-chat-links";
 import { attachCreatorLabels } from "@/application/use-cases/shared/creator-labels";
@@ -22,7 +23,11 @@ export const metadata: Metadata = {
 };
 
 /** US-LIENS-001 — génération et gestion des liens de prospection (admin/marketeur). */
-export default async function LiensPage() {
+export default async function LiensPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const context = await getSessionContext();
   if (context === null) {
     redirect("/login");
@@ -33,9 +38,17 @@ export default async function LiensPage() {
 
   const pool = getPool();
   const linkRepository = pgChatLinkRepository(pool);
+  const orientationParam = (await searchParams).orientation;
+  const orientationFilter = parseProjectOrientationFilter(
+    Array.isArray(orientationParam) ? orientationParam[0] : orientationParam,
+  );
   const canListAiProviders = actorCan(context.actor, "ai:list");
   const [rawLinks, drafts, aiProviders] = await Promise.all([
-    listChatLinks({ links: linkRepository }, context.actor),
+    listChatLinks(
+      { links: linkRepository },
+      context.actor,
+      orientationFilter === null ? undefined : { projectOrientation: orientationFilter },
+    ),
     listChatbotDrafts({ drafts: pgChatbotDraftRepository(pool) }, context.actor),
     canListAiProviders
       ? listAiProviders({ providers: pgAiProviderRepository(pool) }, context.actor)
@@ -87,6 +100,7 @@ export default async function LiensPage() {
         }
         initialLinks={linksWithCreators}
         initialDrafts={draftsWithCreators}
+        initialOrientationFilter={orientationFilter}
         aiProviders={aiProviders.map((provider) => ({
           id: provider.id,
           label: provider.label,
