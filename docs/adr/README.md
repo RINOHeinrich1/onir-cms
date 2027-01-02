@@ -196,6 +196,7 @@ ADR qui remplace la précédente.
 | [0210](./0210-creation-site-manuelle-sans-ia-optionnelle.md) | Création manuelle d’un site : IA optionnelle, template site-only et priorité aux paramètres d’affichage | Proposé |
 | [0211](./0211-persistance-orientation-projet-creation-manuelle.md) | Persistance de l’orientation projet pour la création manuelle | Proposé |
 | [0212](./0212-collecte-directe-fiches-templates-sans-ia.md) | Collecte directe de fiches depuis un template, sans conversation IA | Proposé |
+| [0213](./0213-privacy-geree-par-template-mode-anonyme.md) | Consentement et documents de confidentialité gérés par le template en mode anonyme | Proposé |
 
 ## Dettes techniques
 
