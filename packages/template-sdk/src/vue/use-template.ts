@@ -99,6 +99,7 @@ export function useTemplate(): UseTemplateResult {
     selectFallback: (questionId) => store.value.actions.selectFallback(questionId),
     openCollectionForm: () => store.value.actions.openCollectionForm(),
     submitCollection: (values) => store.value.actions.submitCollection(values),
+    submitFiche: (payload) => store.value.actions.submitFiche(payload),
     request: (capability) => store.value.actions.request(capability),
     loadConversations: (options) => store.value.actions.loadConversations(options),
     openConversation: (conversationId) => store.value.actions.openConversation(conversationId),
