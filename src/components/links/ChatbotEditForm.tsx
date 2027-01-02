@@ -522,33 +522,49 @@ export function ChatbotEditForm({
         {error !== null ? <p className="alert error">{error}</p> : null}
 
         {step === 0 ? (
-          <section className="chatbot-step-panel" aria-label={CHATBOT_STEPS[0].title}>
-            <div className="chatbot-step-head">
-              <h4>Cadrage</h4>
-              <p className="hint">Identité du chatbot, opération, comportement et catégorie.</p>
-            </div>
+          <section className="chatbot-step-panel" aria-label={currentStepDetails?.title}>
+            {projectOrientation === "website" ? null : (
+              <div className="chatbot-step-head">
+                <h4>Cadrage</h4>
+                <p className="hint">Identité du chatbot, opération, comportement et catégorie.</p>
+              </div>
+            )}
             <div className="chatbot-card">
-              <p className="hint">
-                Utilisateur cible :{" "}
-                <span className="badge">
-                  {link.type === "specifique"
-                    ? "Utilisateur spécifique (lecture seule)"
-                    : "Aucun utilisateur (standard)"}
-                </span>
-              </p>
+              {projectOrientation === "website" ? (
+                <div className="chatbot-card-head">
+                  <div>
+                    <h2>Identité</h2>
+                    <p className="hint">Les informations visibles par l’utilisateur et l’équipe.</p>
+                  </div>
+                  <span className="badge info">Obligatoire</span>
+                </div>
+              ) : (
+                <p className="hint">
+                  Utilisateur cible :{" "}
+                  <span className="badge">
+                    {link.type === "specifique"
+                      ? "Utilisateur spécifique (lecture seule)"
+                      : "Aucun utilisateur (standard)"}
+                  </span>
+                </p>
+              )}
               <label className="field">
-                Libellé (optionnel)
+                {projectOrientation === "website" ? "Nom du site *" : "Libellé (optionnel)"}
                 <input
                   type="text"
-                  placeholder="Ex. Salon IT, Stand, Campagne"
+                  required={projectOrientation === "website"}
+                  placeholder={
+                    projectOrientation === "website"
+                      ? "Ex. Site de mon entreprise"
+                      : "Ex. Salon IT, Stand, Campagne"
+                  }
                   maxLength={120}
                   value={label}
                   onChange={(event) => setLabel(event.target.value)}
                 />
               </label>
             </div>
-            {config !== null &&
-            (!oriented || projectOrientation !== "website" || effectiveAiEnabled) ? (
+            {config !== null && (!oriented || projectOrientation !== "website") ? (
               <>
                 <ChatbotMissionField value={config.mission} onChange={changeMission} />
                 <ChatbotBehaviorFields value={config} onChange={setConfig} />
