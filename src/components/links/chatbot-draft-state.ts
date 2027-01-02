@@ -55,10 +55,13 @@ function mapStep(value: number, version: number): number {
 }
 
 /** État initial du wizard (aucune donnée utilisateur). */
-export function defaultChatbotDraftState(defaultConfidentialiteId = ""): ChatbotDraftState {
+export function defaultChatbotDraftState(
+  defaultConfidentialiteId = "",
+  projectOrientation: ProjectOrientation | null = null,
+): ChatbotDraftState {
   return {
     step: 0,
-    projectOrientation: null,
+    projectOrientation,
     type: "standard",
     appUserId: "",
     label: "",
@@ -67,7 +70,7 @@ export function defaultChatbotDraftState(defaultConfidentialiteId = ""): Chatbot
     channels: {
       page: {
         enabled: true,
-        identificationMode: "contact",
+        identificationMode: projectOrientation === "website" ? "anonymous" : "contact",
         confidentialiteId: defaultConfidentialiteId,
         visualTemplate: "",
         params: {},

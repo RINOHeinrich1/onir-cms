@@ -97,8 +97,7 @@ export function ChatbotCreateForm({
   onCancel,
 }: ChatbotCreateFormProps) {
   const fallbackState = useMemo(() => {
-    const state = defaultChatbotDraftState(confidentialites[0]?.id ?? "");
-    state.projectOrientation = initialOrientation;
+    const state = defaultChatbotDraftState(confidentialites[0]?.id ?? "", initialOrientation);
     const starter = defaultStarterSelection(visualTemplates);
     if (starter !== null) {
       state.channels.page = {

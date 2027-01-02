@@ -34,6 +34,16 @@ describe("UI04 — sections stables, parcours distincts", () => {
     }
   });
 
+  it("démarre un site en accès anonyme et conserve le contact par défaut ailleurs", () => {
+    const website = defaultChatbotDraftState("conf-1", "website");
+    expect(website.channels.page.identificationMode).toBe("anonymous");
+    expect(website.projectOrientation).toBe("website");
+    expect(defaultChatbotDraftState("conf-1", "assistant").channels.page.identificationMode).toBe(
+      "contact",
+    );
+    expect(defaultChatbotDraftState("conf-1").channels.page.identificationMode).toBe("contact");
+  });
+
   it("reprend les indices v3 comme identifiants et affiche la position réelle", () => {
     const draft = defaultChatbotDraftState("conf-1");
     draft.projectOrientation = "website";
