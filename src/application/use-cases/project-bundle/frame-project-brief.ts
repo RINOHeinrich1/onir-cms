@@ -43,6 +43,10 @@ import {
 import { projectFramingChanges } from "@/domain/project-bundle/creation-changes";
 import { qualifyRenderings } from "@/domain/project-bundle/creation-rendering";
 import {
+  computeCreationReadiness,
+  framingReadinessErrors,
+} from "@/domain/project-bundle/creation-requirements";
+import {
   revisionCanonicalDigest,
   revisionToFramingResult,
 } from "@/domain/project-bundle/creation-revision";
@@ -153,6 +157,9 @@ Règles strictes :
 - Les capacités et contrats viennent uniquement de technical du manifeste vérifié.
 - Ne privilégie jamais un template par défaut (pas de choix forcé vers Starter). preferredTemplate reste une simple préférence si pertinente, sinon null.
 - Trois orientations: assistant (interne/public), website (site dynamique), business-monitoring (suivi d'activité/vues métier), hybrides possibles.
+- Backoffice central ONIR-CMS : un catalogue administré par l'entreprise reste shared et peut être affiché publiquement sans compte visiteur, sans modèle owner et sans profil par défaut. Ne propose owner que sur demande explicite de fiches propres à chaque utilisateur, avec page registered, registration policy et profil shared complets.
+- Collecte : une seule intention fonctionnelle de collecte (canonique data_collection ; lead_capture alias legacy lisible), un seul canal (modelForm pour un formulaire visuel explicite, messages + assistant/public_chat pour une conversation sans modelForm) et les champs une seule fois. Ne demande jamais deux fois la collecte.
+- criteria.identificationMode est déduit de set_identification_mode : ne produisez pas de valeur contradictoire.
 ${GUIDED_INSTRUCTIONS}
 - Pose uniquement des questions qui changent réellement le projet, les données ou la sécurité (affects = project|data|security), au maximum une à la fois ; rien de cosmétique ; chaque option doit fournir les décisions structurées correspondantes.
 - Refuse toute promesse irréalisable par ONIR-CMS (application native, paiement intégré, blockchain, ERP externe, etc.) dans unsupportedPromises et mets feasibility partial/unsupported. Si unsupported, orientations=[] et orientation=null.
@@ -621,8 +628,20 @@ export async function frameProjectBrief(
         throw lastError;
       }
       const parsed = parseProjectFramingOutput(rawJson, inventory.context);
-      if (!parsed.ok) {
-        const nonRetryable = parsed.errors.some((code) =>
+      const framingErrors: string[] | null = !parsed.ok
+        ? parsed.errors
+        : (() => {
+            const readiness = computeCreationReadiness(
+              parsed.value,
+              parsed.value.framing.resourceIntents,
+            );
+            const errors = framingReadinessErrors(readiness).map((error) =>
+              error.startsWith("framing.") ? error : `framing.decisions.${error}`,
+            );
+            return errors.length > 0 ? errors : null;
+          })();
+      if (framingErrors !== null) {
+        const nonRetryable = framingErrors.some((code) =>
           [
             "brief.existingResourceRefs",
             "brief.preferredTemplate",
@@ -634,12 +653,12 @@ export async function frameProjectBrief(
         const retry = !nonRetryable && attempt < input.maxAttempts;
         deps.observe?.("invalid_framing_output", {
           tone: retry ? "warning" : "error",
-          rule: publicRule(parsed.errors),
+          rule: publicRule(framingErrors),
         });
-        diagnostics = parsed.errors;
+        diagnostics = framingErrors;
         pushAttemptLog(
           "framing_draft",
-          parsed.errors.map((code) => ({ code, path: code })),
+          framingErrors.map((code) => ({ code, path: code })),
         );
         lastError = failureForCode("invalid_framing_output");
         if (retry) continue;
@@ -651,6 +670,7 @@ export async function frameProjectBrief(
         attachRepair(lastError, analysis);
         throw lastError;
       }
+      if (!parsed.ok) throw failureForCode("invalid_framing_output");
       deps.observe?.("proposed", {
         tone: "ok",
         metrics: {

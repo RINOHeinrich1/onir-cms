@@ -50,6 +50,10 @@ import { collectionOptions } from "@/domain/project-bundle/collection-recovery";
 import { needsCapabilityReview } from "@/domain/project-bundle/creation-capabilities";
 import { renderingMessage, renderingPolicy } from "@/domain/project-bundle/creation-rendering";
 import {
+  type CreationReadiness,
+  computeCreationReadiness,
+} from "@/domain/project-bundle/creation-requirements";
+import {
   deferredFeaturesAccepted,
   type ProjectCreationRevision,
 } from "@/domain/project-bundle/creation-revision";
@@ -388,6 +392,7 @@ export type ProjectCreationPublicState = Readonly<{
   status: ProjectCreationStatus;
   request: string;
   useExistingResources: boolean;
+  readiness: CreationReadiness | null;
   revision: Readonly<{
     id: string;
     number: number;
@@ -1679,6 +1684,18 @@ async function publicState(
     ...(flow.errorCode === "plan_changed" ? { reviewChanged: true } : {}),
     request: flow.request,
     useExistingResources: flow.useExistingResources,
+    readiness:
+      revision === null
+        ? null
+        : computeCreationReadiness(
+            {
+              brief: revision.brief,
+              framing: revision.framing,
+              acceptedDeferred: revision.deferredAccepted,
+              revision: { status: revision.status },
+            },
+            revision.framing.resourceIntents ?? [],
+          ),
     revision: revisionPublic,
     composition,
     plan,

@@ -8,6 +8,7 @@ import { BadGatewayError, ForbiddenError } from "@/application/errors";
 import { frameProjectBrief } from "@/application/use-cases/project-bundle/frame-project-brief";
 import { projectResourceRef } from "@/application/use-cases/project-bundle/project-framing-inventory";
 import { parseProjectFramingOutput } from "@/domain/project-bundle/brief-framing";
+import { computeCreationReadiness } from "@/domain/project-bundle/creation-requirements";
 import { rankProjectTemplateRecommendations } from "@/domain/project-bundle/template-recommendations";
 import { pgBusinessViewRepository } from "@/infrastructure/db/business-views/business-view-repository";
 import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-repository";
@@ -1236,6 +1237,143 @@ describe("UI05-D2 — cadrage intelligent et recommandations de templates", () =
       installationRequired: false,
     });
     expect(result.recommendations[0]?.diagnostics).toContain("installation_permission_required");
+  });
+
+  it("T1/T2 — catalogue public administré shared sans owner, contradictions owner+anonymous détectées et réparées", async () => {
+    const fixture = await makeFixture();
+    await seedTemplate(fixture.org, "catalogue-public-admin", {
+      assignedTo: fixture.org,
+      extra: {
+        capabilities: ["messages", "theme", "modelForm", "data"],
+        identificationModes: ["anonymous", "contact", "registered"],
+        recommendation: { scope: "generalist", orientations: ["website"] },
+      },
+    });
+    const publicOutput = framingOutput({
+      brief: {
+        orientation: "website",
+        objective: "Présenter le catalogue de formations",
+        audience: "Visiteurs publics",
+        requestedCapabilities: ["website", "business_models", "lead_capture", "data_collection"],
+      },
+      framing: {
+        orientations: ["website"],
+        intentions: ["Présenter les formations", "Recueillir les demandes"],
+        criteria: {
+          surface: "page",
+          identificationMode: "anonymous",
+          requiredCapabilities: ["messages"],
+          requiredContracts: [],
+        },
+        resourceIntents: [{ ref: "formations", kind: "model", label: "Formations" }],
+        decisions: [
+          { kind: "set_model_ownership", modelRef: "formations", ownershipPolicy: "shared" },
+        ],
+      },
+    });
+    handler = respondOutput(publicOutput);
+    const framed = await frameProjectBrief(pgProjectFramingDependencies(owner), fixture.actor, {
+      sessionId: fixture.sessionId,
+      request: "Site public de catalogue de formations administré par l'entreprise",
+      target: fixture.target,
+    });
+    expect(framed.brief.requestedCapabilities).toEqual([
+      "website",
+      "business_models",
+      "lead_capture",
+      "data_collection",
+    ]);
+    expect(framed.framing.decisions).toEqual(
+      expect.arrayContaining([
+        { kind: "set_identification_mode", surface: "page", identificationMode: "anonymous" },
+        { kind: "set_model_ownership", modelRef: "formations", ownershipPolicy: "shared" },
+      ]),
+    );
+    expect(JSON.stringify(framed.framing.decisions)).not.toContain('"ownershipPolicy":"owner"');
+    const readiness = computeCreationReadiness(
+      {
+        brief: framed.brief,
+        framing: framed.framing,
+        acceptedDeferred: framed.acceptedDeferred,
+        revision: { status: framed.revision.status },
+      },
+      framed.framing.resourceIntents,
+    );
+    expect(readiness.status).toBe("ready_to_confirm");
+    expect(readiness.canConfirm).toBe(true);
+    expect(readiness.contradictions).toEqual([]);
+    expect(readiness.missing).toEqual([]);
+
+    // owner + page anonyme : rejet immédiat de la proposition puis réparation.
+    const repairFixture = await makeFixture();
+    const ownerAnonymous = framingOutput({
+      framing: {
+        resourceIntents: [{ ref: "formations", kind: "model", label: "Formations" }],
+        decisions: [
+          {
+            kind: "set_model_ownership",
+            modelRef: "formations",
+            ownershipPolicy: "owner",
+          },
+        ],
+      },
+    });
+    const repairedOutput = framingOutput({
+      framing: {
+        resourceIntents: [{ ref: "formations", kind: "model", label: "Formations" }],
+        decisions: [
+          {
+            kind: "set_model_ownership",
+            modelRef: "formations",
+            ownershipPolicy: "shared",
+          },
+        ],
+      },
+    });
+    let calls = 0;
+    handler = (_body, res) => {
+      calls += 1;
+      json(
+        res,
+        200,
+        providerResponse(
+          JSON.stringify(calls === 1 ? ownerAnonymous : repairedOutput),
+          120,
+          80,
+          40,
+        ),
+      );
+    };
+    const repaired = await frameProjectBrief(
+      pgProjectFramingDependencies(owner),
+      repairFixture.actor,
+      {
+        sessionId: repairFixture.sessionId,
+        request: "Catalogue avec des fiches par utilisateur",
+        target: repairFixture.target,
+      },
+    );
+    expect(calls).toBe(2);
+    expect(JSON.stringify(repaired.framing.decisions)).not.toContain('"owner"');
+    expect(repaired.revision.revisionNumber).toBe(1);
+
+    const persistentFixture = await makeFixture();
+    handler = respondOutput(ownerAnonymous);
+    await expect(
+      frameProjectBrief(pgProjectFramingDependencies(owner), persistentFixture.actor, {
+        sessionId: persistentFixture.sessionId,
+        request: "Catalogue contradictoire persistant",
+        target: persistentFixture.target,
+        maxAttempts: 1,
+      }),
+    ).rejects.toMatchObject({ status: 502 });
+    const revisions = (
+      await owner.query<{ n: number }>(
+        "SELECT count(*)::int AS n FROM project_creation_revisions WHERE organization_id=$1 AND session_id=$2",
+        [persistentFixture.org, persistentFixture.sessionId],
+      )
+    ).rows[0]!;
+    expect(revisions.n).toBe(0);
   });
 
   it("de nombreuses recommandations incompatibles ne masquent jamais une option installée compatible", async () => {

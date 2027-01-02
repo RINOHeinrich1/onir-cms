@@ -6,6 +6,10 @@ import type {
   ExecuteProjectAiAttemptInput,
   ProjectAiExecutionResult,
 } from "@/application/use-cases/ai/execute-project-ai-attempt";
+import {
+  decisionGuidanceForCodes,
+  decisionGuidanceMessage,
+} from "@/application/use-cases/project-creation/decision-guidance";
 import { listProjectTemplateCatalog } from "@/application/use-cases/visual-templates/project-template-catalog";
 import { extractAiJsonObject } from "@/domain/chatbot-ai-draft";
 import type { AiUsage } from "@/domain/entities/ai-usage";
@@ -34,13 +38,15 @@ import {
 } from "@/domain/project-bundle/creation-capabilities";
 import { projectFramingChanges } from "@/domain/project-bundle/creation-changes";
 import {
-  confirmationDecisionErrors,
-  effectiveCriteria,
+  materializeIdentificationDecisions,
   mergeProjectDecisions,
-  type ProjectDecision,
-  validateDecisionsAgainstIntents,
+  resolveProjectDecisionState,
 } from "@/domain/project-bundle/creation-decisions";
 import { qualifyRenderings, renderingPolicy } from "@/domain/project-bundle/creation-rendering";
+import {
+  computeCreationReadiness,
+  framingReadinessErrors,
+} from "@/domain/project-bundle/creation-requirements";
 import {
   type ProjectCreationRevision,
   revisionCanonicalDigest,
@@ -104,7 +110,12 @@ export async function recommendProjectTemplates(
   recommendations: readonly ProjectTemplateRecommendation[];
   inventorySummary: ProjectFramingResult["inventorySummary"];
 }> {
-  const criteria = effectiveCriteria(framing.criteria, framing.decisions);
+  const criteria = resolveProjectDecisionState(
+    framing.criteria,
+    framing.decisions,
+    framing.resourceIntents ?? [],
+    { legacyCriteriaFallback: true },
+  ).criteria;
   const effectiveFraming = { ...framing, criteria };
   deps.observe?.("catalog");
   const catalog = await listProjectTemplateCatalog(deps.inventory.templates, actor, criteria);
@@ -136,6 +147,35 @@ export async function recommendProjectTemplates(
   };
 }
 
+function normalizeDecisionFraming(
+  framing: ProjectCreationRevision["framing"],
+): ProjectCreationRevision["framing"] {
+  let decisions = framing.decisions;
+  const hasIdentification = decisions.some(
+    (entry) =>
+      entry.kind === "set_identification_mode" && entry.surface === framing.criteria.surface,
+  );
+  if (!hasIdentification) {
+    const materialized = materializeIdentificationDecisions(framing.criteria, decisions);
+    if (!materialized.ok)
+      throw new ValidationError(
+        decisionGuidanceMessage(materialized.errors[0] ?? "framing.invalid"),
+      );
+    decisions = materialized.value;
+  }
+  const state = resolveProjectDecisionState(
+    framing.criteria,
+    decisions,
+    framing.resourceIntents ?? [],
+    { legacyCriteriaFallback: false },
+  );
+  if (state.errors.length > 0) {
+    const guidance = decisionGuidanceForCodes(state.errors);
+    throw new ValidationError(`${guidance.title} ${guidance.message}`);
+  }
+  return { ...framing, decisions, criteria: state.criteria };
+}
+
 async function createNextRevision(input: {
   deps: ProjectFramingDependencies;
   actor: Actor;
@@ -146,7 +186,8 @@ async function createNextRevision(input: {
   ai: ProjectCreationRevision["ai"];
   sourceAnswerHash: string | null;
 }): Promise<ProjectCreationRevision> {
-  const { deps, actor, current, brief, framing, provenance, ai, sourceAnswerHash } = input;
+  const { deps, actor, current, brief, provenance, ai, sourceAnswerHash } = input;
+  const framing = normalizeDecisionFraming(input.framing);
   const recalculated = await recommendProjectTemplates(
     deps,
     actor,
@@ -278,7 +319,12 @@ export async function saveGuidedPresentation(
     const catalog = await listProjectTemplateCatalog(
       deps.inventory.templates,
       actor,
-      effectiveCriteria(current.framing.criteria, current.framing.decisions),
+      resolveProjectDecisionState(
+        current.framing.criteria,
+        current.framing.decisions,
+        current.framing.resourceIntents ?? [],
+        { legacyCriteriaFallback: true },
+      ).criteria,
     );
     const entry = qualifyRenderings(catalog, current, deps.inventory.chatViewsEnabled).find((t) =>
       matchesTemplate(rendering, t),
@@ -374,17 +420,39 @@ export async function selectProjectCreationOption(
   const option = question.options?.find((entry) => entry.id === rawInput.optionId);
   if (!option) throw new ValidationError("Option de cadrage introuvable");
   deps.observe?.("merge", { metrics: { decisions: option.decisions.length } });
-  const merged = mergeProjectDecisions(current.framing.decisions, option.decisions);
-  if (!merged.ok) throw new ValidationError("Décisions structurées contradictoires.");
-  const decisionErrors = validateDecisionsAgainstIntents(
-    merged.value,
-    current.framing.resourceIntents,
+  let baseDecisions = current.framing.decisions;
+  const hasIdentification = baseDecisions.some(
+    (entry) =>
+      entry.kind === "set_identification_mode" &&
+      entry.surface === current.framing.criteria.surface,
   );
-  if (decisionErrors.length > 0) throw new ValidationError("Décisions structurées invalides.");
+  if (!hasIdentification) {
+    const materialized = materializeIdentificationDecisions(
+      current.framing.criteria,
+      baseDecisions,
+    );
+    if (!materialized.ok)
+      throw new ValidationError(
+        decisionGuidanceMessage(materialized.errors[0] ?? "framing.invalid"),
+      );
+    baseDecisions = materialized.value;
+  }
+  const merged = mergeProjectDecisions(baseDecisions, option.decisions);
+  if (!merged.ok) throw new ValidationError(decisionGuidanceMessage("decision.conflict"));
+  const state = resolveProjectDecisionState(
+    current.framing.criteria,
+    merged.value,
+    current.framing.resourceIntents ?? [],
+    { legacyCriteriaFallback: false },
+  );
+  if (state.errors.length > 0) {
+    const guidance = decisionGuidanceForCodes(state.errors);
+    throw new ValidationError(`${guidance.title} ${guidance.message}`);
+  }
   const framing = {
     ...current.framing,
     decisions: merged.value,
-    criteria: effectiveCriteria(current.framing.criteria, merged.value),
+    criteria: state.criteria,
     openQuestions: current.framing.openQuestions.filter((q) => q.id !== question.id),
   };
   const revision = await createNextRevision({
@@ -472,15 +540,24 @@ export async function confirmProjectCreationRevision(
     },
   });
   const deferredAccepted = acceptedDeferredFor(current.framing, rawInput.acceptedDeferred);
-  if (current.framing.openQuestions.length > 0)
-    throw new ValidationError("Des questions de cadrage restent à confirmer.");
-  const errors = confirmationDecisionErrors(
-    current.framing.decisions,
-    current.framing.resourceIntents,
-    current.framing.criteria,
+  const deferredReady =
+    current.framing.feasibility !== "partial" ||
+    (deferredAccepted.length > 0 &&
+      current.framing.unsupportedPromises.every((entry) =>
+        deferredAccepted.some((accepted) => accepted.requested === entry.requested),
+      ));
+  const readiness = computeCreationReadiness(
+    revisionToFramingResult(current, false),
+    current.framing.resourceIntents ?? [],
+    { deferredAccepted: deferredReady },
   );
-  if (errors.length > 0)
-    throw new ValidationError(`Décisions de cadrage incomplètes : ${errors.join(", ")}`);
+  if (!readiness.canConfirm) {
+    const next = readiness.next;
+    const guidance = decisionGuidanceForCodes(
+      next === null ? [] : [next.code, ...next.legacyErrorCodes],
+    );
+    throw new ValidationError(`${guidance.title} ${guidance.message}`);
+  }
   const recalculated = await recommendProjectTemplates(deps, actor, current, current.framing);
   deps.observe?.("save");
   const confirmed = await deps.revisions.confirmRevision(
@@ -565,6 +642,9 @@ ${GUIDED_INSTRUCTIONS}
 - N'invente aucune référence, aucun contrat/paramètre absent de authorizedInventory ; toute ref resourceIntents doit être stable et unique. Une décision ne référence qu'un model existant dans resourceIntents ; chaque modèle a une ownership explicite.
 - Comprends le sens réel (négations, ambiguïtés, demandes de champs métier, ajout de ressource, clarification de fonctionnalité). N'interroge pas l'utilisateur sur un paramètre technique que tu peux proposer toi-même.
 - Droits, sécurité, registered/owner : toute évolution d'identification/propriété/registration/profil doit rester cohérente (owner exige page registered, registration policy et profil shared). Ne rétrograde jamais silencieusement une protection confirmée.
+- Backoffice central ONIR-CMS : un catalogue administré par l'entreprise reste shared et peut être affiché publiquement sans compte visiteur, sans modèle owner et sans profil par défaut. Ne propose owner que sur demande explicite de fiches propres à chaque utilisateur, avec protections registered/registration/profil shared complètes.
+- Collecte : une seule intention fonctionnelle de collecte (canonique data_collection ; lead_capture alias legacy lisible), un seul canal (formulaire natif modelForm si explicitement demandé, sinon conversation messages sans modelForm) et les champs une seule fois. Ne demande jamais deux fois la collecte.
+- criteria.identificationMode est déduit de set_identification_mode : ne produisez pas de valeur contradictoire.
 - Si la réponse demande une promesse irréalisable ONIR-CMS : feasibility partial/unsupported et unsupportedPromises explicites ; si unsupported, orientations=[] et orientation=null. Aucune omission silencieuse d'une fonctionnalité différée.
 ${CREATION_CAPABILITY_INSTRUCTIONS}
 - Aucun secret, aucune donnée privée, aucun UUID local, aucun code.`;
@@ -882,20 +962,36 @@ export async function answerProjectCreationQuestion(
       return await failAnswer(new BadGatewayError("Sortie IA de réponse non conforme."));
     }
     const parsed = parseProjectFramingOutput(raw, inventory.context);
-    if (!parsed.ok) {
+    const framingErrors: string[] | null = !parsed.ok
+      ? parsed.errors
+      : (() => {
+          const readiness = computeCreationReadiness(
+            parsed.value,
+            parsed.value.framing.resourceIntents,
+          );
+          const errors = framingReadinessErrors(readiness).map((error) =>
+            error.startsWith("framing.") ? error : `framing.decisions.${error}`,
+          );
+          return errors.length > 0 ? errors : null;
+        })();
+    if (framingErrors !== null) {
       deps.observe?.("invalid_framing_output", {
         tone: attempt < maxAttempts ? "warning" : "error",
-        rule: publicRule(parsed.errors),
+        rule: publicRule(framingErrors),
       });
       recordAnswerFailure(
         "answer_draft",
-        parsed.errors.map((code) => ({ code, path: code })),
+        framingErrors.map((code) => ({ code, path: code })),
       );
       if (attempt < maxAttempts) continue;
       return await failAnswer(
         new BadGatewayError("Proposition de cadrage IA non conforme pour la réponse."),
       );
     }
+    if (!parsed.ok)
+      return await failAnswer(
+        new BadGatewayError("Proposition de cadrage IA non conforme pour la réponse."),
+      );
     try {
       deps.observe?.("proposed", {
         tone: "ok",

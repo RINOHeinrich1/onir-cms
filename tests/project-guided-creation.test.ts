@@ -46,6 +46,86 @@ it("L1 — limite les textes au schéma du modèle épinglé", () => {
   expect(next.presentation?.values.hero).toBe("Garage Rino");
   expect(next.turns).toHaveLength(1);
 });
+it("T2 — l'UI suit readiness.canConfirm, affiche l'action et l'applique de façon structurée", async () => {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const gap = {
+    code: "decision.owner_requires_registered_page",
+    actionCode: "decision.set_identification_mode",
+    parameter: "page",
+    legacyErrorCodes: ["decision.owner_requires_registered_page"],
+  };
+  const revision = {
+    id: "rev-readiness",
+    number: 1,
+    status: "proposed",
+    brief: { name: "Catalogue", objective: "Présenter", audience: "Public" },
+    changes: [],
+    framing: {
+      feasibility: "supported",
+      intentions: [],
+      assumptions: [],
+      unsupportedPromises: [],
+      resourceIntents: [],
+      decisions: [],
+      criteria: { surface: "page", identificationMode: "anonymous" },
+      openQuestions: [],
+    },
+    templateOptions: [],
+    nativeRendering: { available: true },
+  };
+  const state = {
+    request: "Catalogue public",
+    status: "revision_ready",
+    stateToken: "t-ready",
+    flowId: "f",
+    plan: null,
+    composition: null,
+    project: null,
+    revision,
+    readiness: {
+      status: "contradiction",
+      missing: [],
+      contradictions: [gap],
+      optional: [],
+      openQuestions: 0,
+      requiresDeferredAcceptance: false,
+      canConfirm: false,
+      canPrepare: false,
+      next: gap,
+      actions: [{ code: "decision.set_identification_mode", parameter: "page" }],
+    },
+  };
+  const send = vi.fn(async (_url: unknown, _init: RequestInit) => Response.json(state));
+  vi.stubGlobal("fetch", send);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  try {
+    await act(async () =>
+      root.render(createElement(ProjectCreationWizard, { initialFlowId: "f", guided: true })),
+    );
+    const confirm = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent === "Prêt à vérifier" || b.textContent === "Confirmer le cadrage",
+    );
+    expect((confirm as HTMLButtonElement | undefined)?.disabled).toBe(true);
+    const section = container.querySelector('[data-readiness-status="contradiction"]');
+    expect(section?.textContent).toContain("À corriger");
+    expect(section?.textContent).toContain("Catalogue public ou espace privé");
+    const action = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent === "Garder le catalogue public (partagé)",
+    );
+    if (!action) throw new Error("Action de guidance absente");
+    await act(async () => action.click());
+    const free = container.querySelector<HTMLTextAreaElement>("details textarea");
+    expect(free?.value).toBe("Garder le catalogue public (partagé)");
+    expect(send).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("L1 — une seule question, sept onglets sans requête et choix structuré", async () => {
   const container = document.createElement("div");
   document.body.appendChild(container);

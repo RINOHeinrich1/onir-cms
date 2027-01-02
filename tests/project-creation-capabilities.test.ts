@@ -16,9 +16,13 @@ import {
 import {
   adaptCreationCapabilities,
   CREATION_TEMPLATE_CAPABILITIES,
+  canonicalCapabilities,
+  canonicalCapability,
+  isCollectionCapability,
   needsCapabilityReview,
   VISUAL_NOTE,
 } from "@/domain/project-bundle/creation-capabilities";
+import { computeCreationReadiness } from "@/domain/project-bundle/creation-requirements";
 import { importedRow } from "./helpers/project-template-catalog";
 
 const inventory = {
@@ -312,6 +316,113 @@ it("ancien parcours bloqué en composition — reprise explicite, sans appel IA 
   });
   await expect(selectProjectCreation(deps, actor, flowId, input)).rejects.toThrow("modifié");
   expect(createRevision).toHaveBeenCalledTimes(1);
+});
+
+describe("T4 — backoffice central, collecte unique et alias legacy", () => {
+  it("traite lead_capture et data_collection comme un alias fonctionnel unique", () => {
+    expect(isCollectionCapability("lead_capture")).toBe(true);
+    expect(isCollectionCapability("data_collection")).toBe(true);
+    expect(isCollectionCapability("website")).toBe(false);
+    expect(canonicalCapability("lead_capture")).toBe("data_collection");
+    expect(canonicalCapability("data_collection")).toBe("data_collection");
+    expect(canonicalCapabilities(["website", "lead_capture", "data_collection"])).toEqual([
+      "website",
+      "data_collection",
+    ]);
+    expect(PROJECT_BRIEF_CAPABILITIES).toEqual(
+      expect.arrayContaining(["lead_capture", "data_collection"]),
+    );
+    const parsed = parse(site(["website", "lead_capture", "data_collection"]));
+    expect(parsed.brief.requestedCapabilities).toEqual([
+      "website",
+      "lead_capture",
+      "data_collection",
+    ]);
+  });
+
+  it("catalogue formations administré : shared public sans owner ni profil inutile", () => {
+    const base = site(["website", "data_collection"]);
+    const data = {
+      ...base,
+      framing: {
+        ...base.framing,
+        resourceIntents: [{ ref: "formations", kind: "model", label: "Formations" }],
+        decisions: [
+          { kind: "set_model_ownership", modelRef: "formations", ownershipPolicy: "shared" },
+        ],
+      },
+    };
+    const parsed = parse(data);
+    expect(parsed.framing.decisions).toEqual(
+      expect.arrayContaining([
+        { kind: "set_identification_mode", surface: "page", identificationMode: "anonymous" },
+        { kind: "set_model_ownership", modelRef: "formations", ownershipPolicy: "shared" },
+      ]),
+    );
+    const readiness = computeCreationReadiness(parsed, parsed.framing.resourceIntents);
+    expect(readiness.canConfirm, JSON.stringify(readiness)).toBe(true);
+    expect(readiness.contradictions).toEqual([]);
+    expect(readiness.missing).toEqual([]);
+    expect(JSON.stringify(parsed.framing.decisions)).not.toContain('"owner"');
+    expect(JSON.stringify(parsed.framing.decisions)).not.toContain("set_profile_model");
+    expect(JSON.stringify(parsed.framing.decisions)).not.toContain("set_registration_policy");
+  });
+
+  it("fiches propres à chaque client : owner exige identification, registration et profil cohérents", () => {
+    const base = site(["website", "data_collection"]);
+    const framed = {
+      ...base,
+      framing: {
+        ...base.framing,
+        criteria: { ...base.framing.criteria, identificationMode: "registered" },
+        resourceIntents: [
+          { ref: "commandes", kind: "model", label: "Commandes" },
+          { ref: "profil", kind: "model", label: "Profil" },
+        ],
+        decisions: [
+          {
+            kind: "set_identification_mode" as const,
+            surface: "page" as const,
+            identificationMode: "registered" as const,
+          },
+          {
+            kind: "set_registration_policy" as const,
+            approvalRequired: true,
+            twoFactorRequired: true,
+          },
+          { kind: "set_profile_model" as const, modelRef: "profil" },
+          {
+            kind: "set_model_ownership" as const,
+            modelRef: "commandes",
+            ownershipPolicy: "owner" as const,
+          },
+          {
+            kind: "set_model_ownership" as const,
+            modelRef: "profil",
+            ownershipPolicy: "shared" as const,
+          },
+        ],
+      },
+    };
+    const parsed = parse(framed);
+    const readiness = computeCreationReadiness(parsed, parsed.framing.resourceIntents);
+    expect(readiness.canConfirm, JSON.stringify(readiness)).toBe(true);
+    expect(readiness.contradictions).toEqual([]);
+
+    const invalid = {
+      ...framed,
+      framing: {
+        ...framed.framing,
+        decisions: framed.framing.decisions.filter(
+          (decision) => decision.kind !== "set_registration_policy",
+        ),
+      },
+    };
+    const rejected = parseProjectFramingOutput(invalid, inventory);
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok)
+      expect(rejected.errors).toContain("framing.decisions.decision.registration_missing");
+  });
 });
 
 it("L3 — une transmission exige la collecte et une décision shared explicite", () => {

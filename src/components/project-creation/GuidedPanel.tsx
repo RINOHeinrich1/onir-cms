@@ -1,5 +1,13 @@
 "use client";
 import { type ReactNode, useId, useState } from "react";
+import {
+  type DecisionGuidanceAction,
+  decisionGuidanceFor,
+} from "@/application/use-cases/project-creation/decision-guidance";
+import type {
+  CreationReadinessStatus,
+  RequirementGap,
+} from "@/domain/project-bundle/creation-requirements";
 import type { CreationState } from "./ProjectCreationWizard";
 
 const labels = [
@@ -17,12 +25,14 @@ export function GuidedPanel({
   pending,
   show,
   close,
+  onAction,
 }: {
   state: CreationState | null;
   journal: ReactNode;
   pending: boolean;
   show: boolean;
   close: () => void;
+  onAction?: (action: DecisionGuidanceAction, parameter?: string) => void;
 }) {
   const [index, setIndex] = useState(0);
   const id = useId();
@@ -46,6 +56,11 @@ export function GuidedPanel({
     otp: "Vérification par code",
     registered: "Compte obligatoire",
   };
+  const readiness = state?.readiness ?? null;
+  const readinessStatus: CreationReadinessStatus | null = readiness?.status ?? null;
+  const readinessGaps: readonly RequirementGap[] = readiness
+    ? [...readiness.contradictions, ...readiness.missing]
+    : [];
   const status = pending
     ? "Préparation en cours…"
     : state?.project
@@ -54,19 +69,29 @@ export function GuidedPanel({
         ? "Prêt à créer"
         : state?.plan
           ? "Choix à confirmer"
-          : summary?.blockers.length
+          : readinessStatus === "contradiction"
             ? "À corriger"
-            : summary
-              ? "Vérification du plan nécessaire"
-              : revision?.status === "confirmed"
-                ? "Besoin confirmé"
-                : framing?.feasibility === "unsupported"
-                  ? "À reformuler"
-                  : framing?.openQuestions.length
-                    ? "À compléter"
-                    : revision
-                      ? "À confirmer"
-                      : "À décrire";
+            : readinessStatus === "needs_information"
+              ? "À compléter"
+              : readinessStatus === "ready_to_confirm"
+                ? "Prêt à vérifier"
+                : readinessStatus === "ready_to_prepare"
+                  ? "Prêt à préparer"
+                  : readinessStatus === "blocked"
+                    ? "À reformuler"
+                    : summary?.blockers.length
+                      ? "À corriger"
+                      : summary
+                        ? "Vérification du plan nécessaire"
+                        : revision?.status === "confirmed"
+                          ? "Besoin confirmé"
+                          : framing?.feasibility === "unsupported"
+                            ? "À reformuler"
+                            : framing?.openQuestions.length
+                              ? "À compléter"
+                              : revision
+                                ? "À confirmer"
+                                : "À décrire";
   const values = [revision?.brief.objective, revision?.brief.audience];
   const list = (items: readonly string[], empty: string) =>
     items.length ? (
@@ -138,6 +163,44 @@ export function GuidedPanel({
         </button>
       </div>
       <p role="status">{status}</p>
+      {readinessGaps.length > 0 ? (
+        <section className="guide-readiness" aria-label="Points de cadrage">
+          {readinessGaps
+            .filter(
+              (gap, index, all) =>
+                all.findIndex(
+                  (candidate) =>
+                    candidate.code === gap.code && candidate.parameter === gap.parameter,
+                ) === index,
+            )
+            .map((gap) => {
+              const byCode = decisionGuidanceFor(gap.code);
+              const guidance =
+                byCode.code === "generic"
+                  ? decisionGuidanceFor(gap.legacyErrorCodes[0] ?? "")
+                  : byCode;
+              return (
+                <div key={`${gap.code}:${gap.parameter ?? ""}`} className="project-ai-field">
+                  <strong>{guidance.title}</strong>
+                  <p>{guidance.message}</p>
+                  <div className="project-ai-actions">
+                    {guidance.actions.map((action) => (
+                      <button
+                        key={action.code}
+                        type="button"
+                        className="btn ghost"
+                        disabled={pending}
+                        onClick={() => onAction?.(action, gap.parameter)}
+                      >
+                        {action.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+        </section>
+      ) : null}
       <div role="tablist" aria-label="Suivi du projet">
         {labels.map((label, i) => (
           <button

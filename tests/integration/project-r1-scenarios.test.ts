@@ -34,6 +34,7 @@ import {
 import { readProjectHistory } from "@/application/use-cases/project-creation/project-history";
 import type { BusinessViewPlan } from "@/domain/business-views/dsl";
 import { mimeByExtension, validateTemplateManifest } from "@/domain/entities/visual-template";
+import { computeCreationReadiness } from "@/domain/project-bundle/creation-requirements";
 import { sessionSecret } from "@/infrastructure/config/app-secrets";
 import { pgAiProviderModelRepository } from "@/infrastructure/db/ai-model-repository";
 import { pgAiProviderRepository } from "@/infrastructure/db/ai-provider-repository";
@@ -1273,7 +1274,13 @@ describe("R1 — moteur de composition de bout en bout", () => {
     const confirmed = await frameAndConfirm(
       fixture,
       framingOutput({
-        capabilities: ["website", "business_models", "lead_capture", "business_views"],
+        capabilities: [
+          "website",
+          "business_models",
+          "lead_capture",
+          "data_collection",
+          "business_views",
+        ],
         identificationMode: "anonymous",
         requiredContracts: [
           { key: "gallery", version: 1, provider: "fiche_model" },
@@ -1328,6 +1335,15 @@ describe("R1 — moteur de composition de bout en bout", () => {
       },
     );
     expect(generated.status, JSON.stringify(generated.coverage)).toBe("spec_valid");
+    expect(
+      generated.coverage.capabilities.filter((entry) => entry.capability === "data_collection"),
+    ).toEqual([{ capability: "data_collection", covered: true, reason: null }]);
+    expect(
+      generated.coverage.capabilities.filter((entry) => entry.capability === "lead_capture"),
+    ).toEqual([]);
+    expect(
+      generated.coverage.evidence?.filter((entry) => entry.capability === "data_collection"),
+    ).toHaveLength(1);
     // Paramètre omis : la valeur par défaut du manifeste s'applique côté serveur.
     expect(generated.bundle?.spec.project.channels.page.params).toMatchObject({
       title: "A2DM Formation",
@@ -3447,5 +3463,173 @@ describe("R1 — moteur de composition de bout en bout", () => {
         (d) => d.subject.kind === "template" && d.state !== "automatic" && d.state !== "selected",
       ) || JSON.stringify(first.draft.decisions).includes("template"),
     ).toBe(true);
+  });
+});
+
+describe("V1 — readiness serveur, guidance et parité", () => {
+  it("catalogue public shared sans owner : readiness prête, confirmée, parité serveur/domaine", async () => {
+    const fixture = await makeFixture();
+    const deps = orchestratorDependencies();
+    await seedTemplate({
+      org: fixture.org,
+      key: "v1-public-catalogue",
+      capabilities: ["messages", "theme"],
+      identificationModes: ["anonymous", "contact"],
+    });
+    requests = [];
+    const output = framingOutput({
+      capabilities: ["website", "business_models", "lead_capture", "data_collection"],
+      identificationMode: "anonymous",
+      resourceIntents: [{ ref: "formations", kind: "model", label: "Formations" }],
+      decisions: [
+        { kind: "set_model_ownership", modelRef: "formations", ownershipPolicy: "shared" },
+      ],
+    });
+    output.brief.orientation = "website";
+    output.framing.orientations = ["website"];
+    output.framing.criteria.requiredCapabilities = ["theme"];
+    handler = respond(output, 100, 60, 40);
+    const created = await createProjectCreation(
+      deps,
+      fixture.actor,
+      fixture.session,
+      {
+        request: "Catalogue public de formations administré par l'entreprise",
+        orientation: "website",
+      },
+      "v1-public-catalogue-01",
+    );
+    expect(created.revision).not.toBeNull();
+    expect(created.readiness).not.toBeNull();
+    expect(created.readiness).toMatchObject({
+      status: "ready_to_confirm",
+      canConfirm: true,
+      canPrepare: false,
+      contradictions: [],
+      missing: [],
+    });
+    expect(JSON.stringify(created.revision?.framing.decisions)).not.toContain('"owner"');
+    const expected = computeCreationReadiness(
+      {
+        brief: created.revision!.brief,
+        framing: created.revision!.framing,
+        acceptedDeferred: created.revision!.acceptedDeferred,
+        revision: { status: created.revision!.status },
+      },
+      created.revision!.framing.resourceIntents,
+    );
+    expect(created.readiness).toEqual(expected);
+    const confirmed = await confirmProjectCreation(deps, fixture.actor, created.flowId, {
+      expectedState: created.stateToken,
+      revisionId: created.revision!.id,
+      expectedRevision: created.revision!.number,
+    });
+    expect(confirmed.status).toBe("confirmed");
+    expect(confirmed.readiness).toMatchObject({
+      status: "ready_to_prepare",
+      canConfirm: true,
+      canPrepare: true,
+    });
+    const read = await getProjectCreation(deps, fixture.actor, created.flowId, fixture.session.id);
+    expect(read.readiness).toEqual(confirmed.readiness);
+    expect(requests).toHaveLength(1);
+  });
+
+  it("owner + registered valide : readiness prête puis préparable sans appel IA supplémentaire", async () => {
+    const fixture = await makeFixture();
+    const deps = orchestratorDependencies();
+    await seedTemplate({
+      org: fixture.org,
+      key: "v1-owner-registered",
+      capabilities: ["messages", "theme", "modelForm"],
+      identificationModes: ["registered"],
+    });
+    requests = [];
+    const output = framingOutput({
+      capabilities: ["assistant", "data_collection", "registered_users"],
+      identificationMode: "registered",
+      resourceIntents: [
+        { ref: "commandes", kind: "model", label: "Commandes" },
+        { ref: "profil", kind: "model", label: "Profil" },
+      ],
+      decisions: [
+        { kind: "set_identification_mode", surface: "page", identificationMode: "registered" },
+        { kind: "set_registration_policy", approvalRequired: true, twoFactorRequired: true },
+        { kind: "set_profile_model", modelRef: "profil" },
+        { kind: "set_model_ownership", modelRef: "commandes", ownershipPolicy: "owner" },
+        { kind: "set_model_ownership", modelRef: "profil", ownershipPolicy: "shared" },
+      ],
+    });
+    handler = respond(output, 100, 60, 40);
+    const created = await createProjectCreation(
+      deps,
+      fixture.actor,
+      fixture.session,
+      { request: "Espace client avec commandes privées par utilisateur" },
+      "v1-owner-registered-01",
+    );
+    expect(created.readiness).toMatchObject({
+      status: "ready_to_confirm",
+      canConfirm: true,
+      contradictions: [],
+      missing: [],
+    });
+    const confirmed = await confirmProjectCreation(deps, fixture.actor, created.flowId, {
+      expectedState: created.stateToken,
+      revisionId: created.revision!.id,
+      expectedRevision: created.revision!.number,
+    });
+    expect(confirmed.readiness?.canPrepare).toBe(true);
+    expect(requests).toHaveLength(1);
+  });
+
+  it("confirmation d'une révision legacy contradictoire : message compréhensible sans code technique", async () => {
+    const fixture = await makeFixture();
+    requests = [];
+    const output = framingOutput({
+      capabilities: ["assistant", "data_collection"],
+      identificationMode: "anonymous",
+      resourceIntents: [{ ref: "formations", kind: "model", label: "Formations" }],
+      decisions: [
+        { kind: "set_identification_mode", surface: "page", identificationMode: "anonymous" },
+        { kind: "set_model_ownership", modelRef: "formations", ownershipPolicy: "shared" },
+      ],
+    });
+    handler = respond(output, 90, 50, 40);
+    const deps = pgProjectFramingDependencies(runtime);
+    const framed = await frameProjectBrief(deps, fixture.actor, {
+      sessionId: fixture.sessionId,
+      request: "Catalogue public conflictuel synthétique",
+      target: fixture.target,
+    });
+    // Révision legacy enregistrée avec owner + page anonyme : lisible, non confirmable.
+    await owner.query(
+      `UPDATE project_creation_revisions
+          SET framing = jsonb_set(framing, '{decisions}', $1::jsonb),
+              decisions = $1::jsonb
+        WHERE organization_id=$2 AND id=$3`,
+      [
+        JSON.stringify([
+          { kind: "set_identification_mode", surface: "page", identificationMode: "anonymous" },
+          { kind: "set_model_ownership", modelRef: "formations", ownershipPolicy: "owner" },
+        ]),
+        fixture.org,
+        framed.revision.id,
+      ],
+    );
+    let message = "";
+    try {
+      await confirmProjectCreationRevision(deps, fixture.actor, {
+        sessionId: fixture.sessionId,
+        revisionId: framed.revision.id,
+        expectedRevision: framed.revision.revisionNumber,
+      });
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    expect(message).toContain("Catalogue public ou espace privé");
+    expect(message).not.toContain("decision.owner_requires_registered_page");
+    expect(message).not.toContain("decision.");
+    expect(requests).toHaveLength(1);
   });
 });

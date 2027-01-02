@@ -3,8 +3,17 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  type DecisionGuidanceAction,
+  decisionGuidanceFor,
+} from "@/application/use-cases/project-creation/decision-guidance";
 import type { RepairFailureAnalysis } from "@/domain/project-ai-repair";
 import { VISUAL_NOTE } from "@/domain/project-bundle/creation-capabilities";
+import type {
+  CreationReadiness,
+  CreationReadinessStatus,
+  RequirementGap,
+} from "@/domain/project-bundle/creation-requirements";
 import { GUIDED_MESSAGE, type GuidedDraft } from "@/domain/project-bundle/guided-creation";
 import type { MonitoringSummary } from "@/domain/project-bundle/project-monitoring";
 import type { ProgressAction } from "@/domain/project-creation-progress";
@@ -64,6 +73,7 @@ export type CreationState = {
   status: string;
   request: string;
   useExistingResources: boolean;
+  readiness?: CreationReadiness | null;
   revision: null | {
     id: string;
     number: number;
@@ -698,12 +708,61 @@ export function ProjectCreationWizard({
   const revision = state?.revision;
   const framing = revision?.framing;
   const partial = framing?.feasibility === "partial";
+  const serverReadiness = state?.readiness ?? null;
+  const readiness: CreationReadiness | null =
+    serverReadiness !== null &&
+    partial &&
+    acceptedDeferred &&
+    serverReadiness.requiresDeferredAcceptance
+      ? (() => {
+          const missing = serverReadiness.missing.filter(
+            (gap) => gap.code !== "requirement.deferred_acceptance",
+          );
+          const canConfirm =
+            serverReadiness.status !== "blocked" &&
+            serverReadiness.contradictions.length === 0 &&
+            serverReadiness.openQuestions === 0 &&
+            missing.length === 0;
+          return {
+            ...serverReadiness,
+            missing,
+            canConfirm,
+            next:
+              serverReadiness.next?.code === "requirement.deferred_acceptance"
+                ? (serverReadiness.contradictions[0] ?? missing[0] ?? null)
+                : serverReadiness.next,
+            status:
+              canConfirm && serverReadiness.status === "needs_information"
+                ? "ready_to_confirm"
+                : serverReadiness.status,
+          };
+        })()
+      : serverReadiness;
+  const readinessStatus: CreationReadinessStatus | null = readiness?.status ?? null;
+  const readinessGaps: readonly RequirementGap[] = readiness
+    ? [...readiness.contradictions, ...readiness.missing]
+    : [];
   const canConfirm =
-    revision !== null &&
-    revision !== undefined &&
-    revision.status === "proposed" &&
-    (framing?.openQuestions.length ?? 0) === 0 &&
-    (!partial || acceptedDeferred);
+    readiness !== null
+      ? readiness.canConfirm
+      : revision !== null &&
+        revision !== undefined &&
+        revision.status === "proposed" &&
+        (framing?.openQuestions.length ?? 0) === 0 &&
+        (!partial || acceptedDeferred);
+  const canPrepare = readiness !== null ? readiness.canPrepare : revision?.status === "confirmed";
+  function applyGuidanceAction(action: DecisionGuidanceAction, parameter?: string): void {
+    if (action.code === "decision.accept_deferred") {
+      setAcceptedDeferred(true);
+      return;
+    }
+    if (action.code === "decision.answer_question" && parameter !== undefined && parameter !== "") {
+      setViewStep("prepare");
+      document.getElementById(`project-ai-answer-${parameter}`)?.focus();
+      return;
+    }
+    setAnswers((current) => ({ ...current, [GUIDED_MESSAGE]: action.label }));
+  }
 
   const presentation = revision?.guided?.presentation;
   const renderings = revision ? (
@@ -891,6 +950,7 @@ export function ProjectCreationWizard({
             pending={loading}
             show={panel}
             close={() => setPanel(false)}
+            onAction={applyGuidanceAction}
           />
         ) : (
           <>
@@ -1357,13 +1417,65 @@ export function ProjectCreationWizard({
                   )}
                 </section>
               )}
+              {readiness !== null && readinessGaps.length > 0 ? (
+                <section
+                  className="project-ai-card project-ai-readiness"
+                  aria-labelledby="project-ai-readiness-title"
+                  data-readiness-status={readinessStatus ?? "needs_information"}
+                >
+                  <h2 id="project-ai-readiness-title">
+                    {readinessStatus === "contradiction" ? "À corriger" : "À compléter"}
+                  </h2>
+                  {readinessGaps
+                    .filter(
+                      (gap, index, all) =>
+                        all.findIndex(
+                          (candidate) =>
+                            candidate.code === gap.code && candidate.parameter === gap.parameter,
+                        ) === index,
+                    )
+                    .map((gap) => {
+                      const byCode = decisionGuidanceFor(gap.code);
+                      const guidance =
+                        byCode.code === "generic"
+                          ? decisionGuidanceFor(gap.legacyErrorCodes[0] ?? "")
+                          : byCode;
+                      return (
+                        <div
+                          key={`${gap.code}:${gap.parameter ?? ""}`}
+                          className="project-ai-field"
+                        >
+                          <strong>{guidance.title}</strong>
+                          <p>{guidance.message}</p>
+                          <div className="project-ai-actions">
+                            {guidance.actions.map((action) => (
+                              <button
+                                key={action.code}
+                                type="button"
+                                className="btn ghost"
+                                disabled={loading}
+                                onClick={() => applyGuidanceAction(action, gap.parameter)}
+                              >
+                                {action.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                </section>
+              ) : null}
               {framing.feasibility === "unsupported" ? (
                 <button type="button" className="btn" onClick={resetToDescribe}>
                   Réécrire mon besoin
                 </button>
               ) : framing.openQuestions.length === 0 && revision.status === "proposed" ? (
                 <section className="project-ai-card" aria-labelledby="project-ai-confirm-title">
-                  <h2 id="project-ai-confirm-title">Confirmer le cadrage</h2>
+                  <h2 id="project-ai-confirm-title">
+                    {readinessStatus === "ready_to_confirm"
+                      ? "Prêt à vérifier"
+                      : "Confirmer le cadrage"}
+                  </h2>
                   {framing.transferModelRef && (
                     <p>
                       Après validation de «{" "}
@@ -1454,7 +1566,7 @@ export function ProjectCreationWizard({
                       <button
                         className="btn"
                         type="button"
-                        disabled={loading}
+                        disabled={loading || !canPrepare}
                         onClick={() =>
                           state.composition?.rendering === "template"
                             ? void composeAndPrepare(undefined, true)
@@ -1476,9 +1588,7 @@ export function ProjectCreationWizard({
                       <button
                         type="button"
                         className="btn"
-                        disabled={
-                          loading || selectedRendering === null || revision.status !== "confirmed"
-                        }
+                        disabled={loading || selectedRendering === null || !canPrepare}
                         onClick={() => void composeAndPrepare()}
                       >
                         {matchesComposition
@@ -1487,9 +1597,7 @@ export function ProjectCreationWizard({
                             ? "Vérifier cette présentation sans appel IA"
                             : "Préparer mon projet"}
                       </button>
-                      {revision.status !== "confirmed" ? (
-                        <span>Confirmez d’abord le cadrage à l’étape B.</span>
-                      ) : null}
+                      {!canPrepare ? <span>Confirmez d’abord le cadrage à l’étape B.</span> : null}
                       <button
                         type="button"
                         className="btn ghost"

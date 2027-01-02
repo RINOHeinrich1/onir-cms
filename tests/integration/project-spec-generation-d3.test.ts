@@ -1681,7 +1681,7 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     expect(result.coverage.evidence).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          capability: "lead_capture",
+          capability: "data_collection",
           surface: "page",
           resourceRefs: ["demandes"],
         }),
@@ -1810,7 +1810,6 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     const input = generationInput(fixture, key);
     const prior = await generateProjectSpec(deps, fixture.actor, input);
     expect(prior.coverage.capabilities.filter((c) => !c.covered).map((c) => c.reason)).toEqual([
-      "collection_target_required",
       "collection_target_required",
     ]);
     expect(requests).toHaveLength(1);
@@ -3081,10 +3080,25 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     openQuestions: unknown[] = [],
   ): { brief: Record<string, unknown>; framing: Record<string, unknown> } {
     const base = decisionFraming(openQuestions);
+    const pageMode = decisions.find(
+      (decision) =>
+        decision !== null &&
+        typeof decision === "object" &&
+        (decision as { kind?: unknown }).kind === "set_identification_mode" &&
+        (decision as { surface?: unknown }).surface === "page",
+    ) as { identificationMode?: string } | undefined;
     return {
       brief: base.brief as Record<string, unknown>,
       framing: {
         ...base.framing,
+        ...(pageMode?.identificationMode === undefined
+          ? {}
+          : {
+              criteria: {
+                ...(base.framing.criteria as Record<string, unknown>),
+                identificationMode: pageMode.identificationMode,
+              },
+            }),
         decisions: [...(base.framing.decisions as unknown[]), ...decisions],
       },
     };
@@ -4424,6 +4438,9 @@ describe("UI05-D3 — génération de ProjectSpec v1", () => {
     expect(blocked.bundle).not.toBeNull();
     expect(
       blocked.coverage.blocking.some((gap) => gap.code === "decision_ownership_contradiction"),
+    ).toBe(true);
+    expect(
+      blocked.coverage.blocking.some((gap) => gap.code === "decision_spec_ownership_mismatch"),
     ).toBe(true);
     expect(
       blocked.bundle?.spec.dependencies.models.find((m) => m.ref === "produits")?.ownershipPolicy,
