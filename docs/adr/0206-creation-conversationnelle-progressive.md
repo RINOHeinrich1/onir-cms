@@ -242,3 +242,21 @@ Le contrôle de présentation décide déjà si un rendu natif accepte les contr
 - Reprendre un plan après changement de session. Refuser l’ancien jeton et conserver la préparation. Comparer les consommations du cadrage et de la composition aux totaux D1. Vérifier les refus hors acteur, organisation et permissions.
 - Pour la transmission de L3, exporter le projet, importer dans une autre organisation avec une destination fournie séparément puis réexporter. Les deux adresses restent absentes des fichiers. La cible et le webhook restent inactifs et les champs sélectionnés sont conservés.
 - Rejouer les protections des fiches privées, de l’inscription, des paramètres réservés et de la transaction idempotente. La recette globale par le responsable produit reste distincte des contrôles automatiques. Ne déclarer la clôture qu’après les preuves correspondantes.
+
+## 15. Backoffice central et collecte unique — note V1
+
+### Rôles d’administration et de propriété
+
+L’administration centrale d’ONIR-CMS (backoffice) gère les fiches et modèles pour l’équipe autorisée. Elle ne nécessite ni compte visiteur public ni modèle `owner`. L’espace public ou visiteur consulte et collecte sans propriété individuelle. Un espace individuel `owner` n’est proposé que si l’utilisateur demande que chaque personne possède ses propres fiches.
+
+Règle métier : « Un catalogue administré par l’entreprise dans le backoffice reste `shared` et peut être affiché publiquement ; ne propose `owner` que sur demande explicite de données propres à chaque utilisateur. » Un site public n’impose donc jamais `owner` + `registered` + profil par défaut.
+
+### Collecte fonctionnelle unique
+
+`lead_capture` et `data_collection` désignent une seule et même intention fonctionnelle de collecte. La forme canonique interne est `data_collection` ; `lead_capture` reste un alias legacy lisible dans les briefs et révisions déjà enregistrés. Le serveur n’émet qu’une seule obligation, un seul diagnostic de couverture et une seule preuve, avec la même destination. Le canal est choisi une seule fois : formulaire natif `modelForm` pour un formulaire visuel explicitement demandé, conversation `messages` avec `assistant`/`public_chat` sans `modelForm` pour une collecte conversationnelle.
+
+### Note d’implémentation V1 et limites
+
+V1 met en œuvre la source de vérité des décisions structurées (T1), le backoffice central et la collecte unifiée (T4) ainsi que le référentiel de complétude serveur et les actions compréhensibles (T2). `criteria` et le `ProjectSpec` sont des projections vérifiées ; les contradictions sont détectées dès la proposition, la sélection, la réponse libre et la confirmation. Les anciennes révisions restent lisibles via le fallback de lecture sans réécriture ni migration SQL.
+
+Limites : T3 (réponses libres en patchs ciblés), T5 (extension des décisions métier) et T6 (qualification globale) ne sont pas commencés. Le contrat `onir.project-bundle` v1, les droits/RLS, `registered`/`owner`/2FA, la comptabilité D1, l’idempotence et le pipeline de commit restent inchangés. Matrice d’audit couverte par V1 : I01, I03, I04, I05, I06, I08, I11, I12, I13, I14 traités dans leur périmètre V1 ; ADR-0206 n’est pas déclaré entièrement implémenté.

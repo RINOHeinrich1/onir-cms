@@ -171,7 +171,7 @@ describe("F6 · contexte template et couverture métier", () => {
     expect(coverage.complete).toBe(true);
     expect(coverage.capabilities).toEqual(
       expect.arrayContaining([
-        { capability: "lead_capture", covered: true, reason: null },
+        { capability: "data_collection", covered: true, reason: null },
         { capability: "business_models", covered: true, reason: null },
         { capability: "business_views", covered: true, reason: null },
         { capability: "assistant", covered: true, reason: null },
@@ -181,7 +181,9 @@ describe("F6 · contexte template et couverture métier", () => {
       { key: "gallery", version: 1, provider: "fiche_model", bound: true, via: "fiche-model-1" },
       { key: "sessions", version: 1, provider: "business_view", bound: true, via: "view-1" },
     ]);
-    expect(coverage.evidence?.find((entry) => entry.capability === "lead_capture")).toMatchObject({
+    expect(
+      coverage.evidence?.find((entry) => entry.capability === "data_collection"),
+    ).toMatchObject({
       surface: "page",
       resourceRefs: ["demandes"],
       contracts: ["fiche_model:gallery@1", "business_view:sessions@1"],
@@ -212,8 +214,8 @@ describe("F6 · contexte template et couverture métier", () => {
     });
     expect(collectWithoutForm.complete).toBe(false);
     expect(
-      collectWithoutForm.capabilities.find((entry) => entry.capability === "lead_capture"),
-    ).toEqual({ capability: "lead_capture", covered: false, reason: "template_form_missing" });
+      collectWithoutForm.capabilities.find((entry) => entry.capability === "data_collection"),
+    ).toEqual({ capability: "data_collection", covered: false, reason: "template_form_missing" });
     expect(
       coverageGapCategory(
         collectWithoutForm.blocking.find((gap) => gap.code === "capability_not_covered")!,
@@ -259,9 +261,9 @@ describe("F6 · contexte template et couverture métier", () => {
       manifest: m,
     });
     expect(coverage.complete).toBe(true);
-    expect(coverage.evidence.find((e) => e.capability === "lead_capture")?.resourceRefs).toEqual([
-      "demandes",
-    ]);
+    expect(coverage.evidence.find((e) => e.capability === "data_collection")?.resourceRefs).toEqual(
+      ["demandes"],
+    );
     const { collectionModelKeys: _keys, ...project } = draft.project;
     const unresolved = evaluateProjectSpecCoverage({
       framing,
@@ -361,6 +363,62 @@ describe("F6 · contexte template et couverture métier", () => {
         "gallery-and-collect",
       ),
     ).toThrow();
+  });
+
+  it("unifie lead_capture et data_collection en une seule obligation, diagnostic et preuve", () => {
+    const mode = "gallery-only";
+    const draft = parseDraft(
+      a2dmDraft({ galleryBinding: true, sessionsView: false, collectModel: true }),
+      mode,
+    );
+    const framing = framingFor(
+      ["website", "assistant", "public_chat", "lead_capture", "data_collection"],
+      mode,
+    );
+    (framing.framing as { resourceIntents: unknown }).resourceIntents =
+      framing.framing.resourceIntents.filter((intent) => intent.kind === "model");
+    expect(framing.brief.requestedCapabilities).toEqual([
+      "website",
+      "assistant",
+      "public_chat",
+      "lead_capture",
+      "data_collection",
+    ]);
+    const coverage = evaluateProjectSpecCoverage({
+      framing,
+      draft,
+      aliasToKey: new Map(),
+      manifest: manifest(mode),
+    });
+    const collections = coverage.capabilities.filter(
+      (entry) => entry.capability === "data_collection",
+    );
+    expect(collections).toEqual([{ capability: "data_collection", covered: true, reason: null }]);
+    expect(coverage.capabilities.filter((entry) => entry.capability === "lead_capture")).toEqual(
+      [],
+    );
+    expect(
+      coverage.evidence.filter((entry) => entry.capability === "data_collection"),
+    ).toHaveLength(1);
+    expect(coverage.complete).toBe(true);
+    // Collecte conversationnelle sans modelForm : aucune exigence de formulaire.
+    expect(coverage.blocking.filter((gap) => gap.path.includes("/capabilities/"))).toEqual([]);
+
+    // Un formulaire visuel explicitement demandé exige modelForm une seule fois.
+    framing.framing.criteria.requiredCapabilities.push("modelForm");
+    const blocked = evaluateProjectSpecCoverage({
+      framing,
+      draft,
+      aliasToKey: new Map(),
+      manifest: manifest(mode),
+    });
+    expect(blocked.capabilities.filter((entry) => entry.capability === "data_collection")).toEqual([
+      { capability: "data_collection", covered: false, reason: "template_form_missing" },
+    ]);
+    expect(
+      blocked.blocking.filter((gap) => gap.path === "/coverage/capabilities/data_collection"),
+    ).toHaveLength(1);
+    expect(blocked.blocking.filter((gap) => gap.path.includes("lead_capture"))).toEqual([]);
   });
 
   it("les paramètres absents conservent les défauts du manifeste pendant l'assemblage", () => {
@@ -487,21 +545,30 @@ describe("P0 — exigences communes au catalogue et à la composition", () => {
 });
 
 describe("L4 · parité des vérifications de rendu", () => {
-  it.each(["lead_capture", "data_collection"])("conserve le même destinataire pour %s", (cap) => {
-    const mode = "gallery-and-collect";
-    const draft = parseDraft(
-      a2dmDraft({ galleryBinding: true, sessionsView: true, collectModel: true }),
-      mode,
-    );
-    const result = evaluateProjectSpecCoverage({
-      draft,
-      framing: framingFor(["website", cap]),
-      manifest: manifest(mode),
-      aliasToKey: new Map(),
-    });
-    expect(result.capabilities.find((c) => c.capability === cap)?.covered).toBe(true);
-    expect(result.evidence?.find((e) => e.capability === cap)?.resourceRefs).toEqual(["demandes"]);
-  });
+  it.each(["lead_capture", "data_collection"])(
+    "conserve le même destinataire canonique pour %s",
+    (cap) => {
+      const mode = "gallery-and-collect";
+      const draft = parseDraft(
+        a2dmDraft({ galleryBinding: true, sessionsView: true, collectModel: true }),
+        mode,
+      );
+      const result = evaluateProjectSpecCoverage({
+        draft,
+        framing: framingFor(["website", cap]),
+        manifest: manifest(mode),
+        aliasToKey: new Map(),
+      });
+      expect(result.capabilities).toContainEqual({
+        capability: "data_collection",
+        covered: true,
+        reason: null,
+      });
+      expect(
+        result.evidence?.find((e) => e.capability === "data_collection")?.resourceRefs,
+      ).toEqual(["demandes"]);
+    },
+  );
   it("un contrat visuel demandé exclut le natif une seule fois sans régénération payante", () => {
     const draft = parseDraft(
       a2dmDraft({ galleryBinding: true, sessionsView: true, collectModel: true }),

@@ -21,6 +21,9 @@ Conduis un dialogue en français ou en malagasy, dans la langue du client. Ne po
 Assistant : clarifie la mission, le public, les sources si information, la destination si collecte.
 Site : clarifie les actions des visiteurs. Distingue présentation statique, catalogue actualisable et demandes. Le choix visuel se fait ensuite dans le catalogue.
 Suivi : clarifie l'indicateur, les données, l'accès et la restitution. Demande une règle de calcul seulement si ambiguë.
+Backoffice central ONIR-CMS : l'administration centrale des fiches et modèles par l'équipe autorisée ne nécessite ni compte visiteur public ni modèle owner. Un catalogue administré par l'entreprise reste shared et peut être affiché publiquement. Ne propose owner que sur demande explicite de fiches propres à chaque utilisateur, avec page registered, registration policy et profil shared cohérents ; n'impose jamais owner + registered + profil par défaut pour un site public.
+Collecte : une seule intention fonctionnelle de collecte (canonique data_collection ; lead_capture est un alias legacy lisible). Choisis une seule fois le canal (formulaire natif modelForm ou conversation messages) et les champs ; ne demande jamais deux fois la collecte.
+criteria.identificationMode est déduit de set_identification_mode : ne produis jamais de valeur contradictoire.
 Pour les options exigeant une réponse libre, omets options. Pour les boutons, fournis uniquement des décisions structurées applicables. Ne reporte jamais silencieusement un besoin explicite.`;
 
 function record(x: unknown): x is Record<string, unknown> {

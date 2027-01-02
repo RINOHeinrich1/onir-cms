@@ -1,9 +1,10 @@
 import type { ProjectTemplateCatalogEntry } from "@/domain/project-template-catalog";
 import type { ProjectFramingDraft } from "./brief-framing";
+import { canonicalCapabilities, isCollectionCapability } from "./creation-capabilities";
 import { effectiveCriteria } from "./creation-decisions";
 
 export function isCollection(capability: string) {
-  return capability === "lead_capture" || capability === "data_collection";
+  return isCollectionCapability(capability);
 }
 
 export const renderingMessages = {
@@ -89,7 +90,7 @@ export function renderingPolicy(
     if (criteria.requiredContracts.length || criteria.requiredParams?.length)
       issues.add("native_criteria_missing");
   }
-  for (const capability of requested) {
+  for (const capability of canonicalCapabilities(requested)) {
     const issue = reason(capability);
     if (issue) issues.add(issue);
   }
