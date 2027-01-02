@@ -23,6 +23,8 @@ const template = (
       },
     ],
     supportedUsecase: [...supportedUsecase],
+    capabilities: ["messages"],
+    identificationModes: ["contact", "anonymous"],
     shadowDom: "open",
     widget: null,
     disabled: false,

@@ -105,6 +105,7 @@ Prérequis : Node.js 22.12+ (LTS 22), npm. Le SDK 0.5.0 et le générateur 0.2.0
 ```ts
 type TemplateContext = {
   surface: "page" | "widget";
+  aiEnabled: boolean;
   host: { protocol: string; version: number };
   link: { type: "standard" | "specifique"; label: string; userStateEnabled: boolean };
   locale: string;
@@ -156,6 +157,38 @@ Capacités et données :
 | `account` | déconnexion, `state.account`, `actions.logoutAppUser()` | bouton de secours hôte |
 | `accountProfile` | `state.account.profileAvailable`, actions optionnelles de profil | formulaire/contrôle de secours hôte |
 | `accountSecurity` | `state.account.securityAvailable`, `actions.openAccountSecurity?.()` | contrôle de secours hôte |
+
+## Activation IA hôte (`ctx.aiEnabled`, ADR-0210)
+
+`ctx.aiEnabled` est un booléen **fourni par l’hôte**, en lecture seule, qui indique si les
+fonctionnalités IA du projet sont activées dans le backoffice ONIR-CMS. Ce n’est jamais un
+paramètre visuel du template : ne le déclarez pas dans `params`, ne le déduisez pas de la
+présence d’un fournisseur, de `messages` ou de l’orientation.
+
+- `ctx.aiEnabled === false` : le template doit masquer/désactiver toute UI et toute action IA
+  (section conversation, panneau de chat, bouton flottant, CTA/menu qui ouvrent le chat,
+  identité conversationnelle) et afficher son rendu site sans IA. N’appelez jamais
+  `submitIdentity`, `sendMessage`, `finish` ni une action IA dans ce mode.
+- `ctx.aiEnabled === true` : le Chat/Assistant peut être rendu uniquement si la capacité
+  requise (`messages`) est aussi présente.
+- `supportedUsecase` sert à proposer le template (`website`, `ai_assistant`,
+  `observability`) ; `capabilities` décrit ce que le template sait réellement rendre ;
+  `ctx.aiEnabled` vient du backoffice. Les trois notions sont distinctes.
+- Un template site-only (`supportedUsecase: ["website"]`, sans `messages`) n’affiche jamais
+  de chat IA. Un template hybride `["website", "ai_assistant"]` avec `messages` masque son
+  chat quand `ctx.aiEnabled === false`.
+
+```ts
+if (ctx.aiEnabled && ctx.capabilities.includes("messages")) {
+  // rendre le chat / l’assistant
+} else {
+  // rendre le site sans chat IA, sans appeler d’action de conversation
+}
+```
+
+Tests attendus : exécuter le rendu avec `aiEnabled: false` et vérifier qu’aucun chat/CTA chat
+n’est présent et qu’aucune action IA n’est appelée ; puis avec `aiEnabled: true` pour vérifier
+le comportement conversationnel existant.
 
 ## Recommandation de templates (ADR-0198)
 

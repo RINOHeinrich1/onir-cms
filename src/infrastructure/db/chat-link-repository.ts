@@ -50,6 +50,7 @@ type ChatLinkRow = {
   visual_template_config: unknown;
   visual_template_params: unknown;
   widget_config: unknown;
+  ai_enabled: boolean;
   ai_provider_id: string | null;
   ai_model: string | null;
   visit_count: number;
@@ -78,7 +79,7 @@ type ChannelRow = {
 };
 
 const COLUMNS =
-  "id, organization_id, label, type, surface, identification_mode, registration_requires_approval, registration_two_factor_required, profile_model_id, app_user_id, created_by, actif, expires_at, current_config_id, sources, confidentialite_id, user_state_enabled, visual_template_id, visual_template_version, visual_template_config, visual_template_params, widget_config, ai_provider_id, ai_model, visit_count, last_visit_at, max_fiches, max_tokens, token_reset_mode, token_reset_days, tokens_used, token_period_started_at, fiches_generated, created_at";
+  "id, organization_id, label, type, surface, identification_mode, registration_requires_approval, registration_two_factor_required, profile_model_id, app_user_id, created_by, actif, expires_at, current_config_id, sources, confidentialite_id, user_state_enabled, visual_template_id, visual_template_version, visual_template_config, visual_template_params, widget_config, ai_enabled, ai_provider_id, ai_model, visit_count, last_visit_at, max_fiches, max_tokens, token_reset_mode, token_reset_days, tokens_used, token_period_started_at, fiches_generated, created_at";
 
 const CHANNEL_COLUMNS =
   "link_id, channel, enabled, identification_mode, confidentialite_id, visual_template_id, visual_template_version, visual_template_config, visual_template_params, channel_config";
@@ -186,6 +187,7 @@ function toEntity(row: ChatLinkRow, channels: ChatLinkChannels): ChatLink {
     visualTemplateParams: summary.visualTemplateParams,
     widgetConfig: summary.widgetConfig,
     channels,
+    aiEnabled: row.ai_enabled === true,
     aiProviderId: row.ai_provider_id,
     aiModel: row.ai_model,
     visitCount: row.visit_count,
@@ -422,8 +424,8 @@ export function pgChatLinkRepository(pool: Pool): ChatLinkRepository {
       try {
         await client.query("BEGIN");
         const { rows } = await client.query<ChatLinkRow>(
-          `INSERT INTO chat_links (organization_id, token_hash, token_enc, label, type, surface, identification_mode, registration_requires_approval, registration_two_factor_required, profile_model_id, app_user_id, created_by, expires_at, sources, confidentialite_id, user_state_enabled, visual_template_id, visual_template_version, visual_template_config, visual_template_params, widget_config, ai_provider_id, ai_model, max_fiches, max_tokens, token_reset_mode, token_reset_days)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
+          `INSERT INTO chat_links (organization_id, token_hash, token_enc, label, type, surface, identification_mode, registration_requires_approval, registration_two_factor_required, profile_model_id, app_user_id, created_by, expires_at, sources, confidentialite_id, user_state_enabled, visual_template_id, visual_template_version, visual_template_config, visual_template_params, widget_config, ai_enabled, ai_provider_id, ai_model, max_fiches, max_tokens, token_reset_mode, token_reset_days)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)
            RETURNING ${COLUMNS}`,
           [
             organizationId,
@@ -447,6 +449,7 @@ export function pgChatLinkRepository(pool: Pool): ChatLinkRepository {
             JSON.stringify(summary.visualTemplateConfig),
             JSON.stringify(summary.visualTemplateParams),
             JSON.stringify(summary.widgetConfig),
+            input.aiEnabled !== false,
             input.aiProviderId ?? null,
             input.aiModel ?? null,
             input.maxFiches ?? null,
@@ -515,6 +518,7 @@ export function pgChatLinkRepository(pool: Pool): ChatLinkRepository {
         registrationRequiresApproval?: boolean;
         registrationTwoFactorRequired?: boolean;
         profileModelId?: string | null;
+        aiEnabled?: boolean;
         aiProviderId?: string | null;
         aiModel?: string | null;
         maxFiches?: number | null;
@@ -550,7 +554,7 @@ export function pgChatLinkRepository(pool: Pool): ChatLinkRepository {
       try {
         await client.query("BEGIN");
         const { rows } = await client.query<ChatLinkRow>(
-          `UPDATE chat_links SET label = $1, surface = $2, identification_mode = $3, expires_at = $4, sources = $5, confidentialite_id = $6, user_state_enabled = $7, visual_template_id = $8, visual_template_version = $9, visual_template_config = $10, visual_template_params = $11, widget_config = $12, ai_provider_id = $13, ai_model = $14, max_fiches = $15, max_tokens = $16, token_reset_mode = $17, token_reset_days = $18, actif = $19, registration_requires_approval = $20, registration_two_factor_required = COALESCE($21,registration_two_factor_required), profile_model_id = $22
+          `UPDATE chat_links SET label = $1, surface = $2, identification_mode = $3, expires_at = $4, sources = $5, confidentialite_id = $6, user_state_enabled = $7, visual_template_id = $8, visual_template_version = $9, visual_template_config = $10, visual_template_params = $11, widget_config = $12, ai_provider_id = $13, ai_model = $14, max_fiches = $15, max_tokens = $16, token_reset_mode = $17, token_reset_days = $18, actif = $19, registration_requires_approval = $20, registration_two_factor_required = COALESCE($21,registration_two_factor_required), profile_model_id = $22, ai_enabled = $25
             WHERE organization_id = $23 AND id = $24
             RETURNING ${COLUMNS}`,
           [
@@ -580,6 +584,7 @@ export function pgChatLinkRepository(pool: Pool): ChatLinkRepository {
               : patch.profileModelId,
             organizationId,
             id,
+            patch.aiEnabled === undefined ? existingRow.ai_enabled : patch.aiEnabled,
           ],
         );
         const row = rows[0];

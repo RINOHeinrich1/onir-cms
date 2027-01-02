@@ -687,7 +687,8 @@ class ImmersiveTemplate extends HTMLElement {
 
   /** Affiche le sas (phase `identity`) ; sinon salle 3D (sas sauté si `chat` d'emblée). */
   #renderPhase() {
-    const chat = (this.#host?.phase ?? "identity") === "chat";
+    const aiDisabled = this.#host?.aiEnabled === false;
+    const chat = aiDisabled || (this.#host?.phase ?? "identity") === "chat";
     this.#machine.send("HOST_PHASE", { phase: chat ? "chat" : "identity" });
     if (!chat) {
       const saved = this.#loadIdentity();
@@ -789,6 +790,7 @@ class ImmersiveTemplate extends HTMLElement {
     this.#discussionUI = createDiscussionUI({
       root: this.#root,
       board: this.#boardUI,
+      aiEnabled: this.#host?.aiEnabled !== false,
       onDiscuss: () => this.#enterDiscussion(),
       onAlbum: () => this.#enterBook(),
       onLibrary: () => this.#openLibrary(),
@@ -814,6 +816,7 @@ class ImmersiveTemplate extends HTMLElement {
   #buildOutsideActions() {
     this.#outsideUI = createOutsideActions({
       root: this.#root,
+      aiEnabled: this.#host?.aiEnabled !== false,
       onDiscuss: () => this.#enterFromOutside("discussion"),
       onAlbum: () => this.#enterFromOutside("book"),
       onLibrary: () => this.#enterFromOutside("library"),
@@ -822,6 +825,7 @@ class ImmersiveTemplate extends HTMLElement {
 
   /** Action demandée DEHORS : on ENTRE (porte + travelling) puis on ouvre la vue demandée. */
   #enterFromOutside(target) {
+    if (target === "discussion" && this.#host?.aiEnabled === false) return;
     if (this.#nav().entered || this.#nav().door === "opening") return;
     this.#pendingEnter = target;
     this.#goInside();
@@ -900,6 +904,7 @@ class ImmersiveTemplate extends HTMLElement {
   }
 
   #enterDiscussion() {
+    if (this.#host?.aiEnabled === false) return;
     if (this.#sceneView() === "discussion") return;
     this.#diag("clic « Discuter » reçu");
     this.#machine.send("OPEN_DISCUSSION");

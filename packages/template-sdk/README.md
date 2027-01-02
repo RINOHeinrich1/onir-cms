@@ -252,6 +252,14 @@ proposition des templates : `website` → `website`, `assistant` → `ai_assista
 `business-monitoring` → `observability`. Toute modification du manifeste impose
 une nouvelle version, un nouveau package et une réimportation.
 
+### `ctx.aiEnabled` (ADR-0210)
+
+Le contexte fournit toujours `aiEnabled: boolean` (lecture seule, réglage backoffice du projet).
+Quand il vaut `false`, le template masque son chat/assistant et n’appelle aucune action IA ;
+quand il vaut `true`, il peut rendre le chat si la capacité `messages` est présente.
+`createMockContext({ aiEnabled: false })` permet de tester les deux états. Ce champ n’est pas
+un `param` de template.
+
 ## Ressources de données (ADR-0026)
 
 Un template peut déclarer des **ressources structurées** (bibliothèque, galerie,

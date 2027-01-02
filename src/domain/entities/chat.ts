@@ -307,6 +307,8 @@ export type ChatLink = {
   widgetConfig: ChatLinkWidgetConfig;
   /** Canaux de diffusion (ADR-0041) ; optionnel pour les lignes/fixtures legacy. */
   channels?: ChatLinkChannels;
+  /** Activation des fonctionnalités IA du lien (ADR-0210) ; absent legacy = true. */
+  aiEnabled?: boolean;
   /** Fournisseur IA explicite du lien (ADR-0029) ; null = hériter. */
   aiProviderId: string | null;
   /** Modèle IA explicite du lien ; null = hériter. */
@@ -328,6 +330,11 @@ export type ChatLink = {
 /** Vrai si le lien porte une affectation IA explicite (les deux champs requis). */
 export function hasExplicitAiAssignment(link: Pick<ChatLink, "aiProviderId" | "aiModel">): boolean {
   return link.aiProviderId !== null && link.aiModel !== null;
+}
+
+/** Réglage hôte autoritaire : un lien legacy sans champ reste compatible (IA activée). */
+export function resolveLinkAiEnabled(link: Pick<ChatLink, "aiEnabled">): boolean {
+  return link.aiEnabled !== false;
 }
 
 /** Libellés distincts des liens d'une organisation, triés (filtres UI). */

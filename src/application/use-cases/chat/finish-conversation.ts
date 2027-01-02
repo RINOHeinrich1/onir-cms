@@ -1,4 +1,9 @@
-import { ChatbotBlockedError, NotFoundError, UnprocessableError } from "@/application/errors";
+import {
+  ChatbotBlockedError,
+  NotFoundError,
+  UnprocessableError,
+  ValidationError,
+} from "@/application/errors";
 import type { AiTokenUsage } from "@/application/ports/ai-client";
 import type { AiClientFactory } from "@/application/ports/ai-client-factory";
 import type { AppUserRepository } from "@/application/ports/app-user-repository";
@@ -30,7 +35,12 @@ import {
 } from "@/application/use-cases/webhooks/record-fiche-events";
 import { aiOperation } from "@/domain/ai-operations";
 import type { AppUser } from "@/domain/entities/app-user";
-import { type ChatLink, type Conversation, channelsForLink } from "@/domain/entities/chat";
+import {
+  type ChatLink,
+  type Conversation,
+  channelsForLink,
+  resolveLinkAiEnabled,
+} from "@/domain/entities/chat";
 import type { TemplateDefinition } from "@/domain/entities/chat-template";
 import type { ChatbotConfig } from "@/domain/entities/chatbot-config";
 import {
@@ -656,6 +666,9 @@ export async function finishConversation(
   const link = await deps.links.findById(conversation.organizationId, conversation.linkId);
   if (link === null) {
     throw new NotFoundError("Lien introuvable");
+  }
+  if (!resolveLinkAiEnabled(link)) {
+    throw new ValidationError("Fonctionnalités IA désactivées pour ce projet");
   }
   assertChatLinkAvailable(link);
   const config = await resolveCurrentConfig(deps.configs, conversation.organizationId, link);

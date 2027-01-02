@@ -7,6 +7,8 @@ import type { VisualTemplateOption } from "@/components/links/types";
 import {
   defaultStarterSelection,
   filterTemplatesForUsecase,
+  selectedTemplateVersion,
+  templateVersionSupportsAi,
   usecaseForOrientation,
 } from "@/components/links/visual-template-selection";
 
@@ -27,6 +29,8 @@ function option(
       version: entry.version,
       params: [],
       supportedUsecase: [...entry.supportedUsecase],
+      capabilities: ["messages"],
+      identificationModes: ["contact", "anonymous"],
       shadowDom: "open",
       widget: null,
       disabled: entry.disabled ?? false,
@@ -114,6 +118,19 @@ describe("sélection manuelle par supportedUsecase", () => {
     ]);
     expect(defaultStarterSelection([disabled], "website")).toBeNull();
     expect(defaultStarterSelection([error], "website")).toBeNull();
+  });
+
+  it("n'active l'IA que pour un template hybride déclarant ai_assistant et messages", () => {
+    const siteOnly = option("site", [{ version: "1.0.0", supportedUsecase: ["website"] }]);
+    const hybrid = option("hybrid", [
+      { version: "1.0.0", supportedUsecase: ["website", "ai_assistant"] },
+    ]);
+    const version = selectedTemplateVersion([siteOnly, hybrid], "site@1.0.0");
+    expect(templateVersionSupportsAi(version)).toBe(false);
+    expect(
+      templateVersionSupportsAi(selectedTemplateVersion([siteOnly, hybrid], "hybrid@1.0.0")),
+    ).toBe(true);
+    expect(templateVersionSupportsAi(null)).toBe(false);
   });
 
   it("rend uniquement les templates website et l'affichage par défaut", () => {

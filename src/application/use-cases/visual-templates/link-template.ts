@@ -7,6 +7,7 @@ import {
   type ChatLinkSurface,
   type ChatMessage,
   channelsForLink,
+  resolveLinkAiEnabled,
 } from "@/domain/entities/chat";
 import {
   buildTemplateContext,
@@ -194,6 +195,7 @@ export async function buildLinkContext(
   const channel = input.channel ?? channelsForLink(link)[surface];
   const context = buildTemplateContext({
     surface,
+    aiEnabled: resolveLinkAiEnabled(link),
     link: { type: link.type, label: link.label },
     locale: "fr",
     brand: { name: "ONIRTECH", logoUrl: null },

@@ -64,6 +64,7 @@ import type {
   ChatMessageRole,
   ConversationInterventionMode,
 } from "@/domain/entities/chat";
+import { resolveLinkAiEnabled } from "@/domain/entities/chat";
 import type { TemplateDefinition, TemplateField } from "@/domain/entities/chat-template";
 import { DEFAULT_CHATBOT_REPLY_MAX_TOKENS } from "@/domain/entities/chatbot-config";
 import type { ConnaissanceRef } from "@/domain/entities/connaissance";
@@ -220,6 +221,9 @@ export async function sendMessage(
   const link = await deps.links.findById(organizationId, conversation.linkId);
   if (link === null || !link.actif) {
     throw new NotFoundError("Lien invalide ou révoqué");
+  }
+  if (!resolveLinkAiEnabled(link)) {
+    throw new ValidationError("Fonctionnalités IA désactivées pour ce projet");
   }
   assertChatLinkAvailable(link);
   const config = await resolveCurrentConfig(deps.configs, organizationId, link);

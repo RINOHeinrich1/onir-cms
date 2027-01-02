@@ -3,7 +3,10 @@ import type { ChatLinkListItem } from "@/application/use-cases/links/link-urls";
 import type { WithCreatorLabel } from "@/application/use-cases/shared/creator-labels";
 import type { AppUser } from "@/domain/entities/app-user";
 import type { ChatLink } from "@/domain/entities/chat";
-import type { TemplateUsecase } from "@/domain/entities/visual-template";
+import type {
+  TemplateIdentificationMode,
+  TemplateUsecase,
+} from "@/domain/entities/visual-template";
 import type { TemplateEditorManifest } from "@/domain/template-editor";
 import type { TemplateParamSchema } from "@/domain/template-params";
 import type { WidgetDisplay } from "@/domain/widget";
@@ -33,6 +36,8 @@ export type VisualTemplateOption = {
     version: string;
     params: TemplateParamSchema[];
     supportedUsecase: TemplateUsecase[];
+    capabilities: string[];
+    identificationModes: TemplateIdentificationMode[];
     editor?: TemplateEditorManifest;
     shadowDom: "open" | "closed" | "none";
     widget: WidgetDisplay | null;

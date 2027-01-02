@@ -589,6 +589,12 @@ export default function SdkDocsPage() {
         ni compatibilité technique.
       </p>
       <Code>{`"supportedUsecase": ["website"]`}</Code>
+      <p>
+        Le contrat <code>TemplateContext</code> expose aussi <code>aiEnabled: boolean</code>
+        (défaut hôte <code>true</code> pour compatibilité, <code>false</code> pour un site sans IA).
+        Si <code>false</code>, le template masque son chat et n’appelle aucune action IA ; les
+        messages sont vidés par l’hôte.
+      </p>
 
       <h2 id="interface">5. Construire l&apos;interface</h2>
       <StepIO

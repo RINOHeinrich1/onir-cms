@@ -73,6 +73,8 @@ import { UserStateField } from "./UserStateField";
 import {
   defaultStarterSelection,
   parseVisualTemplateSelection,
+  selectedTemplateVersion,
+  templateVersionSupportsAi,
   usecaseForOrientation,
   widgetDisplayForSelection,
 } from "./visual-template-selection";
@@ -136,8 +138,17 @@ export function ChatbotCreateForm({
   const contentFirst =
     projectOrientation === "website" || projectOrientation === "business-monitoring";
   const sectionUsecase = usecaseForOrientation(projectOrientation);
+  const initialAiAvailable =
+    projectOrientation !== "website" ||
+    templateVersionSupportsAi(
+      selectedTemplateVersion(visualTemplates, initial.channels.page.visualTemplate),
+    );
+  const initialEffectiveAiEnabled = initial.aiEnabled && initialAiAvailable;
   const [step, setStep] = useState(() => {
-    const indices = projectCreationStepIndices(projectOrientation, initial.config.mission);
+    const indices = projectCreationStepIndices(projectOrientation, initial.config.mission, {
+      enabled: initialEffectiveAiEnabled,
+      supported: initialAiAvailable,
+    });
     return indices.includes(initial.step) ? initial.step : (indices[0] ?? 0);
   });
   const [visitedSteps, setVisitedSteps] = useState<number[]>(() =>
@@ -154,6 +165,7 @@ export function ChatbotCreateForm({
   const [config, setConfig] = useState<ChatbotConfigDraft>(initial.config);
   const [type, setType] = useState<ChatLinkType>(initial.type);
   const [channels, setChannels] = useState<ChannelDrafts>(initial.channels);
+  const [aiEnabled, setAiEnabled] = useState(initial.aiEnabled);
   const [activeChannel, setActiveChannel] = useState<ChatLinkSurface>(initial.activeChannel);
   const [appUserId, setAppUserId] = useState(initial.appUserId);
   const [label, setLabel] = useState(initial.label);
@@ -188,11 +200,22 @@ export function ChatbotCreateForm({
   const publicLink = isPublicChatLink(channels);
   const guidedPrompt = guidedPromptFromDraft(config);
   const pendingDataCount = chatbotDataDraftCount(dataDraft);
+  const selectedVersion = selectedTemplateVersion(visualTemplates, channels.page.visualTemplate);
+  const templateSupportsAi = templateVersionSupportsAi(selectedVersion);
+  const aiFeatureAvailable = projectOrientation !== "website" || templateSupportsAi;
+  const effectiveAiEnabled = aiEnabled && aiFeatureAvailable;
+
+  useEffect(() => {
+    if (projectOrientation === "website" && aiEnabled && !aiFeatureAvailable) {
+      setAiEnabled(false);
+    }
+  }, [aiEnabled, aiFeatureAvailable, projectOrientation]);
 
   const draftState = useMemo<ChatbotDraftState>(
     () => ({
       step,
       projectOrientation,
+      aiEnabled: effectiveAiEnabled,
       type,
       appUserId,
       label,
@@ -213,6 +236,7 @@ export function ChatbotCreateForm({
     [
       step,
       projectOrientation,
+      effectiveAiEnabled,
       type,
       appUserId,
       label,
@@ -453,7 +477,10 @@ export function ChatbotCreateForm({
   };
 
   const firstInvalidStep = (): { index: number; message: string } | null => {
-    for (const index of projectCreationStepIndices(projectOrientation, config.mission)) {
+    for (const index of projectCreationStepIndices(projectOrientation, config.mission, {
+      enabled: effectiveAiEnabled,
+      supported: aiFeatureAvailable,
+    })) {
       const message = validateStep(index);
       if (message !== null) return { index, message };
     }
@@ -487,7 +514,10 @@ export function ChatbotCreateForm({
       mission,
       ...(mission === "inform" ? { collectionMode: "ai" } : {}),
     }));
-    const indices = projectCreationStepIndices(projectOrientation, mission);
+    const indices = projectCreationStepIndices(projectOrientation, mission, {
+      enabled: effectiveAiEnabled,
+      supported: aiFeatureAvailable,
+    });
     if (!indices.includes(step)) goToStep(indices[0] ?? 0);
   };
 
@@ -599,8 +629,9 @@ export function ChatbotCreateForm({
             quota.tokenResetMode === "duration" && quota.tokenResetDays !== ""
               ? Number(quota.tokenResetDays)
               : null,
-          aiProviderId: ai.aiProviderId,
-          aiModel: ai.aiModel,
+          aiEnabled: effectiveAiEnabled,
+          aiProviderId: effectiveAiEnabled ? ai.aiProviderId : null,
+          aiModel: effectiveAiEnabled ? ai.aiModel : null,
           channels: {
             page: channelApiPayload(channels.page),
             widget: channelApiPayload(channels.widget),
@@ -683,7 +714,7 @@ export function ChatbotCreateForm({
       }
       toast.success(oriented ? "Projet créé." : "Chatbot créé.");
       setConnaissanceConflicts(null);
-      if (Object.keys(aiUsage).length > 0) {
+      if (effectiveAiEnabled && Object.keys(aiUsage).length > 0) {
         const aiResponse = await fetch(`/api/links/${json.link.id}/ai-usage`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
@@ -731,8 +762,11 @@ export function ChatbotCreateForm({
   };
 
   const canFinish = firstInvalidStep() === null;
-  const stepIndices = projectCreationStepIndices(projectOrientation, config.mission);
-  const stepPosition = stepIndices.indexOf(step);
+  const stepIndices = projectCreationStepIndices(projectOrientation, config.mission, {
+    enabled: effectiveAiEnabled,
+    supported: aiFeatureAvailable,
+  });
+  const stepPosition = Math.max(0, stepIndices.indexOf(step));
   const stepDetails = projectCreationStepDetails(projectOrientation, step);
 
   const quotasSummary =
@@ -916,18 +950,20 @@ export function ChatbotCreateForm({
                 </div>
               </div>
               {contentFirst ? (
-                <details
-                  className="chatbot-card project-advanced"
-                  open={stepError !== null ? true : undefined}
-                >
-                  <summary>Fonctions de l’assistant associé</summary>
-                  <p className="hint">
-                    Réglages conversationnels existants. Vous pouvez les conserver ou les
-                    personnaliser.
-                  </p>
-                  {targetField}
-                  {assistantSettings}
-                </details>
+                effectiveAiEnabled ? (
+                  <details
+                    className="chatbot-card project-advanced"
+                    open={stepError !== null ? true : undefined}
+                  >
+                    <summary>Fonctions de l’assistant associé</summary>
+                    <p className="hint">
+                      Réglages conversationnels existants. Vous pouvez les conserver ou les
+                      personnaliser.
+                    </p>
+                    {targetField}
+                    {assistantSettings}
+                  </details>
+                ) : null
               ) : (
                 assistantSettings
               )}
@@ -1005,6 +1041,7 @@ export function ChatbotCreateForm({
                     Conservez les réglages de l’organisation si vous n’avez pas de besoin
                     particulier.
                   </p>
+                  {assistantSettings}
                   {aiSettings}
                 </details>
               ) : (
@@ -1031,6 +1068,8 @@ export function ChatbotCreateForm({
                     type={type}
                     visualTemplates={visualTemplates}
                     usecaseFilter={sectionUsecase}
+                    aiEnabled={effectiveAiEnabled}
+                    aiAvailable={aiFeatureAvailable}
                     confidentialites={confidentialites}
                     registrationRequiresApproval={registrationRequiresApproval}
                     registrationTwoFactorRequired={registrationTwoFactorRequired}
@@ -1042,6 +1081,25 @@ export function ChatbotCreateForm({
                     }}
                     compact
                   />
+                  {projectOrientation === "website" ? (
+                    aiFeatureAvailable ? (
+                      <label className="field">
+                        <input
+                          type="checkbox"
+                          checked={effectiveAiEnabled}
+                          onChange={(event) => setAiEnabled(event.target.checked)}
+                        />{" "}
+                        Fonctionnalités IA
+                        <span className="hint">
+                          Désactivées par défaut. Activez l’assistant IA si ce template le permet.
+                        </span>
+                      </label>
+                    ) : (
+                      <p className="hint" data-ai-unavailable="true">
+                        Ce template est réservé au site : aucune fonctionnalité IA n’est proposée.
+                      </p>
+                    )
+                  ) : null}
                   {contentFirst ? (
                     <p className="hint">
                       Choisissez un modèle adapté à votre besoin. Sans modèle adapté, le projet ne
@@ -1279,7 +1337,7 @@ export function ChatbotCreateForm({
                 Suivant
               </button>
             ) : null}
-            {(oriented ? step === 5 : canFinish) ? (
+            {(oriented ? stepPosition === stepIndices.length - 1 : canFinish) ? (
               <button
                 type="button"
                 className="btn small"

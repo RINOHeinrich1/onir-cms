@@ -23,6 +23,7 @@ export type ChatbotDraftState = {
   step: number;
   /** Guide de l’interface de création, non transmis au projet publié. */
   projectOrientation: ProjectOrientation | null;
+  aiEnabled: boolean;
   type: ChatLinkType;
   appUserId: string;
   label: string;
@@ -62,6 +63,7 @@ export function defaultChatbotDraftState(
   return {
     step: 0,
     projectOrientation,
+    aiEnabled: projectOrientation !== "website",
     type: "standard",
     appUserId: "",
     label: "",
@@ -209,6 +211,7 @@ export function hydrateChatbotDraftState(
   return {
     step,
     projectOrientation: parseProjectOrientation(source.projectOrientation),
+    aiEnabled: bool(source.aiEnabled, fallback.aiEnabled),
     type,
     appUserId: text(source.appUserId),
     label: text(source.label),
@@ -236,6 +239,7 @@ export function serializeChatbotDraftState(state: ChatbotDraftState): Record<str
   return {
     wizardVersion: 3,
     ...(state.projectOrientation === null ? {} : { projectOrientation: state.projectOrientation }),
+    aiEnabled: state.aiEnabled,
     step: state.step,
     type: state.type,
     appUserId: state.appUserId,

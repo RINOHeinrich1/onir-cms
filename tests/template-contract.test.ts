@@ -61,6 +61,18 @@ describe("buildTemplateContext — filtrage par capacités", () => {
     expect((ctx.params.cards as { title: string }[])[0]?.title).toBe("Accueil");
   });
 
+  it("expose aiEnabled et vide messages/typing quand l'IA est désactivée (ADR-0210)", () => {
+    const enabled = buildTemplateContext(input());
+    expect(enabled.aiEnabled).toBe(true);
+    expect(enabled.state.messages).toHaveLength(1);
+    const disabled = buildTemplateContext(input({ aiEnabled: false, typing: true }));
+    expect(disabled.aiEnabled).toBe(false);
+    expect(disabled.state.messages).toEqual([]);
+    expect(disabled.state.typing).toBe(false);
+    expect(disabled.capabilities).toContain("messages");
+    expect(disabled.resources.modelForm).not.toBeNull();
+  });
+
   it("expose le flag userState du lien (false par défaut)", () => {
     expect(buildTemplateContext(input()).link.userStateEnabled).toBe(false);
     expect(buildTemplateContext(input({ userStateEnabled: true })).link.userStateEnabled).toBe(

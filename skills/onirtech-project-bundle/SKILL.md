@@ -70,6 +70,11 @@ provisionnement déterministe. Un bundle tiers est non fiable.
 8. Préférence IA : `ai.mode: inherit` par défaut, ou `preferred` (preset +
    modèle) si l’utilisateur le demande. Jamais de clé API, d’URL privée ni de
    credential. Quotas : valeurs projet explicites, jamais de compteurs consommés.
+   Le réglage projet `aiEnabled` (ADR-0210) est explicite : `false` par défaut pour
+   un site (aucun fournisseur/modèle, source conversationnelle ou quota IA requis ;
+   l’IA n’est proposée que si le template hybride le permet), `true` par défaut
+   pour un assistant. Le désactiver conserve les réglages IA existants sans les
+   supprimer ; le bundle transporte ce booléen de manière additive.
 9. Webhooks : déclarer destination/corps en slots de secrets
    (`dependencies.secrets`) ; les webhooks sont créés désactivés, aucun appel
    réseau n’est effectué.

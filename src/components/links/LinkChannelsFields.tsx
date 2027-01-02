@@ -18,6 +18,7 @@ import {
   mergeParamsForSelection,
   paramsSchemaForSelection,
   parseVisualTemplateSelection,
+  selectedTemplateVersion,
   widgetDisplayForSelection,
 } from "./visual-template-selection";
 
@@ -41,6 +42,8 @@ type Props = {
   compact?: boolean;
   visualTemplates: VisualTemplateOption[];
   usecaseFilter?: TemplateUsecase | null;
+  aiEnabled?: boolean;
+  aiAvailable?: boolean;
   confidentialites: ConfidentialiteOption[];
   registrationRequiresApproval?: boolean;
   registrationTwoFactorRequired?: boolean;
@@ -67,6 +70,8 @@ export function LinkChannelsFields({
   compact = false,
   visualTemplates,
   usecaseFilter = null,
+  aiEnabled = true,
+  aiAvailable = true,
   confidentialites,
   registrationRequiresApproval = false,
   registrationTwoFactorRequired = false,
@@ -79,6 +84,17 @@ export function LinkChannelsFields({
   const selectedEditor = editorForSelection(visualTemplates, draft.visualTemplate);
   const widgetDisplay = widgetDisplayForSelection(visualTemplates, draft.visualTemplate);
   const usecaseFiltered = filterTemplatesForUsecase(visualTemplates, usecaseFilter ?? null);
+  const widgetAllowed = aiAvailable !== false && aiEnabled !== false;
+  const visibleChannels: ChatLinkSurface[] = widgetAllowed ? ["page", "widget"] : ["page"];
+  const selectedVersion = selectedTemplateVersion(visualTemplates, draft.visualTemplate);
+  const allowedIdentificationModes: ActiveLinkIdentificationMode[] =
+    selectedVersion?.identificationModes ?? [
+      "contact",
+      "anonymous",
+      "otp",
+      "internal",
+      "registered",
+    ];
   const selectableTemplates =
     active === "widget"
       ? usecaseFiltered.filter((item) => item.versions.some((version) => version.widget !== null))
@@ -108,6 +124,7 @@ export function LinkChannelsFields({
   };
 
   const toggle = (channel: ChatLinkSurface, enabled: boolean): void => {
+    if (channel === "widget" && !widgetAllowed) return;
     if (channel === "widget" && enabled && value.page.identificationMode === "internal") return;
     const nextDraft: ChannelDraft = {
       ...value[channel],
@@ -167,7 +184,7 @@ export function LinkChannelsFields({
       </p>
 
       <div className="channel-toggles">
-        {(["page", "widget"] as const).map((channel) => (
+        {visibleChannels.map((channel) => (
           <label key={channel} className="check channel-toggle">
             <input
               type="checkbox"
@@ -190,7 +207,7 @@ export function LinkChannelsFields({
       </div>
 
       <div className="channel-tabs" role="tablist" aria-label="Configuration du canal">
-        {(["page", "widget"] as const).map((channel) => (
+        {visibleChannels.map((channel) => (
           <button
             key={channel}
             type="button"
@@ -235,11 +252,21 @@ export function LinkChannelsFields({
                   setDraft({ identificationMode: mode });
                 }}
               >
-                <option value="contact">Nom et contact</option>
-                <option value="anonymous">Anonyme</option>
-                <option value="otp">Code par email (OTP)</option>
-                <option value="internal">Interne ONIR-CMS</option>
-                <option value="registered">Utilisateur inscrit</option>
+                {allowedIdentificationModes.includes("contact") ? (
+                  <option value="contact">Nom et contact</option>
+                ) : null}
+                {allowedIdentificationModes.includes("anonymous") ? (
+                  <option value="anonymous">Anonyme</option>
+                ) : null}
+                {allowedIdentificationModes.includes("otp") ? (
+                  <option value="otp">Code par email (OTP)</option>
+                ) : null}
+                {allowedIdentificationModes.includes("internal") ? (
+                  <option value="internal">Interne ONIR-CMS</option>
+                ) : null}
+                {allowedIdentificationModes.includes("registered") ? (
+                  <option value="registered">Utilisateur inscrit</option>
+                ) : null}
               </UiSelect>
             </label>
           )}

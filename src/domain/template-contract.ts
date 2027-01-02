@@ -190,6 +190,8 @@ export type TemplateContextPayload = {
   host: { protocol: string; version: number };
   /** Surface de diffusion demandée par le lien (ADR-0040). */
   surface: "page" | "widget";
+  /** Activation IA du projet/lien (ADR-0210) : booléen hôte en lecture seule. */
+  aiEnabled: boolean;
   link: { type: "standard" | "specifique"; label: string; userStateEnabled: boolean };
   locale: string;
   brand: { name: string; logoUrl: string | null };
@@ -623,6 +625,8 @@ export function parseTemplateAction(
 
 export type BuildTemplateContextInput = {
   surface: "page" | "widget";
+  /** Activation IA du lien (ADR-0210) ; défaut true pour compatibilité legacy. */
+  aiEnabled?: boolean;
   link: { type: "standard" | "specifique"; label: string };
   locale: string;
   brand: { name: string; logoUrl: string | null };
@@ -695,6 +699,7 @@ export function buildTemplateContext(input: BuildTemplateContextInput): Template
   return {
     host: { protocol: TEMPLATE_HOST_PROTOCOL, version: TEMPLATE_CONTRACT_VERSION },
     surface: input.surface,
+    aiEnabled: input.aiEnabled !== false,
     link: { ...input.link, userStateEnabled: input.userStateEnabled === true },
     locale: input.locale,
     brand: input.brand,
@@ -705,12 +710,13 @@ export function buildTemplateContext(input: BuildTemplateContextInput): Template
     state: {
       phase: input.phase,
       status: input.status,
-      messages: capabilities.has("messages")
-        ? input.messages.map((message) =>
-            sanitizeMessage(message, allowUserState, allowKnowledge, allowAttachments),
-          )
-        : [],
-      typing: input.typing,
+      messages:
+        capabilities.has("messages") && input.aiEnabled !== false
+          ? input.messages.map((message) =>
+              sanitizeMessage(message, allowUserState, allowKnowledge, allowAttachments),
+            )
+          : [],
+      typing: input.aiEnabled !== false && input.typing,
       ...(allowAttachments && input.pendingAttachments !== undefined
         ? { pendingAttachments: input.pendingAttachments }
         : {}),

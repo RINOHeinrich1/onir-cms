@@ -591,6 +591,8 @@ export type TemplateContext = {
   host: { protocol: string; version: number };
   /** Surface de diffusion du lien (ADR-0040). */
   surface: "page" | "widget";
+  /** Activation IA du projet/lien (ADR-0210), réglage hôte en lecture seule. */
+  aiEnabled: boolean;
   link: { type: "standard" | "specifique"; label: string; userStateEnabled: boolean };
   locale: string;
   brand: { name: string; logoUrl: string | null };

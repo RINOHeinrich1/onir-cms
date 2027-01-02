@@ -143,3 +143,28 @@ export function widgetDisplayForSelection(
   const template = templates.find((item) => item.id === id);
   return template?.versions.find((entry) => entry.version === version)?.widget ?? null;
 }
+export function selectedTemplateVersion(
+  templates: VisualTemplateOption[],
+  selection: string,
+): VisualTemplateOption["versions"][number] | null {
+  if (selection === "") return null;
+  const parsed = parseVisualTemplateSelection(selection);
+  return (
+    templates
+      .find((item) => item.id === parsed.id)
+      ?.versions.find((entry) => entry.version === parsed.version) ?? null
+  );
+}
+
+export function templateVersionSupportsAi(
+  version: Pick<
+    VisualTemplateOption["versions"][number],
+    "supportedUsecase" | "capabilities"
+  > | null,
+): boolean {
+  return (
+    version !== null &&
+    version.supportedUsecase.includes("ai_assistant") &&
+    version.capabilities.includes("messages")
+  );
+}

@@ -19,7 +19,7 @@ function markSpan(mark, extraClass) {
   return span;
 }
 
-export function createDiscussionUI({ root, board, onDiscuss, onAlbum, onLibrary, onSend, onAttach, onRemoveAttachment, getFileFields, onFinish, onExit, onReset, onNavigate, onToggleBoard }) {
+export function createDiscussionUI({ root, board, onDiscuss, onAlbum, onLibrary, onSend, onAttach, onRemoveAttachment, getFileFields, onFinish, onExit, onReset, onNavigate, onToggleBoard, aiEnabled = true }) {
   const dialogue = h("div", { class: "dialogue" });
   const liveRegion = h("div", { class: "sr-live", "aria-live": "polite" });
   const bubble = h("div", { class: "bubble assistant" });
@@ -155,7 +155,7 @@ export function createDiscussionUI({ root, board, onDiscuss, onAlbum, onLibrary,
     board.el,
     h("div", { class: "discbottom" }, [dialogue, liveRegion, discnav, attachPending, composer]),
   ]);
-  const actionsEl = h("div", { class: "actions" }, createActionButtons({ onDiscuss, onAlbum, onLibrary }));
+  const actionsEl = h("div", { class: "actions" }, createActionButtons({ onDiscuss, onAlbum, onLibrary, aiEnabled }));
   root.append(actionsEl, el, finishModal.modal, finishModal.toast);
 
   // ---- État de pagination / frappe ----------------------------------------

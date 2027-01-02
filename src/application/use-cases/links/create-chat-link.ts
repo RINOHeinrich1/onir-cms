@@ -14,6 +14,10 @@ import {
   assertAssignableProvider,
   parseAiAssignmentInput,
 } from "@/application/use-cases/links/link-ai-assignment";
+import {
+  parseAiEnabled,
+  selectedTemplateAiSupport,
+} from "@/application/use-cases/links/link-ai-support";
 import { resolveLinkChannels } from "@/application/use-cases/links/link-channels";
 import {
   parseExpiresAt,
@@ -176,6 +180,18 @@ export async function createChatLinkForOrganization(
     organizationId,
   });
   const summary = legacyChannelFields(channels);
+  const templateSupport = await selectedTemplateAiSupport(deps.visualTemplates, channels);
+  const aiEnabled =
+    source.aiEnabled === undefined
+      ? templateSupport.selected
+        ? templateSupport.supported
+        : true
+      : parseAiEnabled(source.aiEnabled, true);
+  if (aiEnabled && templateSupport.selected && !templateSupport.supported) {
+    throw new ValidationError(
+      "Activez les fonctionnalités IA uniquement avec un template compatible (ai_assistant et messages)",
+    );
+  }
 
   if (source.config === undefined || source.config === null) {
     throw new ValidationError("Une configuration de collecte est requise");
@@ -229,6 +245,7 @@ export async function createChatLinkForOrganization(
     ...registrationSettings,
     profileModelId,
     channels,
+    aiEnabled,
     aiProviderId: aiAssignment?.aiProviderId ?? null,
     aiModel: aiAssignment?.aiModel ?? null,
     ...quotas,

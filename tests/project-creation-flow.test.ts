@@ -14,11 +14,21 @@ import {
 import { PROJECT_ORIENTATIONS } from "@/components/links/project-orientation";
 
 describe("UI04 — sections stables, parcours distincts", () => {
-  it("fait passer le site par la présentation et le suivi par les données", () => {
-    expect(projectCreationStepIndices("website", "inform")).toEqual([0, 4, 2, 3, 5]);
+  it("fait passer le site par template, IA optionnelle puis affichage", () => {
+    expect(
+      projectCreationStepIndices("website", "inform", { enabled: false, supported: false }),
+    ).toEqual([0, 4, 2]);
+    expect(
+      projectCreationStepIndices("website", "inform", { enabled: true, supported: true }),
+    ).toEqual([0, 4, 3, 2]);
+    expect(
+      projectCreationStepIndices("website", "inform", { enabled: true, supported: false }),
+    ).toEqual([0, 4, 2]);
     expect(projectCreationStepIndices("business-monitoring", "inform")).toEqual([0, 2, 4, 3, 5]);
     expect(projectCreationStepIndices("assistant", "inform")).toEqual([0, 2, 3, 4, 5]);
-    expect(projectCreationStepDetails("website", 4).title).toBe("Présentation et accès");
+    expect(projectCreationStepDetails("website", 4).title).toBe(
+      "Template, identification et confidentialité",
+    );
     expect(projectCreationStepDetails("business-monitoring", 2).title).toBe("Données métier");
   });
 
@@ -28,9 +38,13 @@ describe("UI04 — sections stables, parcours distincts", () => {
       expect(projectCreationStepIndices(null, mission)).toEqual(original);
       for (const { id } of PROJECT_ORIENTATIONS) {
         const indices = projectCreationStepIndices(id, mission);
-        expect([...indices].sort((a, b) => a - b)).toEqual(original);
         expect(indices[0]).toBe(0);
-        expect(indices.at(-1)).toBe(5);
+        if (id === "website") {
+          expect(indices).not.toContain(5);
+        } else {
+          expect([...indices].sort((a, b) => a - b)).toEqual(original);
+          expect(indices.at(-1)).toBe(5);
+        }
       }
     }
   });
@@ -39,6 +53,8 @@ describe("UI04 — sections stables, parcours distincts", () => {
     const website = defaultChatbotDraftState("conf-1", "website");
     expect(website.channels.page.identificationMode).toBe("anonymous");
     expect(website.projectOrientation).toBe("website");
+    expect(website.aiEnabled).toBe(false);
+    expect(defaultChatbotDraftState("conf-1", "assistant").aiEnabled).toBe(true);
     expect(defaultChatbotDraftState("conf-1", "assistant").channels.page.identificationMode).toBe(
       "contact",
     );
@@ -53,11 +69,11 @@ describe("UI04 — sections stables, parcours distincts", () => {
     const hydrated = hydrateChatbotDraftState(serialized, defaultChatbotDraftState());
     expect(serialized.wizardVersion).toBe(3);
     expect(hydrated.step).toBe(4);
-    expect(orientedDraftProgress(serialized)).toEqual({ current: 2, total: 5 });
+    expect(orientedDraftProgress(serialized)).toEqual({ current: 2, total: 4 });
     expect(
       orientedDraftProgress({ ...serialized, projectOrientation: "business-monitoring" }),
     ).toEqual({ current: 3, total: 5 });
-    expect(orientedDraftProgress({ ...serialized, step: 6 })).toEqual({ current: 1, total: 5 });
+    expect(orientedDraftProgress({ ...serialized, step: 6 })).toEqual({ current: 1, total: 4 });
     expect(orientedDraftProgress({ ...serialized, projectOrientation: null })).toBeNull();
   });
 

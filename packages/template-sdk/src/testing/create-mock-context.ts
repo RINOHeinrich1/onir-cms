@@ -219,6 +219,7 @@ function defaultContext(): OnirtechContext {
   return {
     host: { protocol: TEMPLATE_HOST_PROTOCOL, version: CONTRACT_VERSION },
     surface: "page",
+    aiEnabled: true,
     link: { type: "standard", label: "Lien standard", userStateEnabled: false },
     locale: "fr",
     brand: { name: "ONIRTECH", logoUrl: null },

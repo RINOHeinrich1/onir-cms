@@ -5,6 +5,7 @@ import { createHostAdapter } from "../src/host/adapter.js";
 test("ctx absent : valeurs par défaut et actions no-op", () => {
   const host = createHostAdapter(undefined);
   assert.equal(host.phase, "identity");
+  assert.equal(host.aiEnabled, true);
   assert.deepEqual(host.messages, []);
   assert.equal(host.consent, null);
   assert.equal(host.brand, null);
@@ -91,4 +92,11 @@ test("pièces jointes et champs du modèle sont exposés", () => {
   });
   assert.deepEqual(host.pendingAttachments, [{ id: "a1" }]);
   assert.deepEqual(host.modelForm, [{ name: "cv", type: "file" }]);
+});
+
+
+test("aiEnabled false est exposé et désactive les actions de chat", () => {
+  const host = createHostAdapter({ aiEnabled: false, capabilities: ["messages"] });
+  assert.equal(host.aiEnabled, false);
+  assert.equal(createHostAdapter({}).aiEnabled, true);
 });

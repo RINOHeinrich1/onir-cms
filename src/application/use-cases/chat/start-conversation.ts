@@ -20,6 +20,7 @@ import {
   type Conversation,
   channelsForLink,
   isContactType,
+  resolveLinkAiEnabled,
   type VisitorContact,
 } from "@/domain/entities/chat";
 import { displayUserName } from "@/domain/entities/user";
@@ -162,6 +163,9 @@ export async function startConversation(
   const link = await deps.links.findByTokenHash(hashLinkToken(input.token.trim()));
   if (link === null || !link.actif) {
     throw new NotFoundError("Lien invalide ou révoqué");
+  }
+  if (!resolveLinkAiEnabled(link)) {
+    throw new ValidationError("Fonctionnalités IA désactivées pour ce projet");
   }
   if (link.expiresAt !== null && new Date(link.expiresAt).getTime() <= Date.now()) {
     throw new ValidationError("Lien expiré");

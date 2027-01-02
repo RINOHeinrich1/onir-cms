@@ -79,6 +79,8 @@ async function loadVisualTemplateOptions(
         version: version.version,
         params: version.manifest.params,
         supportedUsecase: resolveTemplateSupportedUsecase(version.manifest),
+        capabilities: version.manifest.capabilities,
+        identificationModes: version.manifest.identificationModes ?? ["contact", "anonymous"],
         ...(version.manifest.editor === undefined ? {} : { editor: version.manifest.editor }),
         shadowDom: version.manifest.ui.shadowDom,
         widget: version.manifest.ui.widget?.display ?? null,

@@ -641,6 +641,12 @@ export default function TemplateDocsPage() {
         fallback.
       </p>
       <Code>{`"supportedUsecase": ["website"]`}</Code>
+      <p>
+        Le contexte fournit toujours <code>ctx.aiEnabled</code> (booléen hôte en lecture seule) :
+        lorsqu’il vaut <code>false</code>, le template masque toute UI/action IA et affiche son
+        rendu site sans chat. Ce réglage backoffice n’est pas un paramètre du template et ne
+        remplace ni <code>capabilities</code> ni les contrats de données.
+      </p>
 
       <h2>6. Capacités</h2>
       <p>

@@ -5,7 +5,6 @@ import { type ProjectOrientation, parseProjectOrientation } from "./project-orie
 type StepDetails = { title: string; sidebar: string; description: string };
 
 /** Les indices restent des identifiants de sections v3, jamais des positions dans le parcours. */
-const WEBSITE_ORDER = [0, 4, 2, 1, 3, 5] as const;
 const MONITORING_ORDER = [0, 2, 1, 4, 3, 5] as const;
 
 const ADVANCED: StepDetails = {
@@ -56,13 +55,21 @@ const ORIENTED_DETAILS: Record<ProjectOrientation, Record<number, StepDetails>> 
     },
     1: COLLECTION,
     2: {
-      title: "Contenus et données",
-      sidebar: "Fiches et sources",
+      title: "Affichage et mappings",
+      sidebar: "Paramètres d’affichage",
       description:
-        "Préparez les contenus et choisissez les données autorisées pour l’assistant associé au site.",
+        "Personnalisez les paramètres du template et ses mappings dynamiques si des contrats sont déclarés.",
     },
-    3: ADVANCED,
-    4: PRESENTATION,
+    3: {
+      title: "Fonctionnalités IA",
+      sidebar: "IA optionnelle",
+      description:
+        "Activez et configurez l’assistant IA uniquement si le template le permet ; sinon cette étape est ignorée.",
+    },
+    4: {
+      ...PRESENTATION,
+      title: "Template, identification et confidentialité",
+    },
     5: REVIEW,
   },
   "business-monitoring": {
@@ -95,17 +102,29 @@ export function projectCreationStepDetails(
   );
 }
 
+export type ProjectCreationAiOptions = {
+  enabled?: boolean;
+  supported?: boolean;
+};
+
 export function projectCreationStepIndices(
   orientation: ProjectOrientation | null,
   mission: ChatbotMission,
+  ai: ProjectCreationAiOptions = {},
 ): number[] {
   const visible = visibleChatbotStepIndices(mission);
-  const order =
-    orientation === "website"
-      ? WEBSITE_ORDER
-      : orientation === "business-monitoring"
-        ? MONITORING_ORDER
-        : visible;
+  if (orientation === "website") {
+    const aiActive = ai.enabled !== false && ai.supported !== false;
+    const sequence = [
+      0,
+      4,
+      ...(visible.includes(1) ? [1] : []),
+      ...(aiActive && visible.includes(3) ? [3] : []),
+      ...(visible.includes(2) ? [2] : []),
+    ];
+    return sequence.filter((step, index) => sequence.indexOf(step) === index);
+  }
+  const order = orientation === "business-monitoring" ? MONITORING_ORDER : visible;
   return order.filter((step) => visible.includes(step));
 }
 
@@ -123,7 +142,10 @@ export function orientedDraftProgress(
     isChatbotMission(config.mission)
       ? config.mission
       : "inform";
-  const steps = projectCreationStepIndices(orientation, mission);
+  const steps = projectCreationStepIndices(orientation, mission, {
+    enabled: state.aiEnabled !== false,
+    supported: true,
+  });
   const index = typeof state.step === "number" ? steps.indexOf(Math.trunc(state.step)) : -1;
   return { current: index < 0 ? 1 : index + 1, total: steps.length };
 }

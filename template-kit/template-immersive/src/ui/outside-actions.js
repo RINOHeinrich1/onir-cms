@@ -4,8 +4,8 @@
 import { h } from "../lib/dom.js";
 import { createActionButtons } from "./action-buttons.js";
 
-export function createOutsideActions({ root, onDiscuss, onAlbum, onLibrary }) {
-  const el = h("div", { class: "outside-actions" }, createActionButtons({ onDiscuss, onAlbum, onLibrary }));
+export function createOutsideActions({ root, onDiscuss, onAlbum, onLibrary, aiEnabled = true }) {
+  const el = h("div", { class: "outside-actions" }, createActionButtons({ onDiscuss, onAlbum, onLibrary, aiEnabled }));
   root.append(el);
   return {
     el,

@@ -11,6 +11,10 @@ import {
   assertAssignableProvider,
   parseAiAssignmentInput,
 } from "@/application/use-cases/links/link-ai-assignment";
+import {
+  parseAiEnabled,
+  selectedTemplateAiSupport,
+} from "@/application/use-cases/links/link-ai-support";
 import { resolveLinkChannels } from "@/application/use-cases/links/link-channels";
 import {
   parseExpiresAt,
@@ -174,6 +178,7 @@ export async function updateChatLinkForOrganization(
     !("registrationRequiresApproval" in source) &&
     !("registrationTwoFactorRequired" in source) &&
     !("profileModelId" in source) &&
+    !("aiEnabled" in source) &&
     !("aiProviderId" in source) &&
     !("aiModel" in source) &&
     !("maxFiches" in source) &&
@@ -261,6 +266,18 @@ export async function updateChatLinkForOrganization(
       )
     : (existing.profileModelId ?? null);
   const summary = legacyChannelFields(channels);
+  const nextAiEnabled =
+    "aiEnabled" in source
+      ? parseAiEnabled(source.aiEnabled, existing.aiEnabled !== false)
+      : existing.aiEnabled !== false;
+  if ("aiEnabled" in source && nextAiEnabled) {
+    const support = await selectedTemplateAiSupport(deps.visualTemplates, channels);
+    if (support.selected && !support.supported) {
+      throw new ValidationError(
+        "Activez les fonctionnalités IA uniquement avec un template compatible (ai_assistant et messages)",
+      );
+    }
+  }
 
   // La configuration est validée AVANT toute écriture : un refus de garde ne
   // doit pas laisser une mise à jour partielle du lien (ADR-0067 §2.5).
@@ -317,6 +334,7 @@ export async function updateChatLinkForOrganization(
       ? { registrationTwoFactorRequired: registrationSettings.registrationTwoFactorRequired }
       : {}),
     ...(profileEdited ? { profileModelId } : {}),
+    ...("aiEnabled" in source ? { aiEnabled: nextAiEnabled } : {}),
     aiProviderId: aiAssignment === null ? existing.aiProviderId : aiAssignment.aiProviderId,
     aiModel: aiAssignment === null ? existing.aiModel : aiAssignment.aiModel,
     ...quotas,

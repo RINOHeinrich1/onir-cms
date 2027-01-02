@@ -47,6 +47,8 @@ const options: ChatbotFormOptions = {
           version: "1.0.0",
           params: [],
           supportedUsecase: ["website"],
+          capabilities: ["messages", "theme"],
+          identificationModes: ["contact", "anonymous", "registered"],
           shadowDom: "open",
           widget: null,
           disabled: false,
@@ -193,20 +195,20 @@ describe("UI04 — vrais formulaires React, réseau simulé", () => {
   it("site : accès réel, profil et 2FA sauvegardés, validation des données, création puis studio", async () => {
     await render("website");
     expect(heading()).toBe("Votre site");
-    expect(container.querySelector<HTMLDetailsElement>(".project-advanced")?.open).toBe(false);
+    expect(container.querySelector(".project-advanced")).toBeNull();
     await click("Suivant");
     expect(heading()).toBe("Votre site");
     expect(container.textContent).toContain("Le nom du projet est obligatoire.");
     await fillName("Site boutique");
     await click("Suivant");
-    expect(heading()).toBe("Présentation et accès");
+    expect(heading()).toBe("Template, identification et confidentialité");
     expect(container.querySelector(".chatbot-page-eyebrow")?.textContent).toContain(
-      "Étape 2 sur 5",
+      "Étape 2 sur 3",
     );
     await selectOption("Modèle visuel", "Site boutique (1.0.0)");
     await selectOption("Identification", "Utilisateur inscrit");
     await click("Suivant");
-    expect(heading()).toBe("Présentation et accès");
+    expect(heading()).toBe("Template, identification et confidentialité");
     expect(container.textContent).toContain("Choisissez un modèle de fiches de profil");
     await selectOption("Modèle de fiches de profil", "Profil client (v1)");
     await check("Validation par un administrateur requise");
@@ -228,29 +230,24 @@ describe("UI04 — vrais formulaires React, réseau simulé", () => {
         },
       },
     });
+    expect(saved?.aiEnabled).toBe(false);
     if (!saved) throw new Error("Brouillon non sauvegardé");
     await render(null, draftRow({ ...saved, step: 4 }));
-    expect(heading()).toBe("Présentation et accès");
+    expect(heading()).toBe("Template, identification et confidentialité");
     expect(container.textContent).toContain("Profil client (v1)");
     const policy = Array.from(container.querySelectorAll<HTMLLabelElement>("label")).find((node) =>
       node.textContent?.includes("2FA obligatoire par email"),
     );
     expect(policy?.querySelector<HTMLInputElement>("input")?.checked).toBe(true);
     await click("Suivant");
-    expect(heading()).toBe("Contenus et données");
-    await click("Suivant");
-    expect(heading()).toBe("Options avancées");
-    expect(container.querySelector<HTMLDetailsElement>(".project-advanced")?.open).toBe(false);
-    await click("Suivant");
-    expect(heading()).toBe("Vérifier le projet");
-    expect(container.textContent).toContain("Site boutique (1.0.0)");
-    expect(container.textContent).toContain("2FA obligatoire");
+    expect(heading()).toBe("Affichage et mappings");
     expect(requests.filter((entry) => entry.url === "/api/links")).toHaveLength(0);
     await click("Créer le projet");
     const creation = requests.filter((entry) => entry.url === "/api/links");
     expect(creation).toHaveLength(1);
     expect(creation[0]?.body).toMatchObject({
       label: "Site boutique",
+      aiEnabled: false,
       registrationTwoFactorRequired: true,
       registrationRequiresApproval: true,
       profileModelId: "profile-1",
@@ -299,16 +296,11 @@ describe("UI04 — vrais formulaires React, réseau simulé", () => {
     };
     await render(null, draftRow(serializeChatbotDraftState(draft)));
     await selectOption("Identification", "Anonyme");
-    await act(async () => {
-      const review = Array.from(
-        container.querySelectorAll<HTMLButtonElement>(".chatbot-step"),
-      ).find((node) => node.textContent?.includes("Vérifier le projet"));
-      if (!review) throw new Error("Validation absente");
-      review.click();
-    });
-    expect(heading()).toBe("Vérifier le projet");
+    await click("Suivant");
+    expect(heading()).toBe("Affichage et mappings");
     await click("Créer le projet");
     expect(requests.find((entry) => entry.url === "/api/links")?.body).toMatchObject({
+      aiEnabled: false,
       registrationRequiresApproval: false,
       registrationTwoFactorRequired: false,
       profileModelId: null,
@@ -347,13 +339,13 @@ describe("UI04 — vrais formulaires React, réseau simulé", () => {
   it("une reprise à la validation ne contourne pas une section invalide", async () => {
     const draft = defaultChatbotDraftState();
     draft.projectOrientation = "website";
-    draft.step = 5;
+    draft.step = 2;
     draft.label = "Site incomplet";
     draft.channels.page.identificationMode = "registered";
     await render(null, draftRow(serializeChatbotDraftState(draft)));
-    expect(heading()).toBe("Vérifier le projet");
+    expect(heading()).toBe("Affichage et mappings");
     await click("Créer le projet");
-    expect(heading()).toBe("Présentation et accès");
+    expect(heading()).toBe("Template, identification et confidentialité");
     expect(container.textContent).toContain("Choisissez un modèle de fiches de profil");
     expect(requests.filter((entry) => entry.url === "/api/links")).toHaveLength(0);
   });

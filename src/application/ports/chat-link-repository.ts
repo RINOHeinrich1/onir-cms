@@ -38,6 +38,8 @@ export type CreateChatLinkInput = {
   widgetConfig: Record<string, unknown>;
   /** Canaux page/widget (ADR-0041) ; absent = dérivé des champs legacy. */
   channels?: ChatLinkChannels;
+  /** Activation des fonctionnalités IA (ADR-0210). */
+  aiEnabled?: boolean;
   /** Affectation IA explicite (ADR-0029) ; absent/null = hériter. */
   aiProviderId?: string | null;
   aiModel?: string | null;
@@ -100,6 +102,7 @@ export interface ChatLinkRepository {
       registrationRequiresApproval?: boolean;
       registrationTwoFactorRequired?: boolean;
       profileModelId?: string | null;
+      aiEnabled?: boolean;
       aiProviderId?: string | null;
       aiModel?: string | null;
       maxFiches?: number | null;
