@@ -389,6 +389,7 @@ function TemplateHostRuntime({
   useToastOnMessage(error);
   const [height, setHeight] = useState(640);
   const [pendingAttachments, setPendingAttachments] = useState<TemplateAttachment[]>([]);
+  const pendingAttachmentsRef = useRef<TemplateAttachment[]>([]);
   const [generatedFiches, setGeneratedFiches] = useState<TemplateGeneratedFiche[]>([]);
   const [collectionActiveFicheKey, setCollectionActiveFicheKey] = useState<string | null>(
     baseContext.state.collectionForm?.activeFicheKey ?? null,
@@ -626,7 +627,12 @@ function TemplateHostRuntime({
             setError(json.error ?? "Envoi du fichier impossible");
             return;
           }
-          setPendingAttachments((previous) => [...previous, json.attachment as TemplateAttachment]);
+          const nextAttachments = [
+            ...pendingAttachmentsRef.current,
+            json.attachment as TemplateAttachment,
+          ];
+          pendingAttachmentsRef.current = nextAttachments;
+          setPendingAttachments(nextAttachments);
         } catch {
           setError("Erreur réseau pendant l'envoi du fichier");
         }
@@ -651,7 +657,12 @@ function TemplateHostRuntime({
           setError(json.error ?? "Envoi du fichier impossible");
           return;
         }
-        setPendingAttachments((previous) => [...previous, json.attachment as TemplateAttachment]);
+        const nextAttachments = [
+          ...pendingAttachmentsRef.current,
+          json.attachment as TemplateAttachment,
+        ];
+        pendingAttachmentsRef.current = nextAttachments;
+        setPendingAttachments(nextAttachments);
       } catch {
         setError("Erreur réseau pendant l'envoi du fichier");
       }
@@ -662,9 +673,10 @@ function TemplateHostRuntime({
   const removeAttachment = useCallback(
     async (attachmentId: string): Promise<void> => {
       if (!template.capabilities.includes("attachments")) return;
-      setPendingAttachments((previous) =>
-        previous.filter((attachment) => attachment.id !== attachmentId),
+      pendingAttachmentsRef.current = pendingAttachmentsRef.current.filter(
+        (attachment) => attachment.id !== attachmentId,
       );
+      setPendingAttachments(pendingAttachmentsRef.current);
       if (preview) return;
       if (directCollection) {
         await fetch(
@@ -1361,7 +1373,7 @@ function TemplateHostRuntime({
               ...(payload.ficheInstanceId === undefined
                 ? {}
                 : { ficheInstanceId: payload.ficheInstanceId }),
-              attachments: pendingAttachments.map((attachment) => ({
+              attachments: pendingAttachmentsRef.current.map((attachment) => ({
                 attachmentId: attachment.id,
                 fieldName: attachment.fieldName,
               })),
@@ -1383,6 +1395,7 @@ function TemplateHostRuntime({
             };
           }
           setError(null);
+          pendingAttachmentsRef.current = [];
           setPendingAttachments([]);
           return {
             ok: true,
