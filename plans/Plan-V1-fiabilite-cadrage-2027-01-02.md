@@ -13,6 +13,26 @@
   le suivant ; la preuve finale V1 combine cadrage public administré, assistant natif,
   inscription registered, protections owner/registered/2FA et non-régression L1–L4.
 
+## Principes directeurs V1
+
+1. Les décisions structurées (`ProjectDecision[]`) sont la seule source de vérité ;
+   `criteria` et le `ProjectSpec` sont des projections calculées et vérifiées.
+2. Le domaine détermine les dépendances, la validité et la complétude.
+3. Le LLM comprend, propose, interprète et dialogue ; il ne décide jamais seul de la
+   complétude ni de la sécurité.
+4. **Interdiction des heuristiques sémantiques** : le serveur ne doit jamais interpréter
+   une intention ou une décision utilisateur à partir de règles heuristiques
+   (expressions régulières, listes de mots-clés, conditions sur le texte libre,
+   correspondances approximatives de libellés). Le LLM gère toujours la compréhension
+   sémantique ; le serveur autoritaire valide uniquement les structures, codes,
+   références, permissions et contrats natifs. Les contrôles de complétude et de
+   cohérence portent sur les décisions structurées, jamais sur une lecture heuristique
+   du texte utilisateur.
+5. Une seule question présentée à la fois ; plusieurs paramètres peuvent être
+   renseignés dans une même réponse libre, sans heuristique de découpage.
+6. Compatibilité ancienne et contrat `onir.project-bundle` v1 préservés ; aucune
+   migration SQL.
+
 ## Architecture cible V1
 
 ```
@@ -156,7 +176,11 @@ Contenu :
      legacyErrorCodes: readonly string[]; // codes techniques existants
    };
    ```
-2. Registre V1 limité aux décisions de cadrage et à leurs dépendances (pas de
+2. Les règles `requiredWhen`/`satisfiedBy` ne lisent jamais le texte libre ni des motifs
+   linguistiques : elles évaluent uniquement les décisions structurées, critères dérivés
+   et contrats/validateurs natifs. Toute compréhension d’une demande utilisateur reste
+   du ressort du LLM (voir principe 4).
+3. Registre V1 limité aux décisions de cadrage et à leurs dépendances (pas de
    duplication des validateurs de spec) :
    - `identification.page` : satisfaite par décision `set_identification_mode` page
      (ou fallback legacy en lecture) ;
@@ -170,7 +194,7 @@ Contenu :
    - `questions.open` si `openQuestions.length > 0`.
    `satisfiedBy` et `requiredWhen` **appellent** `resolveProjectDecisionState`/les
    validateurs natifs ; aucune règle métier recopiée en parallèle.
-3. Fonction `computeCreationReadiness(framing, resourceIntents, options)` retourne :
+4. Fonction `computeCreationReadiness(framing, resourceIntents, options)` retourne :
    ```ts
    {
      status: "described" | "needs_information" | "contradiction" | "ready_to_confirm"
