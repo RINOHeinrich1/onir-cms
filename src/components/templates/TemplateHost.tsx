@@ -98,6 +98,17 @@ type TemplateActions = {
     ficheKey?: string;
     ficheInstanceId?: string;
   }): Promise<void>;
+  submitFiche(payload: {
+    values: Record<string, unknown>;
+    ficheKey?: string;
+    ficheInstanceId?: string;
+  }): Promise<{
+    ok: boolean;
+    ficheId?: string;
+    ficheKey?: string;
+    status?: string;
+    errors?: Record<string, string> | string[];
+  }>;
   request(capability: TemplateCapability): Promise<unknown>;
   loadConversations(options?: TemplateConversationQuery): Promise<TemplateConversationPage>;
   openConversation(conversationId: string): Promise<void>;
@@ -1299,6 +1310,51 @@ function TemplateHostRuntime({
           setError("Erreur réseau, veuillez réessayer");
         }
       },
+      submitFiche: async (payload) => {
+        if (preview) {
+          return { ok: true, ficheId: "preview-fiche", ficheKey: payload.ficheKey ?? "fiche" };
+        }
+        try {
+          const response = await fetch(`${platform}/fiche-collection`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              token,
+              surface,
+              values: payload.values,
+              ...(payload.ficheKey === undefined ? {} : { ficheKey: payload.ficheKey }),
+              ...(payload.ficheInstanceId === undefined
+                ? {}
+                : { ficheInstanceId: payload.ficheInstanceId }),
+            }),
+          });
+          const json = (await response.json().catch(() => null)) as {
+            ok?: boolean;
+            ficheId?: string;
+            ficheKey?: string;
+            status?: string;
+            errors?: Record<string, string> | string[];
+            error?: string;
+          } | null;
+          if (!response.ok || json?.ok !== true) {
+            setError(json?.error ?? "Enregistrement du formulaire impossible");
+            return {
+              ok: false,
+              ...(json?.errors === undefined ? {} : { errors: json.errors }),
+            };
+          }
+          setError(null);
+          return {
+            ok: true,
+            ...(json.ficheId === undefined ? {} : { ficheId: json.ficheId }),
+            ...(json.ficheKey === undefined ? {} : { ficheKey: json.ficheKey }),
+            ...(json.status === undefined ? {} : { status: json.status }),
+          };
+        } catch {
+          setError("Erreur réseau, veuillez réessayer");
+          return { ok: false };
+        }
+      },
       finish: () => {
         if (anonymous && surface !== "widget") {
           setStatus("finalisee");
@@ -1854,6 +1910,17 @@ function TemplateHostRuntime({
           break;
         case "submitCollection":
           void actions.submitCollection(action.payload);
+          break;
+        case "submitFiche":
+          void actions.submitFiche(action.payload).then((result) => {
+            const requestId = "requestId" in action.payload ? action.payload.requestId : undefined;
+            if (requestId !== undefined && requestId !== "") {
+              iframeRef.current?.contentWindow?.postMessage(
+                { __onirtech: 1, type: "ficheResult", payload: { requestId, result } },
+                "*",
+              );
+            }
+          });
           break;
         case "openMedia":
           actions.openMedia(action.payload.url);

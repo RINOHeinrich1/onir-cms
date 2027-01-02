@@ -302,6 +302,15 @@ export type TemplateAction =
       action: "submitCollection";
       payload: { ficheKey?: string; ficheInstanceId?: string; values: Record<string, unknown> };
     }
+  | {
+      action: "submitFiche";
+      payload: {
+        ficheKey?: string;
+        ficheInstanceId?: string;
+        values: Record<string, unknown>;
+        requestId?: string;
+      };
+    }
   | { action: "request"; payload: { capability: TemplateCapability } }
   | {
       action: "loadData";
@@ -359,7 +368,8 @@ export function parseTemplateAction(
         value: { action, ...(ficheKey === "" ? {} : { payload: { ficheKey } }) },
       };
     }
-    case "submitCollection": {
+    case "submitCollection":
+    case "submitFiche": {
       const values = payload.values;
       if (values === null || typeof values !== "object" || Array.isArray(values)) {
         return { ok: false, error: "values requis" };
@@ -375,6 +385,10 @@ export function parseTemplateAction(
       const ficheKey = typeof payload.ficheKey === "string" ? payload.ficheKey.trim() : "";
       const ficheInstanceId =
         typeof payload.ficheInstanceId === "string" ? payload.ficheInstanceId.trim() : "";
+      const requestId =
+        action === "submitFiche" && typeof payload.requestId === "string"
+          ? payload.requestId.trim()
+          : "";
       return {
         ok: true,
         value: {
@@ -383,8 +397,9 @@ export function parseTemplateAction(
             values: cleaned,
             ...(ficheKey === "" ? {} : { ficheKey }),
             ...(ficheInstanceId === "" ? {} : { ficheInstanceId }),
+            ...(requestId === "" ? {} : { requestId }),
           },
-        },
+        } as TemplateAction,
       };
     }
     case "selectFallback": {

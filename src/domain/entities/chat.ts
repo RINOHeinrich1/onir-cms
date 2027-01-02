@@ -323,6 +323,8 @@ export type ChatLink = {
   channels?: ChatLinkChannels;
   /** Orientation produit persistée (ADR-0211) ; null = legacy/non classé. */
   projectOrientation?: LinkProjectOrientation | null;
+  /** Binding de collecte directe de fiches (ADR-0212). */
+  collectionBinding?: import("@/domain/fiche-collection-binding").LinkFicheCollectionBinding | null;
   /** Activation des fonctionnalités IA du lien (ADR-0210) ; absent legacy = true. */
   aiEnabled?: boolean;
   /** Fournisseur IA explicite du lien (ADR-0029) ; null = hériter. */

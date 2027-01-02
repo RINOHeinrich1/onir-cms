@@ -95,6 +95,20 @@ export function renderIframeFrame(input: IframeFrameInput): string {
       selectFallback(questionId) { send("selectFallback", { questionId }); },
       openCollectionForm(payload) { send("openCollectionForm", payload ?? {}); },
       async submitCollection(payload) { send("submitCollection", payload); },
+      submitFiche(payload) {
+        const requestId = "fiche-" + ++nextRequestId;
+        return new Promise((resolve) => {
+          const timeout = setTimeout(() => {
+            if (!pending.delete(requestId)) return;
+            resolve({ ok: false, errors: { _: "Délai dépassé" } });
+          }, 30000);
+          pending.set(requestId, (result) => {
+            clearTimeout(timeout);
+            resolve(result);
+          });
+          send("submitFiche", { requestId, ...payload });
+        });
+      },
       request(capability) { send("request", { capability }); return Promise.resolve(undefined); },
       openMedia(url) { send("openMedia", { url }); },
       resize(height) { send("resize", { height }); },
@@ -313,9 +327,9 @@ export function renderIframeFrame(input: IframeFrameInput): string {
         }
         return;
       }
-      if (message.type === "dataResult" || message.type === "profileResult") {
+      if (message.type === "dataResult" || message.type === "profileResult" || message.type === "ficheResult") {
         const id = message.payload?.requestId;
-        if (typeof id !== "string" || !id.startsWith(message.type === "dataResult" ? "data-" : "profile-")) return;
+        if (typeof id !== "string" || !id.startsWith(message.type === "dataResult" ? "data-" : message.type === "ficheResult" ? "fiche-" : "profile-")) return;
         const resolve = pending.get(id);
         if (resolve !== undefined) {
           pending.delete(message.payload.requestId);

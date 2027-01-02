@@ -41,6 +41,8 @@ export type CreateChatLinkInput = {
   channels?: ChatLinkChannels;
   /** Orientation produit persistée (ADR-0211) ; null = legacy/non classé. */
   projectOrientation?: LinkProjectOrientation | null;
+  /** Binding de collecte directe de fiches (ADR-0212). */
+  collectionBinding?: import("@/domain/fiche-collection-binding").LinkFicheCollectionBinding | null;
   /** Activation des fonctionnalités IA (ADR-0210). */
   aiEnabled?: boolean;
   /** Affectation IA explicite (ADR-0029) ; absent/null = hériter. */
@@ -87,6 +89,11 @@ export interface ChatLinkRepository {
   /** Chiffré du jeton (copie stable) ; null si jamais renseigné (ligne legacy). */
   getTokenEnc(organizationId: string, id: string): Promise<string | null>;
   /** Édition globale (libellé, expiration, sources) ; null si lien introuvable. */
+  updateCollectionBinding?(
+    organizationId: string,
+    id: string,
+    binding: import("@/domain/fiche-collection-binding").LinkFicheCollectionBinding | null,
+  ): Promise<void>;
   updateDetails(
     organizationId: string,
     id: string,
@@ -109,6 +116,9 @@ export interface ChatLinkRepository {
       registrationTwoFactorRequired?: boolean;
       profileModelId?: string | null;
       projectOrientation?: LinkProjectOrientation | null;
+      collectionBinding?:
+        | import("@/domain/fiche-collection-binding").LinkFicheCollectionBinding
+        | null;
       aiEnabled?: boolean;
       aiProviderId?: string | null;
       aiModel?: string | null;

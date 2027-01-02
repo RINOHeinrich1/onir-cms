@@ -260,6 +260,16 @@ quand il vaut `true`, il peut rendre le chat si la capacité `messages` est pré
 `createMockContext({ aiEnabled: false })` permet de tester les deux états. Ce champ n’est pas
 un `param` de template.
 
+### Collecte directe (`modelForm` + `submitFiche`, ADR-0212)
+
+Avec la capacité `modelForm`, le contexte expose `resources.modelForm` /
+`state.collectionForm` depuis la liaison de collecte du projet (même sans `messages` ni
+`aiEnabled`). Le template rend son formulaire puis appelle
+`await ctx.actions.submitFiche({ values, ficheKey? })` ; le résultat
+`{ ok, ficheId?, ficheKey?, status?, errors? }` permet d’afficher succès/erreurs sans créer
+de conversation. `submitCollection` reste l’action conversationnelle.
+`createMockContext({})` inclut un mock `submitFiche` ; adaptez-le pour tester les erreurs.
+
 ## Ressources de données (ADR-0026)
 
 Un template peut déclarer des **ressources structurées** (bibliothèque, galerie,

@@ -8,6 +8,7 @@ import {
   useDisplayAssistantRegistration,
 } from "@/components/assistant/DisplayAssistantProvider";
 import { DisplayEditAssistantDrawer } from "@/components/assistant/DisplayEditAssistantDrawer";
+import { LinkFicheCollectionPanel } from "@/components/links/LinkFicheCollectionPanel";
 import { TemplateCover } from "@/components/templates/TemplateCover";
 import { confirmDialog } from "@/components/ui/confirm";
 import { useToast, useToastOnMessage } from "@/components/ui/ToastProvider";
@@ -1691,6 +1692,7 @@ export function LinkDisplaySettings({
           )}
         </aside>
       </div>
+      <LinkFicheCollectionPanel linkId={link.id} canEdit={canEdit} />
     </section>
   );
 }

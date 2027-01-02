@@ -569,6 +569,15 @@ export type TemplateAction =
       action: "submitCollection";
       payload: { ficheKey?: string; ficheInstanceId?: string; values: Record<string, unknown> };
     }
+  | {
+      action: "submitFiche";
+      payload: {
+        ficheKey?: string;
+        ficheInstanceId?: string;
+        values: Record<string, unknown>;
+        requestId?: string;
+      };
+    }
   | { action: "request"; payload: { capability: TemplateCapability } }
   | {
       action: "loadData";
@@ -630,6 +639,14 @@ export type TemplateOtpChallenge = {
   transport: "organization" | "platform";
 };
 
+export type FicheSubmitResult = {
+  ok: boolean;
+  ficheId?: string;
+  ficheKey?: string;
+  status?: string;
+  errors?: Record<string, string> | string[];
+};
+
 export type TemplateActions = {
   submitIdentity(data: TemplateIdentity): void;
   registerAppUser(data: {
@@ -669,6 +686,12 @@ export type TemplateActions = {
     ficheKey?: string;
     ficheInstanceId?: string;
   }): Promise<void>;
+  /** Collecte directe d'une fiche sans conversation (ADR-0212). */
+  submitFiche(payload: {
+    values: Record<string, unknown>;
+    ficheKey?: string;
+    ficheInstanceId?: string;
+  }): Promise<FicheSubmitResult>;
   request(capability: TemplateCapability): Promise<unknown>;
   loadConversations(options?: TemplateConversationQuery): Promise<TemplateConversationPage>;
   openConversation(conversationId: string): Promise<void>;

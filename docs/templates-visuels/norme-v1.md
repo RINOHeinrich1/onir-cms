@@ -231,8 +231,14 @@ export type OnirtechTemplateContext = Readonly<{
     selectFallback(questionId: string): void;
     /** Ferme le menu de secours et laisse le template afficher son formulaire. */
     openCollectionForm(): void;
-    /** Enregistre les valeurs du formulaire de collecte (capacité `modelForm`). */
+    /** Enregistre les valeurs du formulaire de collecte conversationnelle (capacité `modelForm`). */
     submitCollection(values: Record<string, string>): Promise<void>;
+    /** Enregistre directement une fiche sans conversation (ADR-0212, capacité `modelForm`). */
+    submitFiche(payload: {
+      values: Record<string, string>;
+      ficheKey?: string;
+      ficheInstanceId?: string;
+    }): Promise<{ ok: boolean; ficheId?: string; ficheKey?: string; status?: string; errors?: Record<string, string> | string[] }>;
     /** Rafraîchit une ressource (résout la promesse avec la donnée à jour). */
     request(capability: TemplateCapability): Promise<unknown>;
     /** Ouvre un lien média (validé/allowlisté par l'hôte). */
@@ -298,6 +304,7 @@ L'hôte monte `<iframe sandbox="allow-scripts allow-forms">` (**sans**
   - `{ __onirtech: 1, type: "action", action: "selectFallback", payload: { questionId } }`
   - `{ __onirtech: 1, type: "action", action: "openCollectionForm" }`
   - `{ __onirtech: 1, type: "action", action: "submitCollection", payload: { values } }`
+  - `{ __onirtech: 1, type: "action", action: "submitFiche", payload: { values, ficheKey?, ficheInstanceId? } }` (collecte directe sans conversation, ADR-0212)
   - `{ __onirtech: 1, type: "action", action: "request", payload: { capability } }`
   - `{ __onirtech: 1, type: "action", action: "openMedia", payload: { url } }`
   - `{ __onirtech: 1, type: "resize", payload: { height } }`

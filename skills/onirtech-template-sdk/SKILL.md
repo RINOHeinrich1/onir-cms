@@ -229,6 +229,33 @@ proposition des templates : `website` → `website`, `assistant` → `ai_assista
 `business-monitoring` → `observability`. Toute modification du manifeste impose
 une nouvelle version, un nouveau package et une réimportation.
 
+## Collecte directe de fiches (`modelForm` + `submitFiche`, ADR-0212)
+
+Un template peut afficher un formulaire de fiches et l’envoyer **sans conversation et sans
+assistant IA**, même avec `ctx.aiEnabled === false`. Déclarez la capacité `modelForm` :
+l’hôte fournit `ctx.resources.modelForm` et `ctx.state.collectionForm` depuis la liaison de
+collecte du projet.
+
+- Le template gère le rendu, les libellés, les états du formulaire et l’affichage des
+  erreurs ; le cœur gère validation, stockage, identité, propriété `shared`/`owner`,
+  confidentialité, consentement, quotas et webhooks existants.
+- Action standard :
+
+```ts
+const result = await ctx.actions.submitFiche({ values: { nom: "Awa" } });
+if (!result.ok) {
+  // afficher result.errors
+}
+```
+
+- Ne fabriquez jamais un `ficheKey` ou des champs hors de `ctx.resources.modelForm` /
+  `ctx.state.collectionForm`. Utilisez les noms de champs du descripteur.
+- `submitCollection` reste l’action de collecte conversationnelle existante ;
+  `submitFiche` ne crée aucune conversation.
+- Champs fichier : `ctx.actions.attachFile` / `removeAttachment` selon la capacité
+  `attachments` et les descripteurs `file` du modèle.
+- Testez le formulaire avec `aiEnabled: false`, sans capacité `messages`.
+
 ## Identification (`identificationModes`)
 
 Le manifeste peut déclarer les interfaces d'identification que le template sait

@@ -191,6 +191,7 @@ function defaultActions(): TemplateActions {
     selectFallback: () => undefined,
     openCollectionForm: () => undefined,
     submitCollection: async () => undefined,
+    submitFiche: async () => ({ ok: true, ficheId: "mock-fiche" }),
     request: () => Promise.resolve(undefined),
     loadConversations: async () => ({ conversations: [], nextCursor: null }),
     openConversation: async () => undefined,
