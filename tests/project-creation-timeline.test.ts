@@ -191,7 +191,7 @@ describe("Suivi de la création de projet", () => {
       "Vue des commandes",
       "ProjectSpec",
       "Coût du tour · 99 tokens mesurés ou estimés",
-      "Coût du parcours · 99 tokens",
+      "Opérations affichées · 99 tokens",
     ])
       expect(html).toContain(label);
   });

@@ -11,6 +11,7 @@ import type { ProgressAction } from "@/domain/project-creation-progress";
 import { GuidedPanel } from "./GuidedPanel";
 import { MonitoringEditor } from "./MonitoringEditor";
 import { ProjectTimeline, useProjectTimeline } from "./ProjectTimeline";
+import { SavedHistory } from "./SavedHistory";
 
 type QuestionOption = { id: string; label: string };
 type Question = {
@@ -57,6 +58,7 @@ type TemplateOptionsPage = {
 };
 type Choice = { key: string; subject: string; options: { action: string; label: string }[] };
 export type CreationState = {
+  reviewChanged?: boolean;
   flowId: string;
   stateToken: string;
   status: string;
@@ -830,6 +832,7 @@ export function ProjectCreationWizard({
         </label>
       </details>{" "}
       <ProjectTimeline runs={timeline.runs} />
+      {flowId && <SavedHistory key={flowId} flowId={flowId} />}
       {flowId ? (
         <div className="project-ai-actions">
           <button type="button" className="btn ghost" onClick={() => void copyJournal()}>
@@ -927,6 +930,12 @@ export function ProjectCreationWizard({
           )}
           <div aria-live="polite" className={error ? "project-ai-error" : undefined}>
             {error ? <p role="alert">{error}</p> : null}
+            {state?.reviewChanged && (
+              <p role="status">
+                Le récapitulatif précédent ne peut plus être confirmé. Votre préparation est
+                conservée. Vérifiez à nouveau le plan avant de créer le projet.
+              </p>
+            )}
             {repairFailure !== null ? (
               <section className="project-ai-repair" aria-label="Analyse de l’échec">
                 <h3>Analyse de l’échec</h3>
@@ -1438,8 +1447,7 @@ export function ProjectCreationWizard({
                   ) : (
                     renderings
                   )}
-                  {guided &&
-                    matchesComposition &&
+                  {matchesComposition &&
                     state?.composition?.ready &&
                     !state.plan &&
                     !pendingTransfer && (

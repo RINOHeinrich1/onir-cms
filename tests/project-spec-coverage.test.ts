@@ -485,3 +485,39 @@ describe("P0 — exigences communes au catalogue et à la composition", () => {
     ).toBeNull();
   });
 });
+
+describe("L4 · parité des vérifications de rendu", () => {
+  it.each(["lead_capture", "data_collection"])("conserve le même destinataire pour %s", (cap) => {
+    const mode = "gallery-and-collect";
+    const draft = parseDraft(
+      a2dmDraft({ galleryBinding: true, sessionsView: true, collectModel: true }),
+      mode,
+    );
+    const result = evaluateProjectSpecCoverage({
+      draft,
+      framing: framingFor(["website", cap]),
+      manifest: manifest(mode),
+      aliasToKey: new Map(),
+    });
+    expect(result.capabilities.find((c) => c.capability === cap)?.covered).toBe(true);
+    expect(result.evidence?.find((e) => e.capability === cap)?.resourceRefs).toEqual(["demandes"]);
+  });
+  it("un contrat visuel demandé exclut le natif une seule fois sans régénération payante", () => {
+    const draft = parseDraft(
+      a2dmDraft({ galleryBinding: true, sessionsView: true, collectModel: true }),
+      "gallery-and-collect",
+    );
+    const result = evaluateProjectSpecCoverage({
+      draft,
+      framing: framingFor(["assistant", "registered_users"]),
+      manifest: null,
+      aliasToKey: new Map(),
+    });
+    const issues = result.blocking.filter((g) => g.path === "/coverage/rendering");
+    expect(issues.map((g) => g.code)).toEqual(["native_criteria_missing"]);
+    expect(issues.every((g) => coverageGapCategory(g, result) === "template")).toBe(true);
+    expect(result.capabilities.find((c) => c.capability === "registered_users")?.covered).toBe(
+      false,
+    );
+  });
+});

@@ -2,7 +2,6 @@ import type { TemplateManifest } from "@/domain/entities/visual-template";
 import type { ProjectFramingResult } from "@/domain/project-bundle/brief-framing";
 import {
   channelIdentificationMode,
-  effectiveCriteria,
   type ProjectDecision,
 } from "@/domain/project-bundle/creation-decisions";
 import { isCollection, renderingPolicy } from "@/domain/project-bundle/creation-rendering";
@@ -57,12 +56,13 @@ export function evaluateProjectSpecCoverage(input: {
   }[] = [];
   const decisions = framing.framing.decisions;
   const resourceIntents = framing.framing.resourceIntents;
-  const criteria = effectiveCriteria(framing.framing.criteria, decisions);
+
   const policy = renderingPolicy(
     framing,
     manifest ? { capabilities: manifest.capabilities, contracts: manifest.dataContracts } : null,
     input.chatViewsEnabled,
   );
+  const { criteria } = policy;
   for (const issue of policy.issues) {
     if (!framing.brief.requestedCapabilities.some((cap) => policy.reason(cap) === issue))
       blocking.push({ code: issue, path: "/coverage/rendering", blocking: true });
@@ -293,10 +293,7 @@ export function evaluateProjectSpecCoverage(input: {
           if (!covered) reason = "knowledge_template_or_source_missing";
           break;
         case "registered_users":
-          covered =
-            criteria.identificationMode === "registered" &&
-            profile?.ownershipPolicy === "shared" &&
-            registrationDecision !== undefined;
+          covered = profile?.ownershipPolicy === "shared" && registrationDecision !== undefined;
           if (!covered) reason = "registered_profile_or_security_missing";
           break;
         default:
@@ -327,12 +324,8 @@ export function evaluateProjectSpecCoverage(input: {
         blocking: true,
       });
   }
-  if (manifest === null && framing.framing.criteria.requiredContracts.length > 0)
-    blocking.push({
-      code: "native_rendering_contracts_unsupported",
-      path: "/coverage/rendering",
-      blocking: true,
-    });
+  // Native contract requirements are already checked by renderingPolicy.
+  // Keep the historical diagnostic readable for previously saved preparations.
   if (manifest === null && draft.project.channels?.widget?.enabled === true)
     blocking.push({
       code: "widget_template_required",

@@ -58,7 +58,7 @@ const explanations: Partial<Record<ProgressStage, string>> = {
   journal: "Cette opération permet de retrouver le même projet après une perte de connexion.",
   rollback:
     "La demande d’annulation ne suffit pas à prouver que toutes les opérations ont été annulées.",
-  read: "Le serveur relit le dernier état enregistré. Les traitements passés ne sont pas rejoués dans cette chronologie.",
+  read: "Le serveur relit le dernier état enregistré. Ouvrez l’historique enregistré pour consulter les étapes précédentes.",
   reuse:
     "Le moteur vérifie si le résultat existe déjà ou si la première tentative est encore en cours.",
 };
@@ -198,7 +198,7 @@ export function ProjectTimeline({ runs }: { runs: readonly Run[] }) {
       </div>
       <p className="project-progress-cost">
         Coût du tour · {runCost.toLocaleString("fr-FR")} tokens mesurés ou estimés
-        {uncertainty ? " (consommation inconnue incluse)" : ""} · Coût du parcours ·{" "}
+        {uncertainty ? " (consommation inconnue exclue)" : ""} · Opérations affichées ·{" "}
         {journeyCost.toLocaleString("fr-FR")} tokens
       </p>
       <details>

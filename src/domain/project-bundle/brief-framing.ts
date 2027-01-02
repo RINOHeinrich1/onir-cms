@@ -26,6 +26,7 @@ import {
   parseStructuredQuestionOptions,
   validateDecisionsAgainstIntents,
 } from "./creation-decisions";
+import { isCollection } from "./creation-rendering";
 
 export { PROJECT_BRIEF_CAPABILITIES, type ProjectBriefCapability } from "./creation-capabilities";
 
@@ -387,7 +388,7 @@ export function parseProjectFramingOutput(
       ) ||
       baseDecisions.some((x) => x.kind === "set_profile_model" && x.modelRef === transfer) ||
       !Array.isArray(briefRaw.requestedCapabilities) ||
-      !briefRaw.requestedCapabilities.some((c) => c === "lead_capture" || c === "data_collection"))
+      !briefRaw.requestedCapabilities.some(isCollection))
   )
     add("framing.transferModelRef");
   if (decisionsParsed.ok && resourceIntentsParsed.ok) {

@@ -33,7 +33,10 @@ import {
   saveGuidedPresentation,
   selectProjectCreationOption,
 } from "@/application/use-cases/project-bundle/project-creation-revisions";
-import { resolveProjectFinalPlan } from "@/application/use-cases/project-bundle/resolve-final-plan";
+import {
+  inspectProjectFinalPlan,
+  resolveProjectFinalPlan,
+} from "@/application/use-cases/project-bundle/resolve-final-plan";
 import {
   pageTemplateRecommendations,
   type TemplateOptionsPageInfo,
@@ -62,6 +65,7 @@ import type { ProjectSpecGenerationResult } from "@/domain/project-bundle/spec-g
 import type { ProgressObserver } from "@/domain/project-creation-progress";
 import { hostnameBlocked, isPrivateWebhookAddress } from "@/lib/webhook-ssrf";
 import { creationReview, hasInertSources, reviewedChoices } from "./creation-review";
+import { reviewGuidance } from "./review-guidance";
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const IDEMPOTENCY = /^[A-Za-z0-9_.:-]{8,160}$/;
@@ -378,6 +382,7 @@ function statusForFramingResult(
 }
 
 export type ProjectCreationPublicState = Readonly<{
+  reviewChanged?: boolean;
   flowId: string;
   stateToken: string;
   status: ProjectCreationStatus;
@@ -1243,13 +1248,12 @@ export async function resolveProjectCreation(
     ...(choices.length > 0 && flow.planBasisHash !== null ? { basisHash: flow.planBasisHash } : {}),
   });
   deps.observe?.("plan");
-  const resolved = await resolveProjectFinalPlan(
+  // Review only. A receipt can only be issued during the explicit commit.
+  const resolved = await inspectProjectFinalPlan(
     creationReview(deps.preview, flow),
     actor,
     authSession.id,
     text,
-    undefined,
-    (planHash) => deps.signPlanReceipt(actor, authSession.id, planHash),
   );
   if (!resolved.ok) {
     if (resolved.status === 409)
@@ -1258,11 +1262,7 @@ export async function resolveProjectCreation(
   }
   if (resolved.plan.status === "blocked" || resolved.plan.status === "resolution_required") {
     deps.observe?.("blocked", { tone: "error" });
-    if (resolved.plan.issues.some((issue) => issue.code === "binding_fiche_mapping_invalid"))
-      throw new ValidationError(
-        "Les champs du modèle de fiches ne correspondent pas à la collection du modèle visuel. Vérifiez la liaison de données.",
-      );
-    throw new ValidationError("Une vérification native bloque encore la préparation du projet.");
+    throw new ValidationError(reviewGuidance(resolved.preview.diagnostics));
   }
   if (resolved.plan.status === "choices_required") {
     const updated = await deps.flows.update(organizationId, actor.id, flow.id, flow.stateToken, {
@@ -1676,6 +1676,7 @@ async function publicState(
     flowId: flow.id,
     stateToken: flow.stateToken,
     status: flow.status,
+    ...(flow.errorCode === "plan_changed" ? { reviewChanged: true } : {}),
     request: flow.request,
     useExistingResources: flow.useExistingResources,
     revision: revisionPublic,

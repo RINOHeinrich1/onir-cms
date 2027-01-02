@@ -1,6 +1,6 @@
 # ADR-0206 — Création conversationnelle progressive de projets
 
-- **Statut** — Mise en œuvre progressive. L1 et L2 qualifiés localement, L3 en qualification
+- **Statut** — Mise en œuvre progressive. L1 à L3 qualifiés localement, consolidation L4 en qualification
 - **Date** — 2027-01-01
 - **Périmètre** — Création assistée par IA sur `/projets/nouveau`
 - **Continuité** — Complète [ADR-0198](./0198-composition-creation-projets-ia.md) en conservant le contrat commun de création et d’import.
@@ -219,3 +219,26 @@ Le responsable peut aussi demander de transmettre une fiche validée à un autre
 Le domaine `project-monitoring.ts` borne les commandes. `generate-project-spec.ts` reprend le mécanisme de préparation dérivée de L2. L’orchestrateur conserve les contrôles de révision et de confirmation. `MonitoringEditor.tsx` présente les choix dans le parcours existant. Le contrat portable reste `onir.project-bundle` v1.
 
 Vérifier dans `tests/integration/project-r1-scenarios.test.ts` que deux ventes payées de 42 et 58 donnent 50 après passage du total à la moyenne, que le filtre exclut les ventes hors sélection et que les ajustements ne rappellent pas le fournisseur. Vérifier séparément la création d’un webhook désactivé avec le seul champ choisi, le refus d’une destination illicite et d’une modification obsolète. La preuve PostgreSQL et la recette de l’interface sont distinctes.
+
+## 14. L4 — Reprendre, comprendre et transmettre un projet
+
+### Parcours de reprise
+
+Une personne revient sur un ancien projet préparé. Si la session ou les ressources ont changé, le serveur abandonne l’ancienne confirmation, conserve la préparation et signale la nécessité de vérifier à nouveau le plan. Les modes guidé et classique présentent cette action sans appel fournisseur. Une revue ne signe aucun reçu. Le créateur confirme de nouveau avant toute création.
+
+La revue lit les diagnostics bloquants de la résolution native avant la projection publique du plan. Par exemple, une liaison de galerie incompatible renvoie une explication sur les champs et la présentation. Le serveur ne publie ni les identifiants de ses cibles, ni les valeurs du diagnostic. En l’absence de correspondance connue, il conseille de vérifier les ressources et les accès sans inventer la cause.
+
+### Journal et coût
+
+Dans Journal, « Afficher l’historique du parcours » consulte les événements conservés en base par pages de 100, les plus récents en premier. La reprise reste possible après renouvellement de session pour le même acteur dans la même organisation avec les droits requis. Les simples relectures sont exclues de la liste. Une tentative ancienne sans événement détaillé ne peut être reconstruite.
+
+Les montants mesurés et estimés et le nombre de tentatives de coût inconnu viennent du journal comptable D1 de ce parcours. Ils sont indépendants des 24 dernières opérations de la page, des événements manquants et de la pagination. Le téléchargement JSON existant reste distinct. Aucune destination ni sortie IA brute dans la consultation simplifiée.
+
+### Compatibilité et tests de sortie
+
+Le contrôle de présentation décide déjà si un rendu natif accepte les contrats demandés et si la surface autorise les inscriptions. La couverture réutilise ses critères et vérifie ensuite les ressources réelles, notamment le profil partagé et la politique confirmée. Les deux anciens noms de collecte désignent toujours la même destination. Les diagnostics historiques restent lisibles. Aucun changement de format portable, de droits ou de schéma SQL.
+
+- Reprendre A2DM sans appel IA, préserver le modèle de demande et la projection limitée de la galerie. La fixture synthétique ne qualifie pas le manifeste réel Natural World.
+- Reprendre un plan après changement de session. Refuser l’ancien jeton et conserver la préparation. Comparer les consommations du cadrage et de la composition aux totaux D1. Vérifier les refus hors acteur, organisation et permissions.
+- Pour la transmission de L3, exporter le projet, importer dans une autre organisation avec une destination fournie séparément puis réexporter. Les deux adresses restent absentes des fichiers. La cible et le webhook restent inactifs et les champs sélectionnés sont conservés.
+- Rejouer les protections des fiches privées, de l’inscription, des paramètres réservés et de la transaction idempotente. La recette globale par le responsable produit reste distincte des contrôles automatiques. Ne déclarer la clôture qu’après les preuves correspondantes.

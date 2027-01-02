@@ -31,6 +31,7 @@ import {
   resolveProjectCreation,
   selectProjectCreation,
 } from "@/application/use-cases/project-creation/project-creation-orchestrator";
+import { readProjectHistory } from "@/application/use-cases/project-creation/project-history";
 import type { BusinessViewPlan } from "@/domain/business-views/dsl";
 import { mimeByExtension, validateTemplateManifest } from "@/domain/entities/visual-template";
 import { sessionSecret } from "@/infrastructure/config/app-secrets";
@@ -48,6 +49,7 @@ import { pgFicheCollecteRepository } from "@/infrastructure/db/fiche-collecte-re
 import { pgFicheRepository } from "@/infrastructure/db/fiche-repository";
 import { pgOrganizationAiQuotaRepository } from "@/infrastructure/db/organization-ai-quota-repository";
 import { pgProjectCreationFlowStore } from "@/infrastructure/db/project-creation-flow-store";
+import { appendJournalEvents } from "@/infrastructure/db/project-creation-journal";
 import { pgVisualTemplateRepository } from "@/infrastructure/db/visual-template-repository";
 import { commitFinalProjectPlan } from "@/infrastructure/project-bundle/commit-final-plan";
 import { readProjectBundleExport } from "@/infrastructure/project-bundle/export-project-bundle";
@@ -445,6 +447,7 @@ async function commitGenerated(
   fixture: Fixture,
   bundle: unknown,
   supplied = new Map<string, Buffer>(),
+  destination?: string,
 ) {
   const deps = projectPreviewDependencies(true, runtime);
   const sign = async (planHash: string) =>
@@ -502,7 +505,7 @@ async function commitGenerated(
     idempotencyKey: randomUUID(),
     secretValues: confirmed.plan.requiredSecretRefs.map((ref, i) => ({
       ref,
-      value: `r1-secret-${i}`,
+      value: destination ?? `r1-secret-${i}`,
     })),
   };
   const result = await commitFinalProjectPlan(runtime, fixture.actor, fixture.session, rawInput, {
@@ -1864,6 +1867,54 @@ describe("R1 — moteur de composition de bout en bout", () => {
     expect(hooks.rows).toMatchObject([
       { enabled: false, event_type: "fiche.validated", field_mappings: [{ field: "question" }] },
     ]);
+
+    // L4. No automatic replay of the sender's destination across organizations.
+    const options = {
+      acknowledgeSensitiveContent: true as const,
+      includeRecords: false,
+      includeWebhooks: true,
+    };
+    const exported = await readProjectBundleExport(
+      runtime,
+      fixture.actor,
+      String(createdProject.project?.id),
+      options,
+    );
+    expect(exported.text).not.toContain("example.org");
+    const portable = parseProjectBundle(exported.text);
+    if (!portable.ok) throw Error("Export de la transmission invalide");
+    expect(portable.bundle.spec.dependencies.secrets).toHaveLength(1);
+    expect(portable.bundle.spec.webhooks).toMatchObject([
+      { enabledRequested: false, fieldMappings: [{ field: "question" }] },
+    ]);
+    const recipient = await makeFixture();
+    const imported = await commitGenerated(
+      recipient,
+      portable.bundle,
+      new Map(),
+      "https://example.net/reception",
+    );
+    const id = imported.result.projectId;
+    const target = await owner.query(
+      "SELECT h.enabled,h.url,h.field_mappings,l.actif,t.event_type FROM webhook_endpoints h JOIN chat_links l ON l.id=h.chat_link_id AND l.organization_id=h.organization_id JOIN webhook_endpoint_triggers t ON t.endpoint_id=h.id WHERE h.organization_id=$1 AND h.chat_link_id=$2",
+      [recipient.org, id],
+    );
+    expect(target.rows).toMatchObject([
+      {
+        enabled: false,
+        actif: false,
+        url: "https://example.net/reception",
+        event_type: "fiche.validated",
+        field_mappings: [{ field: "question" }],
+      },
+    ]);
+    const again = await readProjectBundleExport(runtime, recipient.actor, id, options);
+    expect(again.text).not.toMatch(/example\.(org|net)/);
+    const roundTrip = parseProjectBundle(again.text);
+    if (!roundTrip.ok) throw Error("Réexport invalide");
+    expect(roundTrip.bundle.spec.webhooks[0]?.fieldMappings).toEqual(
+      portable.bundle.spec.webhooks[0]?.fieldMappings,
+    );
     expect(requests).toHaveLength(1);
   });
 
@@ -1979,6 +2030,47 @@ describe("R1 — moteur de composition de bout en bout", () => {
     );
     expect(resumedInAnotherSession.plan).toBeNull();
     expect(resumedInAnotherSession.status).toBe("composed");
+    expect(resumedInAnotherSession.reviewChanged).toBe(true);
+
+    // Old and renewed login sessions belong to one flow. The ledger, not the
+    // potentially incomplete list of progress events, accounts for both calls.
+    for (const sessionId of [fixture.session.id, randomUUID()]) {
+      await appendJournalEvents(
+        runtime,
+        {
+          organizationId: fixture.org,
+          actorId: fixture.actor.id,
+          sessionId,
+          flowId: created.flowId,
+          runId: randomUUID(),
+        },
+        "compose",
+        [{ seq: 1, elapsedMs: 5, stage: "compose", rule: "private-marker" }],
+      );
+    }
+    const history = await readProjectHistory(runtime, fixture.actor, created.flowId, null);
+    expect(history?.usage).toEqual({ measured: "170", estimated: "0", unknown: "0" });
+    expect(history?.events).toHaveLength(2);
+    expect(JSON.stringify(history)).not.toContain("private-marker");
+    expect(
+      await readProjectHistory(
+        runtime,
+        { ...fixture.actor, id: randomUUID() },
+        created.flowId,
+        null,
+      ),
+    ).toBeNull();
+    expect(
+      await readProjectHistory(
+        runtime,
+        { ...fixture.actor, organizationId: randomUUID() },
+        created.flowId,
+        null,
+      ),
+    ).toBeNull();
+    await expect(
+      readProjectHistory(runtime, { ...fixture.actor, role: "lecteur" }, created.flowId, null),
+    ).rejects.toThrow();
     expect(requests).toHaveLength(1);
     // An actual second review invalidates the first displayed state.
     const reReviewed = await resolveAllChoices(deps, fixture, created.flowId);
