@@ -44,7 +44,37 @@ Trois constats guident la décision :
 - L’absence d’IA ne doit jamais empêcher la création, l’aperçu, la publication ni
   l’activation du site.
 
-### 2. Les templates site-only sont valides
+### 2. Contrat hôte `aiEnabled` exposé aux templates
+
+L’activation IA est un **paramètre d’exécution du projet**, contrôlé par le backoffice
+ONIR-CMS et non un paramètre visuel du template :
+
+- le projet/lien persiste un booléen explicite `aiEnabled` ; il vaut `false` par défaut
+  pour un site et `true` par défaut pour un assistant IA ;
+- l’hôte injecte cette valeur en lecture seule dans le contexte du template sous
+  `ctx.aiEnabled: boolean` (contrat `TemplateContext` / SDK), pour tous les rendus :
+  page, widget, aperçu, aperçu studio, embarqué et harness ;
+- `aiEnabled` ne doit **jamais** être déclaré dans `params` du manifeste ni déduit par
+  le template de la présence d’un fournisseur, de messages ou de l’orientation : le
+  backoffice est l’unique source de vérité ;
+- un template qui rend des fonctionnalités IA (chat, assistant, actions IA) doit les
+  afficher uniquement lorsque `ctx.aiEnabled === true` et que la capacité requise
+  (notamment `messages`) est présente ; si `aiEnabled === false`, il masque ou
+  désactive ces fonctionnalités et affiche son rendu de site sans IA ;
+- un template hybride déclare `supportedUsecase: ["website", "ai_assistant"]` et la
+  capacité `messages` ; un template site-only reste `["website"]` sans capacité
+  `messages`, et n’affiche jamais d’interface IA ;
+- le masquage côté template est un comportement d’interface, pas une sécurité :
+  lorsque `aiEnabled === false`, l’hôte ne doit exiger ni fournisseur/modèle IA et ne
+  doit déclencher aucune action ou appel IA ; les réglages IA existants sont conservés
+  pour une réactivation ultérieure ;
+- le SDK template expose `aiEnabled` dans les types et contextes mock/test ; le skill
+  de création de template et le skill/contrat de création de projet documentent la
+  valeur, ses défauts par orientation et l’exemple « masquer le chat IA quand
+  `aiEnabled === false` ». Les templates existants qui ignorent ce champ restent
+  compatibles.
+
+### 3. Les templates site-only sont valides
 
 - Un template avec `supportedUsecase: ["website"]` et sans capacité `messages` est valide.
 - Un tel template ne propose ni canal widget/assistant ni fonctionnalité IA.
@@ -55,7 +85,7 @@ Trois constats guident la décision :
   `dataContracts`, `identificationModes`, widget) ; `supportedUsecase` ne fait que
   proposer le template selon l’usage métier (ADR-0209).
 
-### 3. Séquence cible de création manuelle d’un site
+### 4. Séquence cible de création manuelle d’un site
 
 1. **Type d’orientation et titre du site** ;
 2. **Choix du template** : seules les versions dont `supportedUsecase` contient `website`
@@ -78,7 +108,7 @@ Trois constats guident la décision :
    le studio après création ; un contrat requis non résolu empêche l’activation, pas la
    conservation du brouillon/projet.
 
-### 4. Impacts et alignement nécessaires
+### 5. Impacts et alignement nécessaires
 
 - **Étapes et validations manuelles** : `project-creation-flow.ts`, `ChatbotCreateForm.tsx`
   et `LinkChannelsFields.tsx` doivent rendre les étapes IA conditionnelles à
@@ -97,6 +127,13 @@ Trois constats guident la décision :
   déclaré les référence.
 - **Aperçu et studio** : la redirection post-création cible directement les paramètres
   d’affichage ; l’activation reste bloquée tant que les contrats requis ne sont pas résolus.
+- **SDK, skills et documentation** : ajouter `aiEnabled` à `TemplateContext`, aux
+  contextes de test et au harness ; mettre à jour `skills/onirtech-template-sdk/SKILL.md`
+  (règles, exemples chat masqué/affiché, tests true/false),
+  `skills/onirtech-project-bundle/SKILL.md` (site sans IA avec `aiEnabled: false`,
+  assistant avec `aiEnabled: true`, conservation de la configuration IA) et la
+  documentation publique des templates et du SDK. Le schéma/contrat de projet doit
+  porter ce booléen de manière additive et le préserver à l’import/export.
 
 ## Conséquences
 
@@ -106,4 +143,6 @@ Trois constats guident la décision :
   l’identification/confidentialité et éventuellement l’IA choisie explicitement.
 - Les templates hybrides `website` + `ai_assistant` conservent la possibilité d’activer
   l’assistant, sans l’imposer.
-- La création par IA et les contrats `onir.project-bundle` v1 restent inchangés.
+- La création par IA et les contrats `onir.project-bundle` v1 restent inchangés, hors
+  ajout additif du réglage projet `aiEnabled` et de son exposition `ctx.aiEnabled`
+  aux templates.
