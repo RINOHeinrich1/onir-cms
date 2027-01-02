@@ -441,12 +441,29 @@ export function ChatbotCreateForm({
               sources.phototheque ||
               sources.lien,
       );
-      if (requiresInformationSource(projectOrientation, config.mission) && !hasSource) {
+      if (
+        requiresInformationSource(
+          projectOrientation,
+          config.mission,
+          projectOrientation === "website" ? effectiveAiEnabled : true,
+        ) &&
+        !hasSource
+      ) {
         return "Activez au moins une source d’information pour cette opération.";
       }
       return null;
     }
-    if (index === 3 && effectiveAiEnabled) {
+    if (index === 3 && effectiveAiEnabled && projectOrientation !== "website") {
+      if (
+        config.fallback.enabled &&
+        config.fallback.questions.length === 0 &&
+        !config.fallback.showCollectionForm
+      ) {
+        return "Ajoutez au moins une question de secours ou autorisez le modèle de fiches.";
+      }
+      return null;
+    }
+    if (index === 6 && effectiveAiEnabled) {
       if (
         config.fallback.enabled &&
         config.fallback.questions.length === 0 &&
@@ -951,7 +968,7 @@ export function ChatbotCreateForm({
                   {contentFirst ? null : targetField}
                 </div>
               </div>
-              {contentFirst ? (
+              {projectOrientation === "website" ? null : contentFirst ? (
                 effectiveAiEnabled ? (
                   <details
                     className="chatbot-card project-advanced"
@@ -1003,8 +1020,9 @@ export function ChatbotCreateForm({
               )}
               {contentFirst ? (
                 <p className="hint">
-                  Les liaisons entre le modèle visuel et les fiches ou vues métier se configurent
-                  dans les paramètres d’affichage après la création.
+                  {projectOrientation === "website"
+                    ? "Choisissez les sources et les contenus que l’assistant IA peut consulter. Les mappings du template se configurent dans les paramètres d’affichage après la création."
+                    : "Les liaisons entre le modèle visuel et les fiches ou vues métier se configurent dans les paramètres d’affichage après la création."}
                 </p>
               ) : null}
               <ChatbotDataStep
@@ -1046,12 +1064,7 @@ export function ChatbotCreateForm({
                         : "Ce template ne prend pas en charge l’assistant IA ; aucune configuration IA n’est nécessaire."
                     }
                   />
-                  {effectiveAiEnabled ? (
-                    <>
-                      {assistantSettings}
-                      {aiSettings}
-                    </>
-                  ) : null}
+                  {effectiveAiEnabled ? assistantSettings : null}
                 </div>
               ) : contentFirst ? (
                 <details
@@ -1069,6 +1082,18 @@ export function ChatbotCreateForm({
               ) : (
                 aiSettings
               )}
+            </section>
+          ) : null}
+
+          {step === 6 ? (
+            <section className="chatbot-step-panel" aria-label={stepDetails.title}>
+              <div className="chatbot-card">{aiSettings}</div>
+            </section>
+          ) : null}
+
+          {step === 7 ? (
+            <section className="chatbot-step-panel" aria-label={stepDetails.title}>
+              {quotaSettings}
             </section>
           ) : null}
 
@@ -1112,10 +1137,12 @@ export function ChatbotCreateForm({
                 </div>
               ) : null}
               {oriented ? (
-                <details className="chatbot-card project-advanced">
-                  <summary>Limites d’usage et expiration</summary>
-                  {quotaSettings}
-                </details>
+                projectOrientation === "website" ? null : (
+                  <details className="chatbot-card project-advanced">
+                    <summary>Limites d’usage et expiration</summary>
+                    {quotaSettings}
+                  </details>
+                )
               ) : (
                 quotaSettings
               )}

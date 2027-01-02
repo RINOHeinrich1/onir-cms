@@ -197,7 +197,11 @@ export function ChatbotEditForm({
     }
     if (index === 2 && config !== null) {
       if (
-        requiresInformationSource(projectOrientation as ProjectOrientation | null, config.mission)
+        requiresInformationSource(
+          projectOrientation as ProjectOrientation | null,
+          config.mission,
+          projectOrientation === "website" ? effectiveAiEnabled : true,
+        )
       ) {
         const violations =
           config.dataSources === undefined
@@ -233,11 +237,16 @@ export function ChatbotEditForm({
         return "Choisissez un modèle visuel compatible avec le widget";
       }
     }
-    if (
-      index === 3 &&
-      config !== null &&
-      (projectOrientation !== "website" || effectiveAiEnabled)
-    ) {
+    if (index === 3 && config !== null && projectOrientation !== "website") {
+      if (
+        config.fallback.enabled &&
+        config.fallback.questions.length === 0 &&
+        !config.fallback.showCollectionForm
+      ) {
+        return "Ajoutez au moins une question de secours ou autorisez le modèle de fiches.";
+      }
+    }
+    if (index === 6 && config !== null && effectiveAiEnabled) {
       if (
         config.fallback.enabled &&
         config.fallback.questions.length === 0 &&
@@ -324,7 +333,11 @@ export function ChatbotEditForm({
       config !== null &&
       config.dataSources === undefined &&
       (!oriented ||
-        requiresInformationSource(projectOrientation as ProjectOrientation | null, config.mission))
+        requiresInformationSource(
+          projectOrientation as ProjectOrientation | null,
+          config.mission,
+          projectOrientation === "website" ? effectiveAiEnabled : true,
+        ))
     ) {
       setStep(2);
       setStepError(
@@ -629,23 +642,7 @@ export function ChatbotEditForm({
                         <ChatbotBehaviorFields value={config} onChange={setConfig} />
                       </>
                     ) : null}
-                    <AiUsageOverridesField
-                      chatLinkId={link.id}
-                      providers={aiProviders}
-                      value={aiUsage}
-                      onChange={setAiUsage}
-                      canAssign={canAssignAi}
-                    />
-                    {config !== null ? (
-                      <ChatbotFallbackFields
-                        value={config.fallback}
-                        onChange={(fallback) =>
-                          setConfig((current) =>
-                            current === null ? current : { ...current, fallback },
-                          )
-                        }
-                      />
-                    ) : null}
+                    <UserStateField value={userStateEnabled} onChange={setUserStateEnabled} />
                   </>
                 ) : null}
               </div>
@@ -676,6 +673,59 @@ export function ChatbotEditForm({
                 ) : null}
               </>
             )}
+          </section>
+        ) : null}
+
+        {step === 6 ? (
+          <section className="chatbot-step-panel" aria-label={currentStepDetails?.title}>
+            <AiUsageOverridesField
+              chatLinkId={link.id}
+              providers={aiProviders}
+              value={aiUsage}
+              onChange={setAiUsage}
+              canAssign={canAssignAi}
+            />
+            {config !== null ? (
+              <ChatbotFallbackFields
+                value={config.fallback}
+                onChange={(fallback) =>
+                  setConfig((current) => (current === null ? current : { ...current, fallback }))
+                }
+              />
+            ) : null}
+          </section>
+        ) : null}
+
+        {step === 7 ? (
+          <section className="chatbot-step-panel" aria-label={currentStepDetails?.title}>
+            <LinkQuotaFields value={quota} onChange={setQuota} />
+            <label className="field">
+              Expiration (optionnel)
+              <input
+                type="date"
+                value={expiresAt}
+                onChange={(event) => setExpiresAt(event.target.value)}
+              />
+              <span className="hint">
+                Vide = sans expiration. Le lien reste valide jusqu&apos;à la fin du jour choisi.
+              </span>
+            </label>
+            <div className="quota-summary">
+              <p className="hint">
+                Consommé : {initialQuota.fichesGenerated} fiche(s)
+                {initialQuota.maxFiches === null ? "" : ` / ${initialQuota.maxFiches}`} ·{" "}
+                {initialQuota.tokensUsed} token(s)
+                {initialQuota.maxTokens === null ? "" : ` / ${initialQuota.maxTokens}`}
+              </p>
+              <button
+                type="button"
+                className="btn ghost small"
+                disabled={resetting}
+                onClick={() => void resetTokens()}
+              >
+                {resetting ? "Réinitialisation…" : "Réinitialiser les tokens"}
+              </button>
+            </div>
           </section>
         ) : null}
 

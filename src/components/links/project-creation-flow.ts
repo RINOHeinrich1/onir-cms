@@ -55,22 +55,31 @@ const ORIENTED_DETAILS: Record<ProjectOrientation, Record<number, StepDetails>> 
     },
     1: COLLECTION,
     2: {
-      title: "Affichage et mappings",
-      sidebar: "Paramètres d’affichage",
-      description:
-        "Personnalisez les paramètres du template et ses mappings dynamiques si des contrats sont déclarés.",
+      title: "Alimentation IA",
+      sidebar: "Sources de l’assistant",
+      description: "Choisissez les sources et les contenus que l’assistant IA pourra consulter.",
     },
     3: {
       title: "Paramétrage IA",
-      sidebar: "Assistant IA",
+      sidebar: "Cadrage de l’assistant",
       description:
-        "Activez l’assistant IA si le template le permet, puis configurez-le ; par défaut l’activation est désactivée.",
+        "Activez l’assistant IA si le template le permet, puis définissez son cadrage général.",
     },
     4: {
       ...PRESENTATION,
       title: "Template, identification et confidentialité",
     },
     5: REVIEW,
+    6: {
+      title: "Modèle LLM et secours",
+      sidebar: "Modèles IA et repli",
+      description: "Choisissez les modèles IA et le comportement de secours si l’IA ne répond pas.",
+    },
+    7: {
+      title: "Restrictions et quotas",
+      sidebar: "Limites d’usage",
+      description: "Définissez les limites d’usage et l’expiration du projet.",
+    },
   },
   "business-monitoring": {
     0: {
@@ -114,7 +123,7 @@ export function projectCreationStepIndices(
 ): number[] {
   const visible = visibleChatbotStepIndices(mission);
   if (orientation === "website") {
-    return [0, 4, 3];
+    return ai.enabled !== false && ai.supported !== false ? [0, 4, 3, 2, 1, 6, 7] : [0, 4, 3];
   }
   const order = orientation === "business-monitoring" ? MONITORING_ORDER : visible;
   return order.filter((step) => visible.includes(step));
@@ -145,7 +154,8 @@ export function orientedDraftProgress(
 export function requiresInformationSource(
   orientation: ProjectOrientation | null,
   mission: ChatbotMission,
+  aiEnabled = false,
 ): boolean {
-  if (orientation === "website") return false;
+  if (orientation === "website") return aiEnabled && mission !== "collect";
   return mission !== "collect";
 }
