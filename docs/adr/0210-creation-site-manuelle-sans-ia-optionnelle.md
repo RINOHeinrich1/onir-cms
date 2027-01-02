@@ -153,10 +153,12 @@ les premiers cobayes du contrat `ctx.aiEnabled` :
   adaptation `ctx.aiEnabled` fait l’objet d’une nouvelle version (cibles indicatives :
   Immersive `4.50.0`, Natural World `1.5.0`, Nutri Editorial `1.8.0`), revalidée,
   réempaquetée et réimportée en préprod ;
-- ces templates restent déclarés `supportedUsecase: ["website"]` pour la création manuelle
-  de site ; les scénarios de test `aiEnabled: true` utilisent le harness/mock ou un futur
-  template hybride déclarant aussi `ai_assistant`, sans modifier leur usage métier dans
-  ce lot.
+- les versions de test site-only (`4.50.0`, `1.5.0`, `1.8.0`) restent déclarées
+  `supportedUsecase: ["website"]` ; pour tester réellement la bascule `ctx.aiEnabled`
+  (false → chat masqué, true → chat rendu) dans la création manuelle, les versions
+  hybrides de test `4.51.0`, `1.6.0` et `1.9.0` déclarent
+  `supportedUsecase: ["website", "ai_assistant"]` tout en conservant la capacité
+  `messages` et le masquage du chat lorsque `ctx.aiEnabled === false`.
 
 ## Conséquences
 
