@@ -195,6 +195,7 @@ ADR qui remplace la précédente.
 | [0209](./0209-supported-usecase-templates-creation-manuelle.md) | `supportedUsecase` des templates et proposition selon l’orientation en création manuelle | Proposé |
 | [0210](./0210-creation-site-manuelle-sans-ia-optionnelle.md) | Création manuelle d’un site : IA optionnelle, template site-only et priorité aux paramètres d’affichage | Proposé |
 | [0211](./0211-persistance-orientation-projet-creation-manuelle.md) | Persistance de l’orientation projet pour la création manuelle | Proposé |
+| [0212](./0212-collecte-directe-fiches-templates-sans-ia.md) | Collecte directe de fiches depuis un template, sans conversation IA | Proposé |
 
 ## Dettes techniques
 
