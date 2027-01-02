@@ -36,6 +36,23 @@ export type ProjectDecisionResult =
   | { ok: true; value: ProjectDecision[] }
   | { ok: false; errors: string[] };
 
+export type ProjectDecisionAction = Readonly<{
+  code: string;
+  parameter?: string;
+  value?: string | boolean;
+}>;
+
+export type ProjectDecisionState = Readonly<{
+  criteria: CatalogCriteria;
+  pageIdentification: TemplateIdentificationMode;
+  widgetIdentification: TemplateIdentificationMode;
+  ownership: ReadonlyMap<string, "shared" | "owner">;
+  registration: Extract<ProjectDecision, { kind: "set_registration_policy" }> | null;
+  profile: Extract<ProjectDecision, { kind: "set_profile_model" }> | null;
+  errors: readonly string[];
+  actions: readonly ProjectDecisionAction[];
+}>;
+
 const REF = /^[a-z][a-z0-9-]{0,79}$/;
 const ID = /^[a-z][a-z0-9_-]{0,23}$/;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -174,71 +191,179 @@ export function mergeProjectDecisions(
   return { ok: true, value: [...byTarget.values()] };
 }
 
-export function effectiveCriteria(
-  base: CatalogCriteria,
+/** Ajoute la décision d'identification déduite des critères d'un nouveau
+ * cadrage. Une décision existante ne peut jamais être écrasée silencieusement
+ * par une valeur de critère contradictoire. */
+export function materializeIdentificationDecisions(
+  baseCriteria: CatalogCriteria,
   decisions: readonly ProjectDecision[],
-): CatalogCriteria {
-  const decision = decisions.find(
+): ProjectDecisionResult {
+  const sameSurface = decisions.find(
     (entry): entry is Extract<ProjectDecision, { kind: "set_identification_mode" }> =>
-      entry.kind === "set_identification_mode" && entry.surface === base.surface,
+      entry.kind === "set_identification_mode" && entry.surface === baseCriteria.surface,
   );
-  return decision === undefined
-    ? base
-    : { ...base, identificationMode: decision.identificationMode };
+  if (sameSurface !== undefined) {
+    if (sameSurface.identificationMode !== baseCriteria.identificationMode)
+      return { ok: false, errors: ["framing.criteria.identificationMode"] };
+    return { ok: true, value: [...decisions] };
+  }
+  return {
+    ok: true,
+    value: [
+      ...decisions,
+      {
+        kind: "set_identification_mode",
+        surface: baseCriteria.surface,
+        identificationMode: baseCriteria.identificationMode,
+      },
+    ],
+  };
 }
 
+const hasOwner = (ownership: ReadonlyMap<string, "shared" | "owner">): boolean =>
+  [...ownership.values()].includes("owner");
+
+/** État canonique des décisions : `criteria`, identification, propriété,
+ * inscription et profil sont toujours dérivés des décisions structurées.
+ * Les erreurs de dépendance sont centralisées ici (source unique). */
+export function resolveProjectDecisionState(
+  baseCriteria: CatalogCriteria,
+  decisions: readonly ProjectDecision[],
+  resourceIntents: readonly ProjectResourceIntent[],
+  options: { legacyCriteriaFallback?: boolean } = {},
+): ProjectDecisionState {
+  const ownership = new Map<string, "shared" | "owner">();
+  for (const decision of decisions)
+    if (decision.kind === "set_model_ownership")
+      ownership.set(decision.modelRef, decision.ownershipPolicy);
+  const registration =
+    decisions.find(
+      (entry): entry is Extract<ProjectDecision, { kind: "set_registration_policy" }> =>
+        entry.kind === "set_registration_policy",
+    ) ?? null;
+  const profile =
+    decisions.find(
+      (entry): entry is Extract<ProjectDecision, { kind: "set_profile_model" }> =>
+        entry.kind === "set_profile_model",
+    ) ?? null;
+  const identificationFor = (surface: "page" | "widget"): TemplateIdentificationMode => {
+    const decision = decisions.find(
+      (entry): entry is Extract<ProjectDecision, { kind: "set_identification_mode" }> =>
+        entry.kind === "set_identification_mode" && entry.surface === surface,
+    );
+    if (decision !== undefined) return decision.identificationMode;
+    if (options.legacyCriteriaFallback === true && baseCriteria.surface === surface)
+      return baseCriteria.identificationMode;
+    return "anonymous";
+  };
+  const pageIdentification = identificationFor("page");
+  const widgetIdentification = identificationFor("widget");
+  const criteria: CatalogCriteria = { ...baseCriteria, identificationMode: pageIdentification };
+  const errors: string[] = validateDecisionsAgainstIntents(decisions, resourceIntents);
+  const modelIntents = resourceIntents.filter((intent) => intent.kind === "model");
+  const missingOwnership = modelIntents
+    .filter((intent) => !ownership.has(intent.ref))
+    .map((intent) => intent.ref);
+  for (const _ref of missingOwnership) errors.push("decision.ownership_missing");
+  if (profile !== null) {
+    const policy = ownership.get(profile.modelRef);
+    if (policy !== undefined && policy !== "shared") errors.push("decision.profile_owner");
+    if (policy !== "shared") errors.push("decision.profile_not_shared");
+  }
+  const ownerPresent = hasOwner(ownership);
+  if (ownerPresent && pageIdentification !== "registered")
+    errors.push("decision.owner_requires_registered_page");
+  const registeredRequired = ownerPresent || pageIdentification === "registered";
+  if (registeredRequired && registration === null) errors.push("decision.registration_missing");
+  if (registeredRequired && profile === null) errors.push("decision.profile_missing");
+  const uniqueErrors = [...new Set(errors)];
+  const actions: ProjectDecisionAction[] = [];
+  const action = (entry: ProjectDecisionAction): void => {
+    if (!actions.some((item) => JSON.stringify(item) === JSON.stringify(entry)))
+      actions.push(entry);
+  };
+  if (missingOwnership.length > 0)
+    for (const ref of missingOwnership)
+      action({ code: "decision.set_model_ownership", parameter: ref, value: "shared" });
+  for (const error of uniqueErrors) {
+    switch (error) {
+      case "decision.owner_requires_registered_page":
+        action({
+          code: "decision.set_identification_mode",
+          parameter: "page",
+          value: "registered",
+        });
+        action({ code: "decision.set_model_ownership", value: "shared" });
+        break;
+      case "decision.registration_missing":
+        action({ code: "decision.set_registration_policy" });
+        break;
+      case "decision.profile_missing":
+        action({ code: "decision.set_profile_model" });
+        break;
+      case "decision.profile_owner":
+      case "decision.profile_not_shared":
+        if (profile !== null)
+          action({
+            code: "decision.set_model_ownership",
+            parameter: profile.modelRef,
+            value: "shared",
+          });
+        break;
+      case "decision.conflict":
+        action({ code: "decision.resolve_conflict" });
+        break;
+      case "decision.model_ref.unknown":
+      case "decision.profile_ref.unknown":
+        action({ code: "decision.declare_resource" });
+        break;
+    }
+  }
+  return {
+    criteria,
+    pageIdentification,
+    widgetIdentification,
+    ownership,
+    registration,
+    profile,
+    errors: uniqueErrors,
+    actions,
+  };
+}
+
+/** Adaptateur de lecture (compatibilité legacy) : délègue au résolveur canonique. */
+export function effectiveCriteria(
+  baseCriteria: CatalogCriteria,
+  decisions: readonly ProjectDecision[],
+): CatalogCriteria {
+  return resolveProjectDecisionState(baseCriteria, decisions, [], {
+    legacyCriteriaFallback: true,
+  }).criteria;
+}
+
+/** Adaptateur de lecture (compatibilité legacy) : délègue au résolveur canonique. */
 export function channelIdentificationMode(
-  base: CatalogCriteria,
+  baseCriteria: CatalogCriteria,
   decisions: readonly ProjectDecision[],
   surface: "page" | "widget",
 ): TemplateIdentificationMode {
-  const decision = decisions.find(
-    (entry): entry is Extract<ProjectDecision, { kind: "set_identification_mode" }> =>
-      entry.kind === "set_identification_mode" && entry.surface === surface,
-  );
-  if (decision !== undefined) return decision.identificationMode;
-  return surface === base.surface ? base.identificationMode : "anonymous";
+  const state = resolveProjectDecisionState(baseCriteria, decisions, [], {
+    legacyCriteriaFallback: true,
+  });
+  return surface === "page" ? state.pageIdentification : state.widgetIdentification;
 }
 
-/** Contrôles de cohérence d'une révision confirmable : toutes les cibles
- * structurées sont explicites et les protections registered/owner sont
- * complètes (identité, registration policy, profil shared). */
+/** Wrapper unique : aucune règle dupliquée hors `resolveProjectDecisionState`. */
 export function confirmationDecisionErrors(
   decisions: readonly ProjectDecision[],
   resourceIntents: readonly ProjectResourceIntent[],
   baseCriteria: CatalogCriteria,
 ): string[] {
-  const errors = validateDecisionsAgainstIntents(decisions, resourceIntents);
-  const modelIntents = resourceIntents.filter((intent) => intent.kind === "model");
-  const ownership = new Map<string, "shared" | "owner">();
-  for (const decision of decisions)
-    if (decision.kind === "set_model_ownership")
-      ownership.set(decision.modelRef, decision.ownershipPolicy);
-  for (const intent of modelIntents)
-    if (!ownership.has(intent.ref)) errors.push("decision.ownership_missing");
-  const identification = channelIdentificationMode(baseCriteria, decisions, "page");
-  const activeIdentification = effectiveCriteria(baseCriteria, decisions).identificationMode;
-  const hasOwner = [...ownership.values()].includes("owner");
-  const registration = decisions.some((entry) => entry.kind === "set_registration_policy");
-  const profile = decisions.find(
-    (entry): entry is Extract<ProjectDecision, { kind: "set_profile_model" }> =>
-      entry.kind === "set_profile_model",
-  );
-  if (
-    profile !== undefined &&
-    ownership.get(profile.modelRef) !== undefined &&
-    ownership.get(profile.modelRef) !== "shared"
-  )
-    errors.push("decision.profile_owner");
-  if (hasOwner && identification !== "registered")
-    errors.push("decision.owner_requires_registered_page");
-  if ((hasOwner || activeIdentification === "registered") && !registration)
-    errors.push("decision.registration_missing");
-  if ((hasOwner || activeIdentification === "registered") && profile === undefined)
-    errors.push("decision.profile_missing");
-  if (profile !== undefined && ownership.get(profile.modelRef) !== "shared")
-    errors.push("decision.profile_not_shared");
-  return [...new Set(errors)];
+  return [
+    ...resolveProjectDecisionState(baseCriteria, decisions, resourceIntents, {
+      legacyCriteriaFallback: true,
+    }).errors,
+  ];
 }
 
 export function parseProjectResourceIntent(raw: unknown): ProjectResourceIntent | null {
@@ -287,6 +412,7 @@ export function parseStructuredQuestionOptions(
   raw: unknown,
   resourceIntents: readonly ProjectResourceIntent[],
   framingDecisions: readonly ProjectDecision[],
+  baseCriteria?: CatalogCriteria,
 ):
   | {
       ok: true;
@@ -316,7 +442,14 @@ export function parseStructuredQuestionOptions(
     const errors = validateDecisionsAgainstIntents(parsed.value, resourceIntents);
     if (errors.length > 0) return { ok: false, errors: ["question.option.decisions"] };
     const merged = mergeProjectDecisions(framingDecisions, parsed.value);
-    if (!merged.ok || validateDecisionsAgainstIntents(merged.value, resourceIntents).length > 0)
+    if (!merged.ok) return { ok: false, errors: ["question.option.contradiction"] };
+    const dependencyErrors =
+      baseCriteria === undefined
+        ? validateDecisionsAgainstIntents(merged.value, resourceIntents)
+        : resolveProjectDecisionState(baseCriteria, merged.value, resourceIntents, {
+            legacyCriteriaFallback: false,
+          }).errors;
+    if (dependencyErrors.length > 0)
       return { ok: false, errors: ["question.option.contradiction"] };
     ids.add(item.id);
     options.push({

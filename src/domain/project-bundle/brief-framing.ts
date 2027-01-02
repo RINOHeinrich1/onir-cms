@@ -18,13 +18,14 @@ import {
 } from "./creation-capabilities";
 import type { ProjectFramingChange } from "./creation-changes";
 import {
-  effectiveCriteria,
+  materializeIdentificationDecisions,
   type ProjectDecision,
+  type ProjectDecisionState,
   type ProjectResourceIntent,
   parseProjectDecisionList,
   parseProjectResourceIntents,
   parseStructuredQuestionOptions,
-  validateDecisionsAgainstIntents,
+  resolveProjectDecisionState,
 } from "./creation-decisions";
 import { isCollection } from "./creation-rendering";
 
@@ -370,12 +371,53 @@ export function parseProjectFramingOutput(
   if (feasibility !== "supported" && feasibility !== "partial" && feasibility !== "unsupported")
     add("framing.feasibility");
 
+  const baseCriteria = parseCatalogCriteria(framingRaw.criteria);
+  if (baseCriteria === null) {
+    add("framing.criteria");
+    const criteria = framingRaw.criteria;
+    if (isRecord(criteria)) {
+      const capabilities = criteria.requiredCapabilities;
+      if (
+        !Array.isArray(capabilities) ||
+        capabilities.some(
+          (value) => !(TEMPLATE_CAPABILITIES as readonly unknown[]).includes(value),
+        ) ||
+        new Set(capabilities).size !== capabilities.length
+      )
+        add("framing.criteria.requiredCapabilities");
+      if (!Array.isArray(criteria.requiredContracts)) add("framing.criteria.requiredContracts");
+    }
+  } else {
+    const contractSet = new Set(
+      inventory.contracts.map((c) => `${c.provider}:${c.key}:${c.version}`),
+    );
+    if (
+      baseCriteria.requiredContracts.some(
+        (contract) => !contractSet.has(`${contract.provider}:${contract.key}:${contract.version}`),
+      )
+    )
+      add("framing.criteria.contracts");
+    const paramSet = new Set(inventory.params.map((param) => `${param.key}:${param.type}`));
+    if (
+      (baseCriteria.requiredParams ?? []).some(
+        (param) => !paramSet.has(`${param.key}:${param.type}`),
+      )
+    )
+      add("framing.criteria.params");
+  }
+
   const resourceIntentsParsed = parseProjectResourceIntents(framingRaw.resourceIntents);
   if (!resourceIntentsParsed.ok) add("framing.resourceIntents");
   const resourceIntents = resourceIntentsParsed.ok ? resourceIntentsParsed.value : [];
   const decisionsParsed = parseProjectDecisionList(framingRaw.decisions);
   if (!decisionsParsed.ok) add("framing.decisions");
-  const baseDecisions = decisionsParsed.ok ? decisionsParsed.value : [];
+  let baseDecisions = decisionsParsed.ok ? decisionsParsed.value : [];
+  let decisionState: ProjectDecisionState | null = null;
+  if (decisionsParsed.ok && baseCriteria !== null) {
+    const materialized = materializeIdentificationDecisions(baseCriteria, baseDecisions);
+    if (!materialized.ok) for (const error of materialized.errors) add(error);
+    else baseDecisions = materialized.value;
+  }
   if (
     transfer != null &&
     (typeof transfer !== "string" ||
@@ -391,9 +433,12 @@ export function parseProjectFramingOutput(
       !briefRaw.requestedCapabilities.some(isCollection))
   )
     add("framing.transferModelRef");
-  if (decisionsParsed.ok && resourceIntentsParsed.ok) {
-    for (const error of validateDecisionsAgainstIntents(baseDecisions, resourceIntents))
-      add(`framing.decisions.${error}`);
+  if (decisionsParsed.ok && resourceIntentsParsed.ok && baseCriteria !== null) {
+    decisionState = resolveProjectDecisionState(baseCriteria, baseDecisions, resourceIntents, {
+      legacyCriteriaFallback: false,
+    });
+    for (const error of decisionState.errors)
+      add(error.startsWith("framing.") ? error : `framing.decisions.${error}`);
   }
 
   let orientations: ProjectBriefOrientationValue[] = [];
@@ -441,7 +486,12 @@ export function parseProjectFramingOutput(
       const parsedOptions =
         item.options === undefined
           ? undefined
-          : parseStructuredQuestionOptions(item.options, resourceIntents, baseDecisions);
+          : parseStructuredQuestionOptions(
+              item.options,
+              resourceIntents,
+              baseDecisions,
+              baseCriteria ?? undefined,
+            );
       if (
         id === null ||
         ids.has(id) ||
@@ -513,41 +563,6 @@ export function parseProjectFramingOutput(
   )
     add("brief.orientation");
 
-  const baseCriteria = parseCatalogCriteria(framingRaw.criteria);
-  if (baseCriteria === null) {
-    add("framing.criteria");
-    const criteria = framingRaw.criteria;
-    if (isRecord(criteria)) {
-      const capabilities = criteria.requiredCapabilities;
-      if (
-        !Array.isArray(capabilities) ||
-        capabilities.some(
-          (value) => !(TEMPLATE_CAPABILITIES as readonly unknown[]).includes(value),
-        ) ||
-        new Set(capabilities).size !== capabilities.length
-      )
-        add("framing.criteria.requiredCapabilities");
-      if (!Array.isArray(criteria.requiredContracts)) add("framing.criteria.requiredContracts");
-    }
-  } else {
-    const contractSet = new Set(
-      inventory.contracts.map((c) => `${c.provider}:${c.key}:${c.version}`),
-    );
-    if (
-      baseCriteria.requiredContracts.some(
-        (contract) => !contractSet.has(`${contract.provider}:${contract.key}:${contract.version}`),
-      )
-    )
-      add("framing.criteria.contracts");
-    const paramSet = new Set(inventory.params.map((param) => `${param.key}:${param.type}`));
-    if (
-      (baseCriteria.requiredParams ?? []).some(
-        (param) => !paramSet.has(`${param.key}:${param.type}`),
-      )
-    )
-      add("framing.criteria.params");
-  }
-
   if (errors.length > 0 || name === null || objective === null || audience === null) {
     return { ok: false, errors: errors.length > 0 ? errors : ["framing.invalid"] };
   }
@@ -571,6 +586,7 @@ export function parseProjectFramingOutput(
     existingResourceRefs,
     ...(preferredTemplate === undefined ? {} : { preferredTemplate }),
   };
+  const criteria = decisionState?.criteria ?? baseCriteria;
   const value = adaptCreationCapabilities({
     brief,
     framing: {
@@ -583,7 +599,7 @@ export function parseProjectFramingOutput(
       resourceIntents,
       ...(typeof transfer === "string" ? { transferModelRef: transfer } : {}),
       decisions: baseDecisions,
-      criteria: effectiveCriteria(baseCriteria, baseDecisions),
+      criteria,
     },
   });
   return value ? { ok: true, value } : { ok: false, errors: ["brief.requestedCapabilities"] };

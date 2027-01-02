@@ -17,7 +17,28 @@ export const PROJECT_BRIEF_CAPABILITIES = [
 export type ProjectBriefCapability = (typeof PROJECT_BRIEF_CAPABILITIES)[number];
 
 export const CREATION_TEMPLATE_CAPABILITIES = TEMPLATE_CAPABILITIES.filter((c) => c !== "media");
-export const CREATION_CAPABILITY_INSTRUCTIONS = `- Collecte : exige modelForm pour un formulaire visuel demandé. Une collecte par conversation nécessite assistant ou public_chat et messages, sans modelForm. Une simple source de l'assistant n'impose pas data. Pour afficher une vue dans le template, exige son contrat business_view ; le chat seul ne remplace jamais cette demande.
+
+const COLLECTION_CAPABILITY_ALIASES = new Set(["lead_capture", "data_collection"]);
+export function isCollectionCapability(capability: string): boolean {
+  return COLLECTION_CAPABILITY_ALIASES.has(capability);
+}
+export function canonicalCapability(capability: string): string {
+  return capability === "lead_capture" ? "data_collection" : capability;
+}
+export function canonicalCapabilities(capabilities: readonly string[]): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const capability of capabilities) {
+    const canonical = canonicalCapability(capability);
+    if (seen.has(canonical)) continue;
+    seen.add(canonical);
+    result.push(canonical);
+  }
+  return result;
+}
+
+export const CREATION_CAPABILITY_INSTRUCTIONS = `- Backoffice central ONIR-CMS : l'administration centrale des fiches et modèles par l'équipe autorisée ne nécessite ni compte visiteur public ni modèle owner. Un catalogue administré par l'entreprise reste shared et peut être affiché publiquement. Ne propose owner que sur demande explicite de données propres à chaque utilisateur, avec page registered, registration policy et profil shared cohérents. N'impose jamais owner + registered + profil par défaut pour un site public.
+- Collecte : une seule intention fonctionnelle de collecte (canonique data_collection ; lead_capture est un alias legacy lisible). Choisis une seule fois le canal (formulaire visuel modelForm ou conversation messages avec assistant/public_chat) et les champs. Une collecte par conversation nécessite assistant ou public_chat et messages, sans modelForm. Un formulaire visuel explicitement demandé exige modelForm une seule fois. Ne demande jamais deux fois la collecte. Une simple source de l'assistant n'impose pas data. Pour afficher une vue dans le template, exige son contrat business_view ; le chat seul ne remplace jamais cette demande.
 - Photos, logo, bannière : intentions de présentation, paramètres image du modèle visuel. Photos variables : champs image/file des fiches et contrat de données adapté. N'exige pas la capacité historique media. Ne promets ni génération ni fourniture des fichiers.
 - Une source pour les réponses est un modèle de fiches. Réserve knowledge aux fonctions explicites du template qui l'exigent.
 - Sur demande explicite uniquement, une validation de fiche de collecte partagée peut préparer un POST HTTPS JSON désactivé. Indique dans framing.transferModelRef la ref exacte du modèle de collecte shared à créer, jamais un profil ou une source en lecture seule. Prévois data_collection, une décision de propriété shared et un parcours de saisie. Le créateur choisira les champs et renseignera la destination hors conversation. Ne demande jamais de clé ni d’URL. Conserve cet engagement au recadrage sauf retrait explicite.

@@ -1,10 +1,16 @@
 import type { TemplateManifest } from "@/domain/entities/visual-template";
 import type { ProjectFramingResult } from "@/domain/project-bundle/brief-framing";
+import type { ProjectSpec } from "@/domain/project-bundle/contracts";
+import {
+  canonicalCapabilities,
+  isCollectionCapability,
+} from "@/domain/project-bundle/creation-capabilities";
 import {
   channelIdentificationMode,
   type ProjectDecision,
 } from "@/domain/project-bundle/creation-decisions";
-import { isCollection, renderingPolicy } from "@/domain/project-bundle/creation-rendering";
+import { renderingPolicy } from "@/domain/project-bundle/creation-rendering";
+import { decisionSpecMismatches } from "@/domain/project-bundle/decision-spec-parity";
 import type { ProjectSpecGenerationDraft } from "@/domain/project-bundle/spec-generation";
 
 export type ProjectSpecCoverageEvidence = Readonly<{
@@ -36,8 +42,9 @@ export function evaluateProjectSpecCoverage(input: {
   aliasToKey: ReadonlyMap<string, string>;
   manifest: TemplateManifest | null;
   chatViewsEnabled?: boolean;
+  spec?: ProjectSpec;
 }): ProjectSpecCoverageResult {
-  const { framing, draft, aliasToKey, manifest } = input;
+  const { framing, draft, aliasToKey, manifest, spec } = input;
   const blocking: { code: string; path: string; blocking: true }[] = [];
   const capabilities: { capability: string; covered: boolean; reason: string | null }[] = [];
   const mandatoryContracts: {
@@ -63,6 +70,16 @@ export function evaluateProjectSpecCoverage(input: {
     input.chatViewsEnabled,
   );
   const { criteria } = policy;
+  if (spec !== undefined) {
+    for (const mismatch of decisionSpecMismatches(spec, framing, aliasToKey)) {
+      blocking.push({ code: mismatch.code, path: mismatch.path, blocking: true });
+      decisionChecks.push({
+        decision: mismatch.code,
+        consistent: false,
+        reason: mismatch.code,
+      });
+    }
+  }
   for (const issue of policy.issues) {
     if (!framing.brief.requestedCapabilities.some((cap) => policy.reason(cap) === issue))
       blocking.push({ code: issue, path: "/coverage/rendering", blocking: true });
@@ -254,7 +271,7 @@ export function evaluateProjectSpecCoverage(input: {
     }
   }
 
-  for (const capability of framing.brief.requestedCapabilities) {
+  for (const capability of canonicalCapabilities(framing.brief.requestedCapabilities)) {
     let covered = false;
     let reason: string | null = null;
     const renderingIssue = policy.reason(capability);
@@ -266,7 +283,6 @@ export function evaluateProjectSpecCoverage(input: {
         case "website":
           covered = true;
           break;
-        case "lead_capture":
         case "data_collection":
           if (!targets.length || targets.some((key) => !dataModels.some((m) => m.key === key)))
             reason = "collection_model_missing";
@@ -292,10 +308,26 @@ export function evaluateProjectSpecCoverage(input: {
           covered = sourceEnabled;
           if (!covered) reason = "knowledge_template_or_source_missing";
           break;
-        case "registered_users":
-          covered = profile?.ownershipPolicy === "shared" && registrationDecision !== undefined;
+        case "registered_users": {
+          const specRegistration =
+            spec?.project.registration.kind === "explicit" ? spec.project.registration : null;
+          const specProfileRef = specRegistration?.profileModelRef ?? null;
+          const specProfile =
+            specProfileRef === null
+              ? null
+              : (spec?.dependencies.models.find(
+                  (model) =>
+                    model.definition.key === specProfileRef || model.ref === specProfileRef,
+                ) ?? null);
+          covered =
+            spec !== undefined
+              ? specRegistration !== null &&
+                specProfile !== null &&
+                specProfile.ownershipPolicy === "shared"
+              : profile?.ownershipPolicy === "shared" && registrationDecision !== undefined;
           if (!covered) reason = "registered_profile_or_security_missing";
           break;
+        }
         default:
           covered = false;
           reason = "unknown_capability";
@@ -304,7 +336,7 @@ export function evaluateProjectSpecCoverage(input: {
     evidence.push({
       capability,
       surface: criteria.surface,
-      resourceRefs: isCollection(capability)
+      resourceRefs: isCollectionCapability(capability)
         ? covered
           ? [...targets]
           : []
@@ -353,6 +385,7 @@ export function coverageGapCategory(
   coverage: Pick<ProjectSpecCoverageResult, "capabilities">,
 ): ProjectSpecCoverageGapCategory {
   if (gap.code === "binding_fiche_unavailable") return "resolution";
+  if (gap.code.startsWith("decision_spec_")) return "resolution";
   if (gap.path === "/coverage/rendering") return "template";
   if (gap.code === "capability_role_ambiguous") return "resolution";
   if (

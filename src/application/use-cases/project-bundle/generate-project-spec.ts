@@ -43,9 +43,9 @@ import type {
 } from "@/domain/project-bundle/contracts";
 import { needsCapabilityReview } from "@/domain/project-bundle/creation-capabilities";
 import {
-  channelIdentificationMode,
   effectiveCriteria,
   type ProjectDecision,
+  resolveProjectDecisionState,
 } from "@/domain/project-bundle/creation-decisions";
 import {
   isCollection as collectsFiches,
@@ -397,11 +397,14 @@ function buildBundle(input: {
   } else if (profile !== null && profile.ownershipPolicy !== "shared") {
     throw new BadGatewayError("Modèle de profil doit être shared.");
   }
-  const pageIdentification = channelIdentificationMode(framing.framing.criteria, decisions, "page");
-  const activeIdentification = effectiveCriteria(
+  const decisionState = resolveProjectDecisionState(
     framing.framing.criteria,
     decisions,
-  ).identificationMode;
+    framing.framing.resourceIntents,
+    { legacyCriteriaFallback: true },
+  );
+  const pageIdentification = decisionState.pageIdentification;
+  const activeIdentification = decisionState.criteria.identificationMode;
   const hasOwnerModel = draft.models.some((model) => model.ownershipPolicy === "owner");
   if (hasOwnerModel && pageIdentification !== "registered")
     throw new BadGatewayError("Modèle owner exige une page registered confirmée.");
@@ -429,7 +432,8 @@ function buildBundle(input: {
     const enabled = configured?.enabled ?? surface === enabledSurface;
     return {
       enabled,
-      identificationMode: channelIdentificationMode(framing.framing.criteria, decisions, surface),
+      identificationMode:
+        surface === "page" ? decisionState.pageIdentification : decisionState.widgetIdentification,
       templateRef: enabled && selected !== null ? TEMPLATE_REF : null,
       privacyRef: enabled ? privacyRef : null,
       theme: enabled ? (configured?.theme ?? {}) : {},
@@ -1852,6 +1856,7 @@ export async function generateProjectSpec(
         aliasToKey: resolvedDraft.aliasToKey,
         chatViewsEnabled: deps.inventory.chatViewsEnabled === true,
         manifest,
+        spec: parsedBundle.bundle.spec,
       });
       deps.observe?.("preview");
       const preview = await deps.preview(actor, textBundle);
@@ -1937,9 +1942,12 @@ export async function generateProjectSpec(
           "coverage",
           coverage.blocking.map((gap) => ({ code: gap.code, path: gap.path })),
         );
-        const repairable = coverage.blocking.some(
-          (gap) => coverageGapCategory(gap, coverage) === "draft",
+        const hasDecisionSpecMismatch = coverage.blocking.some((gap) =>
+          gap.code.startsWith("decision_spec_"),
         );
+        const repairable =
+          !hasDecisionSpecMismatch &&
+          coverage.blocking.some((gap) => coverageGapCategory(gap, coverage) === "draft");
         const policyStops =
           policy.verdict === "stop_no_progress" ||
           policy.verdict === "stop_budget" ||
