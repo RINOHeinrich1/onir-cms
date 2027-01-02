@@ -59,8 +59,23 @@ export async function storeLinkFicheAttachment(
       `Fichier trop volumineux (${Math.round(constraints.maxBytes / 1024 / 1024)} Mo maximum)`,
     );
   }
-  const used =
+  let used =
     (await deps.attachments.countForLinkField?.(link.organizationId, link.id, field.name)) ?? 0;
+  if (used >= constraints.maxFiles) {
+    // Un envoi staging non soumis (formulaire en erreur, ancien essai) ne doit pas
+    // bloquer un nouvel essai : on remplace les uploads en attente non rattachés.
+    const pending =
+      (await deps.attachments.listPendingForLinkField?.(
+        link.organizationId,
+        link.id,
+        field.name,
+      )) ?? [];
+    for (const attachment of pending) {
+      await deps.attachments.deletePending(link.organizationId, attachment.id);
+      await deps.storage.remove(attachment.storageKey);
+    }
+    used = Math.max(0, used - pending.length);
+  }
   if (used >= constraints.maxFiles) {
     throw new ConflictError(`« ${field.label} » : ${constraints.maxFiles} fichier(s) maximum`);
   }

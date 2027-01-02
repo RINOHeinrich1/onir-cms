@@ -23,6 +23,11 @@ export interface AttachmentRepository {
     chatLinkId: string,
     ids: string[],
   ): Promise<Attachment[]>;
+  listPendingForLinkField?(
+    organizationId: string,
+    chatLinkId: string,
+    fieldName: string,
+  ): Promise<Attachment[]>;
   /** Supprime une pièce non envoyée (message_id NULL). False sinon/introuvable. */
   deletePending(organizationId: string, id: string): Promise<boolean>;
   listByFiche(organizationId: string, ficheId: string): Promise<FicheAttachment[]>;

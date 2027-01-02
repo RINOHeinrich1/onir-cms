@@ -142,6 +142,21 @@ export function pgAttachmentRepository(pool: Pool): AttachmentRepository {
       return rows.map(toEntity);
     },
 
+    async listPendingForLinkField(organizationId, chatLinkId, fieldName): Promise<Attachment[]> {
+      const { rows } = await pool.query<AttachmentRow>(
+        `SELECT ${COLUMNS.split(", ")
+          .map((column) => `a.${column}`)
+          .join(", ")}
+           FROM conversation_attachments a
+          WHERE a.organization_id = $1 AND a.chat_link_id = $2 AND a.field_name = $3
+            AND a.message_id IS NULL
+            AND NOT EXISTS (SELECT 1 FROM fiche_attachments f WHERE f.attachment_id = a.id)
+          ORDER BY a.created_at ASC`,
+        [organizationId, chatLinkId, fieldName],
+      );
+      return rows.map(toEntity);
+    },
+
     async deletePending(organizationId, id): Promise<boolean> {
       const result = await pool.query(
         `DELETE FROM conversation_attachments a
