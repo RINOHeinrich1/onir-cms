@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   isSafeRelativePath,
   mimeByExtension,
+  resolveTemplateSupportedUsecase,
   validateTemplateManifest,
 } from "@/domain/entities/visual-template";
 
@@ -232,6 +233,60 @@ describe("validateTemplateManifest — norme v1", () => {
   it("refuse une intégrité non SRI", () => {
     const ui = { ...(manifest().ui as Record<string, unknown>), integrity: "deadbeef" };
     expect(validateTemplateManifest(manifest({ ui })).ok).toBe(false);
+  });
+});
+
+describe("supportedUsecase (ADR-0209)", () => {
+  it("normalise l'absence vers ai_assistant et accepte les valeurs fermées", () => {
+    const absent = validateTemplateManifest(manifest());
+    expect(absent.ok).toBe(true);
+    if (absent.ok) expect(absent.value.supportedUsecase).toEqual(["ai_assistant"]);
+    for (const value of [
+      ["website"],
+      ["website", "ai_assistant", "observability"],
+      ["observability", "website"],
+    ]) {
+      const result = validateTemplateManifest(manifest({ supportedUsecase: value }));
+      expect(result.ok).toBe(true);
+      if (result.ok) expect(result.value.supportedUsecase).toEqual(value);
+    }
+  });
+
+  it.each([
+    [],
+    ["website", "website"],
+    ["inconnu"],
+    ["website", "website", "ai_assistant", "observability"],
+    "website",
+    null,
+  ])("refuse une valeur invalide : %j", (supportedUsecase) => {
+    const result = validateTemplateManifest(manifest({ supportedUsecase }));
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors.some((error) => error.field === "supportedUsecase")).toBe(true);
+    }
+  });
+
+  it("ne dérive jamais depuis recommendation.orientations", () => {
+    const result = validateTemplateManifest(
+      manifest({
+        recommendation: { scope: "generalist", orientations: ["website"] },
+      }),
+    );
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.value.supportedUsecase).toEqual(["ai_assistant"]);
+  });
+
+  it("normalise les manifestes legacy à la lecture, sans mutation", () => {
+    expect(resolveTemplateSupportedUsecase(undefined)).toEqual(["ai_assistant"]);
+    expect(resolveTemplateSupportedUsecase(null)).toEqual(["ai_assistant"]);
+    expect(resolveTemplateSupportedUsecase({})).toEqual(["ai_assistant"]);
+    const manifestValue = validateTemplateManifest(manifest({ supportedUsecase: ["website"] }));
+    if (!manifestValue.ok) throw new Error("manifeste invalide");
+    const resolved = resolveTemplateSupportedUsecase(manifestValue.value);
+    expect(resolved).toEqual(["website"]);
+    resolved.push("observability");
+    expect(manifestValue.value.supportedUsecase).toEqual(["website"]);
   });
 });
 

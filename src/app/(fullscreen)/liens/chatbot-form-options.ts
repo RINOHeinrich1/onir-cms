@@ -9,6 +9,7 @@ import type {
   ConfidentialiteOption,
   VisualTemplateOption,
 } from "@/components/links/types";
+import { resolveTemplateSupportedUsecase } from "@/domain/entities/visual-template";
 import { pgAiProviderRepository } from "@/infrastructure/db/ai-provider-repository";
 import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
 import { pgConfidentialiteRepository } from "@/infrastructure/db/confidentialite-repository";
@@ -47,6 +48,7 @@ export async function loadChatbotFormOptions(actor: Actor): Promise<ChatbotFormO
         versions: (await visualTemplateRepo.listVersions(item.id)).map((version) => ({
           version: version.version,
           params: version.manifest.params,
+          supportedUsecase: resolveTemplateSupportedUsecase(version.manifest),
           ...(version.manifest.editor === undefined ? {} : { editor: version.manifest.editor }),
           shadowDom: version.manifest.ui.shadowDom,
           widget: version.manifest.ui.widget?.display ?? null,

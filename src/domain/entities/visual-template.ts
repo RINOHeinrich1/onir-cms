@@ -85,6 +85,11 @@ export const DEFAULT_TEMPLATE_IDENTIFICATION_MODES: readonly TemplateIdentificat
   "anonymous",
 ];
 
+/** Usages métier déclarés par un template (ADR-0209) ; descriptif uniquement. */
+export const TEMPLATE_USECASES = ["website", "ai_assistant", "observability"] as const;
+export type TemplateUsecase = (typeof TEMPLATE_USECASES)[number];
+export const DEFAULT_TEMPLATE_USECASES: readonly TemplateUsecase[] = ["ai_assistant"];
+
 export const TEMPLATE_SHADOW_DOMS = ["open", "closed", "none"] as const;
 export type TemplateShadowDom = (typeof TEMPLATE_SHADOW_DOMS)[number];
 
@@ -114,6 +119,8 @@ export type TemplateManifest = {
     widget?: TemplateWidgetSurface;
   };
   capabilities: TemplateCapability[];
+  /** Usages métier proposés (ADR-0209) ; absent ⇒ ["ai_assistant"] à la lecture. */
+  supportedUsecase?: TemplateUsecase[];
   /** Indications descriptives facultatives ; aucun droit ou capacité runtime. */
   recommendation?: TemplateRecommendation;
   /** Interfaces d'identification supportées ; absent = modes legacy. */
@@ -245,6 +252,56 @@ function parseWidgetDisplay(
     openSize: openSize ?? DEFAULT_WIDGET_DISPLAY.openSize,
     maxSize: maxSize ?? DEFAULT_WIDGET_DISPLAY.maxSize,
   };
+}
+
+function parseSupportedUsecase(
+  value: unknown,
+  add: (field: string, message: string) => void,
+): TemplateUsecase[] {
+  if (value === undefined) return [...DEFAULT_TEMPLATE_USECASES];
+  if (!Array.isArray(value)) {
+    add("supportedUsecase", "liste de valeurs attendue");
+    return [...DEFAULT_TEMPLATE_USECASES];
+  }
+  if (value.length === 0) {
+    add("supportedUsecase", "au moins une valeur requise");
+    return [];
+  }
+  if (value.length > TEMPLATE_USECASES.length) {
+    add("supportedUsecase", `maximum ${TEMPLATE_USECASES.length} valeurs`);
+  }
+  const valid: TemplateUsecase[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "string" || !(TEMPLATE_USECASES as readonly string[]).includes(entry)) {
+      add("supportedUsecase", `valeur inconnue : ${String(entry)}`);
+      continue;
+    }
+    const usecase = entry as TemplateUsecase;
+    if (valid.includes(usecase)) {
+      add("supportedUsecase", `valeur dupliquée : ${usecase}`);
+      continue;
+    }
+    valid.push(usecase);
+  }
+  return valid;
+}
+
+/** Normalise le champ à la lecture des manifestes persistés (sans réécriture). */
+export function resolveTemplateSupportedUsecase(
+  manifest: Pick<TemplateManifest, "supportedUsecase"> | null | undefined,
+): TemplateUsecase[] {
+  const value = manifest?.supportedUsecase;
+  if (!Array.isArray(value) || value.length === 0 || value.length > TEMPLATE_USECASES.length) {
+    return [...DEFAULT_TEMPLATE_USECASES];
+  }
+  const result: TemplateUsecase[] = [];
+  for (const entry of value) {
+    if (!(TEMPLATE_USECASES as readonly string[]).includes(entry) || result.includes(entry)) {
+      return [...DEFAULT_TEMPLATE_USECASES];
+    }
+    result.push(entry);
+  }
+  return result;
 }
 
 /** Valide un manifeste de template visuel (norme v1). */
@@ -391,6 +448,8 @@ export function validateTemplateManifest(
     add("network", "network doit être une liste de domaines (vide par défaut)");
   }
 
+  const supportedUsecase = parseSupportedUsecase(src.supportedUsecase, add);
+
   const recommendation = validateTemplateRecommendation(src.recommendation);
   if (!recommendation.ok) errors.push(...recommendation.errors);
 
@@ -453,6 +512,7 @@ export function validateTemplateManifest(
         ...(widget === undefined ? {} : { widget }),
       },
       capabilities: capabilities as TemplateCapability[],
+      supportedUsecase,
       ...(recommendation.ok && recommendation.value !== undefined
         ? { recommendation: recommendation.value }
         : {}),

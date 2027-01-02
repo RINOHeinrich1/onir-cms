@@ -7,12 +7,14 @@ import type {
   ChatLinkSurface,
   ChatLinkType,
 } from "@/domain/entities/chat";
+import type { TemplateUsecase } from "@/domain/entities/visual-template";
 import type { TemplateParamValues } from "@/domain/template-params";
 import { WIDGET_POSITIONS, type WidgetPosition } from "@/domain/widget";
 import { TemplateParamsFields } from "./TemplateParamsFields";
 import type { ConfidentialiteOption, VisualTemplateOption } from "./types";
 import {
   editorForSelection,
+  filterTemplatesForUsecase,
   mergeParamsForSelection,
   paramsSchemaForSelection,
   parseVisualTemplateSelection,
@@ -38,6 +40,7 @@ type Props = {
   type: ChatLinkType;
   compact?: boolean;
   visualTemplates: VisualTemplateOption[];
+  usecaseFilter?: TemplateUsecase | null;
   confidentialites: ConfidentialiteOption[];
   registrationRequiresApproval?: boolean;
   registrationTwoFactorRequired?: boolean;
@@ -63,6 +66,7 @@ export function LinkChannelsFields({
   type,
   compact = false,
   visualTemplates,
+  usecaseFilter = null,
   confidentialites,
   registrationRequiresApproval = false,
   registrationTwoFactorRequired = false,
@@ -74,15 +78,24 @@ export function LinkChannelsFields({
   const paramsSchema = paramsSchemaForSelection(visualTemplates, draft.visualTemplate);
   const selectedEditor = editorForSelection(visualTemplates, draft.visualTemplate);
   const widgetDisplay = widgetDisplayForSelection(visualTemplates, draft.visualTemplate);
+  const usecaseFiltered = filterTemplatesForUsecase(visualTemplates, usecaseFilter ?? null);
   const selectableTemplates =
     active === "widget"
-      ? visualTemplates.filter((item) => item.versions.some((version) => version.widget !== null))
-      : visualTemplates;
-
-  const missingSelection =
-    compact &&
+      ? usecaseFiltered.filter((item) => item.versions.some((version) => version.widget !== null))
+      : usecaseFiltered;
+  const selectedNotSelectable =
     draft.visualTemplate !== "" &&
     !selectableTemplates.some((item) =>
+      item.versions.some(
+        (entry) =>
+          `${item.id}@${entry.version}` === draft.visualTemplate &&
+          (active !== "widget" || entry.widget !== null),
+      ),
+    );
+  const selectedOutsideUsecase =
+    selectedNotSelectable &&
+    usecaseFilter !== null &&
+    visualTemplates.some((item) =>
       item.versions.some(
         (entry) =>
           `${item.id}@${entry.version}` === draft.visualTemplate &&
@@ -341,9 +354,11 @@ export function LinkChannelsFields({
               }}
             >
               <option value="">{compact ? "Affichage par défaut" : "— Défaut —"}</option>
-              {missingSelection ? (
+              {selectedNotSelectable ? (
                 <option value={draft.visualTemplate} disabled>
-                  Modèle sélectionné indisponible
+                  {selectedOutsideUsecase
+                    ? "Modèle sélectionné (hors usage)"
+                    : "Modèle sélectionné indisponible"}
                 </option>
               ) : null}
               {selectableTemplates.flatMap((item) =>

@@ -24,6 +24,9 @@
     "messages",
     "theme"
   ],
+  "supportedUsecase": [
+    "ai_assistant"
+  ],
   "network": [],
   "params": [
     {

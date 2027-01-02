@@ -1,5 +1,6 @@
 "use client";
 
+import type { TemplateUsecase } from "@/domain/entities/visual-template";
 import type { TemplateEditorManifest } from "@/domain/template-editor";
 import {
   mergeTemplateParams,
@@ -8,7 +9,30 @@ import {
 } from "@/domain/template-params";
 import { latestTemplateVersion } from "@/domain/template-version";
 import type { WidgetDisplay } from "@/domain/widget";
+import type { ProjectOrientation } from "./project-orientation";
 import type { VisualTemplateOption } from "./types";
+
+export function usecaseForOrientation(
+  orientation: ProjectOrientation | null,
+): TemplateUsecase | null {
+  if (orientation === "website") return "website";
+  if (orientation === "assistant") return "ai_assistant";
+  if (orientation === "business-monitoring") return "observability";
+  return null;
+}
+
+export function filterTemplatesForUsecase(
+  templates: VisualTemplateOption[],
+  usecase: TemplateUsecase | null,
+): VisualTemplateOption[] {
+  if (usecase === null) return templates;
+  return templates
+    .map((template) => ({
+      ...template,
+      versions: template.versions.filter((entry) => entry.supportedUsecase.includes(usecase)),
+    }))
+    .filter((template) => template.versions.length > 0);
+}
 
 /** Décompose la sélection "templateId@version" du menu. */
 export function parseVisualTemplateSelection(value: string): {
@@ -82,11 +106,17 @@ export function defaultsForSchema(schema: TemplateParamSchema[]): TemplateParamV
  */
 export function defaultStarterSelection(
   templates: VisualTemplateOption[],
+  usecase: TemplateUsecase | null = null,
 ): { visualTemplate: string; params: TemplateParamValues } | null {
   const starter = templates.find((template) => template.key.toLowerCase() === "starter");
   if (starter === undefined) return null;
   const latest = latestTemplateVersion(
-    starter.versions.filter((entry) => !entry.disabled && entry.healthStatus !== "error"),
+    starter.versions.filter(
+      (entry) =>
+        !entry.disabled &&
+        entry.healthStatus !== "error" &&
+        (usecase === null || entry.supportedUsecase.includes(usecase)),
+    ),
   );
   if (latest === null) return null;
   return {

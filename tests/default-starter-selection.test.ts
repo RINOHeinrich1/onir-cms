@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { VisualTemplateOption } from "@/components/links/types";
 import { defaultStarterSelection } from "@/components/links/visual-template-selection";
 
-const template = (id: string, key: string, versions: string[]): VisualTemplateOption => ({
+const template = (
+  id: string,
+  key: string,
+  versions: string[],
+  supportedUsecase: VisualTemplateOption["versions"][number]["supportedUsecase"] = ["ai_assistant"],
+): VisualTemplateOption => ({
   id,
   key,
   name: key,
@@ -17,6 +22,7 @@ const template = (id: string, key: string, versions: string[]): VisualTemplateOp
         default: "#000000",
       },
     ],
+    supportedUsecase: [...supportedUsecase],
     shadowDom: "open",
     widget: null,
     disabled: false,
@@ -36,6 +42,19 @@ describe("sélection manuelle par défaut", () => {
 
   it("reste sur Défaut si Starter n’est pas installé", () => {
     expect(defaultStarterSelection([template("tpl-other", "immersive", ["3.0.0"])])).toBeNull();
+  });
+
+  it("conditionne Starter à l'usage de l'orientation", () => {
+    const starter = template("tpl-starter", "starter", ["1.10.0"], ["website"]);
+    expect(defaultStarterSelection([starter], "website")).toMatchObject({
+      visualTemplate: "tpl-starter@1.10.0",
+    });
+    expect(defaultStarterSelection([starter], "ai_assistant")).toBeNull();
+    expect(defaultStarterSelection([starter], null)).toMatchObject({
+      visualTemplate: "tpl-starter@1.10.0",
+    });
+    const assistantStarter = template("tpl-starter", "starter", ["1.10.0"], ["ai_assistant"]);
+    expect(defaultStarterSelection([assistantStarter], "website")).toBeNull();
   });
 
   it("ignore les versions désactivées ou en erreur", () => {

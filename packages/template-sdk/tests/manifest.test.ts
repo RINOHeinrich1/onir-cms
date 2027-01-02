@@ -96,6 +96,15 @@ describe("defineManifest", () => {
     expect(defineManifest(INPUT)).not.toHaveProperty("identificationModes");
   });
 
+  it("conserve et gèle supportedUsecase, sans l'émettre s'il est absent", () => {
+    const usecases = ["website", "observability"] as const;
+    const manifest = defineManifest({ ...INPUT, supportedUsecase: usecases });
+    expect(manifest.supportedUsecase).toEqual(usecases);
+    expect(Object.isFrozen(manifest.supportedUsecase)).toBe(true);
+    expect(Object.isFrozen(usecases)).toBe(false);
+    expect(defineManifest(INPUT)).not.toHaveProperty("supportedUsecase");
+  });
+
   it("conserve le contrat editor", () => {
     const manifest = defineManifest({
       ...INPUT,

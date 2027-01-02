@@ -42,6 +42,20 @@ Le projet cible `@onirtech/template-sdk` en `^0.5.0`, publié sur npm.
 - Node.js 22.12+ (Vite pour React/Vue).
 - npm.
 
+### `supportedUsecase` (ADR-0209)
+
+Le champ optionnel `supportedUsecase` (camelCase) déclare les usages métier du
+template : `website`, `ai_assistant`, `observability`. C'est un tableau non vide
+de 1 à 3 valeurs distinctes, par exemple `"supportedUsecase": ["website"]`. S'il
+est absent, la lecture et la validation considèrent `["ai_assistant"]` ; aucun
+fallback vers `recommendation.orientations` n'est appliqué. Le champ est purement
+descriptif : il ne donne aucune capacité, aucun droit et ne prouve pas la
+compatibilité technique (`capabilities`, `params`, `dataContracts`,
+`identificationModes` restent autoritaires). En création manuelle, il filtre la
+proposition des templates : `website` → `website`, `assistant` → `ai_assistant`,
+`business-monitoring` → `observability`. Toute modification du manifeste impose
+une nouvelle version, un nouveau package et une réimportation.
+
 ## Licence
 
 MIT.

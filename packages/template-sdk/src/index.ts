@@ -13,6 +13,7 @@ export type {
   TemplateManifestOutput,
   TemplateManifestParamInput,
   TemplateRecommendation,
+  TemplateUsecase,
 } from "./manifest.js";
 export { defineManifest } from "./manifest.js";
 export { hasCapability, param } from "./params.js";

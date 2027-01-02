@@ -64,6 +64,7 @@ export type TemplateIdentificationMode =
   | "otp"
   | "internal"
   | "registered";
+export type TemplateUsecase = "website" | "ai_assistant" | "observability";
 
 /** Entrée de `defineManifest` (valeurs fixes non incluses). */
 export type TemplateManifestInput = {
@@ -85,6 +86,7 @@ export type TemplateManifestInput = {
     };
   };
   capabilities: readonly TemplateCapability[];
+  supportedUsecase?: readonly TemplateUsecase[];
   recommendation?: TemplateRecommendation;
   identificationModes?: readonly TemplateIdentificationMode[];
   network?: readonly string[];
@@ -113,6 +115,7 @@ export type TemplateManifestOutput = {
     widget?: TemplateWidgetSurface;
   };
   capabilities: readonly TemplateCapability[];
+  supportedUsecase?: readonly TemplateUsecase[];
   recommendation?: TemplateRecommendation;
   identificationModes?: readonly TemplateIdentificationMode[];
   network: readonly string[];
@@ -222,6 +225,9 @@ export function defineManifest(input: TemplateManifestInput): TemplateManifestOu
           }),
     },
     capabilities: [...input.capabilities],
+    ...(input.supportedUsecase === undefined
+      ? {}
+      : { supportedUsecase: [...input.supportedUsecase] }),
     ...(input.recommendation === undefined
       ? {}
       : {

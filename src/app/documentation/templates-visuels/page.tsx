@@ -632,6 +632,15 @@ export default function TemplateDocsPage() {
   "scope": "generalist",
   "orientations": ["assistant", "website", "business-monitoring"]
 }`}</Code>
+      <p>
+        Le champ optionnel <code>supportedUsecase</code> (ADR-0209) déclare les usages métier
+        proposés en création manuelle : <code>website</code>, <code>ai_assistant</code> ou{" "}
+        <code>observability</code> (1 à 3 valeurs distinctes). Absent, il vaut{" "}
+        <code>[&quot;ai_assistant&quot;]</code> ; il ne remplace jamais les capacités ni les
+        contrats techniques et n&apos;utilise pas <code>recommendation.orientations</code> comme
+        fallback.
+      </p>
+      <Code>{`"supportedUsecase": ["website"]`}</Code>
 
       <h2>6. Capacités</h2>
       <p>

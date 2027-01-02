@@ -42,6 +42,19 @@ SDK, on peut ajouter le bloc JSON au manifeste produit (avant validate/pack),
 sans le supposer accepté par son helper TypeScript. Ne pas modifier le
 scaffold pour dépendre d'une API npm non publiée.
 
+## `supportedUsecase` (ADR-0209)
+
+Champ optionnel du manifeste, distinct de `recommendation.orientations` : tableau
+non vide de 1 à 3 valeurs fermées et distinctes `website`, `ai_assistant`,
+`observability`. Absent, il est normalisé à `["ai_assistant"]` à la validation et
+à la lecture ; aucun fallback vers `recommendation.orientations`. Il est
+descriptif et sert uniquement de filtre de proposition en création manuelle
+(`website` → `website`, `assistant` → `ai_assistant`, `business-monitoring` →
+`observability`) ; la compatibilité technique reste portée par les contrats
+natifs. La duplicité temporaire avec `recommendation.orientations` est assumée,
+la création par IA n'est pas modifiée et le nettoyage de l'ancien bloc reste une
+dette ultérieure. Un manifeste legacy sans `supportedUsecase` reste valide.
+
 ## Quatre dimensions séparées
 
 | Dimension | Source de vérité |

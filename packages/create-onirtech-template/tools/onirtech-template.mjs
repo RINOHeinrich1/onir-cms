@@ -225,6 +225,17 @@ function checkRecommendation(r) {
   return errors;
 }
 
+function checkSupportedUsecase(value) {
+  if (value === undefined) return [];
+  const allowed = ["website", "ai_assistant", "observability"];
+  if (!Array.isArray(value) || value.length === 0 || value.length > allowed.length ||
+    !value.every(v => typeof v === "string" && allowed.includes(v)) ||
+    new Set(value).size !== value.length) {
+    return ["supportedUsecase : 1 à 3 valeurs distinctes parmi website, ai_assistant, observability attendues"];
+  }
+  return [];
+}
+
 function checkManifest(m, entryBuf) {
   const errors = [];
   if (m.schemaVersion !== 1) errors.push("schemaVersion doit valoir 1");
@@ -233,6 +244,7 @@ function checkManifest(m, entryBuf) {
   errors.push(...checkParams(m.params));
   errors.push(...checkData(m));
   errors.push(...checkRecommendation(m.recommendation));
+  errors.push(...checkSupportedUsecase(m.supportedUsecase));
   if (m.publisher?.trustLevel === "community" && m.ui?.mode === "web-component") {
     errors.push("un template community ne peut pas utiliser ui.mode web-component (→ iframe)");
   }

@@ -19,6 +19,7 @@ import {
   channelsForLink,
   parseVisualTemplateParams,
 } from "@/domain/entities/chat";
+import { resolveTemplateSupportedUsecase } from "@/domain/entities/visual-template";
 import { hashPreviewToken } from "@/domain/preview-token";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
@@ -77,6 +78,7 @@ async function loadVisualTemplateOptions(
       versions: (await repository.listVersions(item.id)).map((version) => ({
         version: version.version,
         params: version.manifest.params,
+        supportedUsecase: resolveTemplateSupportedUsecase(version.manifest),
         ...(version.manifest.editor === undefined ? {} : { editor: version.manifest.editor }),
         shadowDom: version.manifest.ui.shadowDom,
         widget: version.manifest.ui.widget?.display ?? null,

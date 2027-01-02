@@ -57,7 +57,11 @@ import {
   projectCreationStepIndices,
   requiresInformationSource,
 } from "./project-creation-flow";
-import { type ProjectOrientation, projectOrientationDetails } from "./project-orientation";
+import {
+  type ProjectOrientation,
+  parseProjectOrientation,
+  projectOrientationDetails,
+} from "./project-orientation";
 import type {
   AiProviderOption,
   AppUserOption,
@@ -69,6 +73,7 @@ import { UserStateField } from "./UserStateField";
 import {
   defaultStarterSelection,
   parseVisualTemplateSelection,
+  usecaseForOrientation,
   widgetDisplayForSelection,
 } from "./visual-template-selection";
 
@@ -100,9 +105,16 @@ export function ChatbotCreateForm({
   onCreated,
   onCancel,
 }: ChatbotCreateFormProps) {
+  const creationOrientation =
+    initialDraft === null
+      ? initialOrientation
+      : (parseProjectOrientation(initialDraft.projectOrientation) ?? initialOrientation);
   const fallbackState = useMemo(() => {
-    const state = defaultChatbotDraftState(confidentialites[0]?.id ?? "", initialOrientation);
-    const starter = defaultStarterSelection(visualTemplates);
+    const state = defaultChatbotDraftState(confidentialites[0]?.id ?? "", creationOrientation);
+    const starter = defaultStarterSelection(
+      visualTemplates,
+      usecaseForOrientation(creationOrientation),
+    );
     if (starter !== null) {
       state.channels.page = {
         ...state.channels.page,
@@ -111,7 +123,7 @@ export function ChatbotCreateForm({
       };
     }
     return state;
-  }, [confidentialites, visualTemplates, initialOrientation]);
+  }, [confidentialites, visualTemplates, creationOrientation]);
   const initial = useMemo(
     () =>
       initialDraft === null ? fallbackState : hydrateChatbotDraftState(initialDraft, fallbackState),
@@ -123,6 +135,7 @@ export function ChatbotCreateForm({
   const oriented = orientation !== null;
   const contentFirst =
     projectOrientation === "website" || projectOrientation === "business-monitoring";
+  const sectionUsecase = usecaseForOrientation(projectOrientation);
   const [step, setStep] = useState(() => {
     const indices = projectCreationStepIndices(projectOrientation, initial.config.mission);
     return indices.includes(initial.step) ? initial.step : (indices[0] ?? 0);
@@ -1017,6 +1030,7 @@ export function ChatbotCreateForm({
                     onActiveChange={setActiveChannel}
                     type={type}
                     visualTemplates={visualTemplates}
+                    usecaseFilter={sectionUsecase}
                     confidentialites={confidentialites}
                     registrationRequiresApproval={registrationRequiresApproval}
                     registrationTwoFactorRequired={registrationTwoFactorRequired}

@@ -46,6 +46,7 @@ const options: ChatbotFormOptions = {
         {
           version: "1.0.0",
           params: [],
+          supportedUsecase: ["website"],
           shadowDom: "open",
           widget: null,
           disabled: false,

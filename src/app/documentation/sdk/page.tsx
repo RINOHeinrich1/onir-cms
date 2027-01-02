@@ -580,6 +580,15 @@ export default function SdkDocsPage() {
         avec un ancien SDK, ajoutez-le au manifeste JSON final avant validate/pack. La présence de
         métadonnées ne signifie pas que le package est installé ni compatible.
       </p>
+      <p>
+        Le champ optionnel <code>supportedUsecase</code> (camelCase, ADR-0209) déclare les usages
+        métier en création manuelle : <code>website</code>, <code>ai_assistant</code>,{" "}
+        <code>observability</code> (1 à 3 valeurs distinctes). Absent, il est normalisé à{" "}
+        <code>[&quot;ai_assistant&quot;]</code>, sans fallback depuis{" "}
+        <code>recommendation.orientations</code>. Il reste descriptif et ne remplace aucune capacité
+        ni compatibilité technique.
+      </p>
+      <Code>{`"supportedUsecase": ["website"]`}</Code>
 
       <h2 id="interface">5. Construire l&apos;interface</h2>
       <StepIO

@@ -134,23 +134,28 @@ describe("Métadonnées facultatives de recommandation", () => {
       validateTemplateManifest(catalogManifest("catalog-test", { recommendation: value })).ok,
     ).toBe(false);
   });
-  it("SDK : clone et gèle les métadonnées et modes, sans modifier l'appelant", () => {
+  it("SDK : clone et gèle les métadonnées, modes et usages, sans modifier l'appelant", () => {
     const input = catalogManifest();
     const hints = { scope: "generalist" as const, keywords: ["libre"] };
     const modes = ["registered" as const];
+    const usecases = ["website", "ai_assistant"] as const;
     const sdk = defineManifest({
       ...input,
       recommendation: hints,
       identificationModes: modes,
+      supportedUsecase: usecases,
     } as unknown as TemplateManifestInput);
     expect(sdk.recommendation).toEqual(hints);
     expect(Object.isFrozen(sdk.recommendation?.keywords)).toBe(true);
     expect(Object.isFrozen(hints.keywords)).toBe(false);
     expect(sdk.identificationModes).toEqual(modes);
     expect(Object.isFrozen(modes)).toBe(false);
+    expect(sdk.supportedUsecase).toEqual(usecases);
+    expect(Object.isFrozen(sdk.supportedUsecase)).toBe(true);
+    expect(Object.isFrozen(usecases)).toBe(false);
     expect(validateTemplateManifest({ ...sdk, ui: input.ui })).toMatchObject({
       ok: true,
-      value: { recommendation: hints, identificationModes: modes },
+      value: { recommendation: hints, identificationModes: modes, supportedUsecase: usecases },
     });
   });
   it.each([
@@ -163,9 +168,12 @@ describe("Métadonnées facultatives de recommandation", () => {
     try {
       writeFileSync(join(dir, "index.js"), ENTRY);
       const manifestFile = join(dir, "onirtech.template.json");
+      const usecases = ["website", "ai_assistant"];
       writeFileSync(
         manifestFile,
-        JSON.stringify(catalogManifest("catalog-test", { recommendation })),
+        JSON.stringify(
+          catalogManifest("catalog-test", { recommendation, supportedUsecase: usecases }),
+        ),
       );
       expect(run("validate").status).toBe(0);
       expect(run("pack").status).toBe(0);
@@ -174,7 +182,9 @@ describe("Métadonnées facultatives de recommandation", () => {
       );
       const packedManifest = zip["onirtech.template.json"];
       if (!packedManifest) throw new Error("Manifeste absent du package");
-      expect(JSON.parse(strFromU8(packedManifest)).recommendation).toEqual(recommendation);
+      const packed = JSON.parse(strFromU8(packedManifest));
+      expect(packed.recommendation).toEqual(recommendation);
+      expect(packed.supportedUsecase).toEqual(usecases);
       writeFileSync(
         manifestFile,
         JSON.stringify(
@@ -184,6 +194,15 @@ describe("Métadonnées facultatives de recommandation", () => {
       const invalid = run("validate");
       expect(invalid.status).not.toBe(0);
       expect(invalid.stderr).toContain("recommendation");
+      for (const supportedUsecase of [[], ["website", "website"], ["inconnu"]]) {
+        writeFileSync(
+          manifestFile,
+          JSON.stringify(catalogManifest("catalog-test", { supportedUsecase })),
+        );
+        const rejected = run("validate");
+        expect(rejected.status).not.toBe(0);
+        expect(rejected.stderr).toContain("supportedUsecase");
+      }
       writeFileSync(manifestFile, JSON.stringify(catalogManifest()));
       expect(run("validate").status).toBe(0);
     } finally {
