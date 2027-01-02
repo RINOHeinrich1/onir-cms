@@ -630,7 +630,13 @@ describe("AI creation review vs portable import", () => {
         choices: [],
         planBasisHash: status === "composed" ? null : external.draft.basisHash,
       };
-      const revision = { id, status: "confirmed", canonicalDigest: "current", current: true };
+      const revision = {
+        id,
+        status: "confirmed",
+        canonicalDigest: "current",
+        current: true,
+        framing: {},
+      };
       const result = {
         bundle,
         status: "spec_valid",

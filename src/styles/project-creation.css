@@ -332,3 +332,26 @@
     max-height: 45dvh;
   }
 }
+
+.project-monitoring form,
+.project-monitoring fieldset {
+  display: grid;
+  gap: 0.55rem;
+  margin-block: 0.6rem;
+  min-width: 0;
+}
+.project-monitoring summary {
+  cursor: pointer;
+}
+.project-monitoring select {
+  color: var(--fg);
+  background: var(--surface-raised, var(--surface));
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 0.6rem;
+  min-width: 0;
+  width: 100%;
+}
+.project-monitoring .btn {
+  justify-self: start;
+}

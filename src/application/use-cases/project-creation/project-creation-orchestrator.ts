@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { type Actor, organizationOf } from "@/application/actor";
+import { isIP } from "node:net";
+import { type Actor, actorCan, organizationOf } from "@/application/actor";
 import { ConflictError, ForbiddenError, ValidationError } from "@/application/errors";
 import type {
   CommitFactRevalidationInput,
@@ -51,9 +52,15 @@ import {
 } from "@/domain/project-bundle/creation-revision";
 import type { ProjectDecisionChoice } from "@/domain/project-bundle/decision-draft";
 import type { ProjectPlanReceipt, ProjectResolutionPlan } from "@/domain/project-bundle/final-plan";
+import {
+  DESTINATION_SLOT,
+  type MonitoringSummary,
+  monitoringSummary,
+} from "@/domain/project-bundle/project-monitoring";
 import { coverageGapCategory } from "@/domain/project-bundle/spec-coverage";
 import type { ProjectSpecGenerationResult } from "@/domain/project-bundle/spec-generation";
 import type { ProgressObserver } from "@/domain/project-creation-progress";
+import { hostnameBlocked, isPrivateWebhookAddress } from "@/lib/webhook-ssrf";
 import { creationReview, hasInertSources, reviewedChoices } from "./creation-review";
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -132,7 +139,7 @@ const ACTION_LABEL: Record<string, string> = {
   assign_preferred_model: "Utiliser le modèle IA choisi",
   materialize_configuration: "Appliquer la configuration",
   import_verified_asset: "Importer les fichiers vérifiés",
-  defer_secret_value: "Fournir les secrets plus tard",
+  defer_secret_value: "Renseigner la destination HTTPS à la confirmation",
   recheck_project_capacity: "Revérifier la capacité projet",
   recheck_storage_capacity: "Revérifier le stockage",
 };
@@ -225,6 +232,14 @@ function blockersFromGeneration(result: ProjectSpecGenerationResult): string[] {
             CAPABILITY_LABEL[capability] ?? capability
           }.`,
         );
+    } else if (gap.code === "transfer_target_missing") {
+      messages.push(
+        "La fiche partagée qui doit transmettre les demandes manque ou ne propose aucun champ compatible.",
+      );
+    } else if (gap.code === "indicator_invalid") {
+      messages.push(
+        "Le calcul ou son affichage a été refusé par le validateur des vues métier. Précisez les données ou le calcul attendu.",
+      );
     } else if (gap.code === "binding_fiche_mapping_invalid") {
       messages.push(
         "La liaison entre les champs de la fiche et la présentation doit être corrigée.",
@@ -328,15 +343,17 @@ function publicChoices(result: Awaited<ReturnType<typeof resolveProjectFinalPlan
   for (const decision of result.draft.decisions) {
     if (decision.state !== "choice_required") continue;
     const subject =
-      decision.subject.kind === "response_ai"
-        ? "IA pour les réponses"
-        : decision.subject.kind === "legacy_sources"
-          ? "Réglages de compatibilité à vérifier"
-          : decision.subject.kind === "template"
-            ? "Modèle visuel"
-            : "ref" in decision.subject && typeof decision.subject.ref === "string"
-              ? `${decision.subject.kind} « ${decision.subject.ref} »`
-              : decision.subject.kind;
+      decision.subject.kind === "webhook"
+        ? "Transmission après validation de la fiche"
+        : decision.subject.kind === "response_ai"
+          ? "IA pour les réponses"
+          : decision.subject.kind === "legacy_sources"
+            ? "Réglages de compatibilité à vérifier"
+            : decision.subject.kind === "template"
+              ? "Modèle visuel"
+              : "ref" in decision.subject && typeof decision.subject.ref === "string"
+                ? `${decision.subject.kind} « ${decision.subject.ref} »`
+                : decision.subject.kind;
     choices.push({
       key: decision.key,
       subject,
@@ -387,6 +404,7 @@ export type ProjectCreationPublicState = Readonly<{
     rendering: "template" | "native" | null;
     template: Readonly<{ publisherId: string; key: string; version: string }> | null;
     blockers: readonly string[];
+    monitoring?: MonitoringSummary;
     collectionOptions: readonly { key: string; label: string }[];
     retryDraft: boolean;
     resources: Readonly<{
@@ -999,6 +1017,7 @@ export async function composeProjectCreation(
           "maxAttempts",
           "collectionTarget",
           "reusePreparation",
+          "adjustment",
         ].includes(key),
     )
   )
@@ -1088,7 +1107,19 @@ export async function composeProjectCreation(
       !["composed", "plan_ready", "choices_required"].includes(flow.status))
   )
     throw new ValidationError("Reprise de présentation invalide.");
+  const adjustment = (rawInput as Record<string, unknown>).adjustment;
+  if (
+    adjustment !== undefined &&
+    (!flow.generationHash ||
+      flow.revisionId !== current.id ||
+      Object.keys(rawInput as object).length !== 3 ||
+      !["composed", "plan_ready", "choices_required"].includes(flow.status))
+  )
+    throw new ValidationError("Modification de préparation invalide.");
   const generationInput: GenerateProjectSpecInput = {
+    ...(adjustment !== undefined && flow.generationHash
+      ? { monitoringEdit: { sourceHash: flow.generationHash, command: adjustment } }
+      : {}),
     ...(reuse === true && flow.generationHash
       ? { presentationSourceHash: flow.generationHash }
       : {}),
@@ -1205,6 +1236,7 @@ export async function resolveProjectCreation(
     !generation.revision.current
   )
     throw new ConflictError("La génération ne correspond plus à la révision confirmée.");
+  assertTransferPrepared(current.framing.transferModelRef, generation.bundle.spec);
   const text = JSON.stringify({
     bundle: generation.bundle,
     choices,
@@ -1281,6 +1313,55 @@ function assertReuseOperations(
   }
 }
 
+function assertTransferPrepared(
+  required: string | undefined,
+  spec: import("@/domain/project-bundle/contracts").ProjectSpec,
+) {
+  if (
+    required &&
+    (!spec.webhooks.length ||
+      !spec.webhooks.some(
+        (h) =>
+          h.ref === "transfer-validation" &&
+          spec.project.config.fiches.some(
+            (f) => f.key === h.ficheKey && f.sourceModelRef === required,
+          ),
+      ))
+  )
+    throw new ValidationError(
+      "Sélectionnez les champs à transmettre après validation avant de vérifier le projet.",
+    );
+}
+
+export function transferSlots(refs: readonly string[], value: unknown) {
+  if (!refs.length && value === undefined) return [];
+  const invalid = () =>
+    new ValidationError(
+      "Indiquez une adresse HTTPS publique sans identifiant, paramètres ou fragment.",
+    );
+  if (
+    refs.length !== 1 ||
+    refs[0] !== DESTINATION_SLOT ||
+    typeof value !== "string" ||
+    value.length > 1500 ||
+    !URL.canParse(value)
+  )
+    throw invalid();
+  const url = new URL(value);
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  if (
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    hostnameBlocked(host) ||
+    (isIP(host) && isPrivateWebhookAddress(host))
+  )
+    throw invalid();
+  return [{ ref: DESTINATION_SLOT, value: url.href }];
+}
+
 export async function commitProjectCreation(
   deps: ProjectCreationOrchestratorDependencies,
   actor: Actor,
@@ -1294,7 +1375,7 @@ export async function commitProjectCreation(
     rawInput === null ||
     typeof rawInput !== "object" ||
     Array.isArray(rawInput) ||
-    Object.keys(rawInput).length !== 1 ||
+    Object.keys(rawInput).some((k) => !["expectedState", "destination"].includes(k)) ||
     typeof (rawInput as { expectedState?: unknown }).expectedState !== "string" ||
     !UUID.test((rawInput as { expectedState: string }).expectedState)
   )
@@ -1337,6 +1418,7 @@ export async function commitProjectCreation(
     !generation.revision.current
   )
     throw new ConflictError("La génération ne correspond plus à la révision confirmée.");
+  assertTransferPrepared(current.framing.transferModelRef, generation.bundle.spec);
   const choices = flow.choices as ProjectDecisionChoice[];
   const body = {
     bundle: generation.bundle,
@@ -1360,10 +1442,10 @@ export async function commitProjectCreation(
     confirmed.plan.confirmation === undefined
   )
     throw new ConflictError("Le plan final n'est plus confirmable.");
-  if (confirmed.plan.requiredSecretRefs.length > 0)
-    throw new ValidationError(
-      "Des secrets sont requis ; leur saisie n'est pas disponible dans ce parcours.",
-    );
+  const secretValues = transferSlots(
+    confirmed.plan.requiredSecretRefs,
+    (rawInput as Record<string, unknown>).destination,
+  );
   assertReuseOperations(generation, confirmed.plan);
   const facts: CommitFactRevalidationInput = {
     organizationId,
@@ -1392,7 +1474,7 @@ export async function commitProjectCreation(
       planHash: flow.planHash,
       confirmation: confirmed.plan.confirmation,
       idempotencyKey: flow.commitIdempotencyKey,
-      secretValues: [],
+      secretValues,
     },
     options: { route: "ai_creation", facts },
   });
@@ -1526,6 +1608,15 @@ async function publicState(
         generation.coverage.capabilities?.some((c) => c.reason === "template_form_missing");
       composition = {
         ready: generation.status === "spec_valid",
+        ...(spec && generation.status === "spec_valid"
+          ? {
+              monitoring: monitoringSummary(
+                spec,
+                actorCan(actor, "webhooks:create"),
+                revision?.framing.transferModelRef,
+              ),
+            }
+          : {}),
         rendering: flow.rendering,
         template: flow.selectedTemplate,
         blockers: targets.length

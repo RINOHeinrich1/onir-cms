@@ -62,6 +62,7 @@ export type ProjectFramingDraft = Readonly<{
     openQuestions: readonly ProjectFramingQuestion[];
     unsupportedPromises: readonly ProjectFramingUnsupportedPromise[];
     feasibility: ProjectFramingFeasibility;
+    transferModelRef?: string;
     resourceIntents: readonly ProjectResourceIntent[];
     decisions: readonly ProjectDecision[];
     criteria: CatalogCriteria;
@@ -343,6 +344,7 @@ export function parseProjectFramingOutput(
         "openQuestions",
         "unsupportedPromises",
         "feasibility",
+        "transferModelRef",
         "resourceIntents",
         "decisions",
         "criteria",
@@ -362,6 +364,7 @@ export function parseProjectFramingOutput(
   )
     add("framing.properties");
 
+  const transfer = framingRaw.transferModelRef;
   const feasibility = framingRaw.feasibility;
   if (feasibility !== "supported" && feasibility !== "partial" && feasibility !== "unsupported")
     add("framing.feasibility");
@@ -372,6 +375,21 @@ export function parseProjectFramingOutput(
   const decisionsParsed = parseProjectDecisionList(framingRaw.decisions);
   if (!decisionsParsed.ok) add("framing.decisions");
   const baseDecisions = decisionsParsed.ok ? decisionsParsed.value : [];
+  if (
+    transfer != null &&
+    (typeof transfer !== "string" ||
+      !resourceIntents.some((i) => i.ref === transfer && i.kind === "model") ||
+      !baseDecisions.some(
+        (x) =>
+          x.kind === "set_model_ownership" &&
+          x.modelRef === transfer &&
+          x.ownershipPolicy === "shared",
+      ) ||
+      baseDecisions.some((x) => x.kind === "set_profile_model" && x.modelRef === transfer) ||
+      !Array.isArray(briefRaw.requestedCapabilities) ||
+      !briefRaw.requestedCapabilities.some((c) => c === "lead_capture" || c === "data_collection"))
+  )
+    add("framing.transferModelRef");
   if (decisionsParsed.ok && resourceIntentsParsed.ok) {
     for (const error of validateDecisionsAgainstIntents(baseDecisions, resourceIntents))
       add(`framing.decisions.${error}`);
@@ -562,6 +580,7 @@ export function parseProjectFramingOutput(
       unsupportedPromises,
       feasibility,
       resourceIntents,
+      ...(typeof transfer === "string" ? { transferModelRef: transfer } : {}),
       decisions: baseDecisions,
       criteria: effectiveCriteria(baseCriteria, baseDecisions),
     },

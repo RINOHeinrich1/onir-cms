@@ -8,7 +8,12 @@ import { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type Actor, organizationOf } from "@/application/actor";
 import { ConflictError } from "@/application/errors";
+import { withFicheAccess } from "@/application/fiche-access-context";
 import type { Session } from "@/application/ports/session-repository";
+import {
+  type BusinessViewScopeInput,
+  loadBusinessViewCatalog,
+} from "@/application/use-cases/business-views/catalog-loader";
 import { createChatLink } from "@/application/use-cases/links/create-chat-link";
 import { frameProjectBrief } from "@/application/use-cases/project-bundle/frame-project-brief";
 import { generateProjectSpec } from "@/application/use-cases/project-bundle/generate-project-spec";
@@ -26,12 +31,16 @@ import {
   resolveProjectCreation,
   selectProjectCreation,
 } from "@/application/use-cases/project-creation/project-creation-orchestrator";
+import type { BusinessViewPlan } from "@/domain/business-views/dsl";
 import { mimeByExtension, validateTemplateManifest } from "@/domain/entities/visual-template";
 import { sessionSecret } from "@/infrastructure/config/app-secrets";
 import { pgAiProviderModelRepository } from "@/infrastructure/db/ai-model-repository";
 import { pgAiProviderRepository } from "@/infrastructure/db/ai-provider-repository";
 import { pgAiUsageRepository } from "@/infrastructure/db/ai-usage-repository";
 import { pgAppUserRepository } from "@/infrastructure/db/app-user-repository";
+import { pgBusinessViewRepository } from "@/infrastructure/db/business-views/business-view-repository";
+import { compileBusinessViewPlan } from "@/infrastructure/db/business-views/compile-business-view";
+import { pgBusinessViewExecutor } from "@/infrastructure/db/business-views/readonly-executor";
 import { pgChatLinkRepository } from "@/infrastructure/db/chat-link-repository";
 import { pgChatbotConfigRepository } from "@/infrastructure/db/chatbot-config-repository";
 import { pgConfidentialiteRepository } from "@/infrastructure/db/confidentialite-repository";
@@ -838,7 +847,10 @@ describe("R1 — moteur de composition de bout en bout", () => {
     expect(String(binding?.contract_key)).toBe("products");
   });
 
-  it("S3 — observabilité : modèles, statuts, vue DSL avec filtre dynamique, visualisation et binding", async () => {
+  it("S3 — observabilité : modèles, statuts, vue DSL avec filtre dynamique, visualisation et binding", () =>
+    salesScenario(false));
+  it("L3 — le panier moyen remplace le total sans nouvel appel IA", () => salesScenario(true));
+  async function salesScenario(aggregate: boolean) {
     const fixture = await makeFixture();
     await seedTemplate({
       org: fixture.org,
@@ -944,10 +956,19 @@ describe("R1 — moteur de composition de bout en bout", () => {
                     right: { kind: "param", name: "statut" },
                   },
                 ],
-                select: [
-                  { alias: "nom", expr: { kind: "field", field: "nom" } },
-                  { alias: "montant", expr: { kind: "field", field: "montant" } },
-                ],
+                ...(aggregate
+                  ? {
+                      groupBy: [{ kind: "field", field: "nom" }],
+                      metrics: [
+                        { alias: "montant", op: "sum", arg: { kind: "field", field: "montant" } },
+                      ],
+                    }
+                  : {
+                      select: [
+                        { alias: "nom", expr: { kind: "field", field: "nom" } },
+                        { alias: "montant", expr: { kind: "field", field: "montant" } },
+                      ],
+                    }),
                 parameters: [
                   {
                     name: "statut",
@@ -998,11 +1019,46 @@ describe("R1 — moteur de composition de bout en bout", () => {
       },
     );
     expect(generated.status, JSON.stringify(generated.diagnostics)).toBe("spec_valid");
-    const committed = await commitGenerated(fixture, generated.bundle);
+    const callsBeforeEdit = requests.length;
+    const updated = await generateProjectSpec(
+      pgProjectSpecGenerationDependencies(runtime),
+      fixture.actor,
+      {
+        sessionId: fixture.sessionId,
+        revisionId: confirmed.revision.id,
+        selectedTemplate: {
+          publisherId: "onirtech",
+          key: "r1-s3-template",
+          version: "1.0.0",
+          confirmed: true,
+        },
+        monitoringEdit: {
+          sourceHash: generated.generationHash!,
+          command: aggregate
+            ? {
+                kind: "metric",
+                ref: "view-1",
+                op: "avg",
+                title: "Panier moyen",
+                question: "Quel est le panier moyen par client ?",
+              }
+            : { kind: "default", ref: "view-1", key: "statut", value: "annulee" },
+        },
+      },
+    );
+    if (aggregate)
+      expect(updated.bundle?.spec.businessViews[0]?.plan.plan.metrics?.[0]?.op).toBe("avg");
+    else
+      expect(updated.bundle?.spec.attachments[0]).toMatchObject({
+        runtimeDefaults: { statut: "annulee" },
+      });
+    expect(updated.bundle?.spec.dependencies).toEqual(generated.bundle?.spec.dependencies);
+    expect(requests).toHaveLength(callsBeforeEdit);
+    const committed = await commitGenerated(fixture, aggregate ? updated.bundle : generated.bundle);
     const view = (
       await owner.query<Record<string, unknown>>(
         "SELECT * FROM business_views WHERE organization_id=$1 AND title=$2",
-        [fixture.org, "Ventes par statut"],
+        [fixture.org, aggregate ? "Panier moyen" : "Ventes par statut"],
       )
     ).rows[0]!;
     expect(view).toBeTruthy();
@@ -1045,8 +1101,62 @@ describe("R1 — moteur de composition de bout en bout", () => {
       scopeMode: "global",
       data: { nom: "Client test", montant: 42, statut: "payee" },
     });
+    if (aggregate)
+      await pgFicheRepository(owner).create(fixture.org, {
+        conversationId: null,
+        appUserId: null,
+        createdBy: null,
+        ficheCollecteId: ventes.id,
+        ficheKey: "ventes",
+        scopeMode: "global",
+        data: { nom: "Client test", montant: 58, statut: "payee" },
+      });
     expect(fiche.data).toMatchObject({ nom: "Client test", montant: 42, statut: "payee" });
-  });
+    const saved = await pgBusinessViewRepository(runtime).findById(fixture.org, String(view.id));
+    if (!saved) throw new Error("Vue absente");
+    const loaded = await loadBusinessViewCatalog(
+      runtime,
+      fixture.org,
+      saved.scope as BusinessViewScopeInput,
+    );
+    const raw = saved.plan as Record<string, unknown>;
+    const plan: BusinessViewPlan =
+      raw.dslVersion === 1 && raw.kind === "plan"
+        ? (saved.plan as BusinessViewPlan)
+        : {
+            dslVersion: 1,
+            kind: "plan",
+            plan: saved.plan as BusinessViewPlan["plan"],
+            testVariables: saved.testVariables,
+          };
+    const run = async (statut: string) => {
+      const compiled = compileBusinessViewPlan({
+        plan,
+        catalog: loaded.catalog,
+        organizationId: fixture.org,
+        parameterValues: { statut },
+      });
+      if (!compiled.ok) throw new Error(JSON.stringify(compiled.errors));
+      const outcome = await withFicheAccess(
+        { kind: "backoffice", organizationId: fixture.org },
+        () =>
+          pgBusinessViewExecutor(runtime).execute({
+            organizationId: fixture.org,
+            sql: compiled.value.sql,
+            compiled: compiled.value,
+            parameters: { statut },
+            maxRows: loaded.catalog.maxLimit,
+          }),
+      );
+      if (outcome.status === "error") throw new Error("Exécution de la vue impossible");
+      return outcome.rows;
+    };
+    const rows = await run("payee");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.[0]).toBe("Client test");
+    expect(Number(rows[0]?.[1])).toBe(aggregate ? 50 : 42);
+    expect(await run("annulee")).toHaveLength(0);
+  }
 
   it("S4 — projet hybride : site page et widget assistant actifs partageant modèle et template", async () => {
     const fixture = await makeFixture();
@@ -1635,6 +1745,125 @@ describe("R1 — moteur de composition de bout en bout", () => {
     expect((await resume()).revision?.templateOptions.find((t) => t.key === key)?.selectable).toBe(
       false,
     );
+    expect(requests).toHaveLength(1);
+  });
+
+  it("L3 — sélectionner les champs puis créer une transmission désactivée", async () => {
+    const fixture = await makeFixture();
+    const deps = orchestratorDependencies();
+    requests = [];
+    const framed = framingOutput({
+      capabilities: ["assistant", "data_collection"],
+      identificationMode: "internal",
+      resourceIntents: [{ ref: "support", kind: "model", label: "Support" }],
+      decisions: [{ kind: "set_model_ownership", modelRef: "support", ownershipPolicy: "shared" }],
+    });
+    handler = respond(
+      { ...framed, framing: { ...framed.framing, transferModelRef: "support" } },
+      90,
+      50,
+      40,
+    );
+    const idempotency = "l3-transfer-flow-key-0001";
+    const created = await createProjectCreation(
+      deps,
+      fixture.actor,
+      fixture.session,
+      {
+        request:
+          "Créer un assistant interne simple pour collecter et transmettre les questions validées au support.",
+      },
+      idempotency,
+    );
+    expect(created.flowId).toBeTruthy();
+    expect(created.revision?.nativeRendering.available).toBe(true);
+    expect(requests).toHaveLength(1);
+    const replay = await createProjectCreation(
+      deps,
+      fixture.actor,
+      fixture.session,
+      {
+        request:
+          "Créer un assistant interne simple pour collecter et transmettre les questions validées au support.",
+      },
+      idempotency,
+    );
+    expect(replay.flowId).toBe(created.flowId);
+    expect(requests).toHaveLength(1);
+    const confirmed = await confirmProjectCreation(deps, fixture.actor, created.flowId, {
+      expectedState: created.stateToken,
+      revisionId: created.revision!.id,
+      expectedRevision: created.revision!.number,
+    });
+    expect(confirmed.status).toBe("confirmed");
+    requests = [];
+    handler = respond(
+      draftOutput({
+        project: { collectionModelKeys: ["support"] },
+        models: [
+          {
+            key: "support",
+            label: "Support",
+            description: "Réponses support",
+            intent: "Répondre aux questions internes",
+            fields: [{ name: "question", label: "Question", type: "textarea", required: true }],
+            statuses: [],
+            renderTemplate: "{{question}}",
+            instructions: "Répondre de façon synthétique.",
+            ownershipPolicy: "shared",
+            role: null,
+            retrieval: {
+              mode: "index",
+              indexFields: [{ name: "question" }],
+              maxCandidates: 40,
+              maxResults: 5,
+            },
+          },
+        ],
+      }),
+      80,
+      50,
+      30,
+    );
+    const composed = await composeProjectCreation(deps, fixture.actor, created.flowId, {
+      expectedState: confirmed.stateToken,
+      revisionId: confirmed.revision!.id,
+      rendering: { mode: "native" },
+    });
+    expect(composed.status).toBe("composed");
+    expect(JSON.stringify(requests)).not.toContain("res_model_");
+
+    expect(composed.composition?.monitoring?.transferRequired).toBe(true);
+    await expect(resolveAllChoices(deps, fixture, created.flowId)).rejects.toThrow(/champs/);
+    const input = {
+      expectedState: composed.stateToken,
+      revisionId: confirmed.revision!.id,
+      rendering: { mode: "native" },
+      adjustment: { kind: "transfer", key: "support", fields: ["question"] },
+    };
+    const edited = await composeProjectCreation(deps, fixture.actor, created.flowId, input);
+    expect(edited.composition?.monitoring?.transfer?.fields).toEqual(["question"]);
+    await expect(
+      composeProjectCreation(deps, fixture.actor, created.flowId, input),
+    ).rejects.toThrow();
+    const resolved = await resolveAllChoices(deps, fixture, created.flowId);
+    expect(resolved.plan?.status).toBe("plan_ready");
+    const commit = (destination: string) =>
+      commitProjectCreation(deps, fixture.actor, fixture.session, created.flowId, {
+        expectedState: resolved.stateToken,
+        destination,
+      });
+    await expect(commit("http://127.0.0.1")).rejects.toThrow();
+    const createdProject = await commit("https://example.org/transmettre");
+    expect(createdProject.status).toBe("created");
+    expect(JSON.stringify(createdProject)).not.toContain("example.org");
+    const hooks = await owner.query(
+      "SELECT e.enabled,t.event_type,e.field_mappings FROM webhook_endpoints e JOIN webhook_endpoint_triggers t ON t.endpoint_id=e.id WHERE e.organization_id=$1 AND e.chat_link_id=$2",
+      [fixture.org, createdProject.project?.id],
+    );
+    expect(hooks.rows).toMatchObject([
+      { enabled: false, event_type: "fiche.validated", field_mappings: [{ field: "question" }] },
+    ]);
     expect(requests).toHaveLength(1);
   });
 

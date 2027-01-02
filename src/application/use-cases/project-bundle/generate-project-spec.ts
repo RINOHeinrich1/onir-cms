@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { type Actor, assertCan, organizationOf } from "@/application/actor";
+import { type Actor, actorCan, assertCan, organizationOf } from "@/application/actor";
 import {
   AiQuotaExceededError,
   BadGatewayError,
@@ -59,6 +59,7 @@ import {
   adaptPresentation,
   checkDynamicCoverage,
 } from "@/domain/project-bundle/dynamic-presentation";
+import { adjustMonitoring, eligibleCollections } from "@/domain/project-bundle/project-monitoring";
 import {
   coverageGapCategory,
   evaluateProjectSpecCoverage,
@@ -161,6 +162,7 @@ export type GenerateProjectSpecInput = {
   repairRound?: number;
   manualRetry?: boolean;
   /** Le parcours fournit lui-même l'empreinte parente. Jamais l'utilisateur. */
+  monitoringEdit?: { sourceHash: string; command: unknown };
   presentationSourceHash?: string;
   collectionSelection?: { sourceHash: string; key: string };
   retryGuidance?: unknown;
@@ -176,6 +178,8 @@ Réponds uniquement par un objet JSON strict. Visuels fixes : utilise uniquement
 - sources: [{"modelKey":"","enabled":true,"mode":"all|selected","fieldUsage":{"champ":"excluded|context|context_and_source"},"recordRefs":[]}]
 - views: [] si aucune vue métier n'est nécessaire ; sinon [{"key":"kebab-case","title":"","question":"","modelKey":"","parameterContractVersion":1,"plan":{"dslVersion":1,"kind":"plan","plan":{"source":{"modelId":"model:<modelKey>"},"joins":[...] (optionnel, DSL natif uniquement),"where":[...],"select":[...] ou "metrics":[{"alias":"total","op":"count"}],"parameters":[...] (filtres dynamiques)},"testVariables":{},"runtimeDefaults":{}},"visualization":null|{...},"binding":null|{"contractKey":"<contrat business_view du template>","surface":"page|widget","attachment":{"enabled":true,"surfaces":["page"],"parameterBindings":[],"runtimeDefaults":{},"exposedColumns":["<alias>"],"cacheTtlSeconds":30}}] (plan doit contenir source + au moins select ou metrics valide ; jamais de plan vide ; binding visuel seulement pour un contrat business_view du template ; les joins/parameters sont validés par le compilateur natif)
 - Pour une vue uniquement conversationnelle autorisée par chatViewAllowed, utilise binding avec contractKey:null, surface:"chat", attachment.enabled:true et attachment.surfaces:["chat"], sans contrat visuel. Ne publie jamais une vue dans le chat sans cette autorisation.
+- Pour un indicateur, utilise le calcul réellement demandé : metrics avec op count pour compter, sum/avg/min/max et arg {"kind":"field","field":"montant"} pour un montant. Respecte périmètre, période, filtres, exposition et surfaces confirmés. Pour le chat autorisé seul, binding.contractKey=null, binding.surface="chat", attachment.surfaces=["chat"], sans contrat visuel. Ne fabrique aucun résultat.
+- Si transferModelRef est renseigné, conserve exactement cette clé comme modèle de collecte shared, inclus dans project.collectionModelKeys avec ses champs simples. Ne génère aucune destination, configuration HTTP ni secret.
 - Pour la collecte, utilise mission collect ou hybrid et project.collectionModelKeys, liste ordonnée des seules clés des modèles destinataires (principal en premier). Un catalogue en lecture seule et un profil ne sont pas des destinataires. Pour collecter par conversation utilise collectionMode:"ai".
 - mapping.collection est la propriété tableau racine du schéma du contrat, jamais déduite du nom du modèle. Respecte les champs obligatoires de ses objets. Une fiche de collecte ne doit pas alimenter la galerie publique.
 - ficheBindings: [] ou [{"contractKey":"<contrat fiche_model du template>","surface":"page|widget (surface active)","modelKey":"<clé modèle>","mapping":{"collection":"<nom>","item":{"<champ contrat>":{"kind":"field","field":"<champ modèle>"}}},"conditions":[],"maxRows":100}]
@@ -992,10 +996,17 @@ export async function generateProjectSpec(
     sessionId,
     generationHash,
   };
-  if (input.presentationSourceHash) {
-    if (!manifest || !selected || !manifestSha256 || input.collectionSelection || input.manualRetry)
+  const edit = input.monitoringEdit;
+  const parentHash = edit?.sourceHash ?? input.presentationSourceHash;
+  if (parentHash) {
+    if (
+      (!edit && (!manifest || !selected || !manifestSha256)) ||
+      input.collectionSelection ||
+      input.manualRetry ||
+      (edit && input.presentationSourceHash)
+    )
       throw new ValidationError("Choisissez une présentation compatible.");
-    const source = { ...storeKey, generationHash: input.presentationSourceHash };
+    const source = { ...storeKey, generationHash: parentHash };
     const saved = await deps.store.find(source);
     if (
       !saved ||
@@ -1006,14 +1017,38 @@ export async function generateProjectSpec(
       saved.framingRequestHash !== framingRequestHash
     )
       throw new ConflictError("Préparation obsolète.");
-    const target = {
-      publisherId: selected.publisherId,
-      key: selected.key,
-      version: selected.version,
-      manifestSha256,
-    };
+    const target =
+      selected && manifestSha256
+        ? {
+            publisherId: selected.publisherId,
+            key: selected.key,
+            version: selected.version,
+            manifestSha256,
+          }
+        : null;
     deps.observe?.("reuse");
-    const candidate = adaptPresentation(saved, manifest, target, overrides);
+    let candidate: ProjectBundle | null = null;
+    if (edit) {
+      if (
+        saved.status !== "spec_valid" ||
+        !saved.specValid ||
+        !saved.bundle ||
+        !saved.coverage.complete ||
+        canonicalBundleJson(target) !== canonicalBundleJson(saved.selectedTemplate)
+      )
+        throw new ConflictError("Vérifiez la présentation courante.");
+      candidate = adjustMonitoring(
+        saved.bundle,
+        edit.command,
+        actorCan(actor, "webhooks:create"),
+        framing.framing.transferModelRef,
+      );
+      if (!candidate)
+        throw new ValidationError(
+          "Vérifiez la fiche, les champs autorisés ou le calcul proposé. La préparation précédente est conservée.",
+        );
+    } else if (manifest && target)
+      candidate = adaptPresentation(saved, manifest, target, overrides);
     if (!candidate)
       throw new ValidationError(
         "Les liaisons de cette présentation sont différentes. Votre préparation est conservée. Choisissez un modèle avec les mêmes données.",
@@ -1064,7 +1099,7 @@ export async function generateProjectSpec(
         ai: null,
         replayed: false,
       },
-      "presentation",
+      edit ? "monitoring" : "presentation",
     );
   }
   if (input.collectionSelection) {
@@ -1196,6 +1231,7 @@ export async function generateProjectSpec(
       openQuestions: framing.framing.openQuestions,
       criteria: effectiveCriteria(framing.framing.criteria, framing.framing.decisions),
       resourceIntents: framing.framing.resourceIntents,
+      transferModelRef: framing.framing.transferModelRef,
       decisions: framing.framing.decisions,
       feasibility: framing.framing.feasibility,
       deferredFeatures: framing.acceptedDeferred.map((p) => p.requested),
@@ -1819,11 +1855,30 @@ export async function generateProjectSpec(
       });
       deps.observe?.("preview");
       const preview = await deps.preview(actor, textBundle);
-      const coverage = checkDynamicCoverage(
+      const dynamicCoverage = checkDynamicCoverage(
         initialCoverage,
         parsedBundle.bundle,
         preview.ok ? preview.preview.diagnostics : preview.issues,
       );
+      const blocking = [...dynamicCoverage.blocking];
+      const transferRef = framing.framing.transferModelRef;
+      if (transferRef && !eligibleCollections(parsedBundle.bundle.spec, transferRef).length)
+        blocking.push({
+          code: "transfer_target_missing",
+          path: "/project/collectionModelKeys",
+          blocking: true,
+        });
+      if (preview.ok)
+        for (const issue of preview.preview.diagnostics) {
+          if (
+            issue.kind === "blocking" &&
+            (issue.path.startsWith("/spec/businessViews/") ||
+              issue.path.startsWith("/spec/attachments/")) &&
+            !blocking.some((g) => g.path === issue.path)
+          )
+            blocking.push({ code: "indicator_invalid", path: issue.path, blocking: true });
+        }
+      const coverage = { ...dynamicCoverage, blocking, complete: blocking.length === 0 };
       await persistCandidate(
         rawJson,
         coverage.blocking.map((gap) => ({

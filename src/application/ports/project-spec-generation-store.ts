@@ -46,7 +46,7 @@ export interface ProjectSpecGenerationStore {
   saveDerivedPreparation(
     source: ProjectSpecGenerationStoreKey,
     result: ProjectSpecGenerationResult,
-    operation?: "collection" | "presentation",
+    operation?: "collection" | "presentation" | "monitoring",
   ): Promise<ProjectSpecGenerationResult>;
   inspect(key: ProjectSpecGenerationStoreKey): Promise<ProjectSpecGenerationReservation | null>;
   reserve(

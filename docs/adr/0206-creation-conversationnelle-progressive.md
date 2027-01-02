@@ -1,6 +1,6 @@
 # ADR-0206 — Création conversationnelle progressive de projets
 
-- **Statut** — Proposé, mise en œuvre et qualification à venir
+- **Statut** — Mise en œuvre progressive. L1 et L2 qualifiés localement, L3 en qualification
 - **Date** — 2027-01-01
 - **Périmètre** — Création assistée par IA sur `/projets/nouveau`
 - **Continuité** — Complète [ADR-0198](./0198-composition-creation-projets-ia.md) en conservant le contrat commun de création et d’import.
@@ -197,3 +197,25 @@ Changer de présentation depuis une préparation valide conserve les définition
 La correction déterministe de la collection ne garantit pas à elle seule la conformité des champs. Le plan final conserve ses vérifications et ses choix. L2 ne propose pas d’éditeur universel de liaisons, ne bascule pas automatiquement un projet natif en projet avec template et ne transforme pas une préparation bloquée en préparation valide par simple changement de statut.
 
 Tester la projection d’une formation synthétique et l’absence d’un champ privé dans le résultat, la conservation de la fiche de demande, une reprise rejouée sans appel fournisseur et un changement de présentation compatible. La fixture A2DM synthétique et la qualification du véritable template Natural World 1.3.0 sont deux preuves distinctes. Vérifier séparément le formulaire depuis le navigateur en recette finale.
+
+## 13. L3 — Suivre les ventes et transmettre une demande validée
+
+### Décision métier
+
+Un responsable peut demander « Quel est le panier moyen par client sur mes ventes payées ? ». Le moteur prépare une vue métier sur les fiches de vente. Le récapitulatif indique la question, le calcul, les colonnes exposées et les surfaces prévues. Les valeurs réelles sont calculées par le moteur de vues lors de l’utilisation du projet. La préparation ne lit aucune vente pour l’envoyer au LLM.
+
+Le responsable peut aussi demander de transmettre une fiche validée à un autre service. Un changement de moyenne ou un franchissement de seuil ne déclenche aucun envoi. Les alertes sur seuil, notifications et intégrations non prises en charge restent à différer explicitement.
+
+### Dialogue et modifications ciblées
+
+- Le cadrage peut indiquer `framing.transferModelRef` pour une collecte explicitement demandée et un modèle partagé identifié. Le profil et les fiches privées sont exclus. Les anciens cadrages sans ce champ restent valides.
+- Pour ajuster un indicateur simple, le responsable peut modifier le total, la moyenne, le minimum ou le maximum sur le même champ. Une modification du calcul impose une nouvelle question et un nouveau titre. Les filtres modifiables correspondent aux paramètres runtime simples autorisés par la vue et son attachement. Les paramètres réservés à l’acteur ou au système ne sont jamais proposés.
+- Le serveur reprend la préparation courante, applique une commande structurée, valide le contrat commun et relance les vérifications natives. Une nouvelle préparation invalide le plan précédent. En cas de refus, le projet préparé est conservé. Aucun appel IA pour ces ajustements.
+- Le parcours propose une seule transmission après validation de fiche (`fiche.validated`). Le créateur habilité choisit explicitement les champs simples à transmettre. Si le cadrage l’exige, la revue attend ce choix. Une transmission facultative peut être retirée.
+- La destination HTTPS publique est saisie hors conversation à la confirmation, sans authentification ni paramètres de requête. Ne jamais y placer de secret. Le bundle contient une référence, la destination est fournie au serveur à la création. Les contrôles réseau natifs restent applicables à l’envoi. Le projet est créé inactif et le webhook désactivé. Leur activation relève de décisions séparées.
+
+### Repères et preuves à produire
+
+Le domaine `project-monitoring.ts` borne les commandes. `generate-project-spec.ts` reprend le mécanisme de préparation dérivée de L2. L’orchestrateur conserve les contrôles de révision et de confirmation. `MonitoringEditor.tsx` présente les choix dans le parcours existant. Le contrat portable reste `onir.project-bundle` v1.
+
+Vérifier dans `tests/integration/project-r1-scenarios.test.ts` que deux ventes payées de 42 et 58 donnent 50 après passage du total à la moyenne, que le filtre exclut les ventes hors sélection et que les ajustements ne rappellent pas le fournisseur. Vérifier séparément la création d’un webhook désactivé avec le seul champ choisi, le refus d’une destination illicite et d’une modification obsolète. La preuve PostgreSQL et la recette de l’interface sont distinctes.

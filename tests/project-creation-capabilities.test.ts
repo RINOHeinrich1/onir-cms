@@ -313,3 +313,22 @@ it("ancien parcours bloqué en composition — reprise explicite, sans appel IA 
   await expect(selectProjectCreation(deps, actor, flowId, input)).rejects.toThrow("modifié");
   expect(createRevision).toHaveBeenCalledTimes(1);
 });
+
+it("L3 — une transmission exige la collecte et une décision shared explicite", () => {
+  const proposal = site(["website", "data_collection"]);
+  const f = {
+    ...proposal.framing,
+    transferModelRef: "demandes",
+    resourceIntents: [{ kind: "model", ref: "demandes", label: "Demandes" }],
+    decisions: [{ kind: "set_model_ownership", modelRef: "demandes", ownershipPolicy: "shared" }],
+  };
+  expect(parseProjectFramingOutput({ ...proposal, framing: f }, inventory).ok).toBe(true);
+  for (const changes of [
+    { transferModelRef: "inconnu" },
+    { decisions: [] },
+    { decisions: [{ ...f.decisions[0], ownershipPolicy: "owner" }] },
+  ])
+    expect(
+      parseProjectFramingOutput({ ...proposal, framing: { ...f, ...changes } }, inventory).ok,
+    ).toBe(false);
+});

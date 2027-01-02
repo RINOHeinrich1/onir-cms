@@ -6,8 +6,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { RepairFailureAnalysis } from "@/domain/project-ai-repair";
 import { VISUAL_NOTE } from "@/domain/project-bundle/creation-capabilities";
 import { GUIDED_MESSAGE, type GuidedDraft } from "@/domain/project-bundle/guided-creation";
+import type { MonitoringSummary } from "@/domain/project-bundle/project-monitoring";
 import type { ProgressAction } from "@/domain/project-creation-progress";
 import { GuidedPanel } from "./GuidedPanel";
+import { MonitoringEditor } from "./MonitoringEditor";
 import { ProjectTimeline, useProjectTimeline } from "./ProjectTimeline";
 
 type QuestionOption = { id: string; label: string };
@@ -19,6 +21,7 @@ type Question = {
   options?: readonly QuestionOption[];
 };
 type Framing = {
+  transferModelRef?: string;
   intentions: readonly string[];
   assumptions: readonly string[];
   openQuestions: readonly Question[];
@@ -82,6 +85,7 @@ export type CreationState = {
     rendering: "template" | "native" | null;
     template: null | { publisherId: string; key: string; version: string };
     blockers: readonly string[];
+    monitoring?: MonitoringSummary;
     collectionOptions?: readonly { key: string; label: string }[];
     retryDraft?: boolean;
     resources: {
@@ -200,6 +204,9 @@ export function ProjectCreationWizard({
     selectedRendering?.mode === "template" &&
     !matchesComposition
   );
+  const monitoring = state?.composition?.monitoring;
+  const pendingTransfer = monitoring?.transferRequired && !monitoring.transfer;
+  const destination = useRef<HTMLInputElement>(null);
   const confirmedPlan = matchesComposition && state !== null && confirmedToken === state.stateToken;
   const [pendingFlows, setPendingFlows] = useState<readonly { flowId: string; title: string }[]>(
     [],
@@ -412,7 +419,7 @@ export function ProjectCreationWizard({
     setLoadingLabel(label);
     setError(null);
     setRepairFailure(null);
-    setLastRetry({ path, body, label });
+    setLastRetry(path === "commit" ? null : { path, body, label });
     try {
       const response = await timeline.tracked(
         path,
@@ -623,8 +630,28 @@ export function ProjectCreationWizard({
       },
       "Préparation du projet…",
     );
-    if (composed?.composition?.ready)
+    if (
+      composed?.composition?.ready &&
+      !(
+        composed.composition.monitoring?.transferRequired &&
+        !composed.composition.monitoring.transfer
+      )
+    )
       await post("resolve", { choices: [] }, "Vérification des dépendances…", composed.stateToken);
+  }
+  async function adjust(adjustment: Record<string, unknown>) {
+    if (!matchesComposition || !selectedRendering || !state?.revision) return;
+    setConfirmedToken(null);
+    const next = await post(
+      "compose",
+      { revisionId: state.revision.id, rendering: selectedRendering, adjustment },
+      "Vérification de la modification…",
+    );
+    if (
+      next?.composition?.ready &&
+      !(next.composition.monitoring?.transferRequired && !next.composition.monitoring.transfer)
+    )
+      await post("resolve", { choices: [] }, "Mise à jour du récapitulatif…", next.stateToken);
   }
   async function submitChoices(): Promise<void> {
     if (!state?.plan) return;
@@ -639,7 +666,11 @@ export function ProjectCreationWizard({
       setError("Confirmez explicitement le récapitulatif avant de créer le projet.");
       return;
     }
-    await post("commit", {}, "Création de votre projet…");
+    await post(
+      "commit",
+      monitoring?.transfer ? { destination: destination.current?.value.trim() ?? "" } : {},
+      "Création de votre projet…",
+    );
   }
   function resetToDescribe(): void {
     setAnswers({});
@@ -1324,6 +1355,15 @@ export function ProjectCreationWizard({
               ) : framing.openQuestions.length === 0 && revision.status === "proposed" ? (
                 <section className="project-ai-card" aria-labelledby="project-ai-confirm-title">
                   <h2 id="project-ai-confirm-title">Confirmer le cadrage</h2>
+                  {framing.transferModelRef && (
+                    <p>
+                      Après validation de «{" "}
+                      {framing.resourceIntents.find((i) => i.ref === framing.transferModelRef)
+                        ?.label ?? framing.transferModelRef}{" "}
+                      », une transmission vers votre service sera préparée. Vous choisirez les
+                      champs et la destination. Elle restera désactivée.
+                    </p>
+                  )}
                   <p>
                     Les questions sont traitées. Confirmez le cadrage pour passer à la préparation
                     du projet. Toute modification ultérieure exigera une nouvelle confirmation.
@@ -1398,20 +1438,24 @@ export function ProjectCreationWizard({
                   ) : (
                     renderings
                   )}
-                  {guided && matchesComposition && state?.composition?.ready && !state.plan && (
-                    <button
-                      className="btn"
-                      type="button"
-                      disabled={loading}
-                      onClick={() =>
-                        state.composition?.rendering === "template"
-                          ? void composeAndPrepare(undefined, true)
-                          : void post("resolve", { choices: [] }, "Vérification des dépendances…")
-                      }
-                    >
-                      Revérifier le plan sans appel IA
-                    </button>
-                  )}
+                  {guided &&
+                    matchesComposition &&
+                    state?.composition?.ready &&
+                    !state.plan &&
+                    !pendingTransfer && (
+                      <button
+                        className="btn"
+                        type="button"
+                        disabled={loading}
+                        onClick={() =>
+                          state.composition?.rendering === "template"
+                            ? void composeAndPrepare(undefined, true)
+                            : void post("resolve", { choices: [] }, "Vérification des dépendances…")
+                        }
+                      >
+                        Revérifier le plan sans appel IA
+                      </button>
+                    )}
                   {preservePresentation && (
                     <p>
                       Vos fiches, leurs destinations et les accès restent inchangés. Le nouveau
@@ -1508,7 +1552,19 @@ export function ProjectCreationWizard({
                 </section>
               ) : null}
 
+              {monitoring &&
+                matchesComposition &&
+                !state?.project &&
+                state?.status !== "creating" && (
+                  <MonitoringEditor
+                    key={state?.stateToken}
+                    state={monitoring}
+                    disabled={loading}
+                    save={(edit) => void adjust(edit)}
+                  />
+                )}
               {state?.composition?.ready &&
+              !pendingTransfer &&
               matchesComposition &&
               !state.project &&
               state.status !== "creating" ? (
@@ -1598,6 +1654,25 @@ export function ProjectCreationWizard({
                   ) : state.plan?.status === "plan_ready" ? (
                     <div>
                       <strong>Récapitulatif final</strong>
+                      {monitoring?.transfer && (
+                        <label className="project-ai-field">
+                          Destination HTTPS du webhook désactivé
+                          <input
+                            key={state.stateToken}
+                            type="url"
+                            ref={destination}
+                            required
+                            maxLength={1500}
+                            autoComplete="off"
+                            placeholder="https://service.exemple.mg/inscriptions"
+                            onChange={() => setConfirmedToken(null)}
+                          />
+                          <small>
+                            Adresse publique sans clé, identifiant ni paramètres. Aucun envoi
+                            pendant la création.
+                          </small>
+                        </label>
+                      )}
                       <ul className="project-ai-list">
                         {state.plan.summary.map((line) => (
                           <li key={line}>{line}</li>

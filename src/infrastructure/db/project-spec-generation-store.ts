@@ -120,7 +120,7 @@ export function pgProjectSpecGenerationStore(pool: Pool): ProjectSpecGenerationS
             generationHash,
             JSON.stringify(result),
             result.framingRequestHash,
-            operation === "presentation" ? "spec_valid" : "blocked",
+            operation === "collection" ? "blocked" : "spec_valid",
           ],
         );
         const row = await selectRow(client, { ...source, generationHash });

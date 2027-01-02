@@ -122,6 +122,7 @@ Réponds UNIQUEMENT par un objet JSON strict, sans texte ni markdown, avec exact
     "openQuestions": [{"id":"q1","question":"...","affects":"project"|"data"|"security","why":"...","options":[{"id":"o1","label":"...","decisions":[<ProjectDecision>]}]}],
     "unsupportedPromises": [{"requested":"promesse demandée","reason":"pourquoi ONIR-CMS ne peut pas la réaliser"}],
     "feasibility": "supported" | "partial" | "unsupported",
+    "transferModelRef": null | "<ref du modèle shared si transmission après validation demandée>",
     "resourceIntents": [{"ref":"ref-logique-stable","kind":"model"|"business_view","label":"...","description":"..."}],
     "decisions": [<ProjectDecision>],
     "criteria": {
