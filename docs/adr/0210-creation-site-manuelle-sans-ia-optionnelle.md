@@ -135,6 +135,29 @@ ONIR-CMS et non un paramètre visuel du template :
   documentation publique des templates et du SDK. Le schéma/contrat de projet doit
   porter ce booléen de manière additive et le préserver à l’import/export.
 
+### 6. Templates pilotes : Immersive, Natural World et Nutri Editorial
+
+Les trois templates site déjà déclarés `supportedUsecase: ["website"]` par ADR-0209 restent
+les **templates de référence pour les tests de création manuelle de site** et deviennent
+les premiers cobayes du contrat `ctx.aiEnabled` :
+
+- **Immersive** (`id: immersive`), **Natural World** (`id: natural-world`) et **Nutri
+  Editorial** (`id: nutri-editorial`) doivent lire `ctx.aiEnabled` et, lorsqu’il vaut
+  `false`, masquer/désactiver toute l’expérience de chat IA : section conversation,
+  panneau de chat, bouton flottant, entrées de menu ou boutons dont l’action ouvre le chat,
+  ainsi que les actions d’identité/conversation associées ; les contenus du site, la
+  navigation et les autres actions restent inchangés ;
+- lorsque `ctx.aiEnabled === true`, ils conservent leur comportement conversationnel
+  actuel ; les tests de template couvrent explicitement les deux valeurs ;
+- leurs versions déjà publiées (`4.49.0`, `1.4.0`, `1.7.0`) ne sont pas réécrites : toute
+  adaptation `ctx.aiEnabled` fait l’objet d’une nouvelle version (cibles indicatives :
+  Immersive `4.50.0`, Natural World `1.5.0`, Nutri Editorial `1.8.0`), revalidée,
+  réempaquetée et réimportée en préprod ;
+- ces templates restent déclarés `supportedUsecase: ["website"]` pour la création manuelle
+  de site ; les scénarios de test `aiEnabled: true` utilisent le harness/mock ou un futur
+  template hybride déclarant aussi `ai_assistant`, sans modifier leur usage métier dans
+  ce lot.
+
 ## Conséquences
 
 - Un site peut être créé et publié sans IA, avec un template site-only simple, tout en
