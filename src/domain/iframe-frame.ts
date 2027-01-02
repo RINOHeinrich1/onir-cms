@@ -91,6 +91,7 @@ export function renderIframeFrame(input: IframeFrameInput): string {
         send("attachFile", { fieldName, name: file.name, mime: file.type, data });
       },
       removeAttachment(attachmentId) { send("removeAttachment", { attachmentId }); },
+      async acceptPrivacy(accepted) { send("acceptPrivacy", { accepted: accepted === true }); },
       finish() { send("finish"); },
       selectFallback(questionId) { send("selectFallback", { questionId }); },
       openCollectionForm(payload) { send("openCollectionForm", payload ?? {}); },

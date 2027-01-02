@@ -66,6 +66,7 @@ describe("createMockContext", () => {
       status: "en_cours",
       messages: [],
       typing: false,
+      privacyAccepted: false,
     });
     expect(ctx.resources).toEqual({
       media: { photos: [], liens: [] },

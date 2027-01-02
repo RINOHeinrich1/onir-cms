@@ -56,6 +56,8 @@ export const TEMPLATE_CAPABILITIES = [
   "knowledge",
   // Pièces jointes de prospection (ADR-0034) : champs fichier du modèle.
   "attachments",
+  // Consentement/documents de confidentialité gérés par le template (ADR-0213).
+  "privacy",
   // Fallback heuristique personnalisable (ADR-0059).
   "fallback",
   // Contrats de données déclarés (ADR-0026) : ressources structurées servies

@@ -56,6 +56,7 @@ export type TemplateCapability =
   | "userState"
   | "knowledge"
   | "attachments"
+  | "privacy"
   | "fallback"
   | "data"
   | "history"
@@ -508,6 +509,8 @@ export type TemplateState = {
   typing: boolean;
   /** Pièces téléversées mais pas encore envoyées (capacité `attachments`). */
   pendingAttachments?: TemplateAttachment[];
+  /** Consentement explicite recueilli par un template `privacy` (ADR-0213). */
+  privacyAccepted?: boolean;
   /** Menu de secours actif (capacité `fallback`, ADR-0059). */
   fallback?: TemplateFallbackState;
   /** Fiches téléchargeables après « Terminer ». */
@@ -540,6 +543,7 @@ export type TemplateAction =
       payload: { fieldName: string; name: string; mime: string; data: ArrayBuffer };
     }
   | { action: "removeAttachment"; payload: { attachmentId: string } }
+  | { action: "acceptPrivacy"; payload: { accepted: boolean } }
   | { action: "submitIdentity"; payload: TemplateIdentity }
   | { action: "requestOtp"; payload: { email: string; consentement?: boolean } }
   | { action: "verifyOtp"; payload: { challengeId: string; code: string } }
@@ -678,6 +682,8 @@ export type TemplateActions = {
   sendMessage(content: string, attachmentIds?: string[]): void;
   attachFile(fieldName: string, file: File): Promise<void>;
   removeAttachment(attachmentId: string): Promise<void>;
+  /** Acceptation explicite de la politique par un template `privacy` (ADR-0213). */
+  acceptPrivacy(accepted: boolean): Promise<void>;
   finish(): void;
   selectFallback(questionId: string): void;
   openCollectionForm(payload?: { ficheKey?: string }): void;

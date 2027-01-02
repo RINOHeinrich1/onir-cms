@@ -27,7 +27,12 @@ export function AnonymousTemplatePortal({
   // Un site sans IA n’a pas de conversation à démarrer : le template rend
   // directement son expérience (et ses éventuels documents légaux/consentement).
   // Le portail générique ne doit pas masquer le template ni tenter /api/chat/session.
-  if (confidentialite !== null && conversationId === null && baseContext.aiEnabled !== false) {
+  if (
+    confidentialite !== null &&
+    conversationId === null &&
+    baseContext.aiEnabled !== false &&
+    !template.capabilities.includes("privacy")
+  ) {
     return (
       <div className="chat-gate">
         <ContactGate

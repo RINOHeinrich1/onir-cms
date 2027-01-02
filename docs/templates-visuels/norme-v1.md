@@ -305,6 +305,7 @@ L'hôte monte `<iframe sandbox="allow-scripts allow-forms">` (**sans**
   - `{ __onirtech: 1, type: "action", action: "openCollectionForm" }`
   - `{ __onirtech: 1, type: "action", action: "submitCollection", payload: { values } }`
   - `{ __onirtech: 1, type: "action", action: "submitFiche", payload: { values, ficheKey?, ficheInstanceId? } }` (collecte directe sans conversation, ADR-0212)
+  - `{ __onirtech: 1, type: "action", action: "acceptPrivacy", payload: { accepted: boolean } }` (template `privacy` : acceptation explicite ; l’hôte transmet ensuite `consentement: true` à la session anonyme, ADR-0213)
   - Pièces jointes directes : l’upload staging est rattaché au lien (aucune conversation), la référence figure dans `state.pendingAttachments`, puis le heartbeat de soumission joint automatiquement `{ fieldName, attachmentId }` ; le cœur valide les contraintes du champ `file`, associe la pièce à la fiche et déclenche les mêmes événements/webhooks.
   - `{ __onirtech: 1, type: "action", action: "request", payload: { capability } }`
   - `{ __onirtech: 1, type: "action", action: "openMedia", payload: { url } }`
@@ -851,3 +852,14 @@ service externe ou exécuter du code.
 
 Recette locale : [ADR-0197 M05](../../README-ADR0197-M05-RECETTE.md) ;
 aucune publication ni montée de version npm/Starter dans ce lot.
+
+
+### `privacy` et `ctx.state.privacyAccepted` (ADR-0213)
+
+Un template déclarant la capacité `privacy` rend son propre document de confidentialité
+(`legal_pages`) et recueille le consentement via `ctx.actions.acceptPrivacy(boolean)`.
+L’hôte ne montre pas l’écran générique `ContactGate` devant ce template et n’envoie
+`consentement: true` à la session anonyme qu’après acceptation explicite. Sans
+`privacy`, le portail générique reste le fallback.
+
+### `ctx.aiEnabled` (ADR-0210)

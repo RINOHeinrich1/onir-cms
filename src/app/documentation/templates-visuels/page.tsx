@@ -29,6 +29,10 @@ const CAPABILITY_DESCRIPTIONS: Record<TemplateCapability, { text: string; field:
     text: "Pièces jointes des champs fichier (ADR-0034)",
     field: "ctx.state.pendingAttachments / message.attachments",
   },
+  privacy: {
+    text: "Documents de confidentialité et consentement gérés par le template (ADR-0213)",
+    field: "ctx.consent / ctx.state.privacyAccepted / actions.acceptPrivacy()",
+  },
   fallback: {
     text: "Menu de secours heuristique personnalisable (ADR-0059)",
     field: "ctx.state.fallback / actions.selectFallback()",

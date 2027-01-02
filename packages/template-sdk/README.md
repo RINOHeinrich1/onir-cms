@@ -252,6 +252,13 @@ proposition des templates : `website` → `website`, `assistant` → `ai_assista
 `business-monitoring` → `observability`. Toute modification du manifeste impose
 une nouvelle version, un nouveau package et une réimportation.
 
+### `privacy` / `ctx.state.privacyAccepted` (ADR-0213)
+
+Avec la capacité `privacy`, le template affiche son document de confidentialité et un
+contrôle explicite qui appelle `ctx.actions.acceptPrivacy(true|false)`. L’hôte ne rend
+pas l’écran générique devant un template `privacy` et ne transmet `consentement: true`
+à la session anonyme qu’après acceptation.
+
 ### `ctx.aiEnabled` (ADR-0210)
 
 Le contexte fournit toujours `aiEnabled: boolean` (lecture seule, réglage backoffice du projet).

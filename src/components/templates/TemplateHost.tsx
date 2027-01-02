@@ -90,6 +90,7 @@ type TemplateActions = {
   sendMessage(content: string, attachmentIds?: string[]): void;
   attachFile(fieldName: string, file: File): Promise<void>;
   removeAttachment(attachmentId: string): Promise<void>;
+  acceptPrivacy(accepted: boolean): Promise<void>;
   finish(): void;
   selectFallback(questionId: string): void;
   openCollectionForm(payload?: { ficheKey?: string }): void;
@@ -390,6 +391,10 @@ function TemplateHostRuntime({
   const [height, setHeight] = useState(640);
   const [pendingAttachments, setPendingAttachments] = useState<TemplateAttachment[]>([]);
   const pendingAttachmentsRef = useRef<TemplateAttachment[]>([]);
+  const [privacyAccepted, setPrivacyAccepted] = useState(
+    baseContext.state.privacyAccepted === true,
+  );
+  const privacyAcceptedRef = useRef(baseContext.state.privacyAccepted === true);
   const [generatedFiches, setGeneratedFiches] = useState<TemplateGeneratedFiche[]>([]);
   const [collectionActiveFicheKey, setCollectionActiveFicheKey] = useState<string | null>(
     baseContext.state.collectionForm?.activeFicheKey ?? null,
@@ -576,7 +581,12 @@ function TemplateHostRuntime({
       const response = await fetch(`${platform}/session`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, loadedAt: Date.now() - 5000, surface }),
+        body: JSON.stringify({
+          token,
+          loadedAt: Date.now() - 5000,
+          surface,
+          consentement: privacyAcceptedRef.current === true,
+        }),
       }).catch(() => null);
       const json = (await response?.json().catch(() => null)) as {
         conversationId?: string;
@@ -1357,6 +1367,10 @@ function TemplateHostRuntime({
           setError("Erreur réseau, veuillez réessayer");
         }
       },
+      acceptPrivacy: async (accepted: boolean) => {
+        privacyAcceptedRef.current = accepted === true;
+        setPrivacyAccepted(accepted === true);
+      },
       submitFiche: async (payload) => {
         if (preview) {
           return { ok: true, ficheId: "preview-fiche", ficheKey: payload.ficheKey ?? "fiche" };
@@ -1770,6 +1784,7 @@ function TemplateHostRuntime({
         messages,
         typing,
         ...(template.capabilities.includes("attachments") ? { pendingAttachments } : {}),
+        privacyAccepted,
         ...(template.capabilities.includes("fallback") && fallbackMenu !== null
           ? { fallback: fallbackMenu }
           : {}),
@@ -1803,6 +1818,7 @@ function TemplateHostRuntime({
       status,
       messages,
       typing,
+      privacyAccepted,
       fallbackMenu,
       pendingAttachments,
       collectionActiveFicheKey,
@@ -1951,6 +1967,9 @@ function TemplateHostRuntime({
           break;
         case "removeAttachment":
           void actions.removeAttachment(action.payload.attachmentId);
+          break;
+        case "acceptPrivacy":
+          void actions.acceptPrivacy(action.payload.accepted);
           break;
         case "finish":
           actions.finish();

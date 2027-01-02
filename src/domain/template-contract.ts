@@ -212,6 +212,8 @@ export type TemplateContextPayload = {
     typing: boolean;
     /** Pièces téléversées mais pas encore envoyées (capacité `attachments`). */
     pendingAttachments?: TemplateAttachment[];
+    /** Consentement explicite recueilli par un template `privacy` (ADR-0213). */
+    privacyAccepted?: boolean;
     /** Menu de secours actif (capacité `fallback`, ADR-0059). */
     fallback?: TemplateFallbackState;
     /** Formulaire permanent du mode semi-heuristique (ADR-0082). */
@@ -273,6 +275,7 @@ export type TemplateAction =
       payload: { fieldName: string; name: string; mime: string; data: ArrayBuffer };
     }
   | { action: "removeAttachment"; payload: { attachmentId: string } }
+  | { action: "acceptPrivacy"; payload: { accepted: boolean } }
   | { action: "submitIdentity"; payload: TemplateIdentity }
   | { action: "requestOtp"; payload: { email: string; consentement?: boolean } }
   | { action: "verifyOtp"; payload: { challengeId: string; code: string } }
@@ -543,6 +546,12 @@ export function parseTemplateAction(
         },
       };
     }
+    case "acceptPrivacy": {
+      if (typeof payload.accepted !== "boolean") {
+        return { ok: false, error: "accepted booléen requis" };
+      }
+      return { ok: true, value: { action, payload: { accepted: payload.accepted } } };
+    }
     case "request": {
       const capability = typeof payload.capability === "string" ? payload.capability : "";
       return {
@@ -642,6 +651,8 @@ export type BuildTemplateContextInput = {
   surface: "page" | "widget";
   /** Activation IA du lien (ADR-0210) ; défaut true pour compatibilité legacy. */
   aiEnabled?: boolean;
+  /** Consentement déjà accepté (ADR-0213) ; défaut false. */
+  privacyAccepted?: boolean;
   link: { type: "standard" | "specifique"; label: string };
   locale: string;
   brand: { name: string; logoUrl: string | null };
@@ -732,6 +743,7 @@ export function buildTemplateContext(input: BuildTemplateContextInput): Template
             )
           : [],
       typing: input.aiEnabled !== false && input.typing,
+      privacyAccepted: input.privacyAccepted === true,
       ...(allowAttachments && input.pendingAttachments !== undefined
         ? { pendingAttachments: input.pendingAttachments }
         : {}),

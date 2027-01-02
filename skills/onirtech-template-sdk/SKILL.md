@@ -260,6 +260,25 @@ if (!result.ok) {
   `accept`/`maxFiles`/`maxBytes`, stocke et associe les pièces à la fiche.
 - Testez le formulaire avec `aiEnabled: false`, sans capacité `messages`.
 
+## Confidentialité gérée par le template (`privacy`, ADR-0213)
+
+Un template qui déclare la capacité `privacy` s’engage à afficher lui-même ses documents
+de confidentialité et à recueillir le consentement de l’utilisateur. L’hôte ne montre
+plus `ContactGate` ni l’écran générique devant un template `privacy`, y compris en mode
+anonyme avec IA activée.
+
+- `ctx.consent` : `{ texte, lien } | null`, politique liée au canal par le backoffice ;
+- `ctx.state.privacyAccepted` : état d’acceptation explicite (initialement `false`) ;
+- `ctx.actions.acceptPrivacy(accepted: boolean)` : à appeler après la case/le choix
+  explicite de l’utilisateur ; l’hôte transmet ensuite `consentement: true` à la
+  session anonyme. Le serveur reste l’autorité et refuse sans consentement.
+- Le template doit rendre son document (`legal_pages` publié ou lien `ctx.consent.lien`),
+  afficher un contrôle explicite, appeler `acceptPrivacy`, et ne pas envoyer de message
+  tant que `ctx.consent !== null && ctx.state.privacyAccepted !== true`.
+- Sans capacité `privacy`, le portail générique `ContactGate` reste le fallback.
+- Ne jamais fabriquer le consentement côté template et ne pas demander d’e-mail/nom en
+  anonyme.
+
 ## Identification (`identificationModes`)
 
 Le manifeste peut déclarer les interfaces d'identification que le template sait

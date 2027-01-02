@@ -100,6 +100,7 @@ export function useTemplate(): UseTemplateResult {
     openCollectionForm: () => store.value.actions.openCollectionForm(),
     submitCollection: (values) => store.value.actions.submitCollection(values),
     submitFiche: (payload) => store.value.actions.submitFiche(payload),
+    acceptPrivacy: (accepted) => store.value.actions.acceptPrivacy(accepted),
     request: (capability) => store.value.actions.request(capability),
     loadConversations: (options) => store.value.actions.loadConversations(options),
     openConversation: (conversationId) => store.value.actions.openConversation(conversationId),
